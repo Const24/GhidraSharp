@@ -25,6 +25,8 @@
        the fake server reuses those types — one copy, no duplicate-type warnings. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\GhidraSharp\GhidraSharp.csproj" />
+    <!-- The MCP server's session layer is exercised end to end by McpSessionTests. -->
+    <ProjectReference Include="..\..\src\GhidraSharp.Mcp\GhidraSharp.Mcp.csproj" />
   </ItemGroup>
 
 </Project>
