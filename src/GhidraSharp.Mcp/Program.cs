@@ -30,7 +30,12 @@ builder.Services.AddSingleton(sp => new SessionManager(
 var mcp = builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithTools<ServerInfoTools>();
+    .WithTools<ServerInfoTools>()
+    .WithTools<ProgramTools>()
+    .WithTools<NavigationTools>()
+    .WithTools<CodeTools>()
+    .WithTools<GraphTools>()
+    .WithTools<AnnotationTools>();
 
 if (options.AllowScripts)
 {

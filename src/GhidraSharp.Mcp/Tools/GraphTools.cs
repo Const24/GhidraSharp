@@ -1,0 +1,325 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
+using Const24.GhidraSharp.Mcp.Session;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace Const24.GhidraSharp.Mcp.Tools;
+
+/// <summary>Composed, read-only orientation tools: call graph, API anchors, and a one-call program survey.</summary>
+[McpServerToolType]
+public sealed class GraphTools
+{
+    // Hard bounds so one call can't walk a whole 98k-function graph.
+    private const int NodeCap = 500;
+    private const int MaxDepth = 50;
+    private const int AnchorTargetCap = 200;
+
+    private sealed record CallNode(
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("entry")] string Entry,
+        [property: JsonPropertyName("children")] IReadOnlyList<CallNode> Children);
+
+    [McpServerTool(Name = "call_graph", ReadOnly = true)]
+    [Description("Bounded call graph around a function: 'up' (callers), 'down' (callees), or 'path' (find a route to target); capped at 500 nodes.")]
+    public static async Task<object> CallGraph(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("A function entry address, or any address inside it.")] string address,
+        [Description("'up' for callers, 'down' for callees, or 'path' to search for target.")] string direction = "up",
+        [Description("How many call edges to traverse.")] int depth = 1,
+        [Description("For direction=path, the function name (or entry address) to reach.")] string? target = null,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var dir = direction.ToLowerInvariant();
+        if (dir is not ("up" or "down" or "path"))
+        {
+            throw new McpException($"unknown direction '{direction}'; use up, down, or path");
+        }
+        depth = Math.Clamp(depth, 0, MaxDepth);
+
+        // One RPC gives every call edge; forward and reverse adjacency are derived from it in memory,
+        // so the whole traversal costs a single ListFunctions call regardless of direction.
+        var root = await s.Client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
+        var funcs = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+
+        var entryByName = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var f in funcs)
+        {
+            entryByName[f.Name] = f.EntryPoint;
+        }
+
+        if (dir == "path")
+        {
+            return BuildPath(root.Name, target, depth, funcs, entryByName);
+        }
+
+        var adjacency = dir == "down" ? BuildForward(funcs) : BuildReverse(funcs);
+        var visited = new HashSet<string>(StringComparer.Ordinal) { root.Name };
+        var capped = false;
+
+        CallNode Expand(string name, int remaining)
+        {
+            var children = new List<CallNode>();
+            if (remaining > 0 && adjacency.TryGetValue(name, out var neighbors))
+            {
+                foreach (var n in neighbors)
+                {
+                    if (visited.Count >= NodeCap)
+                    {
+                        capped = true;
+                        break;
+                    }
+                    if (!visited.Add(n))
+                    {
+                        continue;
+                    }
+                    children.Add(Expand(n, remaining - 1));
+                }
+            }
+            return new CallNode(name, entryByName.GetValueOrDefault(name, ""), children);
+        }
+
+        var tree = Expand(root.Name, depth);
+        return new
+        {
+            direction = dir,
+            depth,
+            root = tree,
+            notice = capped ? $"node cap ({NodeCap}) reached; graph truncated" : null,
+        };
+    }
+
+    [McpServerTool(Name = "anchors", ReadOnly = true)]
+    [Description("Shortcut from known API fragments to their call sites: matches imports and symbols by name substring and returns each match's incoming references (how crypto is found, e.g. 'CryptDecrypt' to its callers).")]
+    public static async Task<object> Anchors(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("Case-insensitive name fragments to match against imports and symbols, e.g. ['Crypt','Decrypt'].")] string[] apiFragments,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var frags = (apiFragments ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).ToArray();
+        if (frags.Length == 0)
+        {
+            throw new McpException("anchors needs at least one non-empty api fragment");
+        }
+
+        var imports = await s.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
+        var symbols = await s.Client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
+
+        var targets = new List<(string Name, string Address)>();
+        targets.AddRange(imports
+            .Where(i => !string.IsNullOrEmpty(i.ExternalAddress))
+            .Select(i => (i.Name, i.ExternalAddress)));
+        targets.AddRange(symbols
+            .Where(sym => !string.IsNullOrEmpty(sym.Address))
+            .Select(sym => (sym.Name, sym.Address)));
+
+        var rows = new List<object>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var queried = 0;
+        var capped = false;
+
+        foreach (var (name, addr) in targets)
+        {
+            var frag = frags.FirstOrDefault(f => name.Contains(f, StringComparison.OrdinalIgnoreCase));
+            if (frag is null || !seen.Add(addr))
+            {
+                continue;
+            }
+            if (queried >= AnchorTargetCap)
+            {
+                capped = true;
+                break;
+            }
+            queried++;
+            var refs = await s.Client.GetReferencesToAsync(addr, ct).ConfigureAwait(false);
+            foreach (var r in refs)
+            {
+                rows.Add(new
+                {
+                    fragment_matched = frag,
+                    symbol = name,
+                    symbol_address = addr,
+                    call_site = r.FromAddress,
+                });
+            }
+        }
+
+        return new
+        {
+            matched_targets = queried,
+            matches = rows,
+            notice = capped ? $"matched-target fan-out capped at {AnchorTargetCap}; narrow the fragments" : null,
+        };
+    }
+
+    [McpServerTool(Name = "survey_program", ReadOnly = true)]
+    [Description("One-call orientation — section sizes, function/symbol/import counts, import libraries and the largest functions; call this first for triage instead of chaining list_functions and imports.")]
+    public static async Task<object> SurveyProgram(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var blocks = await s.Client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
+        var funcs = await s.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        var symbols = await s.Client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
+        var imports = await s.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
+
+        return new
+        {
+            memory = new
+            {
+                block_count = blocks.Count,
+                text_bytes = SumSize(blocks, ".text"),
+                data_bytes = SumSize(blocks, ".data"),
+            },
+            function_count = funcs.Count,
+            symbol_count = symbols.Count,
+            import_libraries = imports
+                .Select(i => i.Library)
+                .Where(l => !string.IsNullOrEmpty(l))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(l => l, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            top_functions_by_size = funcs
+                .OrderByDescending(f => f.Size)
+                .Take(15)
+                .Select(f => new { name = f.Name, entry = f.EntryPoint, size = f.Size })
+                .ToList(),
+            note = "top_functions_by_size is a cheap size proxy; ranking by incoming xrefs would cost one query per function and is deliberately skipped",
+        };
+    }
+
+    private static Dictionary<string, List<string>> BuildForward(IReadOnlyList<GhidraFunction> funcs)
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var f in funcs)
+        {
+            map[f.Name] = [.. f.Calls];
+        }
+        return map;
+    }
+
+    private static Dictionary<string, List<string>> BuildReverse(IReadOnlyList<GhidraFunction> funcs)
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var f in funcs)
+        {
+            foreach (var callee in f.Calls)
+            {
+                if (!map.TryGetValue(callee, out var callers))
+                {
+                    callers = [];
+                    map[callee] = callers;
+                }
+                callers.Add(f.Name);
+            }
+        }
+        return map;
+    }
+
+    private static object BuildPath(
+        string rootName,
+        string? target,
+        int depth,
+        IReadOnlyList<GhidraFunction> funcs,
+        Dictionary<string, string> entryByName)
+    {
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            throw new McpException("direction=path requires a target function name or address");
+        }
+        var forward = BuildForward(funcs);
+        var normalizedTarget = NormalizeAddress(target);
+
+        bool Matches(string name) =>
+            name.Equals(target, StringComparison.OrdinalIgnoreCase)
+            || (entryByName.TryGetValue(name, out var e) && NormalizeAddress(e) == normalizedTarget);
+
+        var parent = new Dictionary<string, string?>(StringComparer.Ordinal) { [rootName] = null };
+        var depthOf = new Dictionary<string, int>(StringComparer.Ordinal) { [rootName] = 0 };
+        var queue = new Queue<string>();
+        queue.Enqueue(rootName);
+        string? found = null;
+        var capped = false;
+
+        while (queue.Count > 0)
+        {
+            var cur = queue.Dequeue();
+            if (Matches(cur))
+            {
+                found = cur;
+                break;
+            }
+            if (depthOf[cur] >= depth || !forward.TryGetValue(cur, out var callees))
+            {
+                continue;
+            }
+            foreach (var c in callees)
+            {
+                if (parent.ContainsKey(c))
+                {
+                    continue;
+                }
+                if (parent.Count >= NodeCap)
+                {
+                    capped = true;
+                    break;
+                }
+                parent[c] = cur;
+                depthOf[c] = depthOf[cur] + 1;
+                queue.Enqueue(c);
+            }
+            if (capped)
+            {
+                break;
+            }
+        }
+
+        if (found is null)
+        {
+            return new
+            {
+                direction = "path",
+                found = false,
+                path = Array.Empty<object>(),
+                notice = capped
+                    ? $"node cap ({NodeCap}) reached before target; no path found within the search"
+                    : $"no path from {rootName} to {target} within depth {depth}",
+            };
+        }
+
+        var chain = new List<string>();
+        for (var n = found; n is not null; n = parent[n])
+        {
+            chain.Add(n);
+        }
+        chain.Reverse();
+        return new
+        {
+            direction = "path",
+            found = true,
+            path = chain.Select(n => new { name = n, entry = entryByName.GetValueOrDefault(n, "") }).ToList(),
+            notice = (string?)null,
+        };
+    }
+
+    private static ulong SumSize(IReadOnlyList<GhidraMemoryBlock> blocks, string name) =>
+        blocks.Where(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+              .Aggregate(0UL, (acc, b) => acc + b.Size);
+
+    private static string NormalizeAddress(string value)
+    {
+        var t = value.Trim();
+        if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            t = t[2..];
+        }
+        t = t.TrimStart('0');
+        return t.Length == 0 ? "0" : t.ToLowerInvariant();
+    }
+}
