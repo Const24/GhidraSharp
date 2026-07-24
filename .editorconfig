@@ -54,3 +54,8 @@ dotnet_diagnostic.CS1591.severity = none
 
 [src/GhidraSharp.Sample/**.cs]
 dotnet_diagnostic.CS1591.severity = none
+
+# The MCP server is an executable tool; its public tool methods are described via
+# [Description] attributes for the agent, not XML docs for a library consumer.
+[src/GhidraSharp.Mcp/**.cs]
+dotnet_diagnostic.CS1591.severity = none
