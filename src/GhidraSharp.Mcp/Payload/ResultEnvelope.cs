@@ -1,0 +1,89 @@
+namespace Const24.GhidraSharp.Mcp.Payload;
+
+/// <summary>A page of a larger list, carrying the cursor to fetch the next.</summary>
+/// <typeparam name="T">The row type.</typeparam>
+public sealed record Page<T>(
+    IReadOnlyList<T> Items,
+    int Offset,
+    int Limit,
+    int Total,
+    bool HasMore,
+    int? NextOffset,
+    string? Notice);
+
+/// <summary>In-band pagination for list results — MCP has no <c>tools/call</c> pagination of its own.</summary>
+public static class Paginate
+{
+    /// <summary>Default page size when the caller gives none.</summary>
+    public const int DefaultLimit = 100;
+
+    /// <summary>Hard ceiling on page size, so one call can't dump a 98k-function program.</summary>
+    public const int MaxLimit = 1000;
+
+    /// <summary>Slice <paramref name="all"/> at <paramref name="offset"/>/<paramref name="limit"/> (both clamped).</summary>
+    public static Page<T> Of<T>(IReadOnlyList<T> all, int offset, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        offset = Math.Max(0, offset);
+        limit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
+
+        var total = all.Count;
+        if (offset >= total)
+        {
+            return new Page<T>([], offset, limit, total, false, null, total > 0 ? "offset is past the end" : null);
+        }
+
+        var end = Math.Min(offset + limit, total);
+        var items = new List<T>(end - offset);
+        for (var i = offset; i < end; i++)
+        {
+            items.Add(all[i]);
+        }
+        var hasMore = end < total;
+        return new Page<T>(items, offset, limit, total, hasMore, hasMore ? end : null, null);
+    }
+}
+
+/// <summary>A capped slice of a large text (a decompiled function, a listing), cut at a line boundary.</summary>
+public sealed record TextBlock(
+    string Text,
+    bool Truncated,
+    int ReturnedChars,
+    int TotalChars,
+    int? NextOffset);
+
+/// <summary>
+/// Caps large text results. Counts CHARACTERS (tokens aren't computable server-side) and truncates
+/// only at a line boundary from the end — never mid-statement, which is what destroys a decompiled
+/// function. A truncated block carries the offset to continue from.
+/// </summary>
+public static class Truncate
+{
+    /// <summary>Soft budget per text result (~10k tokens). Instrumented; revise once real costs are known.</summary>
+    public const int SoftCapChars = 40_000;
+
+    /// <summary>Return the text from <paramref name="offset"/>, capped at <paramref name="softCap"/> chars, cut at the last newline.</summary>
+    public static TextBlock Text(string? text, int offset = 0, int softCap = SoftCapChars)
+    {
+        text ??= "";
+        offset = Math.Max(0, offset);
+        var total = text.Length;
+        if (offset >= total)
+        {
+            return new TextBlock("", false, 0, total, null);
+        }
+
+        var remaining = total - offset;
+        if (remaining <= softCap)
+        {
+            var tail = text[offset..];
+            return new TextBlock(tail, false, tail.Length, total, null);
+        }
+
+        var window = text.Substring(offset, softCap);
+        var lastNewline = window.LastIndexOf('\n');
+        var cut = lastNewline > 0 ? lastNewline + 1 : window.Length; // include the newline; hard-cut if none
+        var chunk = window[..cut];
+        return new TextBlock(chunk, true, chunk.Length, total, offset + chunk.Length);
+    }
+}
