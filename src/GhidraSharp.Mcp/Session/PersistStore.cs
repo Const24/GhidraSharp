@@ -19,6 +19,18 @@ public sealed class PersistStore(string baseDir)
     /// <summary>True when this sha has already been imported and analyzed.</summary>
     public bool IsAnalyzed(string sha256) => File.Exists(GprPathFor(sha256));
 
+    /// <summary>Record the domain-file name Ghidra gave the imported program, so a later cold
+    /// session can reopen it without having imported it this run.</summary>
+    public void SaveProgramName(string sha256, string name) =>
+        File.WriteAllText(Path.Combine(DirectoryFor(sha256), ".program"), name);
+
+    /// <summary>The recorded program name for a cached sha, or <c>null</c> if not recorded.</summary>
+    public string? ReadProgramName(string sha256)
+    {
+        var path = Path.Combine(DirectoryFor(sha256), ".program");
+        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+    }
+
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two
     /// concurrent opens of the same not-yet-cached binary can't both write the same project and
