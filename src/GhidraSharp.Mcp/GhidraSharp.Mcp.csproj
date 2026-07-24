@@ -10,9 +10,28 @@
     <ToolCommandName>ghidrasharp-mcp</ToolCommandName>
   </PropertyGroup>
 
+  <!-- NuGet dotnet-tool packaging (versioned in lockstep with the client/server). -->
+  <PropertyGroup>
+    <PackageId>Const24.GhidraSharp.Mcp</PackageId>
+    <Version>0.7.0</Version>
+    <Authors>Const24</Authors>
+    <Description>An MCP (Model Context Protocol) server for GhidraSharp: headless Ghidra reverse-engineering exposed as stdio tools an LLM agent drives directly (open a program, find strings, walk xrefs, decompile, chase the call chain, read bytes, record findings). Install as a dotnet tool: ghidrasharp-mcp. Needs a ghidrasharp-server (Const24.GhidraSharp.Server or the Release zip), a Ghidra 12.1+ install, and JDK 21+.</Description>
+    <PackageProjectUrl>https://github.com/Const24/GhidraSharp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Const24/GhidraSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>ghidra;reverse-engineering;mcp;model-context-protocol;llm;agent</PackageTags>
+    <Copyright>Copyright (c) 2026 Const24</Copyright>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>

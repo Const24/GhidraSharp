@@ -175,6 +175,8 @@ Working bridge. The surface grows one RPC at a time as consumers need it.
 * `ListLanguages` — the processor languages Ghidra supports (its language picker), to pick a `languageId`
 * `ListMemoryBlocks` — the program's sections (name, range, size, permissions) — its memory map
 * `FindStrings` — defined strings whose text matches a substring, each with its xrefs (the "concept → code" loop)
+* `ListImports` / `ListExports` — the import table (grouped by library) and the exports; each import carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
+* `GetDataType` — full member layout of a named struct/union/enum (offsets, field names, enum constants)
 
 Architecture-agnostic by construction — it just forwards a Ghidra language id, so
 the same code drives any processor Ghidra supports. The public API exposes only
@@ -243,6 +245,44 @@ and a correctness story you can verify yourself (`bench/`).
 **Security:** the server is unauthenticated and exposes `RunScript` (arbitrary
 GhidraScript) plus file and memory access, so it **binds to loopback only** and is
 meant to be a local tool driven by a client on the same host — never expose its port.
+
+## MCP server — drive Ghidra from an LLM agent
+
+`Const24.GhidraSharp.Mcp` is a stdio MCP server (a dotnet tool, `ghidrasharp-mcp`) that
+exposes the RE surface as ~24 tools an agent calls directly: open a program, find a string,
+walk its xrefs to the containing function, decompile, chase the call chain, read the
+referenced bytes, and record findings back with renames and comments. Several programs stay
+open at once for cross-binary work, and analyzed programs are cached content-addressed so
+only the first open of a binary pays for analysis.
+
+Configure it in your MCP client (e.g. Claude Code `.mcp.json`):
+
+```jsonc
+{
+  "mcpServers": {
+    "ghidra": {
+      "command": "ghidrasharp-mcp",
+      "args": ["--server-dir", "C:\\path\\to\\ghidrasharp-server"]
+    }
+  }
+}
+```
+
+`--server-dir` points at an unzipped `ghidrasharp-server` (or `--argfile` for a source build);
+the host still needs a Ghidra install (`GHIDRA_INSTALL_DIR`) and JDK 21+. Programs are cached
+under `--store-dir`; `--max-open` bounds how many stay open (default 4); every rename/comment
+is journaled under `--journal-dir`, separate from the regenerable project cache.
+
+**Tools:** `open_program` / `close_program` / `memory_map`; `survey_program` (call first for
+triage); `list_functions` / `list_symbols` / `imports` / `exports` / `find_strings` / `xrefs` /
+`read_bytes` / `data_type`; `decompile` / `function` / `listing`; `call_graph` / `anchors`;
+`rename` / `comment` / `bookmark` / `set_type` / `save_program` / `markup_history`; `server_info`.
+
+**`run_script` is off by default and not even listed.** It executes arbitrary GhidraScript —
+arbitrary code with your privileges — and a hostile binary's own content (a decompiled string,
+a symbol name) can steer the agent into invoking it (prompt injection). Enable it only for
+binaries you trust, with `--dangerously-allow-scripts`; every invocation is journaled with its
+full text.
 
 ## License
 

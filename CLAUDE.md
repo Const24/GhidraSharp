@@ -10,12 +10,13 @@ prerequisites, install, quickstart, running the server, `GhidraServerPool` /
 loopback security posture. This file does **not** restate those; it points at
 README and covers what README does not.
 
-## Two artifacts that must move together
+## Three artifacts that must move together
 
 | Artifact | Built from | Ships as |
 |---|---|---|
 | C# client | `src/GhidraSharp/` (`net8.0;net10.0`) | NuGet `Const24.GhidraSharp` |
 | Java server | `server/` (Gradle, Ghidra-as-library) | NuGet `Const24.GhidraSharp.Server` + a GitHub Release zip |
+| MCP server | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp` |
 
 `proto/ghidrasharp.proto` is the single source of truth for the wire contract —
 both sides generate from it, nobody hand-writes DTOs. On the C# side the
@@ -23,11 +24,12 @@ generated types are `Access="Internal"` and reach the tests through
 `InternalsVisibleTo`; the only public surface is the hand-written result records
 in `Model.cs`.
 
-**Version them in lockstep.** Three files carry the same version and move
+**Version them in lockstep.** Four files carry the same version and move
 together:
 
 - `src/GhidraSharp/GhidraSharp.csproj` (`<Version>`)
 - `src/GhidraSharp.Server/GhidraSharp.Server.csproj`
+- `src/GhidraSharp.Mcp/GhidraSharp.Mcp.csproj`
 - `server/build.gradle` (`version = ...`)
 
 A client and a server from different versions can disagree about the proto. The
@@ -230,8 +232,10 @@ before pushing. Order matters:
    automatically). The server package *depends* on the client; publish it first or
    its dependency won't resolve.
 2. `dotnet nuget push` the **server** package.
-3. `git push` main + the `vX.Y.Z` tag.
-4. Create the **GitHub Release** for that tag and attach
+3. `dotnet nuget push` the **MCP tool** (`Const24.GhidraSharp.Mcp`); it depends on the
+   client, not the server, so it only needs the client already up.
+4. `git push` main + the `vX.Y.Z` tag.
+5. Create the **GitHub Release** for that tag and attach
    `server/build/distributions/ghidrasharp-server-X.Y.Z.zip`. This step is not
    optional — the README and the client's runtime error message both point users
    at Releases to download the server. If the `gh` CLI isn't available, use the
