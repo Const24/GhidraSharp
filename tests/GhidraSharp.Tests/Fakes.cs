@@ -290,6 +290,44 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         });
         return Task.FromResult(reply);
     }
+
+    public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context)
+    {
+        var reply = new ListImportsReply { Success = true };
+        reply.Imports.Add(new ImportInfo
+        {
+            Name = "CryptDecrypt",
+            Library = "KERNEL32.dll",
+            ExternalAddress = "EXTERNAL:00000001",
+            ResolvedAddress = "",
+            IsFunction = true,
+            OriginalName = "",
+            Ordinal = 0,
+        });
+        return Task.FromResult(reply);
+    }
+
+    public override Task<ListExportsReply> ListExports(ListExportsRequest request, ServerCallContext context)
+    {
+        var reply = new ListExportsReply { Success = true };
+        reply.Exports.Add(new ExportInfo { Address = "00001000", Name = "start" });
+        return Task.FromResult(reply);
+    }
+
+    public override Task<GetDataTypeReply> GetDataType(GetDataTypeRequest request, ServerCallContext context)
+    {
+        if (request.Name == "Color")
+        {
+            var e = new GetDataTypeReply { Success = true, Kind = "enum", Name = "Color", TotalLength = 4, IsSigned = false };
+            e.EnumConstants.Add(new EnumConstant { Name = "RED", Value = 0, Comment = "" });
+            e.EnumConstants.Add(new EnumConstant { Name = "GREEN", Value = 1, Comment = "the green one" });
+            return Task.FromResult(e);
+        }
+        var s = new GetDataTypeReply { Success = true, Kind = "struct", Name = "Header", TotalLength = 8, IsSigned = false };
+        s.Members.Add(new DataTypeMember { Ordinal = 0, Offset = 0, Length = 4, FieldName = "magic", DataType = "DWORD", Comment = "", IsBitfield = false });
+        s.Members.Add(new DataTypeMember { Ordinal = 1, Offset = 4, Length = 4, FieldName = "size", DataType = "int", Comment = "byte count", IsBitfield = false });
+        return Task.FromResult(s);
+    }
 }
 
 /// <summary>Echoes the comment type the client sent (as the error), to verify the
@@ -413,4 +451,13 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<RunScriptReply> RunScript(RunScriptRequest request, ServerCallContext context) =>
         Task.FromResult(new RunScriptReply { Success = false, Error = Boom });
+
+    public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListImportsReply { Success = false, Error = Boom });
+
+    public override Task<ListExportsReply> ListExports(ListExportsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListExportsReply { Success = false, Error = Boom });
+
+    public override Task<GetDataTypeReply> GetDataType(GetDataTypeRequest request, ServerCallContext context) =>
+        Task.FromResult(new GetDataTypeReply { Success = false, Error = Boom });
 }

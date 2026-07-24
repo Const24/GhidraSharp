@@ -31,8 +31,18 @@ import io.github.const24.ghidrasharp.proto.DataAtRequest;
 import io.github.const24.ghidrasharp.proto.DataItem;
 import io.github.const24.ghidrasharp.proto.DataReply;
 import io.github.const24.ghidrasharp.proto.DataTypeInfo;
+import io.github.const24.ghidrasharp.proto.DataTypeMember;
 import io.github.const24.ghidrasharp.proto.DataTypesReply;
 import io.github.const24.ghidrasharp.proto.DataTypesRequest;
+import io.github.const24.ghidrasharp.proto.EnumConstant;
+import io.github.const24.ghidrasharp.proto.ExportInfo;
+import io.github.const24.ghidrasharp.proto.GetDataTypeReply;
+import io.github.const24.ghidrasharp.proto.GetDataTypeRequest;
+import io.github.const24.ghidrasharp.proto.ImportInfo;
+import io.github.const24.ghidrasharp.proto.ListExportsReply;
+import io.github.const24.ghidrasharp.proto.ListExportsRequest;
+import io.github.const24.ghidrasharp.proto.ListImportsReply;
+import io.github.const24.ghidrasharp.proto.ListImportsRequest;
 import io.github.const24.ghidrasharp.proto.LanguageDescriptor;
 import io.github.const24.ghidrasharp.proto.ListLanguagesReply;
 import io.github.const24.ghidrasharp.proto.ListLanguagesRequest;
@@ -410,6 +420,75 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setText(nullToEmpty(s.text()))
                     .setIsUnicode(s.unicode())
                     .addAllXrefFrom(s.xrefFrom())
+                    .build());
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listImports(ListImportsRequest request, StreamObserver<ListImportsReply> responseObserver) {
+        GhidraEngine.ImportsResult r = engine.listImports(request.getLibrary());
+        ListImportsReply.Builder reply = ListImportsReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()));
+        for (GhidraEngine.ImportInfo i : r.imports()) {
+            reply.addImports(ImportInfo.newBuilder()
+                    .setName(nullToEmpty(i.name()))
+                    .setLibrary(nullToEmpty(i.library()))
+                    .setExternalAddress(nullToEmpty(i.externalAddress()))
+                    .setResolvedAddress(nullToEmpty(i.resolvedAddress()))
+                    .setIsFunction(i.isFunction())
+                    .setOriginalName(nullToEmpty(i.originalName()))
+                    .setOrdinal(i.ordinal())
+                    .build());
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listExports(ListExportsRequest request, StreamObserver<ListExportsReply> responseObserver) {
+        GhidraEngine.ExportsResult r = engine.listExports();
+        ListExportsReply.Builder reply = ListExportsReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()));
+        for (GhidraEngine.ExportInfo e : r.exports()) {
+            reply.addExports(ExportInfo.newBuilder()
+                    .setAddress(nullToEmpty(e.address()))
+                    .setName(nullToEmpty(e.name()))
+                    .build());
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void getDataType(GetDataTypeRequest request, StreamObserver<GetDataTypeReply> responseObserver) {
+        GhidraEngine.DataTypeLayoutResult r = engine.getDataType(request.getName());
+        GetDataTypeReply.Builder reply = GetDataTypeReply.newBuilder()
+                .setSuccess(r.success())
+                .setKind(nullToEmpty(r.kind()))
+                .setName(nullToEmpty(r.name()))
+                .setTotalLength(r.totalLength())
+                .setIsSigned(r.signed())
+                .setError(nullToEmpty(r.error()));
+        for (GhidraEngine.TypeMember m : r.members()) {
+            reply.addMembers(DataTypeMember.newBuilder()
+                    .setOrdinal(m.ordinal())
+                    .setOffset(m.offset())
+                    .setLength(m.length())
+                    .setFieldName(nullToEmpty(m.fieldName()))
+                    .setDataType(nullToEmpty(m.dataType()))
+                    .setComment(nullToEmpty(m.comment()))
+                    .setIsBitfield(m.bitfield())
+                    .build());
+        }
+        for (GhidraEngine.EnumConstant ec : r.enumConstants()) {
+            reply.addEnumConstants(EnumConstant.newBuilder()
+                    .setName(nullToEmpty(ec.name()))
+                    .setValue(ec.value())
+                    .setComment(nullToEmpty(ec.comment()))
                     .build());
         }
         responseObserver.onNext(reply.build());

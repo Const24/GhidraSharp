@@ -480,6 +480,113 @@ public sealed record GhidraMemoryBlock
     public required bool Execute { get; init; }
 }
 
+/// <summary>
+/// An imported function or symbol, carrying the library/module it comes from. The
+/// import table is the "which crypto/format API does this binary call" view; each
+/// import's <see cref="ExternalAddress"/> is what <see cref="GhidraClient.GetReferencesToAsync"/>
+/// resolves to the call sites inside the program.
+/// </summary>
+public sealed record GhidraImport
+{
+    /// <summary>The import symbol name (Ghidra's <c>ExternalLocation.getLabel()</c>), e.g. <c>"CryptDecrypt"</c>.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The module/DLL it comes from (Ghidra's <c>getLibraryName()</c>), e.g. <c>"KERNEL32.dll"</c>.</summary>
+    public required string Library { get; init; }
+
+    /// <summary>
+    /// Placeholder address in Ghidra's EXTERNAL space — always set. This is the address
+    /// <see cref="GhidraClient.GetReferencesToAsync"/> takes to find the import's call sites.
+    /// </summary>
+    public required string ExternalAddress { get; init; }
+
+    /// <summary>The resolved address in the external library, or empty if unknown.</summary>
+    public required string ResolvedAddress { get; init; }
+
+    /// <summary>Whether this is an imported function (vs. a data import).</summary>
+    public required bool IsFunction { get; init; }
+
+    /// <summary>The original imported name before any rename, or empty.</summary>
+    public required string OriginalName { get; init; }
+
+    /// <summary>Stable index of this import within the reply.</summary>
+    public required int Ordinal { get; init; }
+}
+
+/// <summary>An exported / entry-point symbol — an address the program exposes, with its name.</summary>
+public sealed record GhidraExport
+{
+    /// <summary>The exported entry address, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The primary symbol name at that address (empty if unnamed).</summary>
+    public required string Name { get; init; }
+}
+
+/// <summary>One member (field) of a struct or union.</summary>
+public sealed record GhidraTypeMember
+{
+    /// <summary>The member's ordinal within the composite.</summary>
+    public required int Ordinal { get; init; }
+
+    /// <summary>Byte offset within the composite; <c>0</c> for every union member (they overlap).</summary>
+    public required int Offset { get; init; }
+
+    /// <summary>The member's length in bytes.</summary>
+    public required int Length { get; init; }
+
+    /// <summary>The field name; may be empty.</summary>
+    public required string FieldName { get; init; }
+
+    /// <summary>The member type's display name, e.g. <c>"DWORD"</c>, <c>"char[16]"</c>.</summary>
+    public required string DataType { get; init; }
+
+    /// <summary>The member's comment; empty if none.</summary>
+    public required string Comment { get; init; }
+
+    /// <summary>Whether the member is a bit-field.</summary>
+    public required bool IsBitfield { get; init; }
+}
+
+/// <summary>One constant of an enum type (a name bound to an integer value).</summary>
+public sealed record GhidraEnumConstant
+{
+    /// <summary>The constant's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The constant's integer value.</summary>
+    public required long Value { get; init; }
+
+    /// <summary>The constant's comment; empty if none.</summary>
+    public required string Comment { get; init; }
+}
+
+/// <summary>
+/// The full member layout of a named data type: struct/union fields with offsets, or
+/// enum constants. <see cref="Kind"/> says which — a <see cref="GhidraClient.ListDataTypesAsync"/>
+/// entry gives only name/kind/length; this gives the body.
+/// </summary>
+public sealed record GhidraTypeLayout
+{
+    /// <summary>The kind of type: <c>"struct"</c>, <c>"union"</c>, or <c>"enum"</c>.</summary>
+    public required string Kind { get; init; }
+
+    /// <summary>The resolved type name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Total size in bytes.</summary>
+    public required int TotalLength { get; init; }
+
+    /// <summary>For an enum, whether its values are signed; <c>false</c> for a struct/union.</summary>
+    public required bool IsSigned { get; init; }
+
+    /// <summary>The struct/union members in order; empty for an enum.</summary>
+    public required IReadOnlyList<GhidraTypeMember> Members { get; init; }
+
+    /// <summary>The enum constants; empty for a struct/union.</summary>
+    public required IReadOnlyList<GhidraEnumConstant> EnumConstants { get; init; }
+}
+
 /// <summary>Error raised when the Ghidra server reports a failure for a request.</summary>
 public sealed class GhidraException : Exception
 {

@@ -584,6 +584,89 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
+    /// List the program's imported functions/symbols, each carrying the library/module it comes
+    /// from — the "which crypto/format API does this binary call, and where" view. Each import's
+    /// <see cref="GhidraImport.ExternalAddress"/> feeds <see cref="GetReferencesToAsync"/> to reach
+    /// the call sites. This is the only typed way to get library attribution;
+    /// <see cref="ListSymbolsAsync"/> does not group by library.
+    /// </summary>
+    /// <param name="library">Optional case-insensitive substring filter over the library/module name; null returns all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open.</exception>
+    public async Task<IReadOnlyList<GhidraImport>> ListImportsAsync(string? library = null, CancellationToken ct = default)
+    {
+        var reply = await _client.ListImportsAsync(
+            new ListImportsRequest { Library = library ?? "" }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListImports failed: {reply.Error}");
+        }
+        return [.. reply.Imports.Select(i => new GhidraImport
+        {
+            Name = i.Name,
+            Library = i.Library,
+            ExternalAddress = i.ExternalAddress,
+            ResolvedAddress = i.ResolvedAddress,
+            IsFunction = i.IsFunction,
+            OriginalName = i.OriginalName,
+            Ordinal = i.Ordinal,
+        })];
+    }
+
+    /// <summary>List the program's exported / entry-point symbols (address + name).</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open.</exception>
+    public async Task<IReadOnlyList<GhidraExport>> ListExportsAsync(CancellationToken ct = default)
+    {
+        var reply = await _client.ListExportsAsync(new ListExportsRequest(), cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListExports failed: {reply.Error}");
+        }
+        return [.. reply.Exports.Select(e => new GhidraExport { Address = e.Address, Name = e.Name })];
+    }
+
+    /// <summary>
+    /// Get the full member layout of a named data type — struct/union fields with offsets, or enum
+    /// constants. <see cref="ListDataTypesAsync"/> gives name/kind/length only; this gives the body.
+    /// </summary>
+    /// <param name="name">Type name — simple (e.g. <c>"IMAGE_DOS_HEADER"</c>, resolved across all categories) or a full path (e.g. <c>"/winnt.h/IMAGE_DOS_HEADER"</c>).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, the type is unknown, or it is not a struct/union/enum.</exception>
+    public async Task<GhidraTypeLayout> GetDataTypeAsync(string name, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var reply = await _client.GetDataTypeAsync(new GetDataTypeRequest { Name = name }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"GetDataType failed: {reply.Error}");
+        }
+        return new GhidraTypeLayout
+        {
+            Kind = reply.Kind,
+            Name = reply.Name,
+            TotalLength = reply.TotalLength,
+            IsSigned = reply.IsSigned,
+            Members = [.. reply.Members.Select(m => new GhidraTypeMember
+            {
+                Ordinal = m.Ordinal,
+                Offset = m.Offset,
+                Length = m.Length,
+                FieldName = m.FieldName,
+                DataType = m.DataType,
+                Comment = m.Comment,
+                IsBitfield = m.IsBitfield,
+            })],
+            EnumConstants = [.. reply.EnumConstants.Select(ec => new GhidraEnumConstant
+            {
+                Name = ec.Name,
+                Value = ec.Value,
+                Comment = ec.Comment,
+            })],
+        };
+    }
+
+    /// <summary>
     /// Apply data type <paramref name="dataType"/> at <paramref name="address"/> (by name or path).
     /// The program must be opened writable; the change is in-memory unless saved.
     /// </summary>

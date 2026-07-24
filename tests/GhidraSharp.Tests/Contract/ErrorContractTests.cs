@@ -34,6 +34,9 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "ListMemoryBlocks", c => c.ListMemoryBlocksAsync() },
         { "ListLanguages", c => c.ListLanguagesAsync() },
         { "RunScript", c => c.RunScriptAsync("s.java") },
+        { "ListImports", c => c.ListImportsAsync() },
+        { "ListExports", c => c.ListExportsAsync() },
+        { "GetDataType", c => c.GetDataTypeAsync("Header") },
     };
 
     [Theory]

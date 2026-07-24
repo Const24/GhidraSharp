@@ -111,6 +111,15 @@ public interface GhidraEngine {
     /** Defined strings whose text contains {@code substring} (case-insensitive; empty = all), with xrefs; capped at {@code limit} (&lt;= 0 = default). */
     FindStringsResult findStrings(String substring, int limit);
 
+    /** Imported functions/symbols grouped by library; {@code libraryFilter} (case-insensitive substring, empty = all) narrows to one module. */
+    ImportsResult listImports(String libraryFilter);
+
+    /** Exported / entry-point symbols (address + name). */
+    ExportsResult listExports();
+
+    /** Full member layout of a named data type (struct/union fields or enum constants). */
+    DataTypeLayoutResult getDataType(String name);
+
     /** Result of opening a program. */
     record OpenResult(
             boolean success,
@@ -406,6 +415,68 @@ public interface GhidraEngine {
 
         public static InstructionDetailResult failure(String error) {
             return new InstructionDetailResult(false, null, error);
+        }
+    }
+
+    /** One imported function/symbol and the library it comes from. */
+    record ImportInfo(
+            String name,
+            String library,
+            String externalAddress,
+            String resolvedAddress,
+            boolean isFunction,
+            String originalName,
+            int ordinal) {
+    }
+
+    /** Result of an imports query. */
+    record ImportsResult(boolean success, List<ImportInfo> imports, String error) {
+
+        public static ImportsResult failure(String error) {
+            return new ImportsResult(false, List.of(), error);
+        }
+    }
+
+    /** One exported / entry-point symbol. */
+    record ExportInfo(String address, String name) {
+    }
+
+    /** Result of an exports query. */
+    record ExportsResult(boolean success, List<ExportInfo> exports, String error) {
+
+        public static ExportsResult failure(String error) {
+            return new ExportsResult(false, List.of(), error);
+        }
+    }
+
+    /** One member of a struct or union. */
+    record TypeMember(
+            int ordinal,
+            int offset,
+            int length,
+            String fieldName,
+            String dataType,
+            String comment,
+            boolean bitfield) {
+    }
+
+    /** One constant of an enum. */
+    record EnumConstant(String name, long value, String comment) {
+    }
+
+    /** Result of a type-layout query: struct/union members, or enum constants. */
+    record DataTypeLayoutResult(
+            boolean success,
+            String kind,
+            String name,
+            int totalLength,
+            boolean signed,
+            List<TypeMember> members,
+            List<EnumConstant> enumConstants,
+            String error) {
+
+        public static DataTypeLayoutResult failure(String error) {
+            return new DataTypeLayoutResult(false, "", "", 0, false, List.of(), List.of(), error);
         }
     }
 }

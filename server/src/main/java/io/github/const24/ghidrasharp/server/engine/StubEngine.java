@@ -158,4 +158,19 @@ public final class StubEngine implements GhidraEngine {
     public FindStringsResult findStrings(String substring, int limit) {
         return FindStringsResult.failure("FindStrings not implemented yet (StubEngine)");
     }
+
+    @Override
+    public ImportsResult listImports(String libraryFilter) {
+        return ImportsResult.failure("ListImports not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public ExportsResult listExports() {
+        return ExportsResult.failure("ListExports not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public DataTypeLayoutResult getDataType(String name) {
+        return DataTypeLayoutResult.failure("GetDataType not implemented yet (StubEngine)");
+    }
 }

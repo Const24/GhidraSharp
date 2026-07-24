@@ -111,6 +111,20 @@ service GhidraSharpService {
   // Defined strings whose TEXT contains a substring (case-insensitive; empty = all),
   // each with the addresses that reference it — the "concept -> code" entry point.
   rpc FindStrings(FindStringsRequest) returns (FindStringsReply);
+
+  // Imported functions/symbols, each carrying the library/module it comes from.
+  // The import-name table is NOT reachable via FindStrings/ListSymbols with library
+  // attribution — this is the typed way to answer "which crypto/format API does this
+  // binary call, and where". Each import's external_address is the placeholder that
+  // GetReferencesTo resolves to the call sites.
+  rpc ListImports(ListImportsRequest) returns (ListImportsReply);
+
+  // Exported / entry-point symbols (address + name).
+  rpc ListExports(ListExportsRequest) returns (ListExportsReply);
+
+  // Full member layout of a named data type: struct/union fields with offsets, or
+  // enum constants. ListDataTypes gives name/kind/length only; this gives the body.
+  rpc GetDataType(GetDataTypeRequest) returns (GetDataTypeReply);
 }
 
 message PingRequest {
@@ -546,4 +560,73 @@ message FindStringsReply {
   bool success = 1;
   repeated FoundStringInfo strings = 2;
   string error = 3;
+}
+
+message ListImportsRequest {
+  string library = 1;  // optional case-insensitive filter to one library/module; empty = all
+}
+
+message ImportInfo {
+  string name = 1;              // import symbol name (Ghidra ExternalLocation.getLabel)
+  string library = 2;          // module/DLL it comes from (getLibraryName), e.g. "KERNEL32.dll"
+  // Placeholder address in Ghidra's EXTERNAL space — ALWAYS set. This is the address
+  // GetReferencesTo takes to find the import's call sites inside this program.
+  string external_address = 3;
+  string resolved_address = 4;  // resolved address in the external library, or empty if unknown
+  bool is_function = 5;        // imported function vs data import
+  string original_name = 6;    // original imported name before any rename, or empty
+  int32 ordinal = 7;           // stable index within this reply
+}
+
+message ListImportsReply {
+  bool success = 1;
+  repeated ImportInfo imports = 2;
+  string error = 3;
+}
+
+message ListExportsRequest {
+}
+
+message ExportInfo {
+  string address = 1;  // exported entry address, hex
+  string name = 2;     // primary symbol name at that address
+}
+
+message ListExportsReply {
+  bool success = 1;
+  repeated ExportInfo exports = 2;
+  string error = 3;
+}
+
+message GetDataTypeRequest {
+  // Type name (simple, e.g. "IMAGE_DOS_HEADER") or full path
+  // (e.g. "/winnt.h/IMAGE_DOS_HEADER"). Simple names resolve across all categories.
+  string name = 1;
+}
+
+message DataTypeMember {
+  int32 ordinal = 1;
+  int32 offset = 2;       // byte offset within the composite; 0 for EVERY union member (they overlap)
+  int32 length = 3;
+  string field_name = 4;  // may be empty
+  string data_type = 5;   // member type display name, e.g. "DWORD", "char[16]"
+  string comment = 6;
+  bool is_bitfield = 7;
+}
+
+message EnumConstant {
+  string name = 1;
+  int64 value = 2;
+  string comment = 3;
+}
+
+message GetDataTypeReply {
+  bool success = 1;
+  string kind = 2;          // "struct" | "union" | "enum"
+  string name = 3;          // resolved type name
+  int32 total_length = 4;   // total size in bytes
+  bool is_signed = 5;       // enum only
+  repeated DataTypeMember members = 6;       // struct/union members
+  repeated EnumConstant enum_constants = 7;  // enum constants
+  string error = 8;
 }

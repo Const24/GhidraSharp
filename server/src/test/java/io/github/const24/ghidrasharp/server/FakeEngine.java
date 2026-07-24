@@ -192,4 +192,28 @@ final class FakeEngine implements GhidraEngine {
         return new FindStringsResult(true,
                 List.of(new FoundStringInfo("00002000", "config.ini", false, List.of("00001500"))), "");
     }
+
+    @Override
+    public ImportsResult listImports(String libraryFilter) {
+        return new ImportsResult(true,
+                List.of(new ImportInfo("CryptDecrypt", "KERNEL32.dll", "EXTERNAL:00000001", "", true, "", 0)), "");
+    }
+
+    @Override
+    public ExportsResult listExports() {
+        return new ExportsResult(true, List.of(new ExportInfo("00001000", "start")), "");
+    }
+
+    @Override
+    public DataTypeLayoutResult getDataType(String name) {
+        if ("Color".equals(name)) {
+            return new DataTypeLayoutResult(true, "enum", "Color", 4, false,
+                    List.of(),
+                    List.of(new EnumConstant("RED", 0, ""), new EnumConstant("GREEN", 1, "the green one")), "");
+        }
+        return new DataTypeLayoutResult(true, "struct", "Header", 8, false,
+                List.of(new TypeMember(0, 0, 4, "magic", "DWORD", "", false),
+                        new TypeMember(1, 4, 4, "size", "int", "byte count", false)),
+                List.of(), "");
+    }
 }

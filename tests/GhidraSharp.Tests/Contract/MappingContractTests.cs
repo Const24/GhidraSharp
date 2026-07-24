@@ -273,4 +273,39 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.False(s.IsUnicode);
         Assert.Equal("00001500", Assert.Single(s.XrefFrom));
     }
+
+    [Fact]
+    public async Task Imports_map_name_library_and_external_address()
+    {
+        var imp = Assert.Single(await Client.ListImportsAsync(ct: TestContext.Current.CancellationToken));
+        Assert.Equal("CryptDecrypt", imp.Name);
+        Assert.Equal("KERNEL32.dll", imp.Library);
+        Assert.Equal("EXTERNAL:00000001", imp.ExternalAddress);
+        Assert.True(imp.IsFunction);
+    }
+
+    [Fact]
+    public async Task Exports_map_address_and_name()
+    {
+        var exp = Assert.Single(await Client.ListExportsAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("00001000", exp.Address);
+        Assert.Equal("start", exp.Name);
+    }
+
+    [Fact]
+    public async Task DataType_maps_struct_members_and_enum_constants()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var s = await Client.GetDataTypeAsync("Header", ct);
+        Assert.Equal("struct", s.Kind);
+        var member = s.Members[1];
+        Assert.Equal(4, member.Offset);
+        Assert.Equal("size", member.FieldName);
+
+        var e = await Client.GetDataTypeAsync("Color", ct);
+        Assert.Equal("enum", e.Kind);
+        var green = Assert.Single(e.EnumConstants, c => c.Name == "GREEN");
+        Assert.Equal(1L, green.Value);
+    }
 }

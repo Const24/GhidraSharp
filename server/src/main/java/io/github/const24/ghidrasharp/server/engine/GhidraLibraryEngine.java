@@ -13,8 +13,15 @@ import ghidra.app.script.ScriptControls;
 import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.base.project.GhidraProject;
+import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.data.DataTypeManager;
+import ghidra.program.model.data.Union;
+import ghidra.program.model.symbol.ExternalLocation;
+import ghidra.program.model.symbol.ExternalLocationIterator;
+import ghidra.program.model.symbol.ExternalManager;
 import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
@@ -1075,6 +1082,120 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return FindStringsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public ImportsResult listImports(String libraryFilter) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return ImportsResult.failure("no program open; call OpenProgram first");
+                }
+                String filter = (libraryFilter == null) ? "" : libraryFilter.toLowerCase();
+                ExternalManager em = program.getExternalManager();
+                List<ImportInfo> out = new ArrayList<>();
+                int ordinal = 0;
+                for (String library : em.getExternalLibraryNames()) {
+                    if (!filter.isEmpty() && !library.toLowerCase().contains(filter)) {
+                        continue;
+                    }
+                    ExternalLocationIterator it = em.getExternalLocations(library);
+                    while (it.hasNext()) {
+                        ExternalLocation loc = it.next();
+                        Address external = loc.getExternalSpaceAddress();  // placeholder, always present
+                        Address resolved = loc.getAddress();               // real address, may be null
+                        out.add(new ImportInfo(
+                                nz(loc.getLabel()),
+                                nz(loc.getLibraryName()),
+                                external != null ? external.toString() : "",
+                                resolved != null ? resolved.toString() : "",
+                                loc.isFunction(),
+                                nz(loc.getOriginalImportedName()),
+                                ordinal++));
+                    }
+                }
+                return new ImportsResult(true, out, "");
+            }
+        } catch (Exception e) {
+            return ImportsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public ExportsResult listExports() {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return ExportsResult.failure("no program open; call OpenProgram first");
+                }
+                SymbolTable symbols = program.getSymbolTable();
+                List<ExportInfo> out = new ArrayList<>();
+                AddressIterator it = symbols.getExternalEntryPointIterator();
+                while (it.hasNext()) {
+                    Address addr = it.next();
+                    Symbol sym = symbols.getPrimarySymbol(addr);
+                    out.add(new ExportInfo(addr.toString(), sym != null ? sym.getName() : ""));
+                }
+                return new ExportsResult(true, out, "");
+            }
+        } catch (Exception e) {
+            return ExportsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public DataTypeLayoutResult getDataType(String name) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DataTypeLayoutResult.failure("no program open; call OpenProgram first");
+                }
+                if (name == null || name.isBlank()) {
+                    return DataTypeLayoutResult.failure("name is required");
+                }
+                DataTypeManager dtm = program.getDataTypeManager();
+                DataType dt = dtm.getDataType(name);   // full-path lookup ("/winnt.h/IMAGE_DOS_HEADER")
+                if (dt == null) {
+                    List<DataType> matches = new ArrayList<>();
+                    dtm.findDataTypes(name, matches);  // simple-name lookup across categories
+                    if (!matches.isEmpty()) {
+                        dt = matches.get(0);
+                    }
+                }
+                if (dt == null) {
+                    return DataTypeLayoutResult.failure("unknown data type: " + name);
+                }
+
+                if (dt instanceof Composite composite) {
+                    String kind = (dt instanceof Union) ? "union" : "struct";
+                    List<TypeMember> members = new ArrayList<>();
+                    for (DataTypeComponent c : composite.getComponents()) {
+                        members.add(new TypeMember(
+                                c.getOrdinal(),
+                                c.getOffset(),
+                                c.getLength(),
+                                nz(c.getFieldName()),
+                                c.getDataType().getDisplayName(),
+                                nz(c.getComment()),
+                                c.isBitFieldComponent()));
+                    }
+                    return new DataTypeLayoutResult(true, kind, dt.getName(), dt.getLength(),
+                            false, members, List.of(), "");
+                }
+                if (dt instanceof ghidra.program.model.data.Enum en) {
+                    List<EnumConstant> constants = new ArrayList<>();
+                    for (String constName : en.getNames()) {
+                        constants.add(new EnumConstant(constName, en.getValue(constName), nz(en.getComment(constName))));
+                    }
+                    return new DataTypeLayoutResult(true, "enum", dt.getName(), dt.getLength(),
+                            en.isSigned(), List.of(), constants, "");
+                }
+                return DataTypeLayoutResult.failure(
+                        "data type is not a struct/union/enum: " + dt.getName() + " (" + kindOf(dt) + ")");
+            }
+        } catch (Exception e) {
+            return DataTypeLayoutResult.failure(describe(e));
         }
     }
 
