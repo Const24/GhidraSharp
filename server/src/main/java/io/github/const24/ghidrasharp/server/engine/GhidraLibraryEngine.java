@@ -180,7 +180,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     // told had failed, and a project acquired before the failure would hold its on-disk
                     // lock until the next open, blocking the Ghidra GUI on the same project.
                     if (!opened) {
-                        closeCurrent();
+                        try {
+                            closeCurrent();
+                        } catch (Exception ignore) {
+                            // Cleanup must not replace the in-flight exception: the caller needs to be
+                            // told why the OPEN failed, not why the tidy-up afterwards did.
+                        }
                     }
                 }
             }

@@ -9,14 +9,16 @@ namespace Const24.GhidraSharp.Tests.Contract;
 public sealed class ReadBytesStitchingTests
 {
     [Fact]
-    public async Task A_read_larger_than_one_chunk_is_stitched_in_order_with_no_gaps()
+    public async Task A_read_spanning_three_requests_is_stitched_in_order_with_no_gaps()
     {
         await using var fake = await FakeServer.StartAsync<BoundedMemoryFake>();
-        var bytes = await fake.Client.ReadBytesAsync("0x1000", BoundedMemoryFake.ChunkLimit * 2,
-            TestContext.Current.CancellationToken);
+        // Three requests, not two: the advance a cumulative-offset bug corrupts is the one computed
+        // after the second chunk, and a two-request read stops before ever using it.
+        const int Length = BoundedMemoryFake.ChunkLimit * 3;
+        var bytes = await fake.Client.ReadBytesAsync("0x1000", Length, TestContext.Current.CancellationToken);
 
         // Each byte is its own offset, so a mis-advanced cursor shows up as a gap or a repeat.
-        Assert.Equal(Enumerable.Range(0, BoundedMemoryFake.ChunkLimit * 2).Select(i => (byte)i), bytes);
+        Assert.Equal(Enumerable.Range(0, Length).Select(i => (byte)i), bytes);
     }
 
     [Fact]

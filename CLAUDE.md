@@ -229,6 +229,22 @@ Written down because each was invisible from the call site and expensive to find
   decompiles needs recycling as much as a whole-program sweep does.
 - **`Ping` must not take the engine lock.** The lock is held for the whole of a streaming sweep, so a
   liveness check that takes it blocks for hours; the Ghidra version is cached after first init.
+- **Offsets from different address spaces are not comparable.** On a Harvard target a data-space
+  reference can fall numerically inside a code-space function; `AddressText` keeps the space so
+  `BatchExtractor` blanks the attribution instead of naming the wrong function.
+
+## Proving a test bites
+
+A green test proves nothing until it has been seen to fail. Revert the fix, run the one test, confirm
+it fails, restore. Two traps found doing exactly that here:
+
+- **`Copy-Item`/`Move-Item` preserve the timestamp**, so restoring a backup leaves the source *older*
+  than `obj/` and MSBuild skips the rebuild — the next run measures the stale binary. It cost an hour
+  and a nearly-published wrong conclusion ("the cancellation fix does not work"). Edit files in place,
+  or touch them after restoring.
+- **A test can pin a different fix than its name claims.** The pool's cancellation test cancels through
+  a real RPC, so the call itself throws and the test passes with or without the drain-loop check it was
+  written for. Check *which* revert makes it red, not just that some revert does.
 
 ## Settled decisions — do not re-litigate
 

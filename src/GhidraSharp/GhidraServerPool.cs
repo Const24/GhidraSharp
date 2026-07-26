@@ -130,18 +130,33 @@ public sealed class GhidraServerPool : IAsyncDisposable
 
         var done = 0;
         var failed = 0;
+        // Stops the other workers when one of them decides the environment is broken. Without it a
+        // batch that "ends on three failed restarts" ends only once every remaining item has been
+        // pulled by the healthy workers — hours later, and then the results are thrown away anyway.
+        using var abort = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        RestartFailedException? environmentFailure = null;
 
         async Task Worker(int slot)
         {
-            while (await channel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            while (await channel.Reader.WaitToReadAsync(abort.Token).ConfigureAwait(false))
             {
                 while (channel.Reader.TryRead(out var idx))
                 {
                     // Check here too, not only in WaitToReadAsync: the queue is filled up front, so a
                     // cancellation mid-drain would otherwise chew through every remaining item, each
                     // failing against a cancelled token and each counted as a failure.
-                    ct.ThrowIfCancellationRequested();
-                    var result = await RunItemAsync(slot, work[idx], body, ct).ConfigureAwait(false);
+                    abort.Token.ThrowIfCancellationRequested();
+                    PoolResult<T> result;
+                    try
+                    {
+                        result = await RunItemAsync(slot, work[idx], body, ct).ConfigureAwait(false);
+                    }
+                    catch (RestartFailedException ex)
+                    {
+                        Interlocked.CompareExchange(ref environmentFailure, ex, null);
+                        await abort.CancelAsync().ConfigureAwait(false);
+                        throw;
+                    }
                     results[idx] = result;
 
                     var d = Interlocked.Increment(ref done);
@@ -156,7 +171,22 @@ public sealed class GhidraServerPool : IAsyncDisposable
         {
             workers[s] = Worker(s);
         }
-        await Task.WhenAll(workers).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(workers).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (environmentFailure is not null)
+        {
+            // The other workers stopped because of the environment, not because the caller asked.
+        }
+        if (environmentFailure is not null)
+        {
+            // Say how far it got: the per-item artifacts a body already wrote are on disk, and the
+            // number is what tells the caller whether to re-run the batch or investigate the host.
+            throw new RestartFailedException(
+                $"{environmentFailure.Message} {Volatile.Read(ref done)} of {total} items had completed.",
+                environmentFailure);
+        }
         return results;
     }
 

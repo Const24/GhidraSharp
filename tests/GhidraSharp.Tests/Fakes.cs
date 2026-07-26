@@ -347,6 +347,28 @@ internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>
+/// Never answers. Signals that a call has arrived, then blocks until the caller cancels — so a test
+/// can cancel a call that is genuinely in flight, which is the case that matters and the only one
+/// that is deterministic (cancelling before a call starts races the transport's own cancellation).
+/// </summary>
+internal sealed class BlockingFake : ProtoSvc.GhidraSharpServiceBase
+{
+    private static TaskCompletionSource _callArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once the server has a call in hand.</summary>
+    public static Task CallArrived => _callArrived.Task;
+
+    public static void Reset() => _callArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public override async Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
+    {
+        _callArrived.TrySetResult();
+        await Task.Delay(Timeout.Infinite, context.CancellationToken);
+        return new ListFunctionsReply { Success = true };
+    }
+}
+
+/// <summary>
 /// Memory that ends. Serves bytes from a fixed buffer starting at 0x1000, at most
 /// <see cref="ChunkLimit"/> per request, and fails outright once the address is past the end —
 /// the way the real server behaves at a memory-block boundary.
@@ -354,7 +376,9 @@ internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
 internal sealed class BoundedMemoryFake : ProtoSvc.GhidraSharpServiceBase
 {
     public const int ChunkLimit = 4;
-    public const int Total = 10;
+    // Enough for a read to need THREE requests: the cursor advance that a cumulative-offset bug
+    // corrupts is the one computed after the second chunk, so a two-request read never consumes it.
+    public const int Total = 16;
     private const ulong Base = 0x1000;
 
     public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context)

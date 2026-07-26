@@ -72,6 +72,13 @@ Three consecutive restart failures end the batch with a message that says the en
 problem. Three, not one: a single transient failure should not throw away twelve hours of work — the
 counter resets on any success. (DeepSeek argued this against fail-fast, and it was right.)
 
+"End the batch" has to mean *promptly*. The first implementation let the failure escape one worker
+while the others kept pulling from the shared queue, so a 4-server run over 5000 binaries would carry
+on for another eleven hours and only then throw — discarding a results array that by then was almost
+complete. Strictly worse than the grind it replaced, because the work was done and then thrown away.
+The workers now share a linked cancellation source, so the first environment failure stops the rest
+near where it happened, and the thrown message says how many items had completed.
+
 ## B6 — a result that was cut short says so
 
 **Accepted.** `FindStrings` capped its scan and returned success with no indication, so "exactly 40

@@ -204,9 +204,9 @@ public static class BatchExtractor
             if (options.Anchors.Enabled)
             {
                 var ordered = funcs
-                    .Select(f => (Entry: AddressText.Offset(f.EntryPoint), f.Name, f.Size))
+                    .Select(f => (Entry: AddressText.Offset(f.EntryPoint), Space: AddressText.Space(f.EntryPoint), f.Name, f.Size))
                     .Where(t => t.Entry.HasValue)
-                    .Select(t => (Entry: t.Entry!.Value, t.Name, t.Size))
+                    .Select(t => (Entry: t.Entry!.Value, t.Space, t.Name, t.Size))
                     .OrderBy(t => t.Entry)
                     .ToList();
 
@@ -226,8 +226,9 @@ public static class BatchExtractor
                     foreach (var r in refs)
                     {
                         var from = AddressText.Offset(r.FromAddress);
+                        var fromSpace = AddressText.Space(r.FromAddress);
                         sb.Append(s.Name).Append('\t').Append(s.Address).Append('\t').Append(r.FromAddress).Append('\t')
-                          .Append(from.HasValue ? ContainingFunction(ordered, from.Value) : "").Append('\n');
+                          .Append(from.HasValue ? ContainingFunction(ordered, from.Value, fromSpace) : "").Append('\n');
                         anchorHits++;
                     }
                 }
@@ -245,7 +246,8 @@ public static class BatchExtractor
         }
     }
 
-    private static string ContainingFunction(List<(ulong Entry, string Name, ulong Size)> ordered, ulong addr)
+    private static string ContainingFunction(
+        List<(ulong Entry, string Space, string Name, ulong Size)> ordered, ulong addr, string space)
     {
         // ordered ascending by Entry, bodies assumed non-overlapping: the candidate is the
         // function with the greatest Entry <= addr — it either covers addr or nothing does.
@@ -267,8 +269,11 @@ public static class BatchExtractor
         {
             return "";
         }
-        var (entry, name, size) = ordered[candidate];
-        return addr < entry + size ? name : "";
+        var (entry, entrySpace, name, size) = ordered[candidate];
+        // Offsets from different address spaces are not comparable: on a Harvard target a data-space
+        // reference can fall numerically inside a code-space function and name it as the call site.
+        // Blank is the honest answer — a plausible wrong name is worse than none.
+        return string.Equals(entrySpace, space, StringComparison.Ordinal) && addr < entry + size ? name : "";
     }
 
     private static string ShortHash(string s) =>

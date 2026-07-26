@@ -81,6 +81,28 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task A_cancelled_call_throws_OperationCanceledException_not_RpcException()
+    {
+        // Pinned on a single call, deliberately. The pool's cancellation test passes on the token
+        // check alone, so it does NOT prove this: without ThrowOperationCanceledOnCancellation on the
+        // channel, grpc-dotnet reports a fired token as RpcException(Cancelled), and every
+        // `catch (OperationCanceledException)` a .NET caller writes silently fails to match.
+        //
+        // Cancelled mid-flight, not before the call: an already-cancelled token races the transport's
+        // own cancellation and the exception type is then whichever side notices first.
+        BlockingFake.Reset();
+        await using var fake = await FakeServer.StartAsync<BlockingFake>();
+        using var cts = new CancellationTokenSource();
+
+        var call = fake.Client.ListFunctionsAsync(ct: cts.Token);
+        await BlockingFake.CallArrived;
+        await cts.CancelAsync();
+
+        var ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        Assert.IsNotType<Grpc.Core.RpcException>(ex);
+    }
+
+    [Fact]
     public async Task SetBookmark_puts_the_text_in_the_comment_and_the_kind_in_the_type()
     {
         // The argument that used to land in the wrong field: SetBookmarkAsync(addr, "table pointer")

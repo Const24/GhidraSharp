@@ -131,6 +131,37 @@ public sealed class ServerPoolTests
     }
 
     [Fact]
+    public async Task A_body_that_ignores_its_token_does_not_keep_the_batch_running()
+    {
+        // The sibling test above cancels through a real RPC, so the call itself throws and the worker
+        // dies on that — it passes with or without the drain-loop check. This one is the drain-loop
+        // check's own case: a body that never looks at its token. Without the check the queue is
+        // already full, so all 200 items run to completion after cancellation.
+        var (ok, reason, argFile) = Gate();
+        Assert.SkipUnless(ok, reason);
+        using var _ = StubEngine();
+
+        await using var pool = await GhidraServerPool.StartAsync(
+            1, new GhidraServerOptions { ArgFile = argFile }, TestContext.Current.CancellationToken);
+        using var cts = new CancellationTokenSource();
+        var ran = 0;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.ForEachAsync(
+            Enumerable.Range(0, 200),
+            async (client, i, token) =>
+            {
+                if (Interlocked.Increment(ref ran) == 1)
+                {
+                    await cts.CancelAsync();
+                }
+                // deliberately ignores `token`
+            },
+            ct: cts.Token));
+
+        Assert.True(ran < 200, $"the batch ran {ran} of 200 token-ignoring items after cancellation");
+    }
+
+    [Fact]
     public async Task One_batch_at_a_time_per_pool()
     {
         // A second concurrent batch would put two items on one server, and a server holds ONE

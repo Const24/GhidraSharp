@@ -215,6 +215,24 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     }
 
     [Fact]
+    public async Task Opening_a_program_name_the_project_does_not_have_fails_instead_of_opening_another()
+    {
+        // It used to fall back to the first program in the project and report success, so a caller
+        // keying on success analysed the wrong binary. Our own fixture lived off that fallback: it
+        // passed the PROJECT name and got the program anyway.
+        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        var ct = TestContext.Current.CancellationToken;
+
+        var ex = await Assert.ThrowsAsync<GhidraException>(
+            () => Client.OpenProgramAsync("NoSuchProgram", projectPath: fixture.GprPath, ct: ct));
+        Assert.Contains("NoSuchProgram", ex.Message, StringComparison.Ordinal);
+
+        // And the failed open left nothing half-open behind it.
+        var stillOpen = await Assert.ThrowsAsync<GhidraException>(() => Client.ListFunctionsAsync(ct: ct));
+        Assert.Contains("no program open", stillOpen.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ListLanguages_returns_the_processor_catalog()
     {
         Assert.SkipUnless(fixture.Available, fixture.SkipReason);

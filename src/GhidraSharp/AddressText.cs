@@ -17,6 +17,14 @@ internal static class AddressText
             : null;
 
     /// <summary>
+    /// The address space an address text names (<c>ram</c> in <c>ram:00001000</c>), or the empty
+    /// string when it names none. Offsets from different spaces are not comparable — the same number
+    /// in code space and data space is two unrelated places.
+    /// </summary>
+    internal static string Space(string? address) =>
+        TrySplit(address, out var space, out _) ? space.ToString() : "";
+
+    /// <summary>
     /// The address <paramref name="delta"/> bytes past <paramref name="address"/>, keeping its address
     /// space and hex width. Returns <c>null</c> if the input is not an address.
     /// </summary>
@@ -27,7 +35,16 @@ internal static class AddressText
         {
             return null;
         }
-        var moved = (value + (ulong)delta).ToString("x", CultureInfo.InvariantCulture).PadLeft(digits.Length, '0');
+        var advanced = value + (ulong)delta;
+        // Past the top of a full-width 64-bit space the sum wraps to a small, perfectly valid-looking
+        // address — a stitched read would then splice an unrelated low region onto the end and present
+        // the two as contiguous. Narrower spaces self-report (the carry grows the digit count and the
+        // server rejects it); this one has to be caught here.
+        if (delta > 0 && advanced < value)
+        {
+            return null;
+        }
+        var moved = advanced.ToString("x", CultureInfo.InvariantCulture).PadLeft(digits.Length, '0');
         return space.IsEmpty ? moved : string.Concat(space, ":", moved);
     }
 
