@@ -69,10 +69,9 @@ public sealed class McpSessionTests
 
     private static (bool ok, string reason, string argFile, string binary) Gate()
     {
-        var root = FindRepoRoot();
         var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        var argFile = root is null ? null : Path.Combine(root, "server", "build", "ghidrasharp-java.args");
+        var argFile = RepoLayout.ArgFile;
         var binary = DecompileBinary(ghidra);
         if (string.IsNullOrEmpty(javaHome) || string.IsNullOrEmpty(ghidra) || argFile is null || !File.Exists(argFile) || binary is null)
         {
@@ -96,13 +95,4 @@ public sealed class McpSessionTests
         return File.Exists(path) ? path : null;
     }
 
-    private static string? FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "GhidraSharp.slnx")))
-        {
-            dir = dir.Parent;
-        }
-        return dir?.FullName;
-    }
 }

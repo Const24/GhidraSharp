@@ -134,9 +134,8 @@ public sealed class ServerPoolTests
 
     private static (bool ok, string reason, string argFile) Gate()
     {
-        var root = FindRepoRoot();
         var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-        var argFile = root is null ? null : Path.Combine(root, "server", "build", "ghidrasharp-java.args");
+        var argFile = RepoLayout.ArgFile;
         if (string.IsNullOrEmpty(javaHome) || argFile is null || !File.Exists(argFile))
         {
             return (false, "set JAVA_HOME and run `server/gradlew writeServerArgs`", "");
@@ -160,13 +159,4 @@ public sealed class ServerPoolTests
         }
     }
 
-    private static string? FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "GhidraSharp.slnx")))
-        {
-            dir = dir.Parent;
-        }
-        return dir?.FullName;
-    }
 }

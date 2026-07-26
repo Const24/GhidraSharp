@@ -156,6 +156,15 @@ lower it toward host-RAM/N.
 - **MSBuild output is locale-dependent here** (currently emits Russian-locale
   text). Scrape **exit codes**, not stdout, for "error"/"warning" when scripting a
   build.
+- **A running consumer locks the build output.** An MCP server (or any app holding
+  `Const24.GhidraSharp.dll`) makes `dotnet build` fail with `MSB3026 … being used by
+  another process`, naming the PIDs. Stop it, or build elsewhere with
+  `dotnet build --artifacts-path <dir>` — but then re-check the skip counts: the
+  integration gate needs the repo, and anything that moves the output moves the
+  walk-up (`RepoLayout` anchors it on the source path for exactly this reason).
+- **Spawned server JVMs are tied to a Windows job object** (`ProcessJob`), so they die
+  with the host even on a hard kill. On Linux/macOS only orderly disposal applies — a
+  force-killed host there still leaks JVMs holding project locks.
 
 ## The enforced contract — four root files
 

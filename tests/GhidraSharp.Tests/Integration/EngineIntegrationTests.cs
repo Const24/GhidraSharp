@@ -29,10 +29,9 @@ public sealed class IntegrationFixture : IAsyncLifetime
         _staleServerDir = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
         Environment.SetEnvironmentVariable("GHIDRASHARP_SERVER_DIR", null);
 
-        var root = FindRepoRoot();
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
         var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-        var argfile = root is null ? null : Path.Combine(root, "server", "build", "ghidrasharp-java.args");
+        var argfile = RepoLayout.ArgFile;
         var javac = javaHome is null ? null
             : Path.Combine(javaHome, "bin", OperatingSystem.IsWindows() ? "javac.exe" : "javac");
 
@@ -75,16 +74,6 @@ public sealed class IntegrationFixture : IAsyncLifetime
         TryDelete(_proj);
         TryDelete(_work);
         GC.SuppressFinalize(this);
-    }
-
-    private static string? FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "GhidraSharp.slnx")))
-        {
-            dir = dir.Parent;
-        }
-        return dir?.FullName;
     }
 
     private static async Task<bool> RunAsync(string exe, string[] args)
