@@ -346,6 +346,41 @@ internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
         });
 }
 
+/// <summary>
+/// Memory that ends. Serves bytes from a fixed buffer starting at 0x1000, at most
+/// <see cref="ChunkLimit"/> per request, and fails outright once the address is past the end —
+/// the way the real server behaves at a memory-block boundary.
+/// </summary>
+internal sealed class BoundedMemoryFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const int ChunkLimit = 4;
+    public const int Total = 10;
+    private const ulong Base = 0x1000;
+
+    public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context)
+    {
+        var start = ulong.Parse(request.Address.AsSpan(request.Address.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 2 : 0),
+            NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var offset = (int)(start - Base);
+        if (offset is < 0 or >= Total)
+        {
+            return Task.FromResult(new ReadBytesReply { Success = false, Error = "bad address: " + request.Address });
+        }
+        var count = Math.Min(Math.Min(request.Length, ChunkLimit), Total - offset);
+        var data = new byte[count];
+        for (var i = 0; i < count; i++)
+        {
+            data[i] = (byte)(offset + i);   // each byte is its own offset, so a gap or a repeat shows up
+        }
+        return Task.FromResult(new ReadBytesReply
+        {
+            Success = true,
+            Address = start.ToString("x8", CultureInfo.InvariantCulture),
+            Data = Google.Protobuf.ByteString.CopyFrom(data),
+        });
+    }
+}
+
 /// <summary>Returns a ListFunctions reply well over the default 4 MB gRPC receive cap.</summary>
 internal sealed class BigListFake : ProtoSvc.GhidraSharpServiceBase
 {

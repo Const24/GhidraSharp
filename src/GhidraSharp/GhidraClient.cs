@@ -29,7 +29,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     // List replies (functions/symbols/data types) put the whole result in one
     // message; the default 4 MB receive cap can be exceeded on a large program.
     private const int MaxMessageBytes = 256 * 1024 * 1024;
-    private const int ServerReadChunkBytes = 1 << 20;   // the server's per-ReadBytes cap; mirrored to size the buffer
+    private const int InitialReadBuffer = 1 << 20;   // capacity hint for a stitched read, nothing more
 
     private readonly GrpcChannel _channel;
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
@@ -491,7 +491,10 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
 
-        var collected = new List<byte>(Math.Min(length, ServerReadChunkBytes));
+        // Ask until satisfied, and let the server say when it has no more. Deliberately no assumption
+        // here about how much one request yields: encoding the server's chunk size in the client
+        // makes the loop silently truncate the day that size changes.
+        var collected = new List<byte>(Math.Min(length, InitialReadBuffer));
         var cursor = address;
         while (collected.Count < length)
         {
@@ -499,17 +502,24 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
                 new ReadBytesRequest { Address = cursor, Length = length - collected.Count }, cancellationToken: ct);
             if (!reply.Success)
             {
+                // Only the first request's failure belongs to the caller. A later one means readable
+                // memory ran out mid-read — a short result, not a reason to discard what the earlier
+                // requests already returned.
+                if (collected.Count > 0)
+                {
+                    break;
+                }
                 throw new GhidraException($"ReadBytes failed: {reply.Error}");
             }
             var chunk = reply.Data.Span;
             if (chunk.IsEmpty)
             {
-                break;   // readable memory ended
+                break;
             }
             collected.AddRange(chunk);
-            // Continue from the normalized start the server echoed back, so a space-qualified address
-            // ("ram:00001000") keeps its space across the follow-up requests.
-            var next = AddressText.Advance(reply.Address, collected.Count);
+            // Advance from the normalized start the server echoed back, by what THIS request returned,
+            // so a space-qualified address ("ram:00001000") keeps its space and nothing is skipped.
+            var next = AddressText.Advance(reply.Address, chunk.Length);
             if (next is null)
             {
                 break;
