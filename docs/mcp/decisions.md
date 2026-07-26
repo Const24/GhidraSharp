@@ -253,6 +253,58 @@ bare `println(...)` was not a class at all. Two symptoms of one gap, and neither
 to, with `import` lines lifted above the class and `package` dropped (the script compiles from a
 scratch directory). A one-line snippet — what an agent naturally writes when it wants `print` — works.
 
+## D16 — a failing tool says why; the SDK's default hides it
+
+**Accepted.** The MCP SDK reports any exception that is not an `McpException` as
+`An error occurred invoking 'X'` with the cause dropped. Every verb here raises `GhidraException` for
+ordinary domain failures, so Ghidra's own diagnosis — "no function found at address 0x1", "unknown
+data type", "open_program with writable:true to edit" — never reached the agent. Reported from real
+use: a turn spent guessing at an address that simply was not inside a function.
+
+One `AddCallToolFilter` now translates anything that is not already an `McpException` into one,
+passing the message through. That is a deliberate reversal of the SDK's default, which exists to stop
+a server leaking internals to a remote client; this server is stdio, loopback and single-user, and the
+cause is the useful part. Verified live across five verbs, not by reading the code.
+
+## D17 — `code_hash` answers "the same code", not "the same function"
+
+**Accepted.** `function_fingerprint` was sold as a build-independent signature: equal fingerprint ⇒
+the same function in another release. Measured against two real builds of one cipher core, it gave a
+false negative — identical logic, different hash. The cause is instructive: the compiler had folded a
+string address into an immediate used in address arithmetic (`(char)p - 0x0d` in one build,
+`(char)p + 0x43` in the other, from `0x…470c` versus `0x…abbc`). Address masking cannot see that; it
+looks exactly like a changed literal constant.
+
+Masking immediates that participate in address arithmetic was rejected — it would start eroding the
+very constants D-era reasoning insisted on keeping (a key, an S-box pointer, a table offset must
+change the hash). What changes instead is the claim. `code_hash` is exact-code identity: equal means
+the same code, **unequal means nothing** about whether it is the same function. Carrying an analysis
+across releases is what `instruction_count`, `callee_count`, `named_callees` and `size` are for —
+they were all correct in the measured case. The tool now says so in its description and in every
+result.
+
+The hash value also carries its own algorithm version (`v1:`). A fingerprint recorded beside a finding
+outlives the server that produced it, and a change of masking rules would otherwise make two
+incomparable measurements read as an ordinary mismatch — the field was renamed once already and its
+values changed with it.
+
+## D18 — the install path is rehearsed before publishing, not reasoned about
+
+**Accepted.** The consumer flagged the one thing a month of daily use cannot cover: nobody had walked
+the new-user path. Rehearsed end to end — pack all three packages to a local feed, install the tool to
+an isolated `--tool-path`, unzip the Release server, run with an environment holding no `GHIDRASHARP_*`
+variable at all, and open a real binary.
+
+It found the defect that a month of use could not: the README's first snippet,
+`await GhidraServer.StartAsync()`, **did not compile** — `options` had no default, and every call
+inside this repo passes one, so nothing ever noticed. Fixed on the library side rather than in the
+README: a parameterless start is exactly what the batteries-included package promises, and the
+resolution chain already handles "nothing configured". A compile-time guard now pins that call shape.
+
+Both install paths are now verified: the dotnet tool against an unzipped Release server, and the
+`Const24.GhidraSharp.Server` package dropping the server beside a consumer app for a parameterless
+`StartAsync()`.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores

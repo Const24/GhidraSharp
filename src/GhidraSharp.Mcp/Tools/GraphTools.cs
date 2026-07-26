@@ -17,6 +17,12 @@ public sealed partial class GraphTools
     private const int AnchorTargetCap = 200;
     private const int AnchorRowCap = 1000;
 
+    // Carried in the value itself so a fingerprint recorded beside a finding stays self-describing:
+    // a rename or a change of masking rules produces different hashes for identical code, and without
+    // this the two look like an ordinary mismatch instead of two incomparable measurements.
+    // Bump whenever NormalizeOperands or the hashed text changes.
+    private const string CodeHashVersion = "v1:";
+
     private sealed record CallNode(
         [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("entry")] string Entry,
@@ -96,11 +102,13 @@ public sealed partial class GraphTools
 
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
     [Description(
-        "A build-independent signature of a function, for spotting the same function in another " +
-        "release: equal fingerprints mean the same instruction shape AND the same literal constants. " +
-        "It is a filter, not a proof — it says nothing about data the function only points at, so a " +
-        "match still needs the constants you rely on spot-checked. Unequal is cheap and safe; equal " +
-        "is a strong hint. Record it beside a finding and compare against the other build's.")]
+        "Two signatures of a function, for different questions. code_hash answers 'is this the very " +
+        "same code': it covers the instruction shape AND every literal constant, with addresses and " +
+        "auto-generated names masked. Equal means the same code; UNEQUAL MEANS NOTHING about whether " +
+        "it is the same function — a compiler can fold an address into an immediate, so a moved string " +
+        "shows up as a changed constant. To carry an analysis to the same function in another release, " +
+        "compare the shape instead: instruction_count, callee_count, named_callees and size. Record " +
+        "both beside a finding.")]
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -119,7 +127,7 @@ public sealed partial class GraphTools
         // constants inside the signature; a rebase or a re-register-allocation instead produces a
         // mismatch, and an unnecessary re-check is the cheap direction to be wrong in.
         var normalized = string.Join('\n', instructions.Select(i => NormalizeOperands(i.Representation)));
-        var hash = Convert.ToHexStringLower(
+        var hash = CodeHashVersion + Convert.ToHexStringLower(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
 
         var functions = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
@@ -140,8 +148,11 @@ public sealed partial class GraphTools
             code_hash = hash,
             callee_count = self?.Calls?.Count ?? 0,
             named_callees = namedCallees,
-            note = "code_hash covers instruction shape and literal constants, with addresses and auto-generated "
-                 + "names masked; it does not cover data the function only references. entry and size move between builds",
+            note = "equal code_hash = the same code. UNEQUAL code_hash does not mean a different function: a "
+                 + "compiler can fold an address into an immediate, so a moved constant changes the hash while "
+                 + "the logic is identical. Across releases compare instruction_count + callee_count + "
+                 + "named_callees. The hash's version prefix marks how it was computed — prefixes that differ "
+                 + "were produced by different algorithms and are not comparable at all.",
         };
     }
 

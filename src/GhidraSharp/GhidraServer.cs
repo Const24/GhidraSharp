@@ -146,9 +146,13 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>Launch the server and return once it is accepting connections.</summary>
-    public static async Task<GhidraServer> StartAsync(GhidraServerOptions options, CancellationToken ct = default)
+    /// <param name="options">How to launch it. Omit for the batteries-included case: the server is
+    /// found next to the app (the <c>Const24.GhidraSharp.Server</c> package puts it there) or through
+    /// <c>GHIDRASHARP_SERVER_DIR</c>, and Ghidra through <c>GHIDRA_INSTALL_DIR</c>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<GhidraServer> StartAsync(GhidraServerOptions? options = null, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        options ??= new GhidraServerOptions();
         var launchArgs = BuildLaunchArgs(options);
 
         var port = options.Port ?? FindFreePort();

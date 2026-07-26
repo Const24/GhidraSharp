@@ -1,3 +1,4 @@
+using Const24.GhidraSharp;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
@@ -5,6 +6,9 @@ using Const24.GhidraSharp.Mcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 
 var options = McpOptions.Parse(args);
 
@@ -29,9 +33,29 @@ builder.Services.AddSingleton(sp => new SessionManager(
 
 // Register tools explicitly (not WithToolsFromAssembly) so the script tool is only advertised when
 // enabled — a gated capability should be invisible, not merely refused.
+// The SDK reports any exception that is not an McpException as "An error occurred invoking 'X'" with
+// the cause dropped, so a plain "that address is not inside a function" reached the agent as a dead
+// end it had to spend a turn guessing at. Ghidra's own diagnosis is the useful part, and this is a
+// local single-user tool, so pass it through instead of hiding it.
+static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
+    McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
+    async (context, ct) =>
+    {
+        try
+        {
+            return await next(context, ct);
+        }
+        catch (Exception ex) when (ex is not (McpException or OperationCanceledException))
+        {
+            throw new McpException(
+                ex is GhidraException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ex);
+        }
+    };
+
 var mcp = builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
+    .WithRequestFilters(filters => filters.AddCallToolFilter(ExplainFailures))
     .WithTools<ServerInfoTools>()
     .WithTools<ProgramTools>()
     .WithTools<NavigationTools>()

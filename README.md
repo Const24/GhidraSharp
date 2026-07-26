@@ -304,9 +304,9 @@ Raise it if you routinely interleave many binaries and have the RAM (each JVM is
 `find_strings` / `xrefs` / `data_at` / `data_type`; `read_bytes` (a hexdump — offset, hex,
 decoded text) / `read_string` (decoded, so text is never transcribed from hex by eye);
 `decompile` / `function` / `listing` / `instruction_detail`; `call_graph` / `anchors` /
-`function_fingerprint` (an address-independent signature, so an analysis done on one build
-carries to the same function in another); `rename` / `comment` / `bookmark` / `set_type` /
-`save_program` / `markup_history`; `server_info`.
+`function_fingerprint` (`code_hash` for "the very same code", and a shape — instruction and callee
+counts, named callees — for finding the same function in another release); `rename` / `comment` /
+`bookmark` / `set_type` / `save_program` / `markup_history`; `server_info`.
 
 **`run_script` is off by default and not even listed.** It executes arbitrary GhidraScript —
 arbitrary code with your privileges — and a hostile binary's own content (a decompiled string,

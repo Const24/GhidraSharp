@@ -48,6 +48,22 @@ public sealed class ServerResolutionTests
     }
 
     [Fact]
+    public void The_README_quickstart_call_shape_still_exists()
+    {
+        // README's first snippet — the first thing a new user copies — is `await GhidraServer.StartAsync()`
+        // with no arguments. It once required options and therefore did not compile; nothing caught that,
+        // because the repo's own code always passes them. Held as a delegate: this pins the signature at
+        // compile time without launching a JVM.
+        Func<Task<GhidraServer>> quickstart = () => GhidraServer.StartAsync();
+        Assert.NotNull(quickstart);
+
+        // And the batteries-included path it relies on: nothing configured, nothing found, one clear error.
+        using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", null);
+        var ex = Assert.Throws<InvalidOperationException>(() => GhidraServer.BuildLaunchArgs(new GhidraServerOptions()));
+        Assert.Contains("Const24.GhidraSharp.Server", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_explicit_ArgFile_beats_a_set_GHIDRASHARP_SERVER_DIR()
     {
         // The env dir is valid (has lib/), so it would win as an ambient fallback —
