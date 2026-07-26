@@ -76,6 +76,48 @@ action-enum with per-action params mis-parameterizes); `xrefs` keeps a to/from/f
 `find_strings` ships alone in v1 rather than a `find(kind=…)` union — string search is the only
 one the bridge backs today; `find_immediates` (for ROM) arrives with a memory-search RPC.
 
+## D9 — orphaned JVMs are an OS problem, solved with an OS mechanism
+
+**Accepted.** Reported from real use: closing the IDE or losing the session left up to eight
+Ghidra JVMs alive (1.1 GB each), holding project locks that blocked the next open. Managed
+cleanup cannot fix this — a hard kill runs no `Dispose` — and Windows does not propagate death
+to children. Every spawn therefore joins a job object created with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: the OS terminates the whole job when its last handle
+closes, which happens however the host dies.
+
+It lives in `GhidraServer` (the client library), not the MCP server, because the leak belongs to
+the spawn — `GhidraServerPool` and `BatchExtractor` consumers had the same hole. Assignment is
+best-effort: a job that cannot be created or joined never blocks a server from starting.
+
+Not covered: non-Windows hosts, where only orderly disposal applies (Linux would need
+`prctl(PR_SET_PDEATHSIG)`, macOS has no equivalent). Windows is where this bit us and where the
+tool runs.
+
+## D10 — heal the project cache by liveness and structure, never by file size
+
+**Accepted.** A previous run that died mid-import can leave a cache entry that fails to open
+forever. On open, before trusting the cache, the store now (a) removes a project lock whose owner
+is provably gone and (b) discards an entry too damaged to open, so it re-imports.
+
+Both tests had to be built on how Ghidra actually works, not on how it looks:
+
+- **A `.gpr` is a 0-byte marker file by design** — Ghidra never writes content into it and
+  validates a project by existence alone. "Empty `.gpr` ⇒ corrupt" would delete every *healthy*
+  cached project. Damage is detected structurally instead: a missing `.rep`, a missing
+  `project.prp`, no `idata`/`data`, a zero-length `~index.dat` (Ghidra's own "empty index"
+  failure), or a `~rebuild.err` left by a failed index rebuild. The `.gpr` and `.rep` are then
+  deleted together — either one orphaned makes the next import fail as "already exists".
+- **The lock carries no PID**, only username/hostname and a timestamp Ghidra itself never parses.
+  The real lock is an OS byte-range lock on a sibling `<name>.lock~`, which the kernel releases
+  when its owner dies. So liveness is tested by trying to take that lock: acquired ⇒ the owner is
+  gone and both files are litter; refused ⇒ a live process owns the project and neither file may
+  be touched. macOS has no byte-range locks, so there the lock is left alone rather than guessed
+  at.
+
+Corollary worth remembering: on local NTFS Ghidra already self-heals after a hard kill, because
+the dead process's byte-range lock dies with it. The blocking case was a *live* orphan — which is
+why D9 is the actual fix and this is the belt-and-braces.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores

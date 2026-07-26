@@ -19,6 +19,104 @@ public sealed class PersistStore(string baseDir)
     /// <summary>True when this sha has already been imported and analyzed.</summary>
     public bool IsAnalyzed(string sha256) => File.Exists(GprPathFor(sha256));
 
+    /// <summary>
+    /// Make a cache entry openable again after a previous run died mid-flight: drop a project lock
+    /// whose owner is gone, and delete an entry too damaged to open so the caller re-imports it.
+    /// Call before deciding whether the sha is analyzed.
+    /// </summary>
+    public void Heal(string sha256)
+    {
+        var dir = DirectoryFor(sha256);
+        if (!Directory.Exists(dir))
+        {
+            return;
+        }
+        ClearAbandonedLock(dir);
+        if (File.Exists(GprPathFor(sha256)) && !IsProjectUsable(dir))
+        {
+            DeleteEntry(dir);
+        }
+    }
+
+    // A Ghidra project's real lock is an OS byte-range lock on "<name>.lock~", which the kernel
+    // releases when its owner dies; the sibling "<name>.lock" is only an advisory properties file
+    // (no pid in it — username/hostname/timestamp, and Ghidra never reads the timestamp back).
+    // So the one sound liveness test is to take that byte-range lock ourselves: if we get it the
+    // owner is gone and both files are litter; if we don't, a live process owns the project and
+    // touching either file would break its mutual exclusion.
+    private static void ClearAbandonedLock(string dir)
+    {
+        // No byte-range locks on macOS, so the liveness probe is impossible there — and an
+        // unprovable lock must be treated as live rather than risk breaking a running instance.
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        var lockFile = Path.Combine(dir, ProjectName + ".lock");
+        var channelLock = lockFile + "~";
+        if (!File.Exists(lockFile) && !File.Exists(channelLock))
+        {
+            return;
+        }
+        try
+        {
+            if (File.Exists(channelLock))
+            {
+                using (var probe = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                {
+                    probe.Lock(0, long.MaxValue);
+                    probe.Unlock(0, long.MaxValue);
+                }
+                File.Delete(channelLock);
+            }
+            File.Delete(lockFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // Held by a live owner (or unprobeable): leave the project alone.
+        }
+    }
+
+    // Ghidra validates a project by existence, and the .gpr is a 0-byte marker by design — its size
+    // says nothing. These are the structures a killed import leaves missing.
+    private static bool IsProjectUsable(string dir)
+    {
+        var rep = Path.Combine(dir, ProjectName + ".rep");
+        if (!Directory.Exists(rep) || !File.Exists(Path.Combine(rep, "project.prp")))
+        {
+            return false;
+        }
+        var idata = Path.Combine(rep, "idata");
+        var data = Path.Combine(rep, "data");
+        if (!Directory.Exists(idata))
+        {
+            return Directory.Exists(data); // legacy layout, no index to check
+        }
+        if (File.Exists(Path.Combine(idata, "~rebuild.err")))
+        {
+            return false; // a previous index rebuild already gave up on this project
+        }
+        var index = new FileInfo(Path.Combine(idata, "~index.dat"));
+        return index.Exists && index.Length > 0;
+    }
+
+    // The .gpr and .rep must go together: either left orphaned makes the next import fail with
+    // "already exists". Our own marker files go too, so the entry re-imports from scratch.
+    private static void DeleteEntry(string dir)
+    {
+        TryDelete(() => Directory.Delete(Path.Combine(dir, ProjectName + ".rep"), recursive: true));
+        TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".gpr")));
+        TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock")));
+        TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock~")));
+        TryDelete(() => File.Delete(Path.Combine(dir, ".program")));
+    }
+
+    private static void TryDelete(Action delete)
+    {
+        try { delete(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort */ }
+    }
+
     /// <summary>Record the domain-file name Ghidra gave the imported program, so a later cold
     /// session can reopen it without having imported it this run.</summary>
     public void SaveProgramName(string sha256, string name) =>

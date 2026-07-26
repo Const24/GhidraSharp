@@ -17,7 +17,9 @@ builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(new PersistStore(options.StoreDir));
-builder.Services.AddSingleton(new MarkupJournal(options.JournalDir));
+// Registered through a factory, not as a prebuilt instance: the container only disposes what it
+// creates, and on shutdown these must release their handles.
+builder.Services.AddSingleton(_ => new MarkupJournal(options.JournalDir));
 builder.Services.AddSingleton<IProgramResolver>(new DirectoryProgramResolver(options.SourceDir ?? options.StoreDir));
 builder.Services.AddSingleton(sp => new SessionManager(
     options.MaxOpen,

@@ -167,6 +167,10 @@ public sealed class SessionManager(
     private async Task<(GhidraServer Server, string ProgramName)> OpenOrCreateAsync(
         string sha, string sourcePath, bool writable, CancellationToken ct)
     {
+        // Before trusting the cache: clear a lock whose owner is gone and discard an entry a
+        // killed import left half-written, so a previous crash can't make this open fail forever.
+        store.Heal(sha);
+
         var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
         try
         {
