@@ -126,6 +126,9 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         process.ErrorDataReceived += (_, e) => Append(log, e.Data);
 
         process.Start();
+        // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
+        // with us even on a hard kill that runs no disposal (see ProcessJob).
+        ProcessJob.TryAssign(process);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
