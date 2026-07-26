@@ -118,6 +118,39 @@ Corollary worth remembering: on local NTFS Ghidra already self-heals after a har
 the dead process's byte-range lock dies with it. The blocking case was a *live* orphan — which is
 why D9 is the actual fix and this is the belt-and-braces.
 
+## D11 — no structural verifier; the tools' job is delivering facts intact
+
+**Accepted.** A structural verifier was designed and then dropped: compare LLM-written C against
+the binary (callee counts, control flow, CFG blocks, P-code CALL/RETURN) and fail on a strong
+mismatch — the shape `Dryxio/auto-re-agent` uses. The consumer's evidence killed it, and the
+reasoning is worth keeping because the idea is attractive enough to return.
+
+Two findings, both from real sessions rather than argument:
+
+1. **The consumer's output is a reimplementation, not a reconstruction.** The algorithm is
+   extracted and rewritten idiomatically in C#; the result deliberately collapses the original's
+   structure and has neither its callees nor its branches. The verifier's one-sided test — flag
+   when the candidate has *fewer* calls than the binary — would therefore fire on every correct
+   answer. A reimplementation is *supposed* to be simpler.
+2. **The observed failures were semantic, never structural.** A key transcribed by eye from a hex
+   dump with one byte lost (`73 53` read as a single `s`), a checksum assumed to be a sum where
+   the code did a bitwise OR, a conclusion drawn from a garbled encrypted header. In the first
+   case the decompilation had been read *correctly* — the loss happened moving data out of the
+   tool. No structural check catches any of these.
+
+What does catch them, in that consumer's own practice, is differential execution against the whole
+corpus with a coverage metric (231/246 → investigate → 246/246) and format invariants
+(PKCS7 valid, decoded size matches, UTF-16 XML parses). That oracle belongs to the consumer's
+extractors, not here — the split is deliberate: **this server delivers facts out of the binary,
+the consumer verifies conclusions about them.**
+
+Consequences for this repo: `GetCfg`/`GetPcode` are not bridged after all — they existed only to
+serve the verifier — so D-era statement that high P-code stays unbridged still holds. What was
+built instead came straight from the same feedback: `read_string` (a decoded string, so text never
+has to be transcribed from hex by eye — the failure above is a tool gap, not a model gap),
+`data_at`, `instruction_detail`, and `function_fingerprint` (an address-independent signature so an
+analysis done on one build carries to the same function in another, across nine releases).
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores
