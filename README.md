@@ -291,8 +291,13 @@ Configure it in your MCP client (e.g. Claude Code `.mcp.json`):
 
 `--server-dir` points at an unzipped `ghidrasharp-server` (or `--argfile` for a source build);
 the host still needs a Ghidra install (`GHIDRA_INSTALL_DIR`) and JDK 21+. Programs are cached
-under `--store-dir`; `--max-open` bounds how many stay open (default 4); every rename/comment
-is journaled under `--journal-dir`, separate from the regenerable project cache.
+under `--store-dir`; every rename/comment is journaled under `--journal-dir`, separate from the
+regenerable project cache.
+
+`--max-open` (default 4) bounds how many programs hold a JVM at once — a memory knob, not a limit on
+how many you can work with. Past it the least-recently-used program is suspended: its JVM goes, its
+`program_id` stays valid, and the next call through that id brings it back from the cache in seconds.
+Raise it if you routinely interleave many binaries and have the RAM (each JVM is ~1 GB).
 
 **Tools:** `open_program` / `close_program` / `list_programs` / `memory_map`; `survey_program`
 (call first for triage); `list_functions` / `list_symbols` / `imports` / `exports` /

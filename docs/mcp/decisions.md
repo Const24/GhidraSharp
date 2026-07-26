@@ -192,6 +192,67 @@ has to be transcribed from hex by eye — the failure above is a tool gap, not a
 `data_at`, `instruction_detail`, and `function_fingerprint` (an address-independent signature so an
 analysis done on one build carries to the same function in another, across nine releases).
 
+## D14 — a program_id is an identity, not a slot: eviction suspends, it does not delete
+
+**Accepted.** Reported from a real cross-binary session: nine DLLs, four slots, and LRU eviction
+deleted the session outright — so every `program_id` the agent had written into its notes went
+permanently invalid at once, hours in. The consumer's own proposal was a discipline: treat the id as
+ephemeral, `list_programs` after any pause, reopen by path on a miss, and remember to `save_program`
+first if the program is dirty. That is a procedure, and D13 says a discipline expressible as a
+property of the tool must not be left as one — this failure arrives late, and the turn that would
+have reminded the agent is long out of context.
+
+So eviction now frees the JVM and keeps the session. `ProgramSession.Server` is nullable; a suspended
+session keeps everything needed to bring itself back (sha, project path, program name, writability),
+and the next call through its id resumes it from the content-addressed cache — the same machinery the
+crashed-JVM path already used, for what is simply the deliberate version of the same event.
+`maxOpen` now bounds *resident* sessions, which is what it was always meant to bound: it is a memory
+knob, not a correctness one. Re-opening the same binary returns the same id, including across a
+writability change.
+
+Consequences worth stating: `close_program` is now the only thing that forgets a handle, and it is
+about the handle, not about memory — idle programs are suspended on their own, so an agent never
+needs to close one to free RAM. A call may take seconds longer than usual when it lands on a
+suspended program; `list_programs` reports `resident` and a `resumes` count so that is inspectable.
+
+DeepSeek argued for a second LRU over suspended descriptors, to bound the map. Declined: a descriptor
+is a few hundred bytes next to 1.1 GB JVMs, and a timeout-based expiry would reintroduce exactly the
+staleness this removes — nondeterministically, which is harder to reason about than either extreme.
+If the growth ever does bite, the answer is a prune the operator asks for, never a timeout. DeepSeek
+also proposed a short content-derived alias so the handle *is* the identity; additive, worth doing
+later, and it does not change this decision.
+
+Two bugs the first implementation shipped with, both found in review, both breaking a guarantee this
+layer exists to give:
+
+- The capacity check for a new open counted residents and in-flight imports but **not** in-flight
+  resumes, so a resume racing an open put more JVMs in the pool than `maxOpen` allows — and since
+  each later check evicts one while admitting one, the overshoot persisted.
+- `close_program` landing while a resume was off starting a JVM found `BusyCount` at zero and no
+  server to shut down, unregistered the session, and let the resume publish onto it: a live JVM
+  outside every count, listing and disposal path. The resume now verifies under the gate that its
+  session is still the registered one, and **throws** if not — returning quietly would leave the
+  caller's loop starting resume after resume.
+
+A third was subtler and would have defeated the whole change under its own workload: a resumed
+session kept the stale `LastUsedUtc` it was suspended with — the oldest in the pool by construction —
+so the program just paid for was the next one evicted, and the retry loops turned into thrash.
+
+The concurrent windows those three live in are still not covered by a test; the eviction test is
+sequential. Worth knowing before the next change here.
+
+## D15 — inline scripts are wrapped, because the caller cannot know the file name
+
+**Accepted.** `run_script`'s `inlineText` never worked. Ghidra compiles a script as a Java source
+file and requires the public class to be named after it; the server wrote the text to
+`ghs_<guid>.java`, a name the caller could not predict, so a complete class failed to compile and a
+bare `println(...)` was not a class at all. Two symptoms of one gap, and neither error said so.
+
+`PrepareInline` now takes both shapes: text declaring `class X extends GhidraScript` is written to
+`X.java` untouched, and anything else is wrapped in a class named after the file it will be written
+to, with `import` lines lifted above the class and `package` dropped (the script compiles from a
+scratch directory). A one-line snippet — what an agent naturally writes when it wants `print` — works.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores

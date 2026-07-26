@@ -1,9 +1,10 @@
 namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>
-/// One open program, pinned to one server JVM for the life of the session. Ghidra is
-/// single-program-per-JVM, so a session owns its server outright; the manager routes every
-/// tool call for this <see cref="ProgramId"/> here.
+/// One known program. Ghidra is single-program-per-JVM, so a resident session owns its server
+/// outright; the manager routes every tool call for this <see cref="ProgramId"/> here. A session
+/// that has been evicted to free memory keeps everything needed to bring itself back and is resumed
+/// on next use — so the <see cref="ProgramId"/> an agent wrote down hours ago still works.
 /// </summary>
 public sealed class ProgramSession
 {
@@ -22,8 +23,17 @@ public sealed class ProgramSession
     /// <summary>The domain-file name inside the project — needed to reopen the program.</summary>
     public required string ProgramName { get; init; }
 
-    /// <summary>The server JVM holding this program. Replaced by a transparent re-open if it dies.</summary>
-    public required GhidraServer Server { get; set; }
+    /// <summary>
+    /// The server JVM holding this program, or <c>null</c> while the session is suspended — evicted
+    /// to free memory, but still known. Replaced by a transparent re-open if it dies.
+    /// </summary>
+    public GhidraServer? Server { get; set; }
+
+    /// <summary>Whether a server JVM is currently holding this program (as opposed to suspended).</summary>
+    public bool IsResident => Server is not null;
+
+    /// <summary>How many times this session has been brought back after an eviction.</summary>
+    public int ResumeCount { get; set; }
 
     /// <summary>Whether the program is open for modification.</summary>
     public required bool Writable { get; set; }
@@ -41,6 +51,8 @@ public sealed class ProgramSession
     /// <summary>When this session was last touched, for LRU eviction.</summary>
     public DateTime LastUsedUtc { get; set; }
 
-    /// <summary>The typed client for this session's server.</summary>
-    public GhidraClient Client => Server.Client;
+    /// <summary>The typed client for this session's server. Only valid while a lease is held —
+    /// the lease is what guarantees the session is resident.</summary>
+    public GhidraClient Client => Server?.Client
+        ?? throw new InvalidOperationException($"'{ProgramId}' is suspended; lease it before using its client.");
 }

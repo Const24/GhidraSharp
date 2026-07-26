@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Text;
+using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -8,13 +10,16 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>The arbitrary-script escape hatch. Registered only when <c>--dangerously-allow-scripts</c> is set.</summary>
 [McpServerToolType]
-public sealed class ScriptTools
+public sealed partial class ScriptTools
 {
     [McpServerTool(Name = "run_script", Destructive = true, OpenWorld = true)]
     [Description(
         "Run an arbitrary GhidraScript (Java) against the program and capture its output — the escape " +
-        "hatch for anything the typed tools don't cover. DANGER: this executes code with your privileges; " +
-        "the full script text is journaled. Prefer a typed tool where one exists.")]
+        "hatch for anything the typed tools don't cover. inlineText takes either a bare statement body " +
+        "(e.g. println(currentProgram.getName());) or a complete 'class X extends GhidraScript'. A bare " +
+        "body is wrapped in run(), so declare helpers as local classes or lambdas, not as methods. " +
+        "DANGER: this executes code with your privileges; the full script text is journaled. Prefer a " +
+        "typed tool where one exists.")]
     public static async Task<object> RunScript(
         SessionManager sessions,
         MarkupJournal journal,
@@ -28,12 +33,18 @@ public sealed class ScriptTools
         var session = lease.Session;
 
         string path;
-        var temp = false;
+        string? tempDir = null;
         if (!string.IsNullOrWhiteSpace(inlineText))
         {
-            path = Path.Combine(Path.GetTempPath(), $"ghs_{Guid.NewGuid():N}.java");
-            await File.WriteAllTextAsync(path, inlineText, ct).ConfigureAwait(false);
-            temp = true;
+            // Ghidra compiles a script as a Java source file, so the class MUST be named after the
+            // file. A generated name the caller cannot know made every inline script fail to compile.
+            // The generated name is unique per call: each run registers its scratch directory as a
+            // source bundle in the JVM and they are never removed, so a fixed name would leave several
+            // live bundles all exporting the same default-package class.
+            var (fileName, source) = PrepareInline(inlineText, $"GhsInline_{Guid.NewGuid():N}"[..24]);
+            tempDir = Directory.CreateTempSubdirectory("ghs_script_").FullName;
+            path = Path.Combine(tempDir, fileName);
+            await File.WriteAllTextAsync(path, source, ct).ConfigureAwait(false);
         }
         else
         {
@@ -55,10 +66,83 @@ public sealed class ScriptTools
         }
         finally
         {
-            if (temp)
+            if (tempDir is not null)
             {
-                try { File.Delete(path); } catch (IOException) { /* best effort */ }
+                // Best effort means best effort: a cleanup failure must not replace a good result.
+                try { Directory.Delete(tempDir, recursive: true); } catch (Exception) { /* best effort */ }
             }
         }
     }
+
+    /// <summary>
+    /// Turn inline text into a compilable GhidraScript source file and the file name it must have.
+    /// A complete class keeps its own name; anything else — a bare statement or two, which is what an
+    /// agent naturally writes — is wrapped in <paramref name="generatedClassName"/>, which the caller
+    /// makes unique per run.
+    /// </summary>
+    internal static (string FileName, string Source) PrepareInline(string text, string generatedClassName)
+    {
+        var declared = ScriptClass().Match(text);
+        if (declared.Success)
+        {
+            return (declared.Groups[1].Value + ".java", text);
+        }
+        // A complete script whose base class we do not recognise must not be wrapped: it would land
+        // inside run() as a local class, where `public` is illegal, and javac would complain about
+        // the modifier rather than about the thing that is actually wrong.
+        var foreignBase = ForeignScriptClass().Match(text);
+        if (foreignBase.Success)
+        {
+            throw new McpException(
+                $"'{foreignBase.Groups[1].Value}' looks like a complete script extending " +
+                $"'{foreignBase.Groups[2].Value}', which this tool cannot wrap. Extend GhidraScript, " +
+                "or pass the file through scriptPath.");
+        }
+
+        // Imports have to precede the class, so lift the ones written at the top of the snippet.
+        // A `package` line cannot survive at all: the script is compiled from a scratch directory.
+        var imports = new List<string>();
+        var body = new List<string>();
+        foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var trimmed = line.TrimStart();
+            if (body.Count == 0)
+            {
+                if (trimmed.StartsWith("package ", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                if (trimmed.StartsWith("import ", StringComparison.Ordinal))
+                {
+                    imports.Add(trimmed.TrimEnd());
+                    continue;
+                }
+                if (trimmed.Length == 0)
+                {
+                    continue;
+                }
+            }
+            body.Add(line.TrimEnd());
+        }
+
+        var source = new StringBuilder("import ghidra.app.script.GhidraScript;\n");
+        foreach (var import in imports)
+        {
+            source.Append(import).Append('\n');
+        }
+        source.Append("\npublic class ").Append(generatedClassName).Append(" extends GhidraScript {\n")
+              .Append("    @Override\n    public void run() throws Exception {\n");
+        foreach (var line in body)
+        {
+            source.Append(line.Length == 0 ? "" : "        ").Append(line).Append('\n');
+        }
+        source.Append("    }\n}\n");
+        return (generatedClassName + ".java", source.ToString());
+    }
+
+    [GeneratedRegex(@"\bclass\s+([A-Za-z_]\w*)\s+extends\s+(?:GhidraScript|HeadlessScript)\b")]
+    private static partial Regex ScriptClass();
+
+    [GeneratedRegex(@"\bclass\s+([A-Za-z_]\w*)(?:\s*<[^>]*>)?\s+extends\s+([A-Za-z_][\w.]*)")]
+    private static partial Regex ForeignScriptClass();
 }

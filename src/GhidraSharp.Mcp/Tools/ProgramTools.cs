@@ -10,7 +10,8 @@ public sealed class ProgramTools
 {
     [McpServerTool(Name = "open_program", ReadOnly = false)]
     [Description(
-        "Open a binary (by content sha or path) and get a program_id for every other tool. The first " +
+        "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
+        "valid until you close it — keep it. Opening the same binary again returns the same id. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
         "is fast. Pass writable:true only when you intend to edit.")]
     public static async Task<object> OpenProgram(
@@ -25,9 +26,9 @@ public sealed class ProgramTools
 
     [McpServerTool(Name = "list_programs", ReadOnly = true)]
     [Description(
-        "What is currently open: program_id, sha, writability and whether it has unsaved markup. " +
-        "Call this to recover a program_id you no longer have — re-opening to get one back is how " +
-        "unsaved work gets put at risk.")]
+        "Every program this server knows: program_id, sha, writability, whether it has unsaved markup, " +
+        "and whether it is resident (holding a JVM) or suspended. A program_id stays valid until you " +
+        "close it — a suspended program comes back by itself on the next call that uses it.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -37,10 +38,17 @@ public sealed class ProgramTools
             source = s.SourcePath,
             writable = s.Writable,
             unsaved_changes = s.IsDirty,
+            // Suspended is not closed: the id still works, the next call through it just pays a few
+            // seconds to bring the JVM back from the cache.
+            resident = s.IsResident,
+            resumes = s.ResumeCount,
         }).ToList();
 
     [McpServerTool(Name = "close_program", Destructive = true)]
-    [Description("Close a program and free its slot; unsaved markup blocks the close unless force:true discards it.")]
+    [Description(
+        "Forget a program and drop its program_id; unsaved markup blocks this unless force:true discards " +
+        "it. Not needed to free memory — idle programs are suspended automatically and a suspended one " +
+        "costs nothing.")]
     public static async Task<string> CloseProgram(
         SessionManager sessions,
         [Description("The program_id to close.")] string programId,
