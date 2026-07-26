@@ -91,6 +91,55 @@ public sealed class GraphTools
         };
     }
 
+    [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
+    [Description(
+        "An address-independent structural fingerprint of a function, for deciding whether the same " +
+        "function in another build is unchanged — so an analysis done once carries across releases " +
+        "instead of being redone. Record it beside a finding; compare it against another program's.")]
+    public static async Task<object> FunctionFingerprint(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("A function entry address, or any address inside it.")] string address,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var detail = await s.Client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
+        var instructions = await s.Client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
+
+        // Mnemonics only, never operands: operands carry addresses, which move between builds and would
+        // make every function look different. The opcode sequence is what survives a rebase.
+        var mnemonics = string.Join('\n', instructions.Select(i => i.Mnemonic));
+        var hash = Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(mnemonics)))[..16];
+
+        var functions = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+        var self = functions.FirstOrDefault(f => f.EntryPoint == detail.EntryPoint);
+        // Auto-generated names (FUN_/LAB_/DAT_/SUB_) embed an address, so they differ between builds by
+        // construction; only real names — imports and applied names — are comparable across versions.
+        var namedCallees = (self?.Calls ?? [])
+            .Where(IsRealName)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+
+        return new
+        {
+            name = detail.Name,
+            entry = detail.EntryPoint,
+            size = detail.Size,
+            instruction_count = instructions.Count,
+            mnemonic_hash = hash,
+            callee_count = self?.Calls.Count ?? 0,
+            named_callees = namedCallees,
+            note = "mnemonic_hash + instruction_count + named_callees are build-independent; entry and size are not",
+        };
+    }
+
+    private static bool IsRealName(string name) =>
+        !name.StartsWith("FUN_", StringComparison.Ordinal)
+        && !name.StartsWith("LAB_", StringComparison.Ordinal)
+        && !name.StartsWith("DAT_", StringComparison.Ordinal)
+        && !name.StartsWith("SUB_", StringComparison.Ordinal);
+
     [McpServerTool(Name = "anchors", ReadOnly = true)]
     [Description("Shortcut from known API fragments to their call sites: matches imports and symbols by name substring and returns each match's incoming references (how crypto is found, e.g. 'CryptDecrypt' to its callers).")]
     public static async Task<object> Anchors(

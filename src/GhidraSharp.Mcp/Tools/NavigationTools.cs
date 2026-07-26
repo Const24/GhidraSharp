@@ -10,6 +10,122 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class NavigationTools
 {
+    [McpServerTool(Name = "read_string", ReadOnly = true)]
+    [Description(
+        "Read text at an address and return it DECODED. Use this — not read_bytes — whenever what you " +
+        "want is a string (an embedded key, a path, a format marker): reading hex back into characters " +
+        "by eye drops bytes silently, and everything built on the result is then wrong.")]
+    public static async Task<object> ReadString(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("Address of the first byte (hex).")] string address,
+        [Description("Text encoding: ascii, utf8, utf16le (or utf16), utf16be.")] string encoding = "ascii",
+        [Description("How many bytes to scan for a terminator.")] int maxBytes = 1024,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var (text, unitSize) = ResolveEncoding(encoding);
+        var scan = Math.Clamp(maxBytes, 1, 16384);
+
+        var bytes = await s.Client.ReadBytesAsync(address, scan, ct).ConfigureAwait(false);
+        var end = TerminatorIndex(bytes, unitSize);
+        var terminated = end < bytes.Length;
+
+        return new
+        {
+            address,
+            encoding = text.WebName,
+            text = text.GetString(bytes, 0, end),
+            byte_length = end,
+            terminated,
+            // Unterminated means the string may continue past what was scanned — re-read with a larger maxBytes.
+            notice = terminated ? null : $"no terminator within {scan} bytes; value may be truncated",
+        };
+    }
+
+    // Encodings whose code unit is two bytes need a two-byte terminator on an even boundary.
+    internal static (System.Text.Encoding Encoding, int UnitSize) ResolveEncoding(string encoding) =>
+        encoding.ToLowerInvariant() switch
+        {
+            "ascii" => (System.Text.Encoding.ASCII, 1),
+            "utf8" => (System.Text.Encoding.UTF8, 1),
+            "utf16" or "utf16le" => (System.Text.Encoding.Unicode, 2),
+            "utf16be" => (System.Text.Encoding.BigEndianUnicode, 2),
+            _ => throw new McpException($"unknown encoding '{encoding}'; use ascii, utf8, utf16le or utf16be"),
+        };
+
+    internal static int TerminatorIndex(byte[] bytes, int unitSize)
+    {
+        for (var i = 0; i + unitSize <= bytes.Length; i += unitSize)
+        {
+            var zero = true;
+            for (var b = 0; b < unitSize; b++)
+            {
+                if (bytes[i + b] != 0)
+                {
+                    zero = false;
+                    break;
+                }
+            }
+            if (zero)
+            {
+                return i;
+            }
+        }
+        return bytes.Length - (bytes.Length % unitSize);
+    }
+
+    [McpServerTool(Name = "data_at", ReadOnly = true)]
+    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer.")]
+    public static async Task<object> DataAt(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("The address to read (hex).")] string address,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var d = await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+        return new
+        {
+            address = d.Address,
+            data_type = d.DataType,
+            length = d.Length,
+            value = d.Value,
+            is_pointer = d.IsPointer,
+            pointer_target = d.PointerTarget,
+            defined = d.Defined,
+        };
+    }
+
+    [McpServerTool(Name = "instruction_detail", ReadOnly = true)]
+    [Description("One instruction in full: structured operands and raw PCode — reach for it when the decompiler hides what an instruction really does (e.g. register arguments it drops).")]
+    public static async Task<object> InstructionDetail(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("The instruction address (hex).")] string address,
+        CancellationToken ct = default)
+    {
+        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        var i = await s.Client.GetInstructionDetailAsync(address, ct).ConfigureAwait(false);
+        return new
+        {
+            address = i.Address,
+            mnemonic = i.Mnemonic,
+            text = i.Representation,
+            bytes_hex = Convert.ToHexString(i.Bytes),
+            length = i.Length,
+            operands = i.Operands.Select(o => new
+            {
+                index = o.Index,
+                text = o.Representation,
+                type = o.Type,
+                register = o.Register,
+                scalar = o.HasScalar ? o.Scalar : (long?)null,
+            }).ToList(),
+            pcode = i.Pcode.Select(p => new { p.Mnemonic, output = p.Output, inputs = p.Inputs }).ToList(),
+        };
+    }
+
     [McpServerTool(Name = "list_functions", ReadOnly = true)]
     [Description("List the program's functions, optionally filtered by a case-insensitive name substring; paginated.")]
     public static async Task<object> ListFunctions(

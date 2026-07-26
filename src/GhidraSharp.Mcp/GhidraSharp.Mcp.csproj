@@ -30,6 +30,11 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" />
   </ItemGroup>
 
+  <!-- The decoding/terminator logic behind read_string is testable without a session. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="GhidraSharp.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
