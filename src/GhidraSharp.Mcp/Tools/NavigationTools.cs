@@ -226,13 +226,19 @@ public sealed class NavigationTools
         // that can put a whole program's string table into a context window.
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var found = await s.Client.FindStringsAsync(substring, limit, ct).ConfigureAwait(false);
-        return found.Select(f => new
+        return new
         {
-            address = f.Address,
-            text = f.Text,
-            is_unicode = f.IsUnicode,
-            xref_from = f.XrefFrom,
-        }).ToList();
+            // Say when the list was cut short: an agent that reads a capped result as the whole
+            // answer concludes a string is absent from the binary.
+            truncated = found.Truncated,
+            strings = found.Matches.Select(f => new
+            {
+                address = f.Address,
+                text = f.Text,
+                is_unicode = f.IsUnicode,
+                xref_from = f.XrefFrom,
+            }).ToList(),
+        };
     }
 
     [McpServerTool(Name = "xrefs", ReadOnly = true)]

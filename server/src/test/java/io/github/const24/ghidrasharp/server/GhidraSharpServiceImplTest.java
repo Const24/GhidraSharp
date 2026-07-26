@@ -197,5 +197,7 @@ class GhidraSharpServiceImplTest {
         assertFalse(s.getIsUnicode());
         assertEquals(1, s.getXrefFromCount());
         assertEquals("00001500", s.getXrefFrom(0));
+        // The flag that tells a survey its result was capped — the one thing here that is silent if dropped.
+        assertTrue(r.getTruncated());
     }
 }

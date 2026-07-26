@@ -280,7 +280,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<FindStringsReply> FindStrings(FindStringsRequest request, ServerCallContext context)
     {
-        var reply = new FindStringsReply { Success = true };
+        // Truncated on purpose: a false here would not distinguish "mapped" from "left at default".
+        var reply = new FindStringsReply { Success = true, Truncated = true };
         reply.Strings.Add(new FoundStringInfo
         {
             Address = "00002000",
@@ -336,6 +337,13 @@ internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
 {
     public override Task<AckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
         Task.FromResult(new AckReply { Success = false, Error = request.Type });
+
+    public override Task<AckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+        Task.FromResult(new AckReply
+        {
+            Success = false,
+            Error = $"type={request.Type} category={request.Category} comment={request.Comment}",
+        });
 }
 
 /// <summary>Returns a ListFunctions reply well over the default 4 MB gRPC receive cap.</summary>

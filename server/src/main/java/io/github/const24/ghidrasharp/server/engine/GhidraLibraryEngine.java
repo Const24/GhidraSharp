@@ -14,6 +14,7 @@ import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.base.project.GhidraProject;
 import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
@@ -60,6 +61,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -74,6 +76,9 @@ import java.util.function.Consumer;
 public final class GhidraLibraryEngine implements GhidraEngine {
 
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
+    private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
+    private static final String DECOMPILER_UNAVAILABLE =
+            "decompiler unavailable: its native process could not be respawned; close and reopen the program";
     private static final String PROGRAM_CONTENT_TYPE = "Program";
     private static final int MAX_READ_BYTES = 1 << 20;       // 1 MiB cap per ReadBytes
     private static final int DEFAULT_INSTRUCTIONS = 64;       // when no count and not inside a function
@@ -97,6 +102,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private GhidraProject project;
     private Program program;
     private DecompInterface decomp;
+    // Functions decompiled since the last recycle. Counted per engine, not per sweep: the RSS creep
+    // DECOMP_RECYCLE_EVERY exists to bound belongs to the native process, which outlives any one call,
+    // so an interactive session of thousands of single decompiles needs recycling exactly as a sweep does.
+    private int sinceRecycle;
+    private volatile String cachedGhidraVersion;
 
     public GhidraLibraryEngine() {
         String env = System.getenv("GHIDRA_INSTALL_DIR");
@@ -110,8 +120,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     @Override
     public String ghidraVersion() {
+        // Cached and read off the lock: Ping calls this, and the lock can be held for the whole of a
+        // multi-hour whole-program sweep. A liveness check that blocks for hours is not a liveness check.
+        String cached = cachedGhidraVersion;
+        if (cached != null) {
+            return cached;
+        }
         ensureInitialized();
-        return Application.getApplicationVersion();
+        cached = Application.getApplicationVersion();
+        cachedGhidraVersion = cached;
+        return cached;
     }
 
     private void ensureInitialized() {
@@ -137,24 +155,34 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             ensureInitialized();
             synchronized (lock) {
                 closeCurrent();
+                boolean opened = false;
+                try {
+                    if (projectPath != null && !projectPath.isBlank()) {
+                        openFromProject(projectPath, programPath, writable);
+                    } else if (programPath != null && new File(programPath).isFile()) {
+                        importBinary(new File(programPath), languageId, analyze);
+                    } else {
+                        return OpenResult.failure(
+                                "program_path is neither a file on disk nor accompanied by an existing project_path: " + programPath);
+                    }
 
-                if (projectPath != null && !projectPath.isBlank()) {
-                    openFromProject(projectPath, programPath, writable);
-                } else if (programPath != null && new File(programPath).isFile()) {
-                    importBinary(new File(programPath), languageId, analyze);
-                } else {
-                    return OpenResult.failure(
-                            "program_path is neither a file on disk nor accompanied by an existing project_path: " + programPath);
+                    bindDecompiler(program);
+                    opened = true;
+                    return new OpenResult(
+                            true,
+                            program.getName(),
+                            program.getLanguageID().getIdAsString(),
+                            program.getImageBase().getOffset(),
+                            program.getFunctionManager().getFunctionCount(),
+                            "");
+                } finally {
+                    // A half-open program is worse than none: it keeps answering queries the caller was
+                    // told had failed, and a project acquired before the failure would hold its on-disk
+                    // lock until the next open, blocking the Ghidra GUI on the same project.
+                    if (!opened) {
+                        closeCurrent();
+                    }
                 }
-
-                bindDecompiler(program);
-                return new OpenResult(
-                        true,
-                        program.getName(),
-                        program.getLanguageID().getIdAsString(),
-                        program.getImageBase().getOffset(),
-                        program.getFunctionManager().getFunctionCount(),
-                        "");
             }
         } catch (Exception e) {
             return OpenResult.failure(describe(e));
@@ -165,8 +193,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public DecompileResult decompile(String address, String name, int timeoutSeconds) {
         try {
             synchronized (lock) {
-                if (program == null || decomp == null) {
+                if (program == null) {
                     return DecompileResult.failure("no program open; call OpenProgram first");
+                }
+                if (decomp == null) {
+                    return DecompileResult.failure(DECOMPILER_UNAVAILABLE);
                 }
 
                 Function fn = resolveFunction(address, name);
@@ -174,7 +205,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     String which = (address != null && !address.isBlank()) ? "address " + address : "name " + name;
                     return DecompileResult.failure("no function found at " + which);
                 }
-                return decompileOne(fn, timeoutSeconds);
+                DecompileResult result = decompileOne(fn, timeoutSeconds);
+                // A failed recycle leaves decomp null; the next call reports it honestly rather than
+                // failing this one, which has a perfectly good result in hand.
+                countAndMaybeRecycle();
+                return result;
             }
         } catch (Exception e) {
             return DecompileResult.failure(describe(e));
@@ -185,29 +220,27 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
                               BooleanSupplier cancelled, Consumer<DecompileResult> sink) {
         synchronized (lock) {
-            if (program == null || decomp == null) {
+            if (program == null) {
                 sink.accept(DecompileResult.failure("no program open; call OpenProgram first"));
                 return;
             }
+            if (decomp == null) {
+                sink.accept(DecompileResult.failure(DECOMPILER_UNAVAILABLE));
+                return;
+            }
             if (all) {
-                int sinceRecycle = 0;
                 for (Function fn : program.getFunctionManager().getFunctions(true)) {
                     if (cancelled.getAsBoolean()) {
                         return;
                     }
                     sink.accept(safeDecompile(fn, timeoutSeconds));
-                    // Reset the native decompiler process periodically so its RSS cannot creep unbounded across
-                    // a huge binary — this is what keeps each pooled server within a predictable memory budget.
-                    // A recycle failure (e.g. the native process cannot be respawned under memory pressure — the
-                    // very scenario a large pool creates) must NOT abort the whole stream: end the sweep cleanly so
-                    // every function decompiled so far is preserved (the client's onCompleted still fires).
-                    if (++sinceRecycle >= DECOMP_RECYCLE_EVERY) {
-                        sinceRecycle = 0;
-                        if (!recycleDecompiler()) {
-                            sink.accept(DecompileResult.failure(
-                                    "decompiler recycle failed; ended decompile sweep early with partial results"));
-                            return;
-                        }
+                    // A recycle failure (the native process cannot be respawned under memory pressure — the
+                    // very scenario a large pool creates) must NOT abort the whole stream: end the sweep cleanly
+                    // so every function decompiled so far is preserved (the client's onCompleted still fires).
+                    if (!countAndMaybeRecycle()) {
+                        sink.accept(DecompileResult.failure(
+                                "decompiler recycle failed; ended decompile sweep early with partial results"));
+                        return;
                     }
                 }
             } else {
@@ -217,8 +250,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
                     Function fn = resolveFunction(address, null);
                     sink.accept(fn == null
-                            ? DecompileResult.failure("no function found at address " + address)
+                            ? DecompileResult.failureAt(address, "no function found at address " + address)
                             : safeDecompile(fn, timeoutSeconds));
+                    if (!countAndMaybeRecycle()) {
+                        sink.accept(DecompileResult.failure(
+                                "decompiler recycle failed; ended decompile sweep early with partial results"));
+                        return;
+                    }
                 }
             }
         }
@@ -234,13 +272,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     private DecompileResult decompileOne(Function fn, int timeoutSeconds) {
-        int timeout = timeoutSeconds > 0 ? timeoutSeconds : DEFAULT_TIMEOUT_SECONDS;
+        // Clamp, don't trust: the timeout is client-supplied and the call holds the engine lock, so an
+        // unclamped value pins the whole server on one pathological function for as long as it asks.
+        int timeout = timeoutSeconds > 0 ? Math.min(timeoutSeconds, MAX_TIMEOUT_SECONDS) : DEFAULT_TIMEOUT_SECONDS;
         DecompileResults results = decomp.decompileFunction(fn, timeout, TaskMonitor.DUMMY);
         if (results == null || !results.decompileCompleted()) {
             String err = (results != null && results.getErrorMessage() != null)
                     ? results.getErrorMessage()
                     : "decompiler returned no result";
-            return DecompileResult.failure(err.isBlank() ? "decompilation did not complete" : err);
+            return DecompileResult.failureAt(fn.getEntryPoint().toString(),
+                    err.isBlank() ? "decompilation did not complete" : err);
         }
         return new DecompileResult(
                 true,
@@ -441,15 +482,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return RenameResult.failure("provide an address or old_name");
                 }
 
-                int tx = program.startTransaction("GhidraSharp rename");
-                boolean committed = false;
-                try {
-                    target.setName(newName, SourceType.USER_DEFINED);
-                    committed = true;
-                } finally {
-                    program.endTransaction(tx, committed);
-                }
-                return new RenameResult(true, "", target.getAddress().toString(), target.getName());
+                Symbol renamed = target;
+                mutate("GhidraSharp rename", () -> {
+                    renamed.setName(newName, SourceType.USER_DEFINED);
+                    return null;
+                });
+                return new RenameResult(true, "", renamed.getAddress().toString(), renamed.getName());
             }
         } catch (Exception e) {
             return RenameResult.failure(describe(e));
@@ -503,14 +541,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return InstructionsResult.failure("bad address: " + address);
                 }
 
-                Address end = null;
+                // With no count, walk the containing function's BODY rather than the listing from the
+                // address on: a split-body function's chunks are interleaved with other functions'
+                // instructions in address order, so a listing walk bounded by the body's max address
+                // returns code that is not this function's at all.
+                AddressSetView body = null;
                 int cap;
                 if (maxInstructions > 0) {
                     cap = maxInstructions;
                 } else {
                     Function fn = program.getFunctionManager().getFunctionContaining(addr);
                     if (fn != null) {
-                        end = fn.getBody().getMaxAddress();
+                        body = fn.getBody().intersectRange(addr, fn.getBody().getMaxAddress());
                         cap = Integer.MAX_VALUE;
                     } else {
                         cap = DEFAULT_INSTRUCTIONS;
@@ -518,10 +560,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
 
                 List<InstructionInfo> out = new ArrayList<>();
-                for (Instruction ins : program.getListing().getInstructions(addr, true)) {
-                    if (end != null && ins.getAddress().compareTo(end) > 0) {
-                        break;
-                    }
+                Iterable<Instruction> walk = body != null
+                        ? program.getListing().getInstructions(body, true)
+                        : program.getListing().getInstructions(addr, true);
+                for (Instruction ins : walk) {
                     out.add(toInstruction(ins));
                     if (out.size() >= cap) {
                         break;
@@ -667,15 +709,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (ct == null) {
                     return AckResult.failure("bad comment type: " + type + " (EOL|PRE|POST|PLATE|REPEATABLE)");
                 }
-                int tx = program.startTransaction("SetComment");
-                boolean ok = false;
-                try {
+                mutate("SetComment", () -> {
                     program.getListing().setComment(addr, ct,
                             (comment == null || comment.isEmpty()) ? null : comment);
-                    ok = true;
-                } finally {
-                    program.endTransaction(tx, ok);
-                }
+                    return null;
+                });
                 return AckResult.ok();
             }
         } catch (Exception e) {
@@ -718,14 +756,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return AckResult.failure("bad address: " + address);
                 }
                 BookmarkManager bm = program.getBookmarkManager();
-                int tx = program.startTransaction("SetBookmark");
-                boolean ok = false;
-                try {
+                mutate("SetBookmark", () -> {
                     bm.setBookmark(addr, nz(type).isEmpty() ? "Note" : type, nz(category), nz(comment));
-                    ok = true;
-                } finally {
-                    program.endTransaction(tx, ok);
-                }
+                    return null;
+                });
                 return AckResult.ok();
             }
         } catch (Exception e) {
@@ -794,7 +828,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return null;
         }
         try {
-            return CommentType.valueOf(type.trim().toUpperCase());
+            return CommentType.valueOf(type.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return null;
         }
@@ -853,6 +887,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         if (chosen == null) {
             throw new IllegalStateException("no Program found in project root folder");
         }
+        // Asking for a specific program and silently getting a different one is the worst outcome
+        // here: the caller keys on success and then analyses the wrong binary.
+        if (desiredProgram != null && !desiredProgram.isBlank() && !chosen.getName().equals(desiredProgram)) {
+            throw new IllegalArgumentException(
+                    "no program named '" + desiredProgram + "' in the project (found '" + chosen.getName() + "')");
+        }
         return project.openProgram(root.getPathname(), chosen.getName(), !writable /* readOnly */);
     }
 
@@ -878,6 +918,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     private static void analyzeInTransaction(Program p) {
         // A freshly loaded program needs an open transaction for analyzers to write into it.
+        // This one IS top-level (the program comes from the loader, not GhidraProject.openProgram),
+        // so aborting a failed analysis discards only the analysis — see mutate() for why the
+        // markup transactions must never abort.
         int tx = p.startTransaction("Analysis");
         boolean ok = false;
         try {
@@ -885,6 +928,36 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             ok = true;
         } finally {
             p.endTransaction(tx, ok);
+        }
+    }
+
+    /** A markup mutation; may throw, which is reported to the caller as a per-call failure. */
+    @FunctionalInterface
+    private interface Mutation<T> {
+        T apply() throws Exception;
+    }
+
+    /**
+     * Runs one markup mutation inside a transaction that is <b>always</b> ended as committed.
+     *
+     * <p>Ending with {@code commit=false} would be catastrophic here, not merely wasteful. A
+     * writable program opened through {@link GhidraProject} carries an outer "Batch Processing"
+     * transaction held open for the program's whole lifetime, so every transaction below is a
+     * nested entry — and aborting one entry marks the <em>whole</em> transaction ABORTED
+     * ({@code DomainObjectDBTransaction.endEntry}). Nothing ever resets that, so the next
+     * SaveProgram rolls back everything since the last save and then persists the wiped state,
+     * reporting success at every step. One routine failure — a type applied over existing code,
+     * a duplicate name — would silently discard a whole session's renames and comments.
+     *
+     * <p>So a failed mutation keeps whatever it managed to apply, which for these single-step
+     * edits is nothing or all of it. Ghidra's own GhidraScript ends its transaction the same way.
+     */
+    private <T> T mutate(String description, Mutation<T> body) throws Exception {
+        int tx = program.startTransaction(description);
+        try {
+            return body.apply();
+        } finally {
+            program.endTransaction(tx, true);
         }
     }
 
@@ -973,12 +1046,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (program == null) {
                     return DataTypesResult.failure("no program open; call OpenProgram first");
                 }
-                String filter = (nameContains == null) ? "" : nameContains.toLowerCase();
+                String filter = (nameContains == null) ? "" : nameContains.toLowerCase(Locale.ROOT);
                 List<DataTypeSummary> out = new ArrayList<>();
                 Iterator<DataType> it = program.getDataTypeManager().getAllDataTypes();
                 while (it.hasNext()) {
                     DataType dt = it.next();
-                    if (!filter.isEmpty() && !dt.getName().toLowerCase().contains(filter)) {
+                    if (!filter.isEmpty() && !dt.getName().toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
                     out.add(new DataTypeSummary(dt.getName(), dt.getDisplayName(), dt.getPathName(),
@@ -996,7 +1069,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try {
             synchronized (lock) {
                 ensureInitialized(); // language definitions come from the Ghidra app, not a program
-                String filter = (nameContains == null) ? "" : nameContains.toLowerCase();
+                String filter = (nameContains == null) ? "" : nameContains.toLowerCase(Locale.ROOT);
                 List<LanguageInfo> out = new ArrayList<>();
                 LanguageService ls = DefaultLanguageService.getLanguageService();
                 for (LanguageDescription ld : ls.getLanguageDescriptions(false)) {
@@ -1006,9 +1079,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     String variant = ld.getVariant();
                     String description = (ld.getDescription() == null) ? "" : ld.getDescription();
                     if (!filter.isEmpty()
-                            && !id.toLowerCase().contains(filter)
-                            && !processor.toLowerCase().contains(filter)
-                            && !description.toLowerCase().contains(filter)) {
+                            && !id.toLowerCase(Locale.ROOT).contains(filter)
+                            && !processor.toLowerCase(Locale.ROOT).contains(filter)
+                            && !description.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
                     out.add(new LanguageInfo(id, processor, endian, ld.getSize(), variant, description));
@@ -1053,14 +1126,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (program == null) {
                     return FindStringsResult.failure("no program open; call OpenProgram first");
                 }
-                String filter = (substring == null) ? "" : substring.toLowerCase();
+                String filter = (substring == null) ? "" : substring.toLowerCase(Locale.ROOT);
                 int cap = (limit > 0) ? limit : 200;
                 ReferenceManager refMgr = program.getReferenceManager();
                 List<FoundStringInfo> out = new ArrayList<>();
+                boolean truncated = false;
                 // Iterate the program's DEFINED strings and match on the actual decoded text
                 // (not the sanitized s_/u_ label), so multi-word / renamed / imported strings are found.
                 for (Data data : DefinedDataIterator.byDataInstance(program, StringDataInstance::isString)) {
                     if (out.size() >= cap) {
+                        // Say so rather than just stopping: "exactly cap matches" and "capped" are
+                        // different answers, and a survey that cannot tell them apart misses strings.
+                        truncated = true;
                         break;
                     }
                     StringDataInstance sdi = StringDataInstance.getStringDataInstance(data);
@@ -1068,17 +1145,17 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     if (text == null) {
                         continue;
                     }
-                    if (!filter.isEmpty() && !text.toLowerCase().contains(filter)) {
+                    if (!filter.isEmpty() && !text.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
-                    boolean unicode = data.getDataType().getName().toLowerCase().contains("unicode");
+                    boolean unicode = data.getDataType().getName().toLowerCase(Locale.ROOT).contains("unicode");
                     LinkedHashSet<String> xrefs = new LinkedHashSet<>();
                     for (Reference ref : refMgr.getReferencesTo(data.getAddress())) {
                         xrefs.add(ref.getFromAddress().toString());
                     }
                     out.add(new FoundStringInfo(data.getAddress().toString(), text, unicode, new ArrayList<>(xrefs)));
                 }
-                return new FindStringsResult(true, out, "");
+                return new FindStringsResult(true, out, "", truncated);
             }
         } catch (Exception e) {
             return FindStringsResult.failure(describe(e));
@@ -1092,12 +1169,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (program == null) {
                     return ImportsResult.failure("no program open; call OpenProgram first");
                 }
-                String filter = (libraryFilter == null) ? "" : libraryFilter.toLowerCase();
+                String filter = (libraryFilter == null) ? "" : libraryFilter.toLowerCase(Locale.ROOT);
                 ExternalManager em = program.getExternalManager();
                 List<ImportInfo> out = new ArrayList<>();
                 int ordinal = 0;
                 for (String library : em.getExternalLibraryNames()) {
-                    if (!filter.isEmpty() && !library.toLowerCase().contains(filter)) {
+                    if (!filter.isEmpty() && !library.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
                     ExternalLocationIterator it = em.getExternalLocations(library);
@@ -1168,7 +1245,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
 
                 if (dt instanceof Composite composite) {
-                    String kind = (dt instanceof Union) ? "union" : "struct";
+                    // Same vocabulary as ListDataTypes (kindOf): one word per kind across the API, so a
+                    // caller can filter a list and check a layout with the same literal.
+                    String kind = kindOf(dt);
                     List<TypeMember> members = new ArrayList<>();
                     for (DataTypeComponent c : composite.getComponents()) {
                         members.add(new TypeMember(
@@ -1188,7 +1267,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     for (String constName : en.getNames()) {
                         constants.add(new EnumConstant(constName, en.getValue(constName), nz(en.getComment(constName))));
                     }
-                    return new DataTypeLayoutResult(true, "enum", dt.getName(), dt.getLength(),
+                    return new DataTypeLayoutResult(true, kindOf(dt), dt.getName(), dt.getLength(),
                             en.isSigned(), List.of(), constants, "");
                 }
                 return DataTypeLayoutResult.failure(
@@ -1215,17 +1294,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return DataResult.failure("unknown data type: " + dataType);
                 }
 
-                int tx = program.startTransaction("ApplyDataType");
-                boolean committed = false;
-                try {
+                // The only multi-step mutation here: a failure after the clear leaves the address
+                // cleared but untyped. That is the accepted cost of never aborting — see mutate().
+                Data data = mutate("ApplyDataType", () -> {
                     long len = Math.max(1, dt.getLength());
                     program.getListing().clearCodeUnits(addr, addr.add(len - 1), false);
-                    Data data = program.getListing().createData(addr, dt);
-                    committed = true;
-                    return new DataResult(true, toDataItem(data), "");
-                } finally {
-                    program.endTransaction(tx, committed);
-                }
+                    return program.getListing().createData(addr, dt);
+                });
+                return new DataResult(true, toDataItem(data), "");
             }
         } catch (Exception e) {
             return DataResult.failure(describe(e));
@@ -1363,9 +1439,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             // fall through to the bare-hex path
         }
         // Bare hex (optionally 0x-prefixed) into the default address space.
-        String hex = s.toLowerCase().startsWith("0x") ? s.substring(2) : s;
+        String hex = s.toLowerCase(Locale.ROOT).startsWith("0x") ? s.substring(2) : s;
         try {
-            long offset = Long.parseLong(hex, 16);
+            // Unsigned: a top-half 64-bit address ("ffffffff80001000", kernel space) overflows a
+            // signed parse and would be rejected as a bad address.
+            long offset = Long.parseUnsignedLong(hex, 16);
             return program.getAddressFactory().getDefaultAddressSpace().getAddress(offset);
         } catch (NumberFormatException e) {
             return null;
@@ -1397,6 +1475,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * failure mid-batch degrades gracefully rather than aborting the whole decompile stream. On failure {@code decomp}
      * is left null, so any subsequent decompile attempt fails per-function via {@link #safeDecompile} rather than hard.
      */
+    /** Count one decompiled function and reset the native process once enough have gone through. */
+    private boolean countAndMaybeRecycle() {
+        if (++sinceRecycle < DECOMP_RECYCLE_EVERY) {
+            return true;
+        }
+        sinceRecycle = 0;
+        return recycleDecompiler();
+    }
+
     private boolean recycleDecompiler() {
         if (decomp != null) {
             decomp.dispose();
@@ -1422,27 +1509,39 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             decomp.dispose();
             decomp = null;
         }
-        if (project != null) {
-            project.close();   // releases the project-opened program
+        sinceRecycle = 0;
+        try {
+            if (project != null) {
+                project.close();   // releases the project-opened program
+            } else if (program != null) {
+                program.release(this);   // imported via ProgramLoader (this engine is the consumer)
+            }
+        } finally {
+            // Clear regardless: a throwing close must not leave the fields pointing at a half-closed
+            // project, which would make every later call operate on it and the next open fail.
             project = null;
-            program = null;
-        } else if (program != null) {
-            program.release(this);   // imported via ProgramLoader (this engine is the consumer)
             program = null;
         }
     }
 
+    // Walks the whole cause chain, not one level: Ghidra internals wrap freely (reflection,
+    // InvocationTargetException), and one level often stops at a wrapper whose message says nothing.
     private static String describe(Throwable t) {
         StringBuilder sb = new StringBuilder(t.getClass().getSimpleName());
         if (t.getMessage() != null) {
             sb.append(": ").append(t.getMessage());
         }
         Throwable cause = t.getCause();
-        if (cause != null && cause != t) {
+        for (int depth = 0; cause != null && cause != t && depth < 5; depth++) {
             sb.append(" <- ").append(cause.getClass().getSimpleName());
             if (cause.getMessage() != null) {
                 sb.append(": ").append(cause.getMessage());
             }
+            Throwable next = cause.getCause();
+            if (next == cause) {
+                break;
+            }
+            cause = next;
         }
         return sb.toString();
     }

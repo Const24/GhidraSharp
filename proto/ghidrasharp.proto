@@ -171,7 +171,8 @@ message OpenProgramReply {
 }
 
 message DecompileRequest {
-  // Entry address as hex ("0x21e0") or decimal. Takes precedence over name.
+  // Entry address, hex, "0x" optional ("0x21e0" or "21e0"); a space-qualified address
+  // ("ram:00021e0") is accepted too. NEVER decimal — it is parsed as hex either way.
   string address = 1;
 
   // Function name (e.g. "FUN_000021e0" or a user-applied name).
@@ -560,6 +561,9 @@ message FindStringsReply {
   bool success = 1;
   repeated FoundStringInfo strings = 2;
   string error = 3;
+  // True when the scan stopped at the limit and more matches exist. Without it a caller
+  // cannot tell a complete result from a capped one, and a survey silently misses strings.
+  bool truncated = 4;
 }
 
 message ListImportsRequest {

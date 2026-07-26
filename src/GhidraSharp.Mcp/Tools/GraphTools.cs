@@ -138,7 +138,7 @@ public sealed partial class GraphTools
             size = detail.Size,
             instruction_count = instructions.Count,
             code_hash = hash,
-            callee_count = self?.Calls.Count ?? 0,
+            callee_count = self?.Calls?.Count ?? 0,
             named_callees = namedCallees,
             note = "code_hash covers instruction shape and literal constants, with addresses and auto-generated "
                  + "names masked; it does not cover data the function only references. entry and size move between builds",
@@ -289,7 +289,10 @@ public sealed partial class GraphTools
         var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var f in funcs)
         {
-            map[f.Name] = [.. f.Calls];
+            // Callers of this pass ListFunctions(includeCalls: true), so Calls is populated; an empty
+            // list for a null would quietly turn every function into a leaf and the graph into dust.
+            map[f.Name] = [.. f.Calls ?? throw new InvalidOperationException(
+                $"the call graph needs callees: '{f.Name}' was listed without them.")];
         }
         return map;
     }
@@ -299,7 +302,8 @@ public sealed partial class GraphTools
         var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var f in funcs)
         {
-            foreach (var callee in f.Calls)
+            foreach (var callee in f.Calls ?? throw new InvalidOperationException(
+                $"the call graph needs callees: '{f.Name}' was listed without them."))
             {
                 if (!map.TryGetValue(callee, out var callers))
                 {

@@ -34,7 +34,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var p = await Client.OpenProgramAsync("x", ct: TestContext.Current.CancellationToken);
         Assert.Equal("prog.bin", p.Name);
         Assert.Equal("Toy:LE:32:default", p.LanguageId);
-        Assert.Equal(0x1000UL, p.ImageBase);
+        Assert.Equal("1000", p.ImageBase);
         Assert.Equal(7, p.FunctionCount);
     }
 
@@ -114,7 +114,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("int", param.DataType);
         Assert.Equal("r4:4", param.Storage);
         Assert.Equal("x", Assert.Single(f.Locals).Name);
-        Assert.Equal("caller_a", Assert.Single(f.Callers));
+        Assert.Equal("caller_a", Assert.Single(f.Callers!));
     }
 
     [Theory]
@@ -267,7 +267,9 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     [Fact]
     public async Task FindStrings_maps_text_and_xrefs()
     {
-        var s = Assert.Single(await Client.FindStringsAsync("config", ct: TestContext.Current.CancellationToken));
+        var found = await Client.FindStringsAsync("config", ct: TestContext.Current.CancellationToken);
+        Assert.True(found.Truncated);
+        var s = Assert.Single(found.Matches);
         Assert.Equal("00002000", s.Address);
         Assert.Equal("config.ini", s.Text);
         Assert.False(s.IsUnicode);

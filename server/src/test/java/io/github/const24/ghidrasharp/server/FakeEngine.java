@@ -190,7 +190,7 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public FindStringsResult findStrings(String substring, int limit) {
         return new FindStringsResult(true,
-                List.of(new FoundStringInfo("00002000", "config.ini", false, List.of("00001500"))), "");
+                List.of(new FoundStringInfo("00002000", "config.ini", false, List.of("00001500"))), "", true);
     }
 
     @Override

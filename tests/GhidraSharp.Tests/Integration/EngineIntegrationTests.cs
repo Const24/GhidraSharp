@@ -17,6 +17,9 @@ public sealed class IntegrationFixture : IAsyncLifetime
     public string GprPath { get; private set; } = "";
     public string ClassFile { get; private set; } = "";
 
+    /// <summary>The program's name inside the project — what OpenProgram matches on, not the project name.</summary>
+    public string ProgramName { get; private set; } = "";
+
     private GhidraServer? _server;
     private string? _staleServerDir;
     private string? _work;
@@ -58,7 +61,8 @@ public sealed class IntegrationFixture : IAsyncLifetime
         // 2) spawn the real server and create a persistent project from the .class
         _server = await GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argfile, GhidraInstallDir = ghidra });
         _proj = Directory.CreateTempSubdirectory("ghs_itproj_").FullName;
-        await Client.CreateProjectAsync(Path.Combine(_work, "Hello.class"), _proj, "IT");
+        var created = await Client.CreateProjectAsync(Path.Combine(_work, "Hello.class"), _proj, "IT");
+        ProgramName = created.Name;
         GprPath = Path.Combine(_proj, "IT.gpr");
         ClassFile = Path.Combine(_work, "Hello.class");
         Available = true;
@@ -171,15 +175,43 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         // have left a transiently-imported program on it (which SaveProgram rightly rejects).
         // Test order is not guaranteed, so open the persistent project writable here.
         var ct = TestContext.Current.CancellationToken;
-        await Client.OpenProgramAsync("IT", projectPath: fixture.GprPath, writable: true, ct: ct);
+        await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: true, ct: ct);
         var entry = await FirstFunctionEntryAsync();
 
         await Client.RenameSymbolAtAsync(entry, "IntegrationRenamed", ct);
         await Client.SaveProgramAsync(ct);
 
-        await Client.OpenProgramAsync("IT", projectPath: fixture.GprPath, writable: false, ct: ct);
+        await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: false, ct: ct);
         var symbols = await Client.GetSymbolsAtAsync(entry, ct);
         Assert.Contains(symbols, s => s.Name == "IntegrationRenamed");
+    }
+
+    [Fact]
+    public async Task A_failed_edit_does_not_take_the_session_down_with_it()
+    {
+        // The regression this exists for: a program opened writable through GhidraProject carries an
+        // outer transaction for its whole lifetime, so every edit is a NESTED entry — and ending one
+        // as aborted marks the whole transaction ABORTED. Save then rolled everything back to the
+        // last save and persisted the empty result, reporting success at every step. One routine
+        // failure between two good edits used to erase both.
+        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        var ct = TestContext.Current.CancellationToken;
+        await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: true, ct: ct);
+        var entry = await FirstFunctionEntryAsync();
+
+        await Client.SetCommentAsync(entry, CommentType.Plate, "before the failure", ct);
+
+        // A failure of the ordinary kind: a type name that does not exist.
+        await Assert.ThrowsAsync<GhidraException>(
+            () => Client.ApplyDataTypeAsync(entry, "NoSuchTypeExists_zzz", ct));
+
+        await Client.SetCommentAsync(entry, CommentType.Pre, "after the failure", ct);
+        await Client.SaveProgramAsync(ct);
+
+        await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: false, ct: ct);
+        var comments = await Client.GetCommentsAsync(entry, ct);
+        Assert.Equal("before the failure", comments.Plate);
+        Assert.Equal("after the failure", comments.Pre);
     }
 
     [Fact]
@@ -248,6 +280,6 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         await Client.OpenProgramAsync(fixture.ClassFile, ct: ct);
         var all = await Client.FindStringsAsync(ct: ct); // null substring = every defined string
         Assert.NotNull(all);
-        Assert.All(all, s => Assert.False(string.IsNullOrEmpty(s.Address)));
+        Assert.All(all.Matches, s => Assert.False(string.IsNullOrEmpty(s.Address)));
     }
 }

@@ -81,7 +81,7 @@ public sealed class AnnotationTools
         var s = lease.Session;
         RequireWritable(s);
         await journal.AppendAsync(s.Sha256, "agent", "bookmark", "bookmark", address, null, note, ct).ConfigureAwait(false);
-        await s.Client.SetBookmarkAsync(address, "Note", category ?? "", note ?? "", ct).ConfigureAwait(false);
+        await s.Client.SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, ct).ConfigureAwait(false);
         s.IsDirty = true;
         return "bookmarked";
     }

@@ -31,8 +31,12 @@ public sealed record ProgramInfo
     /// </summary>
     public required string LanguageId { get; init; }
 
-    /// <summary>The program's image base — the address the binary is loaded at.</summary>
-    public required ulong ImageBase { get; init; }
+    /// <summary>
+    /// The address the binary is loaded at, as hex — the same shape as every other address in this
+    /// API, so it can be passed straight to any address parameter. For arithmetic (rebasing a file
+    /// offset), parse it: <c>ulong.Parse(info.ImageBase, NumberStyles.HexNumber, CultureInfo.InvariantCulture)</c>.
+    /// </summary>
+    public required string ImageBase { get; init; }
 
     /// <summary>Number of functions Ghidra has defined in the program.</summary>
     public required int FunctionCount { get; init; }
@@ -60,11 +64,13 @@ public sealed record GhidraFunction
     public required bool IsThunk { get; init; }
 
     /// <summary>
-    /// Names of the functions this one calls (its callees). Populated only when
-    /// <see cref="GhidraClient.ListFunctionsAsync"/> is asked to include calls;
-    /// otherwise empty.
+    /// Names of the functions this one calls (its callees), or <c>null</c> when
+    /// <see cref="GhidraClient.ListFunctionsAsync"/> was not asked to include calls. Null and empty
+    /// mean different things on purpose: empty is "this function calls nothing", null is "nobody
+    /// asked" — without that distinction <c>Calls.Count == 0</c> silently reports every function as
+    /// a leaf on the default call.
     /// </summary>
-    public required IReadOnlyList<string> Calls { get; init; }
+    public required IReadOnlyList<string>? Calls { get; init; }
 }
 
 /// <summary>
@@ -227,8 +233,11 @@ public sealed record FunctionDetail
     /// <summary>The local variables.</summary>
     public required IReadOnlyList<GhidraVariable> Locals { get; init; }
 
-    /// <summary>Names of the functions that call this one (populated when requested).</summary>
-    public required IReadOnlyList<string> Callers { get; init; }
+    /// <summary>
+    /// Names of the functions that call this one, or <c>null</c> when callers were not requested —
+    /// see <see cref="GhidraFunction.Calls"/> for why null and empty are kept apart.
+    /// </summary>
+    public required IReadOnlyList<string>? Callers { get; init; }
 }
 
 /// <summary>A defined data item in the program (a value Ghidra has typed at an address).</summary>
@@ -276,6 +285,20 @@ public sealed record FoundString
     public required IReadOnlyList<string> XrefFrom { get; init; }
 }
 
+/// <summary>
+/// What a string search found, and whether it found everything. The two travel together because a
+/// capped result and a complete one are indistinguishable from the matches alone — and a survey
+/// that cannot tell them apart silently concludes a string is absent.
+/// </summary>
+public sealed record StringSearch
+{
+    /// <summary>The matching strings, in address order.</summary>
+    public required IReadOnlyList<FoundString> Matches { get; init; }
+
+    /// <summary>True when the scan stopped at the limit and more matches exist; raise the limit or narrow the search.</summary>
+    public required bool Truncated { get; init; }
+}
+
 /// <summary>A data type known to the program (a struct, enum, typedef, pointer, built-in, …).</summary>
 public sealed record GhidraDataType
 {
@@ -303,6 +326,26 @@ public sealed record ScriptOutput
 
     /// <summary>Everything the script wrote to standard error.</summary>
     public required string Stderr { get; init; }
+}
+
+/// <summary>The kind of bookmark, matching Ghidra's built-in bookmark types.</summary>
+// Member names travel verbatim as the wire value (SetBookmarkRequest.Type) — see CommentType.
+public enum BookmarkType
+{
+    /// <summary>A note left by the analyst — the default.</summary>
+    Note,
+
+    /// <summary>Informational.</summary>
+    Info,
+
+    /// <summary>Left by an analyzer.</summary>
+    Analysis,
+
+    /// <summary>Something questionable.</summary>
+    Warning,
+
+    /// <summary>Something wrong.</summary>
+    Error,
 }
 
 /// <summary>The kind of comment, matching Ghidra's comment types.</summary>
@@ -568,7 +611,10 @@ public sealed record GhidraEnumConstant
 /// </summary>
 public sealed record GhidraTypeLayout
 {
-    /// <summary>The kind of type: <c>"struct"</c>, <c>"union"</c>, or <c>"enum"</c>.</summary>
+    /// <summary>
+    /// The kind of type: <c>Structure</c>, <c>Union</c>, or <c>Enum</c> — the same vocabulary
+    /// <see cref="GhidraDataType.Kind"/> uses, so one literal works against both.
+    /// </summary>
     public required string Kind { get; init; }
 
     /// <summary>The resolved type name.</summary>

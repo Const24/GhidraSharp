@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 
 namespace Const24.GhidraSharp;
 
@@ -54,6 +53,15 @@ public sealed class GhidraServerOptions
 
     /// <summary>Extra JVM options placed before the classpath (e.g. GC flags). Optional; applied after <c>-Xmx</c>.</summary>
     public IReadOnlyList<string>? JvmArgs { get; init; }
+
+    /// <summary>
+    /// Kill the JVM on <c>OutOfMemoryError</c> instead of letting it limp (default <c>true</c>).
+    /// HotSpot's own default is to survive an OOM, which here produces the one state nothing can
+    /// recover from: a process that is alive — so <see cref="GhidraServerPool"/> never restarts it —
+    /// but whose engine lock may be held forever, hanging a batch with no error and no progress.
+    /// Death is the healable outcome: the pool restarts the slot and retries the item.
+    /// </summary>
+    public bool ExitOnOutOfMemory { get; init; } = true;
 }
 
 /// <summary>
@@ -70,12 +78,55 @@ public sealed class GhidraServerOptions
 public sealed class GhidraServer : IAsyncDisposable, IDisposable
 {
     private readonly Process _process;
+    private readonly ProcessLog _log;
 
-    private GhidraServer(Process process, GhidraClient client, int port)
+    private GhidraServer(Process process, GhidraClient client, int port, ProcessLog log)
     {
         _process = process;
         Client = client;
         Port = port;
+        _log = log;
+    }
+
+    /// <summary>
+    /// The tail of what this JVM printed. When a server dies mid-call the transport reports only
+    /// "unreachable" — the actual cause (a Java fatal error, an OOM stack) is here and nowhere else.
+    /// </summary>
+    internal string LogTail => _log.ToString();
+
+    /// <summary>
+    /// The JVM's output, kept to a bounded tail. The pipes must go on being drained for the whole
+    /// process lifetime or a full pipe blocks the JVM, but nothing reads the output after startup —
+    /// so keeping all of it is a steady leak per server, for hours, times N in a pool.
+    /// </summary>
+    private sealed class ProcessLog
+    {
+        private const int MaxLines = 200;
+        private readonly Queue<string> _lines = new();
+
+        public void Append(string? line)
+        {
+            if (line is null)
+            {
+                return;
+            }
+            lock (_lines)
+            {
+                _lines.Enqueue(line);
+                while (_lines.Count > MaxLines)
+                {
+                    _lines.Dequeue();
+                }
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_lines)
+            {
+                return string.Join(Environment.NewLine, _lines);
+            }
+        }
     }
 
     /// <summary>The connected client for this server.</summary>
@@ -120,10 +171,10 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
             psi.Environment["GHIDRA_INSTALL_DIR"] = options.GhidraInstallDir;
         }
 
-        var log = new StringBuilder();
+        var log = new ProcessLog();
         var process = new Process { StartInfo = psi };
-        process.OutputDataReceived += (_, e) => Append(log, e.Data);
-        process.ErrorDataReceived += (_, e) => Append(log, e.Data);
+        process.OutputDataReceived += (_, e) => log.Append(e.Data);
+        process.ErrorDataReceived += (_, e) => log.Append(e.Data);
 
         process.Start();
         // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
@@ -139,15 +190,16 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         catch
         {
             TryKill(process);
+            process.Dispose();
             throw;
         }
 
         var client = GhidraClient.Connect($"http://127.0.0.1:{port}");
-        return new GhidraServer(process, client, port);
+        return new GhidraServer(process, client, port, log);
     }
 
     private static async Task WaitUntilListening(
-        Process process, int port, TimeSpan timeout, StringBuilder log, CancellationToken ct)
+        Process process, int port, TimeSpan timeout, ProcessLog log, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -262,6 +314,10 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         {
             args.Add($"-Xmx{mb}m");
         }
+        if (options.ExitOnOutOfMemory)
+        {
+            args.Add("-XX:+ExitOnOutOfMemoryError");
+        }
         if (options.JvmArgs is { Count: > 0 })
         {
             args.AddRange(options.JvmArgs);
@@ -340,18 +396,6 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
             });
     }
 
-    private static void Append(StringBuilder log, string? line)
-    {
-        if (line is null)
-        {
-            return;
-        }
-        lock (log)
-        {
-            log.AppendLine(line);
-        }
-    }
-
     /// <summary>Force-kill the server process and wait for it to exit (test hook to simulate a crash).</summary>
     internal void Kill()
     {
@@ -396,7 +440,9 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     // lock before we kill the process. Bounded so a hung or crashed server can't block disposal.
     private async Task TryReleaseAsync()
     {
-        if (_process.HasExited)
+        // The exception-safe property, not _process.HasExited: after a Dispose the handle is gone and
+        // the raw read throws ObjectDisposedException, which would make disposal non-idempotent.
+        if (HasExited)
         {
             return;
         }

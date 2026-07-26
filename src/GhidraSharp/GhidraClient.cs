@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
@@ -28,6 +29,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     // List replies (functions/symbols/data types) put the whole result in one
     // message; the default 4 MB receive cap can be exceeded on a large program.
     private const int MaxMessageBytes = 256 * 1024 * 1024;
+    private const int ServerReadChunkBytes = 1 << 20;   // the server's per-ReadBytes cap; mirrored to size the buffer
 
     private readonly GrpcChannel _channel;
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
@@ -44,14 +46,23 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     public static GhidraClient Connect(string address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        var options = new GrpcChannelOptions { MaxReceiveMessageSize = MaxMessageBytes };
+        var options = new GrpcChannelOptions
+        {
+            MaxReceiveMessageSize = MaxMessageBytes,
+            // Without this, grpc-dotnet reports a fired token as RpcException(Cancelled) — so every
+            // `catch (OperationCanceledException)` a .NET caller writes silently fails to match, and a
+            // cancelled call is reported as a server failure instead of a cancellation.
+            ThrowOperationCanceledOnCancellation = true,
+        };
         return new GhidraClient(GrpcChannel.ForAddress(address, options));
     }
 
     /// <summary>Connect using an already-configured channel (custom credentials, handler, etc.).</summary>
     /// <remarks>The client takes ownership: disposing it disposes <paramref name="channel"/>. Unlike
-    /// <see cref="Connect"/>, no <c>MaxReceiveMessageSize</c> is applied — configure the channel's
-    /// receive cap yourself or large list replies will fail with <c>ResourceExhausted</c>.</remarks>
+    /// <see cref="Connect"/>, this applies none of its channel options — set
+    /// <c>MaxReceiveMessageSize</c> (or large list replies fail with <c>ResourceExhausted</c>) and
+    /// <c>ThrowOperationCanceledOnCancellation</c> (or cancellation arrives as an
+    /// <c>RpcException</c>, not an <see cref="OperationCanceledException"/>) yourself.</remarks>
     /// <param name="channel">A configured gRPC channel pointing at the server.</param>
     public static GhidraClient FromChannel(GrpcChannel channel)
         => new(channel ?? throw new ArgumentNullException(nameof(channel)));
@@ -235,8 +246,10 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     {
         Name = reply.ProgramName,
         LanguageId = reply.LanguageId,
-        ImageBase = reply.ImageBase,
-        FunctionCount = (int)reply.FunctionCount,
+        // Hex, like every other address the API hands out — a decimal rendering would be parsed
+        // back as hex by the server and silently resolve to a different address.
+        ImageBase = reply.ImageBase.ToString("x", CultureInfo.InvariantCulture),
+        FunctionCount = checked((int)reply.FunctionCount),
     };
 
     /// <summary>Decompile the function whose entry point is <paramref name="address"/> (hex, e.g. <c>0x21e0</c>).</summary>
@@ -277,7 +290,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         {
             throw new GhidraException($"ListFunctions failed: {reply.Error}");
         }
-        return [.. reply.Functions.Select(ToFunction)];
+        return [.. reply.Functions.Select(f => ToFunction(f, includeCalls))];
     }
 
     /// <summary>
@@ -285,10 +298,14 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// produced server-side. Pass <paramref name="all"/> to sweep the whole
     /// program, or specific entry <paramref name="addresses"/> (hex).
     /// </summary>
+    /// <remarks>Results arrive in request order — for <paramref name="all"/>, in ascending entry
+    /// address. A per-function failure carries the entry address it failed on, so a sweep can be
+    /// retried on exactly the functions that failed.</remarks>
     /// <param name="addresses">Entry addresses to decompile (ignored when <paramref name="all"/> is true).</param>
     /// <param name="all">Decompile every function in the program.</param>
     /// <param name="timeoutSeconds">Per-function decompiler timeout (0 = server default).</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="ArgumentException">Neither <paramref name="all"/> nor any address was given.</exception>
     public async IAsyncEnumerable<Decompilation> DecompileManyAsync(
         IEnumerable<string>? addresses = null,
         bool all = false,
@@ -299,6 +316,13 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         if (addresses is not null)
         {
             request.Addresses.AddRange(addresses);
+        }
+        // Asking for nothing used to complete instantly with zero results, which reads exactly like
+        // "this program has no functions".
+        if (!all && request.Addresses.Count == 0)
+        {
+            throw new ArgumentException(
+                $"nothing to decompile: pass {nameof(all)}: true, or at least one entry address.", nameof(addresses));
         }
 
         using var call = _client.DecompileFunctions(request, cancellationToken: ct);
@@ -389,8 +413,9 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="substring">Case-insensitive substring of the decoded text; null/empty returns all.</param>
     /// <param name="limit">Maximum number of strings to return (&lt;= 0 = server default).</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <returns>The matches, and <see cref="StringSearch.Truncated"/> when the limit cut them short.</returns>
     /// <exception cref="GhidraException">No program is open.</exception>
-    public async Task<IReadOnlyList<FoundString>> FindStringsAsync(
+    public async Task<StringSearch> FindStringsAsync(
         string? substring = null, int limit = 40, CancellationToken ct = default)
     {
         var reply = await _client.FindStringsAsync(
@@ -400,13 +425,17 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             throw new GhidraException($"FindStrings failed: {reply.Error}");
         }
 
-        return [.. reply.Strings.Select(s => new FoundString
+        return new StringSearch
         {
-            Address = s.Address,
-            Text = s.Text,
-            IsUnicode = s.IsUnicode,
-            XrefFrom = [.. s.XrefFrom],
-        })];
+            Truncated = reply.Truncated,
+            Matches = [.. reply.Strings.Select(s => new FoundString
+            {
+                Address = s.Address,
+                Text = s.Text,
+                IsUnicode = s.IsUnicode,
+                XrefFrom = [.. s.XrefFrom],
+            })],
+        };
     }
 
     /// <summary>
@@ -450,21 +479,44 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>Read <paramref name="length"/> raw bytes of program memory starting at <paramref name="address"/> (hex).</summary>
+    /// <remarks>The server answers a single request from at most one 1 MiB chunk, so a larger read is
+    /// issued as several requests and stitched together here — the method returns what it was asked for.
+    /// A short result therefore means memory genuinely ended (a block boundary), not that a cap was hit.</remarks>
     /// <param name="address">Start address.</param>
-    /// <param name="length">Number of bytes to read (the server caps very large reads; fewer may be returned at a memory-block boundary).</param>
+    /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, the address is invalid, or the region is unreadable.</exception>
     public async Task<byte[]> ReadBytesAsync(string address, int length, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
-        var reply = await _client.ReadBytesAsync(
-            new ReadBytesRequest { Address = address, Length = length }, cancellationToken: ct);
-        if (!reply.Success)
+
+        var collected = new List<byte>(Math.Min(length, ServerReadChunkBytes));
+        var cursor = address;
+        while (collected.Count < length)
         {
-            throw new GhidraException($"ReadBytes failed: {reply.Error}");
+            var reply = await _client.ReadBytesAsync(
+                new ReadBytesRequest { Address = cursor, Length = length - collected.Count }, cancellationToken: ct);
+            if (!reply.Success)
+            {
+                throw new GhidraException($"ReadBytes failed: {reply.Error}");
+            }
+            var chunk = reply.Data.Span;
+            if (chunk.IsEmpty)
+            {
+                break;   // readable memory ended
+            }
+            collected.AddRange(chunk);
+            // Continue from the normalized start the server echoed back, so a space-qualified address
+            // ("ram:00001000") keeps its space across the follow-up requests.
+            var next = AddressText.Advance(reply.Address, collected.Count);
+            if (next is null)
+            {
+                break;
+            }
+            cursor = next;
         }
-        return reply.Data.ToByteArray();
+        return [.. collected];
     }
 
     /// <summary>
@@ -539,7 +591,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Size = f.Size,
             Parameters = [.. f.Parameters.Select(ToVariable)],
             Locals = [.. f.LocalVariables.Select(ToVariable)],
-            Callers = [.. f.Callers],
+            // Null when they were not asked for, so "no callers" stays distinguishable from "not requested".
+            Callers = request.IncludeCallers ? [.. f.Callers] : null,
         };
     }
 
@@ -789,16 +842,21 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
 
     /// <summary>Add a bookmark at <paramref name="address"/>. Needs a writable program.</summary>
     /// <param name="address">The address (hex).</param>
-    /// <param name="type">Bookmark type (defaults to <c>"Note"</c> server-side if empty).</param>
-    /// <param name="category">Optional category.</param>
-    /// <param name="comment">Optional comment.</param>
+    /// <param name="comment">The bookmark's text — what you want to read when you come back.</param>
+    /// <param name="category">Optional category, for grouping bookmarks.</param>
+    /// <param name="type">Bookmark type; <see cref="BookmarkType.Note"/> is the analyst's one.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Read-only program or invalid address.</exception>
-    public async Task SetBookmarkAsync(string address, string type = "Note", string category = "", string comment = "", CancellationToken ct = default)
+    public async Task SetBookmarkAsync(
+        string address,
+        string comment,
+        string category = "",
+        BookmarkType type = BookmarkType.Note,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         var reply = await _client.SetBookmarkAsync(
-            new SetBookmarkRequest { Address = address, Type = type ?? "", Category = category ?? "", Comment = comment ?? "" },
+            new SetBookmarkRequest { Address = address, Type = type.ToString(), Category = category ?? "", Comment = comment ?? "" },
             cancellationToken: ct);
         if (!reply.Success)
         {
@@ -862,14 +920,15 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         })];
     }
 
-    private static GhidraFunction ToFunction(FunctionInfo f) => new()
+    private static GhidraFunction ToFunction(FunctionInfo f, bool includeCalls) => new()
     {
         Name = f.Name,
         EntryPoint = f.EntryAddress,
         Size = f.Size,
         ParameterCount = f.ParameterCount,
         IsThunk = f.IsThunk,
-        Calls = [.. f.Calls],
+        // Null when they were not asked for, so a caller cannot mistake "not requested" for "a leaf".
+        Calls = includeCalls ? [.. f.Calls] : null,
     };
 
     private static Decompilation ToDecompilation(DecompileReply r) => new()

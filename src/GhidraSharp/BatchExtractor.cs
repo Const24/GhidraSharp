@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -174,7 +173,7 @@ public static class BatchExtractor
                     sb.Append(s.Address).Append('\t').Append(s.Name).Append('\t').Append(s.SymbolType).Append('\t').Append(s.Source).Append('\n');
                 }
 
-                await File.WriteAllTextAsync(Path.Combine(outDir, name + ".symbols.tsv"), sb.ToString(), ct).ConfigureAwait(false);
+                await WriteArtifactAsync(Path.Combine(outDir, name + ".symbols.tsv"), sb.ToString(), ct).ConfigureAwait(false);
             }
 
             var okc = 0;
@@ -183,7 +182,7 @@ public static class BatchExtractor
             {
                 var sb = new StringBuilder();
                 sb.Append("// ").Append(name).Append(" (").Append(info.LanguageId)
-                  .Append(") base=0x").Append(info.ImageBase.ToString("x", CultureInfo.InvariantCulture))
+                  .Append(") base=0x").Append(info.ImageBase)
                   .Append(" functions=").Append(info.FunctionCount).Append('\n').Append('\n');
                 await foreach (var d in client.DecompileManyAsync(all: true, timeoutSeconds: options.Decompile.TimeoutSeconds, ct: ct).ConfigureAwait(false))
                 {
@@ -198,14 +197,14 @@ public static class BatchExtractor
                         failc++;
                     }
                 }
-                await File.WriteAllTextAsync(Path.Combine(outDir, name + ".c"), sb.ToString(), ct).ConfigureAwait(false);
+                await WriteArtifactAsync(Path.Combine(outDir, name + ".c"), sb.ToString(), ct).ConfigureAwait(false);
             }
 
             var anchorHits = 0;
             if (options.Anchors.Enabled)
             {
                 var ordered = funcs
-                    .Select(f => (Entry: ParseHex(f.EntryPoint), f.Name, f.Size))
+                    .Select(f => (Entry: AddressText.Offset(f.EntryPoint), f.Name, f.Size))
                     .Where(t => t.Entry.HasValue)
                     .Select(t => (Entry: t.Entry!.Value, t.Name, t.Size))
                     .OrderBy(t => t.Entry)
@@ -226,13 +225,13 @@ public static class BatchExtractor
                     catch (GhidraException ex) when (ex.InnerException is not Grpc.Core.RpcException) { continue; }
                     foreach (var r in refs)
                     {
-                        var from = ParseHex(r.FromAddress);
+                        var from = AddressText.Offset(r.FromAddress);
                         sb.Append(s.Name).Append('\t').Append(s.Address).Append('\t').Append(r.FromAddress).Append('\t')
                           .Append(from.HasValue ? ContainingFunction(ordered, from.Value) : "").Append('\n');
                         anchorHits++;
                     }
                 }
-                await File.WriteAllTextAsync(Path.Combine(outDir, name + ".anchors.tsv"), sb.ToString(), ct).ConfigureAwait(false);
+                await WriteArtifactAsync(Path.Combine(outDir, name + ".anchors.tsv"), sb.ToString(), ct).ConfigureAwait(false);
             }
 
             return new BinaryExtractSummary(path, name, info.LanguageId, info.FunctionCount, okc, failc, syms.Count, anchorHits, null);
@@ -275,14 +274,13 @@ public static class BatchExtractor
     private static string ShortHash(string s) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..8].ToLowerInvariant();
 
-    private static ulong? ParseHex(string s)
+    // Write via a temp file and move: a run cancelled or killed mid-write otherwise leaves a
+    // truncated .c/.tsv that looks exactly like a complete one, and the output directory is the only
+    // durable record — the summaries live in memory. A half-file read as whole is a silent wrong answer.
+    private static async Task WriteArtifactAsync(string path, string content, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(s))
-        {
-            return null;
-        }
-
-        var h = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s.AsSpan(2) : s.AsSpan();
-        return ulong.TryParse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v) ? v : null;
+        var temp = path + ".partial";
+        await File.WriteAllTextAsync(temp, content, ct).ConfigureAwait(false);
+        File.Move(temp, path, overwrite: true);
     }
 }

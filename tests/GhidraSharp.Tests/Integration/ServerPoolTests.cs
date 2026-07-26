@@ -99,6 +99,68 @@ public sealed class ServerPoolTests
     }
 
     [Fact]
+    public async Task Cancelling_a_batch_stops_it_instead_of_failing_every_remaining_item()
+    {
+        // Two regressions in one: cancellation used to surface as RpcException(Cancelled), which the
+        // pool's OperationCanceledException filters never matched; and the drain loop never checked
+        // the token, so a cancelled batch chewed through every queued item and recorded each as a
+        // failure — a progress bar racing to 100% with an exploding failure count.
+        var (ok, reason, argFile) = Gate();
+        Assert.SkipUnless(ok, reason);
+        using var _ = StubEngine();
+
+        await using var pool = await GhidraServerPool.StartAsync(
+            1, new GhidraServerOptions { ArgFile = argFile }, TestContext.Current.CancellationToken);
+        using var cts = new CancellationTokenSource();
+        var started = 0;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pool.ForEachAsync(
+            Enumerable.Range(0, 200),
+            async (client, i, ct) =>
+            {
+                if (Interlocked.Increment(ref started) == 1)
+                {
+                    await cts.CancelAsync();
+                }
+                await client.PingAsync(ct);
+            },
+            ct: cts.Token));
+
+        // The point is that it stopped, not that it stopped at any exact item.
+        Assert.True(started < 200, $"the batch drained {started} of 200 items after cancellation");
+    }
+
+    [Fact]
+    public async Task One_batch_at_a_time_per_pool()
+    {
+        // A second concurrent batch would put two items on one server, and a server holds ONE
+        // program: the second open swaps the program under the first item, whose output is then
+        // written from the wrong binary with no error anywhere.
+        var (ok, reason, argFile) = Gate();
+        Assert.SkipUnless(ok, reason);
+        using var _ = StubEngine();
+
+        await using var pool = await GhidraServerPool.StartAsync(
+            1, new GhidraServerOptions { ArgFile = argFile }, TestContext.Current.CancellationToken);
+        var ct = TestContext.Current.CancellationToken;
+        var firstBatchEntered = new TaskCompletionSource();
+        var releaseFirstBatch = new TaskCompletionSource();
+
+        var first = pool.ForEachAsync(Enumerable.Range(0, 1), async (client, i, token) =>
+        {
+            firstBatchEntered.SetResult();
+            await releaseFirstBatch.Task;
+        }, ct: ct);
+
+        await firstBatchEntered.Task;
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => pool.ForEachAsync(Enumerable.Range(0, 1), (client, i, token) => Task.CompletedTask, ct: ct));
+
+        releaseFirstBatch.SetResult();
+        Assert.All(await first, r => Assert.True(r.IsSuccess));
+    }
+
+    [Fact]
     public async Task BatchExtractor_turns_pool_errors_into_failure_summaries_in_input_order()
     {
         var (ok, reason, argFile) = Gate();

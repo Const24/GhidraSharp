@@ -36,7 +36,7 @@ await Time("functions", async () =>
     var sb = new StringBuilder();
     foreach (var f in funcs)
     {
-        var calls = string.Join(";", f.Calls.OrderBy(c => c, StringComparer.Ordinal));
+        var calls = string.Join(";", (f.Calls ?? []).OrderBy(c => c, StringComparer.Ordinal));
         sb.Append(CultureInfo.InvariantCulture, $"{f.EntryPoint}\t{f.Name}\t{f.Size}\t{f.ParameterCount}\t{Bool(f.IsThunk)}\t{calls}\n");
     }
     Write("functions.txt", sb);
@@ -134,7 +134,7 @@ await Time("function_detail", async () =>
         var fd = await g.GetFunctionAtAsync(f.EntryPoint, includeCallers: true);
         var ps = string.Join(";", fd.Parameters.Select(p => $"{p.Name}|{p.DataType}|{p.Storage}"));
         var ls = string.Join(";", fd.Locals.Select(v => $"{v.Name}|{v.DataType}|{v.Storage}"));
-        var callers = string.Join(";", fd.Callers.OrderBy(c => c, StringComparer.Ordinal));
+        var callers = string.Join(";", (fd.Callers ?? []).OrderBy(c => c, StringComparer.Ordinal));
         sb.Append(CultureInfo.InvariantCulture, $"{fd.EntryPoint}\t{fd.Signature}\t{fd.ReturnType}\t{fd.CallingConvention}"
                   + $"\t{Bool(fd.NoReturn)}\t{Bool(fd.VarArgs)}\t{Bool(fd.Inline)}\t{ps}\t{ls}\t{callers}\n");
     }

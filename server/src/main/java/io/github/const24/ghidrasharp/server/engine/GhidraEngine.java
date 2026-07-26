@@ -145,6 +145,14 @@ public interface GhidraEngine {
         public static DecompileResult failure(String error) {
             return new DecompileResult(false, "", "", "", error);
         }
+
+        /**
+         * A failure that still says which function it was. In a streamed sweep the caller otherwise
+         * learns only that N results failed, not which addresses to retry.
+         */
+        public static DecompileResult failureAt(String entryAddress, String error) {
+            return new DecompileResult(false, "", "", entryAddress == null ? "" : entryAddress, error);
+        }
     }
 
     /** One function's summary, sized for client-side querying. */
@@ -332,10 +340,10 @@ public interface GhidraEngine {
     }
 
     /** Result of a find-strings query. */
-    record FindStringsResult(boolean success, List<FoundStringInfo> strings, String error) {
+    record FindStringsResult(boolean success, List<FoundStringInfo> strings, String error, boolean truncated) {
 
         public static FindStringsResult failure(String error) {
-            return new FindStringsResult(false, List.of(), error);
+            return new FindStringsResult(false, List.of(), error, false);
         }
     }
 

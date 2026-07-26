@@ -189,6 +189,27 @@ and the [parity report](https://github.com/Const24/GhidraSharp/blob/main/bench/R
 
 ## Versioning
 
+### Upgrading from 0.6.0
+
+0.7.0 changes five things in the public surface. Each was chosen so the compiler stops you rather than
+the behaviour changing under a call that still compiles; the reasoning is in
+[`docs/bridge/decisions.md`](https://github.com/Const24/GhidraSharp/blob/main/docs/bridge/decisions.md).
+
+* `SetBookmarkAsync(address, comment, category, type)` — the bookmark text is the second argument now,
+  and `type` is a `BookmarkType` enum. Previously the text sat last behind three optional strings, so
+  `SetBookmarkAsync(addr, "table pointer")` silently created a bookmark *type* named "table pointer".
+* `ProgramInfo.ImageBase` is a hex `string`, like every other address here. Feeding the old `ulong`
+  back as an address rendered it in decimal, which the server parsed as hex — a different address.
+* `GhidraFunction.Calls` and `FunctionDetail.Callers` are nullable: `null` means "not requested",
+  empty means "none". `f.Calls.Count == 0` used to call every function a leaf.
+* `FindStringsAsync` returns a `StringSearch` (`.Matches` plus `.Truncated`) instead of a bare list —
+  a capped result was indistinguishable from a complete one.
+* `GetDataTypeAsync(...).Kind` says `Structure`/`Union`/`Enum`, matching `ListDataTypesAsync`; it used
+  to say `struct`/`union`/`enum`, so one literal never matched both.
+
+Cancelling a call now throws `OperationCanceledException` rather than `RpcException`, and server JVMs
+exit on `OutOfMemoryError` by default (`GhidraServerOptions.ExitOnOutOfMemory`).
+
 The client and server share one wire contract, so keep their versions matched —
 install a server release of the same version as the `Const24.GhidraSharp` package.
 Updating the NuGet package does not touch your server folder; download the matching
@@ -249,7 +270,7 @@ meant to be a local tool driven by a client on the same host — never expose it
 ## MCP server — drive Ghidra from an LLM agent
 
 `Const24.GhidraSharp.Mcp` is a stdio MCP server (a dotnet tool, `ghidrasharp-mcp`) that
-exposes the RE surface as ~24 tools an agent calls directly: open a program, find a string,
+exposes the RE surface as 29 tools an agent calls directly: open a program, find a string,
 walk its xrefs to the containing function, decompile, chase the call chain, read the
 referenced bytes, and record findings back with renames and comments. Several programs stay
 open at once for cross-binary work, and analyzed programs are cached content-addressed so
@@ -273,10 +294,14 @@ the host still needs a Ghidra install (`GHIDRA_INSTALL_DIR`) and JDK 21+. Progra
 under `--store-dir`; `--max-open` bounds how many stay open (default 4); every rename/comment
 is journaled under `--journal-dir`, separate from the regenerable project cache.
 
-**Tools:** `open_program` / `close_program` / `memory_map`; `survey_program` (call first for
-triage); `list_functions` / `list_symbols` / `imports` / `exports` / `find_strings` / `xrefs` /
-`read_bytes` / `data_type`; `decompile` / `function` / `listing`; `call_graph` / `anchors`;
-`rename` / `comment` / `bookmark` / `set_type` / `save_program` / `markup_history`; `server_info`.
+**Tools:** `open_program` / `close_program` / `list_programs` / `memory_map`; `survey_program`
+(call first for triage); `list_functions` / `list_symbols` / `imports` / `exports` /
+`find_strings` / `xrefs` / `data_at` / `data_type`; `read_bytes` (a hexdump — offset, hex,
+decoded text) / `read_string` (decoded, so text is never transcribed from hex by eye);
+`decompile` / `function` / `listing` / `instruction_detail`; `call_graph` / `anchors` /
+`function_fingerprint` (an address-independent signature, so an analysis done on one build
+carries to the same function in another); `rename` / `comment` / `bookmark` / `set_type` /
+`save_program` / `markup_history`; `server_info`.
 
 **`run_script` is off by default and not even listed.** It executes arbitrary GhidraScript —
 arbitrary code with your privileges — and a hostile binary's own content (a decompiled string,

@@ -58,7 +58,9 @@ public sealed class McpSessionTests
         try
         {
             var layout = await session.Client.GetDataTypeAsync("IMAGE_DOS_HEADER", ct);
-            Assert.Equal("struct", layout.Kind);
+            // Same word ListDataTypes uses — the two used to disagree ("Structure" vs "struct"), so a
+            // caller filtering a list and checking a layout with one literal never matched.
+            Assert.Equal("Structure", layout.Kind);
             Assert.NotEmpty(layout.Members);
         }
         catch (GhidraException)

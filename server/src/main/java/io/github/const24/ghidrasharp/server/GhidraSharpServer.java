@@ -10,6 +10,7 @@ import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Entry point: starts the gRPC server that fronts a {@link GhidraEngine}.
@@ -25,6 +26,7 @@ public final class GhidraSharpServer {
 
     private static final int DEFAULT_PORT = 50080;
     private static final int MAX_MESSAGE_BYTES = 256 * 1024 * 1024;
+    private static final int SHUTDOWN_GRACE_SECONDS = 10;
 
     public static void main(String[] args) throws IOException, InterruptedException {
         int port = resolvePort();
@@ -38,8 +40,28 @@ public final class GhidraSharpServer {
                 .start();
 
         System.out.println("[GhidraSharpServer] listening on 127.0.0.1:" + port + " (engine=" + engine.name() + ")");
-        Runtime.getRuntime().addShutdownHook(new Thread(server::shutdown, "grpc-shutdown"));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> shutdown(server, engine), "grpc-shutdown"));
         server.awaitTermination();
+    }
+
+    /**
+     * Drain, then close the program. {@code shutdown()} alone only <em>initiates</em>: the JVM halts as
+     * soon as the hooks return, killing in-flight calls mid-transaction and leaving the program's
+     * on-disk lock to be reclaimed by the next opener rather than released now. Closing the engine also
+     * waits out an in-flight call, since it takes the same lock.
+     */
+    private static void shutdown(Server server, GhidraEngine engine) {
+        server.shutdown();
+        try {
+            server.awaitTermination(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        try {
+            engine.closeProgram();
+        } catch (RuntimeException e) {
+            System.err.println("[GhidraSharpServer] close on shutdown failed: " + e);
+        }
     }
 
     private static GhidraEngine resolveEngine() {

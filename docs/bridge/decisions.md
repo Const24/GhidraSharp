@@ -1,0 +1,143 @@
+# The bridge — decisions
+
+Append-only. Why the C# client, the wire contract and the Java server are shaped the way they are.
+Status is `Accepted` once code confirms it. Newer decisions supersede, never edit, older ones.
+The MCP server on top has its own record in [`../mcp/decisions.md`](../mcp/decisions.md).
+
+## B1 — a markup transaction is never ended as aborted
+
+**Accepted.** A program opened writable through `GhidraProject` carries an outer "Batch Processing"
+transaction held open for the program's whole lifetime (`GhidraProject.initializeProgram`). Every
+transaction the engine opens around an edit is therefore a **nested entry**, and
+`DomainObjectDBTransaction.endEntry(id, false)` marks the **entire** transaction ABORTED. Nothing
+resets that flag. When the outer entry finally ends — inside `GhidraProject.save()` — the manager
+sees ABORTED, calls `invalidateWriteCache()` and rolls back to the last save, and `save` then
+persists the wiped state and returns success.
+
+So a single routine per-call failure — a data type applied over existing code, a duplicate name —
+silently discarded every rename and comment made since the session opened, while reporting success at
+every step. On the primary workload (hours of interactive markup) that is the worst failure this
+codebase can have: invisible, total, and reported as fine.
+
+Every mutation now goes through `mutate()`, which ends its transaction as committed unconditionally.
+A failed multi-step edit keeps whatever it applied — for `applyDataType` that can mean cleared but
+untyped — which is the accepted cost. Ghidra's own `GhidraScript` ends the same way.
+
+The deeper fix is to stop opening writable programs through `GhidraProject` at all (use
+`DomainFile.getDomainObject`, making engine transactions top-level). Not done: it changes open, save
+and close together, and the flag alone makes nesting correct for this usage. Verified end to end —
+the regression test fails on the old code with the plate comment reverted to Ghidra's import-time
+text.
+
+## B2 — the client is a .NET library, so cancellation is `OperationCanceledException`
+
+**Accepted.** `GrpcChannelOptions.ThrowOperationCanceledOnCancellation` defaults to false, so a fired
+token surfaced as `RpcException(StatusCode.Cancelled)`. Every `catch (OperationCanceledException)` a
+caller writes — including `GhidraServerPool`'s own, written expecting it — silently failed to match,
+and a user's cancellation was recorded as a server failure. It is set on the channel `Connect` builds;
+`FromChannel` documents that a caller-supplied channel must set it too.
+
+The interceptor still translates only the statuses whose raw form misleads (`Unavailable`,
+`Unimplemented`, `ResourceExhausted`). Blanket translation was rejected: it flattens
+`DeadlineExceeded`, `Internal` and the rest into one string-typed exception, throwing away the status
+code — the only machine-readable thing a transport failure carries.
+
+## B3 — no deadlines; a first analysis legitimately takes minutes
+
+**Accepted.** No RPC carries a gRPC deadline, and that is deliberate: importing and analysing an
+uncached binary blocks for minutes, and any deadline short enough to catch a wedge is short enough to
+kill real work. Cancellation is the caller's lever. What was added instead is death for the one state
+that could not be recovered from — see B4 — and a server-side clamp on the client-supplied decompiler
+timeout, so one pathological function cannot pin the engine lock for as long as it asks.
+
+## B4 — a wedged JVM must die, because only death is healable
+
+**Accepted.** `GhidraServerPool`'s only health signal is `Process.HasExited`. HotSpot does not exit on
+`OutOfMemoryError` by default, so an OOM produced a process that was alive — never restarted — but
+whose engine lock could be held forever: an overnight batch hung silently at hour one, or the slot
+became a failure factory. `-XX:+ExitOnOutOfMemoryError` is now on by default
+(`GhidraServerOptions.ExitOnOutOfMemory`), converting the unhealable wedge into the process death the
+pool already handles by restarting the slot and retrying the item once.
+
+## B5 — one batch per pool, and a broken environment says so
+
+**Accepted.** Nothing stopped two overlapping `ForEachAsync` calls, and a server holds ONE program: the
+second batch's open swapped the program under the first batch's item, whose artifacts were then written
+from the wrong binary with no error anywhere. Overlap now throws.
+
+A failed slot restart is also no longer treated as a failed item. Left alone, every subsequent item
+failed instantly on the dead client and triggered another launch, so a broken environment (host RAM
+gone, install unmounted) ground for hours at one startup timeout per item while blaming the inputs.
+Three consecutive restart failures end the batch with a message that says the environment is the
+problem. Three, not one: a single transient failure should not throw away twelve hours of work — the
+counter resets on any success. (DeepSeek argued this against fail-fast, and it was right.)
+
+## B6 — a result that was cut short says so
+
+**Accepted.** `FindStrings` capped its scan and returned success with no indication, so "exactly 40
+matches" and "the first 40 of many" were the same answer — and a survey concluded a string was absent
+from the binary. The reply carries `truncated`, and `FindStringsAsync` returns a `StringSearch`
+(matches + the flag) rather than a bare list.
+
+`ReadBytes` had the same shape: the server answers from at most 1 MiB, so a larger read came back
+short and indistinguishable from "readable memory ended". The client now issues as many requests as
+the caller asked bytes for and stitches them, so a short result means only what it says.
+
+This is the same rule as the MCP layer's D13: a discipline that can be expressed as a return shape
+should never be left to the caller to remember.
+
+## B7 — one vocabulary per concept, across the whole surface
+
+**Accepted.** `ListDataTypes` said `Structure`/`Union`/`Enum` while `GetDataType` said
+`struct`/`union`/`enum` — same property name, same concept, two vocabularies, so filtering a list and
+checking a layout with one literal never matched and produced an empty result rather than an error.
+The server now derives both from `kindOf`.
+
+Two more places where a value did not read as what it was:
+
+- `ProgramInfo.ImageBase` was the only numeric address in a string-address API. The obvious use —
+  feeding it back as an address — turned base `0x1000` into `"4096"`, which the hex-only parser read
+  as `0x4096`: a plausible wrong answer. It is a hex string like every other address; arithmetic
+  costs one `ulong.Parse`. (DeepSeek wanted both forms kept; rejected as two fields for one concept,
+  and the parse is additive to add later if the friction shows up.)
+- The proto claimed addresses could be "hex or decimal". They never could — every path parses hex.
+  The comment was the lie, and it lived in the file both sides generate from.
+
+## B8 — "not requested" and "empty" are different answers
+
+**Accepted.** `GhidraFunction.Calls` and `FunctionDetail.Callers` were non-null and left empty when the
+caller had not asked for them, so the natural leaf-function query `f.Calls.Count == 0` matched every
+function on the default call — plausible LINQ, garbage answer, no signal. Both are nullable now: null
+is "nobody asked", empty is "genuinely none". Making this nullable after 1.0 would be source-breaking,
+so it was now or never.
+
+## B9 — an argument in the wrong position must not compile
+
+**Accepted.** `SetBookmarkAsync(address, type = "Note", category, comment)` put the payload last behind
+three optional strings, so `SetBookmarkAsync("0x1000", "decryption table pointer")` created a bookmark
+whose *type* was that text, with an empty comment — and Ghidra creates unknown bookmark types on
+demand, so it succeeded silently.
+
+Reordering alone was rejected: it silently remaps existing positional call sites on recompile, which
+is the same class of failure being fixed. `type` became a `BookmarkType` enum at the same time, so
+every old call is a **compile error** instead. It also removes an inconsistency — comments already
+took a `CommentType`. Ghidra permits arbitrary bookmark type strings; the escape hatch for the long
+tail is `RunScript`.
+
+## B10 — the JVM's last words are kept, bounded, and reported
+
+**Accepted.** The startup log accumulated every line of a JVM's output forever, with no reader after
+startup — a steady leak per server, times N, for hours. It is a bounded tail now. The point is the
+inverse of the leak: when a server dies mid-call, the transport says only "could not reach a
+GhidraSharpServer" — advice to start one, for a server this library spawned and watched die — while
+the actual cause sat in that buffer and was thrown away by the restart. The pool now attaches the
+tail to the failure it reports.
+
+## B11 — stream backpressure is a known gap, not an oversight
+
+**Accepted.** `DecompileFunctions` calls `onNext` without consulting `ServerCallStreamObserver.isReady()`.
+grpc-java never blocks `onNext`, so a consumer slower than the decompiler accumulates the remaining
+output in server heap. The fix is not cheap: the engine produces under the single global monitor, and
+parking the producer there would deadlock every other call on that server. Doing it properly means
+moving production out from under the lock. Deferred deliberately — today's consumers drain into memory
+on loopback — and recorded here so the next person does not rediscover it as a mystery OOM.

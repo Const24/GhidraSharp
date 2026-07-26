@@ -179,7 +179,7 @@ static async Task<int> Run(GhidraClient ghidra, Dictionary<string, string> opts,
             var fd = name.Length > 0
                 ? await ghidra.GetFunctionByNameAsync(name, includeCallers: true)
                 : await ghidra.GetFunctionAtAsync(addr, includeCallers: true);
-            Console.WriteLine($"[context] callers ({fd.Callers.Count}): {string.Join(", ", fd.Callers.Take(12))}");
+            Console.WriteLine($"[context] callers ({fd.Callers?.Count ?? 0}): {string.Join(", ", (fd.Callers ?? []).Take(12))}");
             var frefs = await ghidra.GetFunctionReferencesAsync(fd.EntryPoint);
             var callees = frefs.Where(r => r.IsCall).Select(r => r.ToAddress).Distinct().Take(12).ToList();
             Console.WriteLine($"[context] callees ({callees.Count}): {string.Join(", ", callees)}");
@@ -193,8 +193,8 @@ static async Task<int> Run(GhidraClient ghidra, Dictionary<string, string> opts,
     if (opts.TryGetValue("find-string", out var findStr))
     {
         var found = await ghidra.FindStringsAsync(findStr);
-        Console.WriteLine($"[find-string \"{findStr}\"] {found.Count} string(s) — concept -> code:");
-        foreach (var f in found)
+        Console.WriteLine($"[find-string \"{findStr}\"] {found.Matches.Count} string(s){(found.Truncated ? " (capped — raise the limit)" : "")} — concept -> code:");
+        foreach (var f in found.Matches)
         {
             Console.WriteLine($"  {f.Address}  {(f.IsUnicode ? "u" : "s")}: {f.Text}");
             if (f.XrefFrom.Count > 0)
@@ -229,12 +229,12 @@ static async Task<int> Run(GhidraClient ghidra, Dictionary<string, string> opts,
             Console.WriteLine($"  {f.EntryPoint}  {f.Size,6}b  {f.ParameterCount}p  {f.Name}");
         }
 
-        var hubs = funcs.Count(f => f.Calls.Count >= 10);
+        var hubs = funcs.Count(f => (f.Calls?.Count ?? 0) >= 10);
         Console.WriteLine($"[linq] functions that call >=10 others: {hubs}");
 
         if (opts.TryGetValue("calls", out var callee))
         {
-            var callers = funcs.Where(f => f.Calls.Contains(callee)).OrderBy(f => f.Name).ToList();
+            var callers = funcs.Where(f => (f.Calls ?? []).Contains(callee)).OrderBy(f => f.Name).ToList();
             Console.WriteLine($"[linq] {callers.Count} functions call \"{callee}\":");
             foreach (var f in callers.Take(10))
             {
@@ -313,7 +313,7 @@ static async Task<int> Run(GhidraClient ghidra, Dictionary<string, string> opts,
             ? "(none)"
             : string.Join(", ", fd.Parameters.Select(p => $"{p.DataType} {p.Name}@{p.Storage}"));
         Console.WriteLine($"  params: {ps}");
-        Console.WriteLine($"  locals: {fd.Locals.Count}, callers: {fd.Callers.Count}");
+        Console.WriteLine($"  locals: {fd.Locals.Count}, callers: {fd.Callers?.Count ?? 0}");
     }
 
     if (opts.TryGetValue("data", out var dataAddr))

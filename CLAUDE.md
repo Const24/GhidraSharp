@@ -91,7 +91,7 @@ Run `cd server && ./gradlew writeServerArgs` first, then — before believing a
 green run touched real Ghidra — confirm the integration tests actually **ran**:
 
 ```sh
-dotnet test -- --filter-trait "Category=Integration"   # expect 14 passed, 0 skipped
+dotnet test -- --filter-trait "Category=Integration"   # expect 0 skipped — a skip here means untested
 ```
 
 **The filter must follow `--`.** These tests run on Microsoft.Testing.Platform;
@@ -210,6 +210,25 @@ are pinned by the nuspec) and `nuget.config`.
 - **`src/GhidraSharp.Server/build/` is a *tracked* MSBuild folder** (it holds the
   `.targets` that copy the server into a consumer's output). A past `.gitignore`
   once swallowed it — don't let a blanket `build/` ignore re-hide it.
+
+## Ghidra traps that already cost us
+
+Written down because each was invisible from the call site and expensive to find. Full reasoning in
+[`docs/bridge/decisions.md`](docs/bridge/decisions.md).
+
+- **Never end a transaction as aborted** (`GhidraLibraryEngine.mutate`). A writable program opened via
+  `GhidraProject` holds an outer transaction for its lifetime, so engine transactions are *nested* —
+  and aborting one entry marks the whole transaction ABORTED, which makes the next `SaveProgram` roll
+  back to the last save and persist the wiped state, reporting success. One failed edit used to erase
+  a whole session's markup.
+- **`OpenProgram(projectPath:)` matches the program's name inside the project**, not the project's.
+  It used to fall back to the first program silently; it now fails. The MCP layer stores the real name
+  in a `.program` marker for exactly this reason.
+- **The decompiler recycle counter is per engine, not per sweep.** The RSS it bounds belongs to the
+  native `decompile.exe`, which outlives any one call — an interactive session of thousands of single
+  decompiles needs recycling as much as a whole-program sweep does.
+- **`Ping` must not take the engine lock.** The lock is held for the whole of a streaming sweep, so a
+  liveness check that takes it blocks for hours; the Ghidra version is cached after first init.
 
 ## Settled decisions — do not re-litigate
 

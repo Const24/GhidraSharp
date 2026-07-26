@@ -30,7 +30,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "GetComments", c => c.GetCommentsAsync("0x1000") },
         { "SetComment", c => c.SetCommentAsync("0x1000", CommentType.Eol, "n") },
         { "GetBookmarks", c => c.GetBookmarksAsync("0x1000") },
-        { "SetBookmark", c => c.SetBookmarkAsync("0x1000") },
+        { "SetBookmark", c => c.SetBookmarkAsync("0x1000", "n") },
         { "ListMemoryBlocks", c => c.ListMemoryBlocksAsync() },
         { "ListLanguages", c => c.ListLanguagesAsync() },
         { "RunScript", c => c.RunScriptAsync("s.java") },
@@ -78,5 +78,17 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         var ex = await Assert.ThrowsAsync<GhidraException>(
             () => fake.Client.SetCommentAsync("0x1000", CommentType.Plate, "note", TestContext.Current.CancellationToken));
         Assert.Contains("Plate", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SetBookmark_puts_the_text_in_the_comment_and_the_kind_in_the_type()
+    {
+        // The argument that used to land in the wrong field: SetBookmarkAsync(addr, "table pointer")
+        // once created a bookmark whose TYPE was "table pointer", with an empty comment, and Ghidra
+        // creates unknown bookmark types on demand — so it succeeded silently.
+        await using var fake = await FakeServer.StartAsync<CapturingFake>();
+        var ex = await Assert.ThrowsAsync<GhidraException>(
+            () => fake.Client.SetBookmarkAsync("0x1000", "table pointer", ct: TestContext.Current.CancellationToken));
+        Assert.Contains("type=Note category= comment=table pointer", ex.Message, StringComparison.Ordinal);
     }
 }

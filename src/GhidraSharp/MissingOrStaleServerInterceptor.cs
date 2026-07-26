@@ -4,26 +4,44 @@ using Grpc.Core.Interceptors;
 namespace Const24.GhidraSharp;
 
 /// <summary>
-/// Turns the two "no/old server" gRPC failures into a clear <see cref="GhidraException"/>
-/// with guidance instead of a raw <see cref="RpcException"/>:
-/// <see cref="StatusCode.Unavailable"/> (no server reachable) and
-/// <see cref="StatusCode.Unimplemented"/> (the server is older than the client and lacks
-/// the called RPC). Covers unary and server-streaming calls — the only shapes the client uses.
+/// Turns the gRPC failures whose raw form misleads into a <see cref="GhidraException"/> that says
+/// what to do: <see cref="StatusCode.Unavailable"/> (no server reachable),
+/// <see cref="StatusCode.Unimplemented"/> (the server is older than the client and lacks the called
+/// RPC), and <see cref="StatusCode.ResourceExhausted"/> (a reply past the message cap). Every other
+/// status keeps its <see cref="RpcException"/> — flattening them all would throw away the status
+/// code, which is the only machine-readable thing a transport failure carries.
+/// Covers unary and server-streaming calls — the only shapes the client uses.
 /// </summary>
 internal sealed class MissingOrStaleServerInterceptor : Interceptor
 {
+    private static readonly StatusCode[] Translated =
+        [StatusCode.Unavailable, StatusCode.Unimplemented, StatusCode.ResourceExhausted];
+
     private const string Unreachable =
         "Could not reach a GhidraSharpServer. Start one — download ghidrasharp-server from " +
         "https://github.com/Const24/GhidraSharp/releases and run it, or use " +
         "GhidraServer.StartAsync(...) — then retry.";
 
-    private static GhidraException Translate(RpcException ex, string method) =>
-        ex.StatusCode == StatusCode.Unavailable
-            ? new GhidraException(Unreachable, ex)
-            : new GhidraException(
-                $"The GhidraSharpServer does not implement '{method}'. It is most likely older than " +
-                "this client — download a matching server version from " +
-                "https://github.com/Const24/GhidraSharp/releases.", ex);
+    private static GhidraException Translate(RpcException ex, string method)
+    {
+        if (ex.StatusCode == StatusCode.Unavailable)
+        {
+            return new GhidraException(Unreachable, ex);
+        }
+        if (ex.StatusCode == StatusCode.ResourceExhausted)
+        {
+            // Hit by whole-program list replies on very large binaries. The raw gRPC text names a byte
+            // limit and no remedy, which reads like a bug rather than "ask for less at a time".
+            return new GhidraException(
+                $"The reply to '{method}' exceeded the message size limit. Narrow the request (a filter, " +
+                "a smaller range or limit), or raise MaxReceiveMessageSize on a channel passed to " +
+                "GhidraClient.FromChannel.", ex);
+        }
+        return new GhidraException(
+            $"The GhidraSharpServer does not implement '{method}'. It is most likely older than " +
+            "this client — download a matching server version from " +
+            "https://github.com/Const24/GhidraSharp/releases.", ex);
+    }
 
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(
         TRequest request,
@@ -59,7 +77,7 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
         {
             return await inner.ConfigureAwait(false);
         }
-        catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.Unimplemented)
+        catch (RpcException ex) when (Array.IndexOf(Translated, ex.StatusCode) >= 0)
         {
             throw Translate(ex, method);
         }

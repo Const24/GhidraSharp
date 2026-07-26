@@ -90,11 +90,22 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void ping(PingRequest request, StreamObserver<PingReply> responseObserver) {
-        PingReply reply = PingReply.newBuilder()
-                .setMessage("pong: " + request.getMessage())
-                .setGhidraVersion(engine.ghidraVersion())
-                .setServerVersion(serverVersion())
-                .build();
+        PingReply reply;
+        try {
+            reply = PingReply.newBuilder()
+                    .setMessage("pong: " + request.getMessage())
+                    .setGhidraVersion(engine.ghidraVersion())
+                    .setServerVersion(serverVersion())
+                    .build();
+        } catch (Exception | LinkageError e) {
+            // Ping is first contact, and this is where a misconfigured install shows up: a wrong
+            // GHIDRA_INSTALL_DIR throws NoClassDefFoundError out of Ghidra's lazy init. Uncaught, gRPC
+            // reports a bare UNKNOWN with no description — the least useful possible first impression.
+            responseObserver.onError(io.grpc.Status.INTERNAL
+                    .withDescription("Ghidra could not be initialized: " + e)
+                    .asRuntimeException());
+            return;
+        }
         responseObserver.onNext(reply);
         responseObserver.onCompleted();
     }
@@ -413,7 +424,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         GhidraEngine.FindStringsResult r = engine.findStrings(request.getSubstring(), request.getLimit());
         FindStringsReply.Builder reply = FindStringsReply.newBuilder()
                 .setSuccess(r.success())
-                .setError(nullToEmpty(r.error()));
+                .setError(nullToEmpty(r.error()))
+                .setTruncated(r.truncated());
         for (GhidraEngine.FoundStringInfo s : r.strings()) {
             reply.addStrings(FoundStringInfo.newBuilder()
                     .setAddress(nullToEmpty(s.address()))
