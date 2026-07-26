@@ -1,8 +1,36 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Provenance;
 using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Session;
+
+/// <summary>
+/// A borrowed session, held for the duration of one tool call. While a lease is outstanding the
+/// session cannot be evicted, reopened or disposed — the gRPC call runs outside the manager's lock,
+/// so tearing its server down mid-call would kill the request and silently void the caller's handle.
+/// </summary>
+public sealed class ProgramLease : IDisposable
+{
+    private int _released;
+
+    internal ProgramLease(ProgramSession session)
+    {
+        Session = session;
+    }
+
+    /// <summary>The leased session.</summary>
+    public ProgramSession Session { get; }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _released, 1) == 0)
+        {
+            Interlocked.Decrement(ref Session.BusyCount);
+        }
+    }
+}
 
 /// <summary>
 /// Holds up to N programs open at once — one server JVM each, since Ghidra is
@@ -11,10 +39,11 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// stay open across many calls in one investigation.
 /// </summary>
 /// <remarks>
-/// Opens are serialized (one at a time) — an interactive agent issues sequential calls, and
-/// a first-analysis of a large binary blocks for minutes, so there is nothing to gain from
-/// racing them. The cross-process lock in <see cref="PersistStore"/> guards against a second
-/// server instance or a Ghidra GUI touching the same project.
+/// Callers arrive concurrently: an agent can emit several tool calls in one turn. The lock is
+/// therefore held only for bookkeeping — never across an import (minutes) or a client call — and
+/// in-flight work is protected by leases rather than by holding the lock. Concurrent opens of the
+/// same sha collapse onto one import; the cross-process lock in <see cref="PersistStore"/> does the
+/// same across server instances.
 /// </remarks>
 public sealed class SessionManager(
     int maxOpen,
@@ -22,9 +51,12 @@ public sealed class SessionManager(
     PersistStore store,
     IProgramResolver resolver) : IAsyncDisposable
 {
+    private static readonly Regex Sha256Pattern = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, ProgramSession> _byId = [];
     private readonly Dictionary<string, string> _shaToId = [];
+    private readonly Dictionary<string, Task<ProgramSession>> _opening = [];
     private int _counter;
     private bool _disposed;
 
@@ -33,70 +65,95 @@ public sealed class SessionManager(
 
     /// <summary>
     /// Open <paramref name="shaOrPath"/> (a content sha or a binary path) and return its session.
-    /// Idempotent: a program already open at the requested writability is returned as-is. A fresh
-    /// binary is imported+analyzed into the persist store (blocking, minutes); a cached one reopens
-    /// in seconds.
+    /// A program already open at the requested writability is returned as-is. A fresh binary is
+    /// imported+analyzed into the persist store (blocking, minutes); a cached one reopens in seconds.
     /// </summary>
     public async Task<ProgramSession> OpenAsync(string shaOrPath, bool writable, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        while (true)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            Task<ProgramSession> pending;
+            List<ProgramSession> toDispose = [];
 
-            // Already open? Reuse when writability matches; otherwise reopen at the new writability.
-            if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                if (open.Writable == writable)
+                ObjectDisposedException.ThrowIf(_disposed, this);
+
+                if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
-                    open.LastUsedUtc = DateTime.UtcNow;
-                    return open;
+                    if (open.Writable == writable)
+                    {
+                        open.LastUsedUtc = DateTime.UtcNow;
+                        return open;
+                    }
+                    // Changing writability means a new JVM, so the old one goes — but never with
+                    // unsaved markup on it, and never while a call is still running against it.
+                    // Re-opening is how an agent recovers a lost handle; that must not cost work.
+                    if (open.IsDirty)
+                    {
+                        throw new McpException(
+                            $"'{open.ProgramId}' is open with unsaved changes; save_program before reopening it " +
+                            $"{(writable ? "writable" : "read-only")} (list_programs shows what is open)");
+                    }
+                    if (Volatile.Read(ref open.BusyCount) > 0)
+                    {
+                        throw new McpException($"'{open.ProgramId}' is busy with another call; retry once it finishes");
+                    }
+                    Unregister(open);
+                    toDispose.Add(open);
                 }
-                await DisposeSessionAsync(open).ConfigureAwait(false);
-            }
 
-            if (_byId.Count >= maxOpen && !TryEvictLruClean())
-            {
-                throw new McpException(
-                    $"program pool is full ({maxOpen}) and every open program has unsaved changes; " +
-                    "save_program or close_program one before opening another");
-            }
-
-            using (await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false))
-            {
-                var (server, name) = await OpenOrCreateAsync(sha, sourcePath, writable, ct).ConfigureAwait(false);
-                var id = "prog_" + (++_counter).ToString(CultureInfo.InvariantCulture);
-                var session = new ProgramSession
+                // An import already running for this sha: wait for it rather than starting a second.
+                if (_opening.TryGetValue(sha, out var inFlight))
                 {
-                    ProgramId = id,
-                    Sha256 = sha,
-                    SourcePath = sourcePath,
-                    GprPath = store.GprPathFor(sha),
-                    ProgramName = name,
-                    Server = server,
-                    Writable = writable,
-                    LastUsedUtc = DateTime.UtcNow,
-                };
-                _byId[id] = session;
-                _shaToId[sha] = id;
+                    pending = inFlight;
+                }
+                else
+                {
+                    if (_byId.Count + _opening.Count >= maxOpen)
+                    {
+                        var victim = PickEvictable()
+                            ?? throw new McpException(
+                                $"program pool is full ({maxOpen}) and every open program is busy or has unsaved " +
+                                "changes; save_program or close_program one before opening another");
+                        Unregister(victim);
+                        toDispose.Add(victim);
+                    }
+                    pending = OpenAndRegisterAsync(sha, sourcePath, writable, ct);
+                    _opening[sha] = pending;
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            // Outside the lock: shutting a JVM down waits on a bounded close, and holding the lock
+            // through it would stall every other program's calls.
+            foreach (var dead in toDispose)
+            {
+                await SafeDisposeAsync(dead.Server).ConfigureAwait(false);
+            }
+
+            var session = await pending.ConfigureAwait(false);
+            // The in-flight open we joined may have opened at the other writability; loop and retry.
+            if (session.Writable == writable)
+            {
                 return session;
             }
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 
     /// <summary>
-    /// The live session for <paramref name="programId"/>. If its server JVM has died, the program
-    /// is transparently reopened from the persist store onto a fresh server (the cache makes this
-    /// a seconds-long reopen, not a re-analysis).
+    /// Borrow the session for <paramref name="programId"/> for the duration of one call. If its
+    /// server JVM has died, the program is transparently reopened from the persist store first
+    /// (cached, so seconds rather than a re-analysis). Dispose the lease when the call completes.
     /// </summary>
-    public async Task<ProgramSession> GetAsync(string programId, CancellationToken ct)
+    public async Task<ProgramLease> LeaseAsync(string programId, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -104,14 +161,20 @@ public sealed class SessionManager(
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_byId.TryGetValue(programId, out var session))
             {
-                throw new McpException($"no open program '{programId}'; call open_program first");
+                throw new McpException(
+                    $"no open program '{programId}'; call open_program first (list_programs shows what is open)");
             }
             if (session.Server.HasExited)
             {
+                if (Volatile.Read(ref session.BusyCount) > 0)
+                {
+                    throw new McpException($"'{programId}' died while another call was using it; retry");
+                }
                 await ReopenAsync(session, ct).ConfigureAwait(false);
             }
             session.LastUsedUtc = DateTime.UtcNow;
-            return session;
+            Interlocked.Increment(ref session.BusyCount);
+            return new ProgramLease(session);
         }
         finally
         {
@@ -123,24 +186,31 @@ public sealed class SessionManager(
     /// <paramref name="force"/> is set (so a stray close can't silently discard analyst work).</summary>
     public async Task CloseAsync(string programId, bool force, CancellationToken ct)
     {
+        ProgramSession session;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!_byId.TryGetValue(programId, out var session))
+            if (!_byId.TryGetValue(programId, out var found))
             {
-                return;
+                throw new McpException($"no open program '{programId}' to close");
             }
-            if (session.IsDirty && !force)
+            if (found.IsDirty && !force)
             {
                 throw new McpException(
                     $"'{programId}' has unsaved changes; save_program first, or close_program with force to discard them");
             }
-            await DisposeSessionAsync(session).ConfigureAwait(false);
+            if (Volatile.Read(ref found.BusyCount) > 0)
+            {
+                throw new McpException($"'{programId}' is busy with another call; retry once it finishes");
+            }
+            Unregister(found);
+            session = found;
         }
         finally
         {
             _gate.Release();
         }
+        await SafeDisposeAsync(session.Server).ConfigureAwait(false);
     }
 
     /// <summary>All currently open sessions (a snapshot).</summary>
@@ -151,7 +221,54 @@ public sealed class SessionManager(
         finally { _gate.Release(); }
     }
 
-    // --- internals (all called under _gate) -------------------------------------------------
+    // --- internals ---------------------------------------------------------------------------
+
+    // The long part of an open: runs OUTSIDE the gate so an import (minutes) never blocks reads on
+    // other programs. Registration at the end retakes the gate briefly.
+    private async Task<ProgramSession> OpenAndRegisterAsync(
+        string sha, string sourcePath, bool writable, CancellationToken ct)
+    {
+        await Task.Yield(); // release the caller's gate hold before doing any work
+        try
+        {
+            using var importLock = await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false);
+            var (server, name) = await OpenOrCreateAsync(sha, sourcePath, writable, ct).ConfigureAwait(false);
+
+            await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if (_disposed)
+                {
+                    await SafeDisposeAsync(server).ConfigureAwait(false);
+                    throw new ObjectDisposedException(nameof(SessionManager));
+                }
+                var session = new ProgramSession
+                {
+                    ProgramId = "prog_" + (++_counter).ToString(CultureInfo.InvariantCulture),
+                    Sha256 = sha,
+                    SourcePath = sourcePath,
+                    GprPath = store.GprPathFor(sha),
+                    ProgramName = name,
+                    Server = server,
+                    Writable = writable,
+                    LastUsedUtc = DateTime.UtcNow,
+                };
+                _byId[session.ProgramId] = session;
+                _shaToId[sha] = session.ProgramId;
+                return session;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        finally
+        {
+            await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try { _opening.Remove(sha); }
+            finally { _gate.Release(); }
+        }
+    }
 
     private (string Sha, string SourcePath) ResolveInput(string shaOrPath)
     {
@@ -160,7 +277,16 @@ public sealed class SessionManager(
             var full = Path.GetFullPath(shaOrPath);
             return (IdentityStamp.Sha256OfFile(full), full);
         }
+        // Anything not an existing file is treated as a content sha, and it lands in filesystem
+        // paths (store directory, journal file) — so it must be a sha and nothing else. A model can
+        // be steered into passing a path fragment here by the very binary it is reading.
         var sha = shaOrPath.Trim().ToLowerInvariant();
+        if (!Sha256Pattern.IsMatch(sha))
+        {
+            throw new McpException(
+                $"'{shaOrPath}' is neither an existing file nor a 64-character sha256; " +
+                "pass a path to the binary, or the sha of one already in the store");
+        }
         return (sha, resolver.ResolveSource(sha) ?? "");
     }
 
@@ -220,30 +346,32 @@ public sealed class SessionManager(
         }
     }
 
-    private bool TryEvictLruClean()
+    // Called under the gate. Only an idle, clean, unused session may go.
+    private ProgramSession? PickEvictable()
     {
         ProgramSession? victim = null;
         foreach (var s in _byId.Values)
         {
-            if (!s.IsDirty && (victim is null || s.LastUsedUtc < victim.LastUsedUtc))
+            if (s.IsDirty || Volatile.Read(ref s.BusyCount) > 0)
+            {
+                continue;
+            }
+            if (victim is null || s.LastUsedUtc < victim.LastUsedUtc)
             {
                 victim = s;
             }
         }
-        if (victim is null)
-        {
-            return false;
-        }
-        // Fire-and-forget dispose is unsafe here (we hold the gate); dispose synchronously-ish.
-        DisposeSessionAsync(victim).AsTask().GetAwaiter().GetResult();
-        return true;
+        return victim;
     }
 
-    private async ValueTask DisposeSessionAsync(ProgramSession session)
+    // Called under the gate.
+    private void Unregister(ProgramSession session)
     {
         _byId.Remove(session.ProgramId);
-        _shaToId.Remove(session.Sha256);
-        await SafeDisposeAsync(session.Server).ConfigureAwait(false);
+        if (_shaToId.TryGetValue(session.Sha256, out var id) && id == session.ProgramId)
+        {
+            _shaToId.Remove(session.Sha256);
+        }
     }
 
     private static async ValueTask SafeDisposeAsync(GhidraServer server)
@@ -256,6 +384,7 @@ public sealed class SessionManager(
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        List<ProgramSession> open;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -264,17 +393,18 @@ public sealed class SessionManager(
                 return;
             }
             _disposed = true;
-            foreach (var session in _byId.Values)
-            {
-                await SafeDisposeAsync(session.Server).ConfigureAwait(false);
-            }
+            open = [.. _byId.Values];
             _byId.Clear();
             _shaToId.Clear();
         }
         finally
         {
             _gate.Release();
-            _gate.Dispose();
         }
+        foreach (var session in open)
+        {
+            await SafeDisposeAsync(session.Server).ConfigureAwait(false);
+        }
+        _gate.Dispose();
     }
 }

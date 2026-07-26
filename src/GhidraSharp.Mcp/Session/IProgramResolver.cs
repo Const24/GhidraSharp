@@ -18,6 +18,10 @@ public interface IProgramResolver
 /// </summary>
 public sealed class DirectoryProgramResolver(string sourceBaseDir) : IProgramResolver
 {
+    private static readonly HashSet<string> SidecarExtensions =
+        new([".json", ".txt", ".md", ".sha256", ".yaml", ".yml", ".xml"], StringComparer.OrdinalIgnoreCase);
+
+
     public string? ResolveSource(string sha256)
     {
         if (string.IsNullOrWhiteSpace(sha256) || sha256.Length < 2)
@@ -25,8 +29,16 @@ public sealed class DirectoryProgramResolver(string sourceBaseDir) : IProgramRes
             return null;
         }
         var dir = Path.Combine(sourceBaseDir, sha256[..2], sha256);
-        return Directory.Exists(dir)
-            ? Directory.EnumerateFiles(dir).FirstOrDefault()
-            : null;
+        if (!Directory.Exists(dir))
+        {
+            return null;
+        }
+        // Never guess when the entry holds more than the binary: importing a sidecar (a manifest, a
+        // note) as if it were the program fails in a confusing way far from here.
+        var candidates = Directory.EnumerateFiles(dir)
+            .Where(f => !SidecarExtensions.Contains(Path.GetExtension(f)))
+            .Take(2)
+            .ToList();
+        return candidates.Count == 1 ? candidates[0] : null;
     }
 }

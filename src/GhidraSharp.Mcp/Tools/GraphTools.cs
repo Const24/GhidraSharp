@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -8,12 +9,13 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>Composed, read-only orientation tools: call graph, API anchors, and a one-call program survey.</summary>
 [McpServerToolType]
-public sealed class GraphTools
+public sealed partial class GraphTools
 {
     // Hard bounds so one call can't walk a whole 98k-function graph.
     private const int NodeCap = 500;
     private const int MaxDepth = 50;
     private const int AnchorTargetCap = 200;
+    private const int AnchorRowCap = 1000;
 
     private sealed record CallNode(
         [property: JsonPropertyName("name")] string Name,
@@ -31,7 +33,8 @@ public sealed class GraphTools
         [Description("For direction=path, the function name (or entry address) to reach.")] string? target = null,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var dir = direction.ToLowerInvariant();
         if (dir is not ("up" or "down" or "path"))
         {
@@ -93,24 +96,31 @@ public sealed class GraphTools
 
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
     [Description(
-        "An address-independent structural fingerprint of a function, for deciding whether the same " +
-        "function in another build is unchanged — so an analysis done once carries across releases " +
-        "instead of being redone. Record it beside a finding; compare it against another program's.")]
+        "A build-independent signature of a function, for spotting the same function in another " +
+        "release: equal fingerprints mean the same instruction shape AND the same literal constants. " +
+        "It is a filter, not a proof — it says nothing about data the function only points at, so a " +
+        "match still needs the constants you rely on spot-checked. Unequal is cheap and safe; equal " +
+        "is a strong hint. Record it beside a finding and compare against the other build's.")]
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("A function entry address, or any address inside it.")] string address,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var detail = await s.Client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
         var instructions = await s.Client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
 
-        // Mnemonics only, never operands: operands carry addresses, which move between builds and would
-        // make every function look different. The opcode sequence is what survives a rebase.
-        var mnemonics = string.Join('\n', instructions.Select(i => i.Mnemonic));
+        // Operands are normalized, NOT dropped. Dropping them (mnemonics only) makes two functions
+        // that differ solely in a constant — a key, an S-box pointer, a table offset — hash the same,
+        // which is precisely the claim that must never be wrong here: it would carry an analysis, and
+        // its constants, into a build where they differ. Masking only the address-shaped parts keeps
+        // constants inside the signature; a rebase or a re-register-allocation instead produces a
+        // mismatch, and an unnecessary re-check is the cheap direction to be wrong in.
+        var normalized = string.Join('\n', instructions.Select(i => NormalizeOperands(i.Representation)));
         var hash = Convert.ToHexStringLower(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(mnemonics)))[..16];
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
 
         var functions = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
         var self = functions.FirstOrDefault(f => f.EntryPoint == detail.EntryPoint);
@@ -127,12 +137,28 @@ public sealed class GraphTools
             entry = detail.EntryPoint,
             size = detail.Size,
             instruction_count = instructions.Count,
-            mnemonic_hash = hash,
+            code_hash = hash,
             callee_count = self?.Calls.Count ?? 0,
             named_callees = namedCallees,
-            note = "mnemonic_hash + instruction_count + named_callees are build-independent; entry and size are not",
+            note = "code_hash covers instruction shape and literal constants, with addresses and auto-generated "
+                 + "names masked; it does not cover data the function only references. entry and size move between builds",
         };
     }
+
+    // Mask what a rebase changes, keep what carries meaning. Auto-generated names (FUN_/LAB_/DAT_)
+    // embed an address by construction, and a bracketed absolute address is a load site, not a value —
+    // both differ between builds for the same code. Bare immediates stay: they are the constants.
+    private static string NormalizeOperands(string representation)
+    {
+        var masked = AutoNamePattern().Replace(representation, "SYM");
+        return AbsoluteReferencePattern().Replace(masked, "[ADDR]");
+    }
+
+    [GeneratedRegex(@"\b(FUN|LAB|DAT|SUB|EXT|UNK)_[0-9a-fA-F]+\b")]
+    private static partial Regex AutoNamePattern();
+
+    [GeneratedRegex(@"\[\s*(?:0x)?[0-9a-fA-F]{5,}\s*\]")]
+    private static partial Regex AbsoluteReferencePattern();
 
     private static bool IsRealName(string name) =>
         !name.StartsWith("FUN_", StringComparison.Ordinal)
@@ -148,7 +174,8 @@ public sealed class GraphTools
         [Description("Case-insensitive name fragments to match against imports and symbols, e.g. ['Crypt','Decrypt'].")] string[] apiFragments,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var frags = (apiFragments ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).ToArray();
         if (frags.Length == 0)
         {
@@ -187,6 +214,13 @@ public sealed class GraphTools
             var refs = await s.Client.GetReferencesToAsync(addr, ct).ConfigureAwait(false);
             foreach (var r in refs)
             {
+                // A popular API has thousands of call sites; the target cap alone does not bound
+                // the rows, and the rows are what lands in the context window.
+                if (rows.Count >= AnchorRowCap)
+                {
+                    capped = true;
+                    break;
+                }
                 rows.Add(new
                 {
                     fragment_matched = frag,
@@ -195,13 +229,19 @@ public sealed class GraphTools
                     call_site = r.FromAddress,
                 });
             }
+            if (capped)
+            {
+                break;
+            }
         }
 
         return new
         {
             matched_targets = queried,
             matches = rows,
-            notice = capped ? $"matched-target fan-out capped at {AnchorTargetCap}; narrow the fragments" : null,
+            notice = capped
+                ? $"capped at {AnchorTargetCap} targets / {AnchorRowCap} call sites; narrow the fragments"
+                : null,
         };
     }
 
@@ -212,7 +252,8 @@ public sealed class GraphTools
         [Description("The program_id to query.")] string programId,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var blocks = await s.Client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
         var funcs = await s.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
         var symbols = await s.Client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);

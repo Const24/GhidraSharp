@@ -118,6 +118,47 @@ Corollary worth remembering: on local NTFS Ghidra already self-heals after a har
 the dead process's byte-range lock dies with it. The blocking case was a *live* orphan — which is
 why D9 is the actual fix and this is the belt-and-braces.
 
+## D12 — the client is concurrent; sessions are leased, and the lock only guards bookkeeping
+
+**Accepted.** The session layer was written assuming a strictly sequential caller. That assumption
+was never true: an agent emits several tool calls in one turn, and MCP permits concurrent requests.
+Because the lock was released before every gRPC call, nothing stopped an eviction — or a reopen at
+a different writability — from disposing the JVM a call was still using. The caller then saw
+"could not reach a GhidraSharpServer", which was actively false, and its `program_id` had silently
+disappeared.
+
+So a call now takes a **lease** on its session for its whole duration; a leased session cannot be
+evicted, reopened or disposed. The lock is held only for bookkeeping — never across an import
+(minutes) or a client call — so an import no longer freezes reads on unrelated programs, which was
+a self-inflicted limit on exactly the cross-binary work this server exists for. Concurrent opens of
+the same sha collapse onto one in-flight import instead of racing.
+
+Two related holes closed at the same time, both of which broke D5's promise that the agent's labour
+is never discarded behind its back:
+
+- Re-opening an already-open program at a different writability disposed it **without** the dirty
+  check that `close_program` has — and since `writable` defaults to false, merely re-opening to
+  recover a lost `program_id` silently threw away unsaved markup. It now refuses.
+- There was no way to *list* what was open, so recovering a lost id meant re-opening — straight
+  into the hole above. `list_programs` exists now, and the error text points at it.
+
+## D13 — a tool's output format is the discipline; a procedure would not have been
+
+**Accepted.** The most expensive observed failure was a key transcribed by eye out of a hex dump
+with one byte lost, and half a day spent theorising on the result. The obvious reading — "the agent
+should have called `read_string`" — is wrong: at that moment nothing had established the bytes were
+text, so `read_bytes` was the correct call. The loss happened *after* the right tool returned.
+
+`read_bytes` had been returning one unbroken hex string. It now returns the ordinary hexdump —
+offset, hex, decoded-text column — so there is nothing left to transcribe: the characters are
+already in the output. This is older than any of us and exists for exactly this reason; the first
+implementation simply dropped it.
+
+The general rule, worth keeping: a discipline that can be expressed as a tool's output format
+should never be expressed as a procedure. A format requires nothing of anyone; a procedure has to
+be followed, and the failure it guards against here is silent — a wrong answer that looks right
+from the inside, so "we will revisit if it happens again" has no trigger to fire on.
+
 ## D11 — no structural verifier; the tools' job is delivering facts intact
 
 **Accepted.** A structural verifier was designed and then dropped: compare LLM-written C against

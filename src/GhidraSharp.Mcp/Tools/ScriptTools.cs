@@ -24,7 +24,8 @@ public sealed class ScriptTools
         [Description("Arguments passed to the script.")] string[]? args = null,
         CancellationToken ct = default)
     {
-        var session = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var session = lease.Session;
 
         string path;
         var temp = false;

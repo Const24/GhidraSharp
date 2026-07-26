@@ -81,6 +81,13 @@ public sealed class PersistStore(string baseDir)
     // says nothing. These are the structures a killed import leaves missing.
     private static bool IsProjectUsable(string dir)
     {
+        // The program-name marker is written after the project itself; a crash in between leaves a
+        // structurally complete project that can never be opened, because nothing records what the
+        // program inside is called. Treat it as damage so the entry re-imports.
+        if (!File.Exists(Path.Combine(dir, ".program")))
+        {
+            return false;
+        }
         var rep = Path.Combine(dir, ProjectName + ".rep");
         if (!Directory.Exists(rep) || !File.Exists(Path.Combine(rep, "project.prp")))
         {

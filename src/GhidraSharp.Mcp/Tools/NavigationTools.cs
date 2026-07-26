@@ -23,7 +23,8 @@ public sealed class NavigationTools
         [Description("How many bytes to scan for a terminator.")] int maxBytes = 1024,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var (text, unitSize) = ResolveEncoding(encoding);
         var scan = Math.Clamp(maxBytes, 1, 16384);
 
@@ -83,7 +84,8 @@ public sealed class NavigationTools
         [Description("The address to read (hex).")] string address,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var d = await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
         return new
         {
@@ -105,7 +107,8 @@ public sealed class NavigationTools
         [Description("The instruction address (hex).")] string address,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var i = await s.Client.GetInstructionDetailAsync(address, ct).ConfigureAwait(false);
         return new
         {
@@ -136,7 +139,8 @@ public sealed class NavigationTools
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var all = await s.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
         var rows = all
             .Where(f => string.IsNullOrEmpty(nameFilter) || f.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase))
@@ -155,7 +159,8 @@ public sealed class NavigationTools
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var all = await s.Client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var rows = all
             .Where(sym => string.IsNullOrEmpty(nameFilter) || sym.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase))
@@ -174,7 +179,8 @@ public sealed class NavigationTools
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var all = await s.Client.ListImportsAsync(library, ct).ConfigureAwait(false);
         var rows = all
             .Select(i => new
@@ -198,7 +204,8 @@ public sealed class NavigationTools
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var all = await s.Client.ListExportsAsync(ct).ConfigureAwait(false);
         var rows = all.Select(e => new { address = e.Address, name = e.Name }).ToList();
         return Paginate.Of(rows, offset, limit);
@@ -210,10 +217,14 @@ public sealed class NavigationTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring of the decoded text; null returns all.")] string? substring = null,
-        [Description("Maximum strings to return.")] int limit = 100,
+        [Description("Maximum strings to return (clamped; a null substring on a large binary is the whole string table).")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        // Every row carries its text and its full xref list, so an unclamped limit is the one call
+        // that can put a whole program's string table into a context window.
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var found = await s.Client.FindStringsAsync(substring, limit, ct).ConfigureAwait(false);
         return found.Select(f => new
         {
@@ -235,7 +246,8 @@ public sealed class NavigationTools
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var refs = direction.ToLowerInvariant() switch
         {
             "to" => await s.Client.GetReferencesToAsync(address, ct).ConfigureAwait(false),
@@ -256,7 +268,10 @@ public sealed class NavigationTools
     }
 
     [McpServerTool(Name = "read_bytes", ReadOnly = true)]
-    [Description("Read raw program memory as a hex string; length is clamped to 16384 bytes and may be short at a block boundary.")]
+    [Description(
+        "Read raw program memory as a classic hexdump: offset, hex, and the decoded-text column. " +
+        "Read text out of the text column — never transcribe it from the hex yourself. Length is " +
+        "clamped to 16384 bytes and may come back short at a block boundary.")]
     public static async Task<object> ReadBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -264,10 +279,45 @@ public sealed class NavigationTools
         [Description("Number of bytes to read (clamped to 1..16384).")] int length = 256,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         length = Math.Clamp(length, 1, 16384);
         var bytes = await s.Client.ReadBytesAsync(address, length, ct).ConfigureAwait(false);
-        return new { address, length = bytes.Length, hex = Convert.ToHexString(bytes) };
+        return new
+        {
+            address,
+            length = bytes.Length,
+            dump = HexDump(bytes),
+            hex = Convert.ToHexString(bytes),
+        };
+    }
+
+    /// <summary>
+    /// The canonical 16-bytes-per-line dump, hex beside decoded text. The text column is the point:
+    /// without it the only way to get characters out of a byte range is to transcribe hex by eye,
+    /// which silently drops bytes — and a key read one byte short looks exactly like a real key.
+    /// </summary>
+    internal static string HexDump(byte[] bytes)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (var offset = 0; offset < bytes.Length; offset += 16)
+        {
+            var run = Math.Min(16, bytes.Length - offset);
+            sb.Append(offset.ToString("x8", System.Globalization.CultureInfo.InvariantCulture)).Append("  ");
+            for (var i = 0; i < 16; i++)
+            {
+                sb.Append(i < run ? bytes[offset + i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture) : "  ");
+                sb.Append(i == 7 ? "  " : " ");
+            }
+            sb.Append(' ').Append('|');
+            for (var i = 0; i < run; i++)
+            {
+                var b = bytes[offset + i];
+                sb.Append(b is >= 0x20 and < 0x7f ? (char)b : '.');
+            }
+            sb.Append('|').Append('\n');
+        }
+        return sb.ToString();
     }
 
     [McpServerTool(Name = "data_type", ReadOnly = true)]
@@ -278,7 +328,8 @@ public sealed class NavigationTools
         [Description("Type name, simple (e.g. IMAGE_DOS_HEADER) or a full path.")] string name,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var t = await s.Client.GetDataTypeAsync(name, ct).ConfigureAwait(false);
         return new
         {

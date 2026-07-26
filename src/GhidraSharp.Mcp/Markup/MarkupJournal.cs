@@ -79,10 +79,20 @@ public sealed class MarkupJournal(string baseDir) : IDisposable
             {
                 continue;
             }
-            var entry = JsonSerializer.Deserialize<MarkupEntry>(line, Json);
-            if (entry is not null)
+            // One torn line — a kill mid-append, or two server instances interleaving writes — must
+            // not make the whole history unreadable. This is the store the project cache cannot
+            // regenerate, so a damaged line is skipped, never fatal.
+            try
             {
-                entries.Add(entry);
+                var entry = JsonSerializer.Deserialize<MarkupEntry>(line, Json);
+                if (entry is not null)
+                {
+                    entries.Add(entry);
+                }
+            }
+            catch (JsonException)
+            {
+                entries.Add(new MarkupEntry("", "", "unreadable", "", "damaged-journal-line", "", null, line));
             }
         }
         return entries;

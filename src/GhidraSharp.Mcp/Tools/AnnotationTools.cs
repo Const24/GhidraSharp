@@ -15,19 +15,32 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed class AnnotationTools
 {
     [McpServerTool(Name = "rename", Destructive = true)]
-    [Description("Rename the primary symbol at an address (a function, label or global). Journaled; needs a writable program.")]
+    [Description(
+        "Rename a symbol — a function, label or global — identified by its address or by its current " +
+        "name. Journaled; needs a writable program.")]
     public static async Task<string> Rename(
         SessionManager sessions,
         MarkupJournal journal,
         [Description("The program_id to edit.")] string programId,
-        [Description("Address of the symbol to rename (hex).")] string address,
+        [Description("Address of the symbol (hex), or its current name.")] string addressOrCurrentName,
         [Description("The new name.")] string name,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         RequireWritable(s);
-        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", address, null, name, ct).ConfigureAwait(false);
-        await s.Client.RenameSymbolAtAsync(address, name, ct).ConfigureAwait(false);
+        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", addressOrCurrentName, null, name, ct)
+            .ConfigureAwait(false);
+        // A symbol the agent found through list_functions is in hand by name, not address; making it
+        // resolve the address first is an extra call and an easy place to pass the wrong argument.
+        if (addressOrCurrentName.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            await s.Client.RenameSymbolAtAsync(addressOrCurrentName, name, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await s.Client.RenameSymbolByNameAsync(addressOrCurrentName, name, ct).ConfigureAwait(false);
+        }
         s.IsDirty = true;
         return "renamed";
     }
@@ -43,7 +56,8 @@ public sealed class AnnotationTools
         [Description("Comment type: Eol (default), Pre, Post, Plate, or Repeatable.")] string commentType = "Eol",
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         RequireWritable(s);
         var type = ParseCommentType(commentType);
         await journal.AppendAsync(s.Sha256, "agent", "comment", "comment", address, null, text, ct).ConfigureAwait(false);
@@ -63,7 +77,8 @@ public sealed class AnnotationTools
         [Description("Optional category.")] string? category = null,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         RequireWritable(s);
         await journal.AppendAsync(s.Sha256, "agent", "bookmark", "bookmark", address, null, note, ct).ConfigureAwait(false);
         await s.Client.SetBookmarkAsync(address, "Note", category ?? "", note ?? "", ct).ConfigureAwait(false);
@@ -81,7 +96,8 @@ public sealed class AnnotationTools
         [Description("Type name or path, e.g. 'float' or '/MyStructs/Header'.")] string type,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         RequireWritable(s);
         await journal.AppendAsync(s.Sha256, "agent", "set_type", "set_type", address, null, type, ct).ConfigureAwait(false);
         await s.Client.ApplyDataTypeAsync(address, type, ct).ConfigureAwait(false);
@@ -96,7 +112,8 @@ public sealed class AnnotationTools
         [Description("The program_id to save.")] string programId,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         RequireWritable(s);
         await s.Client.SaveProgramAsync(ct).ConfigureAwait(false);
         s.IsDirty = false;
@@ -113,7 +130,8 @@ public sealed class AnnotationTools
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var all = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
         return Paginate.Of(all, offset, limit);
     }

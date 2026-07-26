@@ -18,10 +18,12 @@ public sealed class CodeTools
         [Description("Character offset to resume a previously truncated decompilation.")] int offset = 0,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
-        var d = LooksLikeAddress(nameOrAddress)
-            ? await s.Client.DecompileAtAsync(nameOrAddress, ct: ct).ConfigureAwait(false)
-            : await s.Client.DecompileByNameAsync(nameOrAddress, ct: ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        var d = await ByNameOrAddressAsync(
+            nameOrAddress,
+            name => s.Client.DecompileByNameAsync(name, ct: ct),
+            addr => s.Client.DecompileAtAsync(addr, ct: ct)).ConfigureAwait(false);
         return new
         {
             signature = d.Signature,
@@ -39,13 +41,16 @@ public sealed class CodeTools
         [Description("The program_id to query.")] string programId,
         [Description("A function name or entry address.")] string nameOrAddress,
         [Description("'summary' (default) or 'full'.")] string detail = "summary",
+        [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var full = detail.Equals("full", StringComparison.OrdinalIgnoreCase);
-        var fd = LooksLikeAddress(nameOrAddress)
-            ? await s.Client.GetFunctionAtAsync(nameOrAddress, full, ct).ConfigureAwait(false)
-            : await s.Client.GetFunctionByNameAsync(nameOrAddress, full, ct).ConfigureAwait(false);
+        var fd = await ByNameOrAddressAsync(
+            nameOrAddress,
+            name => s.Client.GetFunctionByNameAsync(name, full, ct),
+            addr => s.Client.GetFunctionAtAsync(addr, full, ct)).ConfigureAwait(false);
 
         if (!full)
         {
@@ -70,22 +75,25 @@ public sealed class CodeTools
             parameters = fd.Parameters.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             locals = fd.Locals.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             callers = fd.Callers,
-            decompilation = Truncate.Text(dc.CCode),
+            decompilation = Truncate.Text(dc.CCode, offset),
         };
     }
 
     [McpServerTool(Name = "listing", ReadOnly = true)]
-    [Description("Disassembly listing at an address; count of 0 or less returns the whole containing function.")]
+    [Description("Disassembly listing at an address; count of 0 or less reads the whole containing function. Paginated.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Start address (hex).")] string address,
-        [Description("Maximum instructions; 0 or less returns the containing function.")] int count = 0,
+        [Description("Maximum instructions to read; 0 or less reads the containing function.")] int count = 0,
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description("Maximum rows to return.")] int limit = 200,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var ins = await s.Client.GetInstructionsAsync(address, count, ct).ConfigureAwait(false);
-        return ins.Select(i => new
+        var rows = ins.Select(i => new
         {
             address = i.Address,
             mnemonic = i.Mnemonic,
@@ -93,18 +101,40 @@ public sealed class CodeTools
             bytes_hex = Convert.ToHexString(i.Bytes),
             length = i.Length,
         }).ToList();
+        // count<=0 means "the whole containing function", and the survey tool deliberately points at
+        // the biggest ones — so this default is exactly where an unpaged dump would hurt.
+        return Paginate.Of(rows, offset, limit);
     }
 
-    // Route name-vs-address without a round trip: an entry address is "0x…" or all hex digits, whereas a
-    // function name (FUN_00401000, a user label) carries non-hex characters.
-    private static bool LooksLikeAddress(string value)
+    // Resolve an argument that may be either a name or an address. A name of pure hex characters is
+    // legal and real (dead, beef, cafe are applied names an analyst writes), so a syntactic guess
+    // would silently decompile address 0xdead instead of the function called "dead". Try the name
+    // first and fall back to the address: one extra round trip, only on the ambiguous input.
+    private static async Task<T> ByNameOrAddressAsync<T>(
+        string nameOrAddress, Func<string, Task<T>> byName, Func<string, Task<T>> byAddress)
     {
-        var t = value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? value[2..] : value;
-        if (t.Length == 0)
+        var looksNumeric = nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+        if (looksNumeric)
+        {
+            return await byAddress(nameOrAddress).ConfigureAwait(false);
+        }
+        try
+        {
+            return await byName(nameOrAddress).ConfigureAwait(false);
+        }
+        catch (GhidraException) when (IsHexOnly(nameOrAddress))
+        {
+            return await byAddress(nameOrAddress).ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsHexOnly(string value)
+    {
+        if (value.Length == 0)
         {
             return false;
         }
-        foreach (var c in t)
+        foreach (var c in value)
         {
             if (!Uri.IsHexDigit(c))
             {

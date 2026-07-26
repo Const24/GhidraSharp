@@ -23,6 +23,22 @@ public sealed class ProgramTools
         return new { program_id = s.ProgramId, sha = s.Sha256, writable = s.Writable };
     }
 
+    [McpServerTool(Name = "list_programs", ReadOnly = true)]
+    [Description(
+        "What is currently open: program_id, sha, writability and whether it has unsaved markup. " +
+        "Call this to recover a program_id you no longer have — re-opening to get one back is how " +
+        "unsaved work gets put at risk.")]
+    public static object ListPrograms(SessionManager sessions) =>
+        sessions.OpenSessions().Select(s => new
+        {
+            program_id = s.ProgramId,
+            sha = s.Sha256,
+            program = s.ProgramName,
+            source = s.SourcePath,
+            writable = s.Writable,
+            unsaved_changes = s.IsDirty,
+        }).ToList();
+
     [McpServerTool(Name = "close_program", Destructive = true)]
     [Description("Close a program and free its slot; unsaved markup blocks the close unless force:true discards it.")]
     public static async Task<string> CloseProgram(
@@ -42,7 +58,8 @@ public sealed class ProgramTools
         [Description("The program_id to query.")] string programId,
         CancellationToken ct = default)
     {
-        var s = await sessions.GetAsync(programId, ct).ConfigureAwait(false);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
         var blocks = await s.Client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
         return blocks.Select(b => new
         {

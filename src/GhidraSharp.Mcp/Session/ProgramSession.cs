@@ -31,6 +31,13 @@ public sealed class ProgramSession
     /// <summary>True once a mutation (rename/comment/type) has been made but not yet saved.</summary>
     public bool IsDirty { get; set; }
 
+    /// <summary>
+    /// How many tool calls are using this session right now. A session is only safe to evict, reopen
+    /// or dispose at zero: the client call runs outside the manager's lock, so disposing a busy
+    /// session kills the JVM out from under an in-flight request.
+    /// </summary>
+    internal int BusyCount;
+
     /// <summary>When this session was last touched, for LRU eviction.</summary>
     public DateTime LastUsedUtc { get; set; }
 
