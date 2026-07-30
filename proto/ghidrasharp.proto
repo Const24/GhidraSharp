@@ -407,6 +407,18 @@ message CreateProjectRequest {
   string project_name = 3;      // project name => <location>/<name>.gpr + .rep
   string language_id = 4;       // optional language/compiler-spec id
   bool analyze = 5;
+
+  // The two things a headerless image knows about itself that no container states.
+  // Both are hex, "0x" optional, and both are import-time only: the loader places the
+  // bytes and analysis follows from there, so neither can be changed by reopening.
+
+  // Where the image runs. Empty leaves the loader's placement (0 for a raw binary), at which
+  // every internal pointer, jump table and PC-relative constant resolves to nothing.
+  string base_address = 6;
+
+  // Where to start disassembling. Empty means the image base for a raw import — no entry point
+  // means auto-analysis finds no code at all, however correct the language and base are.
+  string entry_point = 7;
 }
 
 message SaveProgramRequest {

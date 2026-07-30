@@ -103,10 +103,12 @@ public sealed partial class ScriptTools
         // A `package` line cannot survive at all: the script is compiled from a scratch directory.
         var imports = new List<string>();
         var body = new List<string>();
+        var header = true;               // still in the zone where imports may appear
+        var heldComments = new List<string>();
         foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
         {
             var trimmed = line.TrimStart();
-            if (body.Count == 0)
+            if (header)
             {
                 if (trimmed.StartsWith("package ", StringComparison.Ordinal))
                 {
@@ -117,13 +119,21 @@ public sealed partial class ScriptTools
                     imports.Add(trimmed.TrimEnd());
                     continue;
                 }
-                if (trimmed.Length == 0)
+                // A comment or a blank line above the imports must not end the header zone: a snippet
+                // that opens with "// what this does" would otherwise leave every following import
+                // inside run(), where it is not legal Java and the failure names a missing class.
+                if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal))
                 {
+                    heldComments.Add(line.TrimEnd());
                     continue;
                 }
+                header = false;
+                body.AddRange(heldComments);
+                heldComments.Clear();
             }
             body.Add(line.TrimEnd());
         }
+        body.AddRange(heldComments);     // a snippet of nothing but comments still round-trips
 
         var source = new StringBuilder("import ghidra.app.script.GhidraScript;\n");
         foreach (var import in imports)

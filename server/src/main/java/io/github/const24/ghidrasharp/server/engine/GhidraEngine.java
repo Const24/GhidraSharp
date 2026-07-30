@@ -77,9 +77,14 @@ public interface GhidraEngine {
     /** Escape hatch: run a GhidraScript against the current program, capturing stdout/stderr. */
     ScriptResult runScript(String scriptPath, List<String> args);
 
-    /** Import a binary into a new persistent project on disk, analyze, save, and make it current. */
+    /**
+     * Import a binary into a new persistent project on disk, analyze, save, and make it current.
+     *
+     * @param baseAddress where the image runs (hex, "0x" optional); blank keeps the loader's placement.
+     * @param entryPoint  where to start disassembling (hex); blank uses the base for a raw import.
+     */
     OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                             String languageId, boolean analyze);
+                             String languageId, boolean analyze, String baseAddress, String entryPoint);
 
     /** Persist the current (writable, project-backed) program to disk. */
     SaveResult saveProgram();

@@ -299,10 +299,14 @@ how many you can work with. Past it the least-recently-used program is suspended
 `program_id` stays valid, and the next call through that id brings it back from the cache in seconds.
 Raise it if you routinely interleave many binaries and have the RAM (each JVM is ~1 GB).
 
-A binary with no container for Ghidra to read the processor from — raw firmware, a decrypted
-payload, a ROM dump — needs `open_program(..., languageId: "SuperH:BE:32:SH-2")`; `list_languages`
-gives the exact spelling. The language is fixed at import, so it is recorded against the cached
-project and reported by `list_programs`.
+A binary with no container for Ghidra to read itself from — raw firmware, a decrypted payload, a ROM
+dump — is opened by describing it: `open_program(path, languageId: "SuperH:BE:32:SH-2",
+baseAddress: "0xFFFF3000")`. `list_languages` gives the exact spelling of an id. The base matters as
+much as the processor: at the loader's default of 0 the image's own pointers and jump tables resolve
+to nothing, and analysis finds almost no code. Disassembly starts at the base unless `entryPoint`
+says otherwise, and a raw block is marked executable. All three are fixed by the import, so they are
+recorded against the cached project, reported by `list_programs`, and a later open naming a different
+one is refused rather than quietly ignored.
 
 **Tools:** `open_program` / `close_program` / `list_programs` / `list_languages` / `memory_map`; `survey_program`
 (call first for triage); `list_functions` / `list_symbols` / `imports` / `exports` /

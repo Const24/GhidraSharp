@@ -25,12 +25,14 @@ class GhidraSharpServiceImplTest {
     private Server server;
     private ManagedChannel channel;
     private GhidraSharpServiceGrpc.GhidraSharpServiceBlockingStub stub;
+    private FakeEngine engine;
 
     @BeforeEach
     void start() throws Exception {
         String name = InProcessServerBuilder.generateName();
+        engine = new FakeEngine();
         server = InProcessServerBuilder.forName(name).directExecutor()
-                .addService(new GhidraSharpServiceImpl(new FakeEngine()))
+                .addService(new GhidraSharpServiceImpl(engine))
                 .build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         stub = GhidraSharpServiceGrpc.newBlockingStub(channel);
@@ -199,5 +201,22 @@ class GhidraSharpServiceImplTest {
         assertEquals("00001500", s.getXrefFrom(0));
         // The flag that tells a survey its result was capped — the one thing here that is silent if dropped.
         assertTrue(r.getTruncated());
+    }
+
+    @Test
+    void createProject_passes_the_raw_placement_to_the_engine() {
+        // A headerless image is unopenable without these two, and they are easy to add to the proto and
+        // then forget to read in the mapping — where the failure is silent: the import succeeds, at the
+        // wrong address, with nothing disassembled.
+        stub.createProject(CreateProjectRequest.newBuilder()
+                .setBinaryPath("kernel.bin")
+                .setProjectLocation("/tmp")
+                .setProjectName("prog")
+                .setLanguageId("SuperH:BE:32:SH-2")
+                .setBaseAddress("0xFFFF3000")
+                .setEntryPoint("0xFFFF3100")
+                .build());
+        assertEquals("0xFFFF3000", engine.createProjectBaseAddress);
+        assertEquals("0xFFFF3100", engine.createProjectEntryPoint);
     }
 }

@@ -165,28 +165,47 @@ public sealed class McpSessionTests
 
         // Without it: refused, and the message has to name the way out rather than Ghidra's LoadException.
         var blind = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(raw, writable: false, languageId: null, ct));
+            () => sessions.OpenAsync(raw, writable: false, null, ct));
         Assert.Contains("languageId", blind.Message, StringComparison.Ordinal);
         Assert.Contains("list_languages", blind.Message, StringComparison.Ordinal);
 
-        // With it: a program, and the language recorded against it.
-        var session = await sessions.OpenAsync(raw, writable: false, sh2.Id, ct);
-        Assert.Equal(sh2.Id, session.LanguageId);
-        var blocks = await session.Client.ListMemoryBlocksAsync(ct);
-        Assert.NotEmpty(blocks);
+        // With processor AND placement: the image lands where it runs, and gets disassembled from
+        // there. A correct language at the loader's base 0 leaves every internal pointer resolving to
+        // nothing and auto-analysis with no entry point to follow — the reported "0 functions".
+        const string Base = "0xFFFF3000";
+        var session = await sessions.OpenAsync(
+            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, Base, null), ct);
+        Assert.Equal(sh2.Id, session.Import?.LanguageId);
+        Assert.Equal(Base, session.Import?.BaseAddress);
 
-        // Naming a different processor for an already-imported binary is refused: the language is
-        // baked into the project, and quietly answering with the original would let the caller
-        // believe an import happened that did not.
-        var wrong = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(raw, writable: false, "ARM:LE:32:v7", ct));
-        Assert.Contains(sh2.Id, wrong.Message, StringComparison.Ordinal);
+        var block = Assert.Single(await session.Client.ListMemoryBlocksAsync(ct));
+        Assert.Equal("ffff3000", block.Start);
+        Assert.True(block.Execute, "a raw firmware block must be executable or nothing looks for code in it");
+        // Dense instruction words with an entry point produce functions; at base 0 with no entry, none.
+        var functions = await session.Client.ListFunctionsAsync(ct: ct);
+        Assert.NotEmpty(functions);
+
+        // Naming a different placement for an already-imported binary is refused: language, base and
+        // entry are all baked in, and quietly answering with the original would let the caller believe
+        // an import happened that did not.
+        var wrongLanguage = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => sessions.OpenAsync(raw, writable: false, new PersistStore.ImportSpec("ARM:LE:32:v7", Base, null), ct));
+        Assert.Contains(sh2.Id, wrongLanguage.Message, StringComparison.Ordinal);
+
+        var wrongBase = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => sessions.OpenAsync(raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "0x1000", null), ct));
+        Assert.Contains("baseAddress", wrongBase.Message, StringComparison.Ordinal);
+
+        // The same placement spelled differently is the same request, not a conflict.
+        var again = await sessions.OpenAsync(
+            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ffff3000", null), ct);
+        Assert.Equal(session.ProgramId, again.ProgramId);
 
         // A misspelled id fails on the spelling, before paying for an import.
         var fresh = Path.Combine(work, "other.bin");
         await File.WriteAllBytesAsync(fresh, [.. bytes, 0x00, 0x09], ct);
         var typo = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(fresh, writable: false, "superh:be:32:sh2", ct));
+            () => sessions.OpenAsync(fresh, writable: false, new PersistStore.ImportSpec("superh:be:32:sh2", null, null), ct));
         Assert.Contains("not a Ghidra language id", typo.Message, StringComparison.Ordinal);
     }
 

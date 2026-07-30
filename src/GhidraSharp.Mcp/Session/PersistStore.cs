@@ -117,6 +117,7 @@ public sealed class PersistStore(string baseDir)
         TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock~")));
         TryDelete(() => File.Delete(Path.Combine(dir, ".program")));
         TryDelete(() => File.Delete(Path.Combine(dir, ".language")));
+        TryDelete(() => File.Delete(Path.Combine(dir, ImportMarker)));
     }
 
     private static void TryDelete(Action delete)
@@ -138,26 +139,74 @@ public sealed class PersistStore(string baseDir)
     }
 
     /// <summary>
-    /// Record the language id a headerless binary was imported with. The language is fixed at import
-    /// and cannot be changed by reopening, so this is the only place the answer to "what was this
-    /// disassembled as" survives — and what lets a later open with a *different* id be refused
-    /// instead of silently ignored. Empty for a binary whose container named its own processor.
+    /// How a headerless binary was placed at import: the processor, where it runs, and where its code
+    /// starts. All three are fixed by the import and cannot be changed by reopening, so this record is
+    /// the only surviving answer to "what was this disassembled as, and where" — and what lets a later
+    /// open naming something *different* be refused instead of silently ignored. Every field is null
+    /// for a binary whose container stated its own.
     /// </summary>
-    public void SaveLanguageId(string sha256, string languageId) =>
-        File.WriteAllText(Path.Combine(DirectoryFor(sha256), ".language"), languageId);
-
-    /// <summary>The language id a cached sha was imported with; <c>null</c> when it was not recorded
-    /// (either the loader inferred it, or the entry predates this marker).</summary>
-    public string? ReadLanguageId(string sha256)
+    public sealed record ImportSpec(string? LanguageId, string? BaseAddress, string? EntryPoint)
     {
-        var path = Path.Combine(DirectoryFor(sha256), ".language");
+        /// <summary>Nothing was specified — the loader knew everything it needed.</summary>
+        public bool IsEmpty => LanguageId is null && BaseAddress is null && EntryPoint is null;
+    }
+
+    /// <summary>Record how this sha was imported, next to the project it produced.</summary>
+    public void SaveImport(string sha256, ImportSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        // key=value lines rather than JSON: this is read by a human looking at a cache directory as
+        // often as by us, and one field per line diffs and greps as itself.
+        var lines = new List<string>();
+        Append("language", spec.LanguageId);
+        Append("base", spec.BaseAddress);
+        Append("entry", spec.EntryPoint);
+        File.WriteAllLines(Path.Combine(DirectoryFor(sha256), ImportMarker), lines);
+
+        void Append(string key, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                lines.Add($"{key}={value.Trim()}");
+            }
+        }
+    }
+
+    /// <summary>How a cached sha was imported; every field null when nothing was specified.</summary>
+    public ImportSpec ReadImport(string sha256)
+    {
+        var dir = DirectoryFor(sha256);
+        var path = Path.Combine(dir, ImportMarker);
         if (!File.Exists(path))
         {
-            return null;
+            // Entries written before this record kept the language alone in its own file.
+            var legacy = Path.Combine(dir, ".language");
+            var id = File.Exists(legacy) ? File.ReadAllText(legacy).Trim() : "";
+            return new ImportSpec(id.Length == 0 ? null : id, null, null);
         }
-        var id = File.ReadAllText(path).Trim();
-        return id.Length == 0 ? null : id;
+        string? language = null, baseAddress = null, entry = null;
+        foreach (var line in File.ReadAllLines(path))
+        {
+            var split = line.IndexOf('=', StringComparison.Ordinal);
+            if (split <= 0)
+            {
+                continue;
+            }
+            var value = line[(split + 1)..].Trim();
+            switch (line[..split].Trim())
+            {
+                case "language": language = value; break;
+                case "base": baseAddress = value; break;
+                case "entry": entry = value; break;
+                default: break;
+            }
+        }
+        return new ImportSpec(Nullify(language), Nullify(baseAddress), Nullify(entry));
+
+        static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
     }
+
+    private const string ImportMarker = ".import";
 
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two

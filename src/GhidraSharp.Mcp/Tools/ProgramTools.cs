@@ -22,14 +22,32 @@ public sealed class ProgramTools
         [Description(
             "Processor to import as, e.g. 'SuperH:BE:32:SH-2' — required for a binary with no container " +
             "for Ghidra to read it from (raw firmware, a decrypted payload, a ROM dump); list_languages " +
-            "gives the exact spelling. Applies to the import only: the language is baked into the cached " +
-            "project, so a reopen ignores it, and naming a different one than the binary was imported " +
-            "with is refused rather than quietly ignored.")]
+            "gives the exact spelling.")]
         string? languageId = null,
+        [Description(
+            "Where a headerless image actually runs, hex, e.g. '0xFFFF3000'. The raw loader places it at " +
+            "0, where its own pointers, jump tables and PC-relative constants resolve to nothing and " +
+            "analysis finds almost no code.")]
+        string? baseAddress = null,
+        [Description(
+            "Where to start disassembling, hex; defaults to the base address for a headerless import. " +
+            "Give it explicitly when the image opens with a vector table rather than instructions.")]
+        string? entryPoint = null,
         CancellationToken ct = default)
     {
-        var s = await sessions.OpenAsync(program, writable, languageId, ct).ConfigureAwait(false);
-        return new { program_id = s.ProgramId, sha = s.Sha256, writable = s.Writable, language = s.LanguageId };
+        // All three are import-time: they are baked into the cached project, so a reopen ignores them,
+        // and naming a different one than the binary was imported with is refused rather than ignored.
+        var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint);
+        var s = await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+        return new
+        {
+            program_id = s.ProgramId,
+            sha = s.Sha256,
+            writable = s.Writable,
+            language = s.Import?.LanguageId,
+            base_address = s.Import?.BaseAddress,
+            entry_point = s.Import?.EntryPoint,
+        };
     }
 
     [McpServerTool(Name = "list_languages", ReadOnly = true)]
@@ -81,9 +99,11 @@ public sealed class ProgramTools
             source = s.SourcePath,
             writable = s.Writable,
             unsaved_changes = s.IsDirty,
-            // Null unless the binary was imported as a named processor — the only surviving record of
-            // what a headerless image was disassembled as.
-            language = s.LanguageId,
+            // Null unless the binary was placed explicitly — the only surviving record of what a
+            // headerless image was disassembled as, and where.
+            language = s.Import?.LanguageId,
+            base_address = s.Import?.BaseAddress,
+            entry_point = s.Import?.EntryPoint,
             // Suspended is not closed: the id still works, the next call through it just pays a few
             // seconds to bring the JVM back from the cache.
             resident = s.IsResident,

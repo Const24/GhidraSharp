@@ -105,7 +105,7 @@ public final class StubEngine implements GhidraEngine {
 
     @Override
     public OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                                    String languageId, boolean analyze) {
+                                    String languageId, boolean analyze, String baseAddress, String entryPoint) {
         return OpenResult.failure("CreateProject not implemented yet (StubEngine)");
     }
 

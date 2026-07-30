@@ -180,6 +180,16 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="projectName">Project name; produces <c>&lt;location&gt;/&lt;name&gt;.gpr</c> + <c>.rep</c>.</param>
     /// <param name="languageId">Optional language/compiler-spec id for headerless binaries.</param>
     /// <param name="analyze">Run auto-analysis before saving.</param>
+    /// <param name="baseAddress">
+    /// Where a headerless image runs (hex). The raw loader places it at 0, where every internal
+    /// pointer, jump table and PC-relative constant resolves to nothing and the analyzer has nothing
+    /// to follow. Applied before analysis, so rebasing after the fact is never needed.
+    /// </param>
+    /// <param name="entryPoint">
+    /// Where to start disassembling (hex); defaults to the image base for a headerless import. Without
+    /// one, auto-analysis finds no code at all, however right the language and base are. Give it
+    /// explicitly when the image opens with a vector table rather than instructions.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The binary is missing, the project exists, or import failed.</exception>
     public async Task<ProgramInfo> CreateProjectAsync(
@@ -188,6 +198,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         string projectName,
         string languageId = "",
         bool analyze = true,
+        string baseAddress = "",
+        string entryPoint = "",
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(binaryPath);
@@ -201,6 +213,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
                 ProjectName = projectName,
                 LanguageId = languageId,
                 Analyze = analyze,
+                BaseAddress = baseAddress ?? "",
+                EntryPoint = entryPoint ?? "",
             },
             cancellationToken: ct);
 

@@ -24,9 +24,15 @@ final class FakeEngine implements GhidraEngine {
         return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "");
     }
 
+    /** The placement a raw import was asked for, so a service test can pin that it reached the engine. */
+    String createProjectBaseAddress = "";
+    String createProjectEntryPoint = "";
+
     @Override
     public OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                                    String languageId, boolean analyze) {
+                                    String languageId, boolean analyze, String baseAddress, String entryPoint) {
+        createProjectBaseAddress = baseAddress;
+        createProjectEntryPoint = entryPoint;
         return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "");
     }
 

@@ -5,6 +5,8 @@ import generic.jar.ResourceFile;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
+import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.script.GhidraScript;
 import ghidra.app.script.GhidraScriptProvider;
 import ghidra.app.script.GhidraScriptUtil;
@@ -598,7 +600,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     @Override
     public OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                                    String languageId, boolean analyze) {
+                                    String languageId, boolean analyze, String baseAddress, String entryPoint) {
         try {
             ensureInitialized();
             synchronized (lock) {
@@ -607,6 +609,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (!file.isFile()) {
                     return OpenResult.failure("binary not found: " + binaryPath);
                 }
+                boolean raw = languageId != null && !languageId.isBlank();
 
                 GhidraProject created = GhidraProject.createProject(projectLocation, projectName, false);
                 boolean opened = false;
@@ -617,6 +620,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             .projectFolderPath("/")
                             .load()) {
                         imported = results.getPrimaryDomainObject(this);
+                        // Everything that decides WHERE the bytes live has to happen before analysis:
+                        // the analyzer follows pointers, and at the wrong base they point nowhere.
+                        prepareRawImage(imported, raw, baseAddress, entryPoint);
                         if (analyze) {
                             analyzeInTransaction(imported);
                         }
@@ -919,6 +925,76 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             builder.language(languageId);
         }
         return builder;
+    }
+
+    /**
+     * Give a headerless image the two things its container never stated: where it runs, and where its
+     * code starts. Nothing here applies to a binary whose loader knew both.
+     *
+     * <p>Order is the point. Rebasing after analysis would leave every reference resolved against the
+     * old placement, and analysing before there is a single disassembled instruction finds nothing to
+     * follow — a raw import with a correct language and base still yields zero functions, because
+     * auto-analysis has no entry point to start from.
+     */
+    private static void prepareRawImage(Program p, boolean raw, String baseAddress, String entryPoint)
+            throws Exception {
+        String base = baseAddress == null ? "" : baseAddress.trim();
+        String entry = entryPoint == null ? "" : entryPoint.trim();
+        if (base.isEmpty() && entry.isEmpty() && !raw) {
+            return;
+        }
+
+        int tx = p.startTransaction("Place raw image");
+        try {
+            if (!base.isEmpty()) {
+                Address at = parseAddressIn(p, base);
+                if (at == null) {
+                    throw new IllegalArgumentException("bad base_address: " + baseAddress);
+                }
+                p.setImageBase(at, true);
+            }
+            if (raw) {
+                // A raw block arrives without the execute permission, and a non-executable block is
+                // one more reason the analyzer declines to look for code. A firmware image is code.
+                for (ghidra.program.model.mem.MemoryBlock b : p.getMemory().getBlocks()) {
+                    b.setExecute(true);
+                }
+            }
+            // For a raw import the base IS the natural start; a caller whose image opens with a vector
+            // table rather than code says so with an explicit entry_point.
+            Address start = entry.isEmpty()
+                    ? (raw ? p.getImageBase() : null)
+                    : parseAddressIn(p, entry);
+            if (!entry.isEmpty() && start == null) {
+                throw new IllegalArgumentException("bad entry_point: " + entryPoint);
+            }
+            if (start != null) {
+                new DisassembleCommand(start, null, true).applyTo(p, TaskMonitor.DUMMY);
+                new CreateFunctionCmd(start).applyTo(p, TaskMonitor.DUMMY);
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+    }
+
+    // parseAddress works off the current program; this one takes the program explicitly, because it
+    // runs during an import, before the field is set.
+    private static Address parseAddressIn(Program p, String address) {
+        String s = address.trim();
+        try {
+            Address a = p.getAddressFactory().getAddress(s);
+            if (a != null) {
+                return a;
+            }
+        } catch (Exception ignore) {
+            // fall through to the bare-hex path
+        }
+        String hex = s.toLowerCase(Locale.ROOT).startsWith("0x") ? s.substring(2) : s;
+        try {
+            return p.getAddressFactory().getDefaultAddressSpace().getAddress(Long.parseUnsignedLong(hex, 16));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static void analyzeInTransaction(Program p) {

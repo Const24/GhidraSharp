@@ -546,7 +546,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getProjectLocation(),
                 request.getProjectName(),
                 request.getLanguageId(),
-                request.getAnalyze());
+                request.getAnalyze(),
+                request.getBaseAddress(),
+                request.getEntryPoint());
 
         responseObserver.onNext(OpenProgramReply.newBuilder()
                 .setSuccess(r.success())

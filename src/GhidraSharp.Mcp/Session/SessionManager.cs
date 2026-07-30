@@ -91,18 +91,19 @@ public sealed class SessionManager(
     /// </summary>
     /// <param name="shaOrPath">A content sha256 already in the store, or a path to the binary.</param>
     /// <param name="writable">Open for modification.</param>
-    /// <param name="languageId">
-    /// Processor to import a headerless binary as (e.g. <c>SuperH:BE:32:SH-2</c>). Used only on the
-    /// import: the language is baked into the project, so a cached open ignores it — and a cached open
-    /// that names a DIFFERENT one is refused rather than silently answered with the original.
+    /// <param name="import">
+    /// How to place a headerless binary: its processor, where it runs, where its code starts. Used only
+    /// on the import — all three are baked into the project, so a cached open ignores them, and a cached
+    /// open naming a DIFFERENT one is refused rather than silently answered with the original.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<ProgramSession> OpenAsync(
-        string shaOrPath, bool writable, string? languageId = null, CancellationToken ct = default)
+        string shaOrPath, bool writable, PersistStore.ImportSpec? import = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
+        var spec = import ?? new PersistStore.ImportSpec(null, null, null);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
-        RefuseLanguageChange(sha, languageId);
+        RefuseImportChange(sha, spec);
 
         while (true)
         {
@@ -166,7 +167,7 @@ public sealed class SessionManager(
                             toDispose.Add(spent);
                         }
                     }
-                    pending = OpenAndRegisterAsync(sha, sourcePath, writable, languageId, ct);
+                    pending = OpenAndRegisterAsync(sha, sourcePath, writable, spec, ct);
                     _opening[sha] = pending;
                 }
                 else
@@ -317,15 +318,15 @@ public sealed class SessionManager(
     // The long part of an open: runs OUTSIDE the gate so an import (minutes) never blocks reads on
     // other programs. Registration at the end retakes the gate briefly.
     private async Task<ProgramSession> OpenAndRegisterAsync(
-        string sha, string sourcePath, bool writable, string? languageId, CancellationToken ct)
+        string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         await Task.Yield(); // release the caller's gate hold before doing any work
         try
         {
             using var importLock = await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false);
-            // Another opener may have imported it while we waited for the lock, with its own language.
-            RefuseLanguageChange(sha, languageId);
-            var (server, name) = await OpenOrCreateAsync(sha, sourcePath, writable, languageId, ct).ConfigureAwait(false);
+            // Another opener may have imported it while we waited for the lock, with its own placement.
+            RefuseImportChange(sha, spec);
+            var (server, name) = await OpenOrCreateAsync(sha, sourcePath, writable, spec, ct).ConfigureAwait(false);
 
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
@@ -344,7 +345,7 @@ public sealed class SessionManager(
                     ProgramName = name,
                     // Read back from the store, not from the argument: for a cached open the argument
                     // is empty and the store holds what the binary was actually imported as.
-                    LanguageId = store.ReadLanguageId(sha),
+                    Import = store.ReadImport(sha),
                     Server = server,
                     Writable = writable,
                     LastUsedUtc = DateTime.UtcNow,
@@ -370,27 +371,61 @@ public sealed class SessionManager(
     // different one for a cached binary is asking for something that will not happen — and would go on
     // believing it had, since everything afterwards succeeds. Naming the SAME id is the ordinary case
     // (an agent replaying its own recorded call after a restart) and passes silently.
-    private void RefuseLanguageChange(string sha, string? languageId)
+    private void RefuseImportChange(string sha, PersistStore.ImportSpec wanted)
     {
-        var wanted = languageId?.Trim();
         // Keyed on the program-name marker, not on the .gpr: a FAILED import leaves the project
         // behind, so the .gpr exists and IsAnalyzed says yes until Heal runs under the import lock.
         // Refusing on that would mean the first blind attempt at a headerless binary permanently
         // blocked the corrected one — which is exactly the sequence a caller walks.
-        if (string.IsNullOrEmpty(wanted) || store.ReadProgramName(sha) is null)
+        if (wanted.IsEmpty || store.ReadProgramName(sha) is null)
         {
             return;
         }
-        var imported = store.ReadLanguageId(sha);
-        if (string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase))
+        var imported = store.ReadImport(sha);
+        var differs =
+            Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", exact: true)
+            ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", exact: false)
+            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", exact: false);
+        if (differs is null)
         {
             return;
         }
         throw new McpException(
-            $"{Short(sha)} is already imported as " +
-            $"{(imported is null ? "the processor its container declared" : $"'{imported}'")}, and the language " +
-            $"cannot be changed by reopening. Drop languageId to open what is cached, or delete its entry under " +
-            $"{store.DirectoryFor(sha)} to re-import it as '{wanted}'.");
+            $"{Short(sha)} is already imported {differs}. The processor, the base address and the entry point are " +
+            "all fixed by the import — analysis follows from them, so reopening cannot change any of them. Drop the " +
+            $"argument to open what is cached, or delete the entry under {store.DirectoryFor(sha)} to re-import it.");
+    }
+
+    // A value the caller did not supply is "don't care", not a conflict. Addresses compare by the
+    // number they denote, so "0xFFFF3000" and "ffff3000" are the same request; a language id is a
+    // literal and compares as one.
+    private static string? Conflict(string name, string? wanted, string? imported, string whenAbsent, bool exact)
+    {
+        if (string.IsNullOrWhiteSpace(wanted))
+        {
+            return null;
+        }
+        var same = exact
+            ? string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(Normalize(imported), Normalize(wanted), StringComparison.Ordinal);
+        return same
+            ? null
+            : $"with {name} {(imported is null ? whenAbsent : $"'{imported}'")}, not '{wanted.Trim()}'";
+
+        static string? Normalize(string? address)
+        {
+            var text = address?.Trim();
+            if (string.IsNullOrEmpty(text))
+            {
+                return null;
+            }
+            if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                text = text[2..];
+            }
+            var digits = text.TrimStart('0').ToLowerInvariant();
+            return digits.Length == 0 ? "0" : digits;
+        }
     }
 
     // Ghidra has ~600 language ids and they are spelled exactly: "SuperH:BE:32:SH-2", not "sh2".
@@ -412,12 +447,20 @@ public sealed class SessionManager(
     // The import is where a headerless binary fails, and Ghidra's own words for it —
     // "LoadException: No load spec found" — name neither the cause nor the cure.
     private static async Task<ProgramInfo> ImportAsync(
-        GhidraServer server, string sourcePath, string projectDir, string languageId, CancellationToken ct)
+        GhidraServer server, string sourcePath, string projectDir, PersistStore.ImportSpec spec, CancellationToken ct)
     {
+        var languageId = spec.LanguageId?.Trim() ?? "";
         try
         {
             return await server.Client
-                .CreateProjectAsync(sourcePath, projectDir, PersistStore.ProjectName, languageId, ct: ct)
+                .CreateProjectAsync(
+                    sourcePath,
+                    projectDir,
+                    PersistStore.ProjectName,
+                    languageId,
+                    baseAddress: spec.BaseAddress ?? "",
+                    entryPoint: spec.EntryPoint ?? "",
+                    ct: ct)
                 .ConfigureAwait(false);
         }
         catch (GhidraException ex)
@@ -454,7 +497,7 @@ public sealed class SessionManager(
     }
 
     private async Task<(GhidraServer Server, string ProgramName)> OpenOrCreateAsync(
-        string sha, string sourcePath, bool writable, string? languageId, CancellationToken ct)
+        string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         // Before trusting the cache: clear a lock whose owner is gone and discard an entry a
         // killed import left half-written, so a previous crash can't make this open fail forever.
@@ -470,17 +513,17 @@ public sealed class SessionManager(
                     throw new McpException(
                         $"{Short(sha)} is not cached and its source binary could not be located; open_program with a path");
                 }
-                var language = languageId?.Trim() ?? "";
+                var language = spec.LanguageId?.Trim() ?? "";
                 if (language.Length > 0)
                 {
                     // Checked here, against the server that is about to do the import, so a misspelled
                     // id fails now with the spelling in hand instead of inside the loader.
                     await RequireKnownLanguageAsync(server.Client, language, ct).ConfigureAwait(false);
                 }
-                var created = await ImportAsync(
-                    server, sourcePath, store.DirectoryFor(sha), language, ct).ConfigureAwait(false);
+                var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, ct)
+                    .ConfigureAwait(false);
                 store.SaveProgramName(sha, created.Name);
-                store.SaveLanguageId(sha, language);
+                store.SaveImport(sha, spec);
             }
 
             var name = store.ReadProgramName(sha)

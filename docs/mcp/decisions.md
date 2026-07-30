@@ -339,6 +339,49 @@ the import lock. Keying the mismatch check on that would have meant the first bl
 headerless binary permanently blocked the corrected one — exactly the two-step sequence a caller walks.
 The check is keyed on the program-name marker, which only a completed import writes.
 
+## D20 — a raw image is placed before it is analysed, not scripted into place afterwards
+
+**Accepted.** D19 let a headerless binary name its processor, and that was necessary but not sufficient:
+the consumer's 8 KB SH-2 kernel imported with the right language and yielded **one block, zero
+functions**. Two facts a raw image carries that no container states were still untellable.
+
+*Where it runs.* The raw loader places the image at 0. This kernel runs at `0xFFFF3000`, and the
+difference is not cosmetic — measured on the artifact, 99 of its own 32-bit words point inside its own
+8 KB window at that base and 22 do at zero. At the wrong base its pointers, jump tables and PC-relative
+constants resolve to nothing, so the analyzer has nothing to follow.
+
+*Where to start.* With no entry point, auto-analysis finds no code at all, however right the language and
+base are — 8 KB of dense SH-2 yields nothing.
+
+`open_program` takes `baseAddress` and `entryPoint`, and the engine applies them **before** analysis:
+rebasing afterwards would leave every reference resolved against the old placement, and analysing before
+a single instruction exists gives the analyzer nothing to walk. The consumer had this working through
+`run_script` — `setImageBase`, mark executable, `disassemble`, `createFunction`, `analyzeAll` — three
+scripted steps that every raw image would need in the same order forever. That sequence is now what the
+import does.
+
+Decisions inside it:
+
+- **A raw import marks its block executable.** Asked as an open question; the answer is yes. A firmware
+  image is code, the raw loader does not set the permission, and a non-executable block is one more
+  reason analysis finds nothing. It applies only to an import that named a language — a binary whose
+  container described itself is left alone.
+- **The entry point defaults to the image base** for a raw import, because for a headerless image the
+  base is the natural start and that is what produced the consumer's 59 functions. An image that opens
+  with a vector table rather than instructions says so with an explicit `entryPoint`.
+- **All three placement values share the language's lifecycle** (D19): import-only, recorded, and a
+  later open naming a *different* one refused rather than ignored. Addresses compare by the number they
+  denote, so `0xFFFF3000` and `ffff3000` are the same request; only a value the caller actually supplied
+  can conflict, since an omitted one means "don't care".
+- **One record, not three markers.** `language`/`base`/`entry` live in a single `key=value` `.import`
+  file next to the project — read as often by a human looking at a cache directory as by us. The
+  previous `.language` marker is still read as a fallback so caches written by the last build keep their
+  answer.
+
+Not built: a standalone `disassemble`/`analyze` verb, offered as the alternative. Analysis belongs to the
+import here, because the import is what the content-addressed cache stores; a verb that re-analyses an
+already-cached project would make the cached artifact depend on call history rather than on the binary.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores
