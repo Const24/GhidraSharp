@@ -270,7 +270,7 @@ meant to be a local tool driven by a client on the same host — never expose it
 ## MCP server — drive Ghidra from an LLM agent
 
 `Const24.GhidraSharp.Mcp` is a stdio MCP server (a dotnet tool, `ghidrasharp-mcp`) that
-exposes the RE surface as 29 tools an agent calls directly: open a program, find a string,
+exposes the RE surface as 30 tools an agent calls directly: open a program, find a string,
 walk its xrefs to the containing function, decompile, chase the call chain, read the
 referenced bytes, and record findings back with renames and comments. Several programs stay
 open at once for cross-binary work, and analyzed programs are cached content-addressed so
@@ -299,7 +299,12 @@ how many you can work with. Past it the least-recently-used program is suspended
 `program_id` stays valid, and the next call through that id brings it back from the cache in seconds.
 Raise it if you routinely interleave many binaries and have the RAM (each JVM is ~1 GB).
 
-**Tools:** `open_program` / `close_program` / `list_programs` / `memory_map`; `survey_program`
+A binary with no container for Ghidra to read the processor from — raw firmware, a decrypted
+payload, a ROM dump — needs `open_program(..., languageId: "SuperH:BE:32:SH-2")`; `list_languages`
+gives the exact spelling. The language is fixed at import, so it is recorded against the cached
+project and reported by `list_programs`.
+
+**Tools:** `open_program` / `close_program` / `list_programs` / `list_languages` / `memory_map`; `survey_program`
 (call first for triage); `list_functions` / `list_symbols` / `imports` / `exports` /
 `find_strings` / `xrefs` / `data_at` / `data_type`; `read_bytes` (a hexdump — offset, hex,
 decoded text) / `read_string` (decoded, so text is never transcribed from hex by eye);

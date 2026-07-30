@@ -23,6 +23,10 @@ public sealed class ProgramSession
     /// <summary>The domain-file name inside the project — needed to reopen the program.</summary>
     public required string ProgramName { get; init; }
 
+    /// <summary>The processor this was imported as, or <c>null</c> when its container declared one.
+    /// Fixed at import; a reopen cannot change it.</summary>
+    public string? LanguageId { get; init; }
+
     /// <summary>
     /// The server JVM holding this program, or <c>null</c> while the session is suspended — evicted
     /// to free memory, but still known. Replaced by a transparent re-open if it dies.

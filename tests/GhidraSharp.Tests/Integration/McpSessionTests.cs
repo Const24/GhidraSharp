@@ -30,12 +30,12 @@ public sealed class McpSessionTests
         await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
 
         // First open imports+analyzes (blocking); it is cached in the store afterwards.
-        var session = await sessions.OpenAsync(binary, writable: false, ct);
+        var session = await sessions.OpenAsync(binary, writable: false, ct: ct);
         Assert.NotEmpty(session.ProgramId);
         Assert.Equal(64, session.Sha256.Length);
 
         // Opening the same binary again is idempotent — same session, no re-analysis.
-        var again = await sessions.OpenAsync(binary, writable: false, ct);
+        var again = await sessions.OpenAsync(binary, writable: false, ct: ct);
         Assert.Equal(session.ProgramId, again.ProgramId);
 
         // IMPORTS — the whole point: a PE has imports, each attributed to a library, each carrying
@@ -103,11 +103,11 @@ public sealed class McpSessionTests
         // One slot, two binaries: opening the second must push the first out.
         await using var sessions = new SessionManager(1, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
 
-        var first = await sessions.OpenAsync(binary, writable: false, ct);
+        var first = await sessions.OpenAsync(binary, writable: false, ct: ct);
         var firstId = first.ProgramId;
         Assert.True(first.IsResident);
 
-        await sessions.OpenAsync(second!, writable: false, ct);
+        await sessions.OpenAsync(second!, writable: false, ct: ct);
         Assert.False(first.IsResident);                       // evicted to make room...
         Assert.Contains(sessions.OpenSessions(), s => s.ProgramId == firstId);   // ...but still known
         AssertWithinBudget(sessions, 1);
@@ -123,9 +123,71 @@ public sealed class McpSessionTests
         }
 
         // And re-opening the same binary hands back the same handle rather than minting a new one.
-        var reopened = await sessions.OpenAsync(binary, writable: false, ct);
+        var reopened = await sessions.OpenAsync(binary, writable: false, ct: ct);
         Assert.Equal(firstId, reopened.ProgramId);
         AssertWithinBudget(sessions, 1);
+    }
+
+    [Fact]
+    public async Task A_headerless_binary_opens_when_told_its_processor_and_says_so_when_not()
+    {
+        // Reported from real use: a raw SH-2 ECU image could not be opened at all. Ghidra has no
+        // container to read the processor from, and the MCP layer dropped languageId on the floor —
+        // which made every headerless input (firmware, decrypted payloads, ROM dumps) unopenable.
+        var (ok, reason, argFile, _) = Gate();
+        Assert.SkipUnless(ok, reason);
+        var ct = TestContext.Current.CancellationToken;
+
+        // A raw image with no header, built here: SH-2 big-endian instruction words, nothing more.
+        var work = Directory.CreateTempSubdirectory("ghs_raw_").FullName;
+        var raw = Path.Combine(work, "kernel.bin");
+        var bytes = new byte[4096];
+        for (var i = 0; i < bytes.Length; i += 2)
+        {
+            bytes[i] = 0x00;
+            bytes[i + 1] = 0x09;   // SH-2 NOP
+        }
+        await File.WriteAllBytesAsync(raw, bytes, ct);
+
+        var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_raw_store_").FullName);
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
+        };
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+
+        // The id has to be discoverable, or naming it is guesswork against a minutes-long import.
+        var languages = await sessions.LanguagesAsync(ct);
+        var superH = languages.Where(l => l.Processor.Contains("SuperH", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.NotEmpty(superH);
+        var sh2 = Assert.Single(superH, l => l.Id == "SuperH:BE:32:SH-2");
+
+        // Without it: refused, and the message has to name the way out rather than Ghidra's LoadException.
+        var blind = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => sessions.OpenAsync(raw, writable: false, languageId: null, ct));
+        Assert.Contains("languageId", blind.Message, StringComparison.Ordinal);
+        Assert.Contains("list_languages", blind.Message, StringComparison.Ordinal);
+
+        // With it: a program, and the language recorded against it.
+        var session = await sessions.OpenAsync(raw, writable: false, sh2.Id, ct);
+        Assert.Equal(sh2.Id, session.LanguageId);
+        var blocks = await session.Client.ListMemoryBlocksAsync(ct);
+        Assert.NotEmpty(blocks);
+
+        // Naming a different processor for an already-imported binary is refused: the language is
+        // baked into the project, and quietly answering with the original would let the caller
+        // believe an import happened that did not.
+        var wrong = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => sessions.OpenAsync(raw, writable: false, "ARM:LE:32:v7", ct));
+        Assert.Contains(sh2.Id, wrong.Message, StringComparison.Ordinal);
+
+        // A misspelled id fails on the spelling, before paying for an import.
+        var fresh = Path.Combine(work, "other.bin");
+        await File.WriteAllBytesAsync(fresh, [.. bytes, 0x00, 0x09], ct);
+        var typo = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => sessions.OpenAsync(fresh, writable: false, "superh:be:32:sh2", ct));
+        Assert.Contains("not a Ghidra language id", typo.Message, StringComparison.Ordinal);
     }
 
     // maxOpen bounds JVMs, and a JVM is ~1.1 GB — overshooting it is the failure the knob exists to

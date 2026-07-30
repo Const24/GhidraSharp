@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol.Server;
 
@@ -13,16 +14,58 @@ public sealed class ProgramTools
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
         "valid until you close it — keep it. Opening the same binary again returns the same id. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
-        "is fast. Pass writable:true only when you intend to edit.")]
+        "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         [Description("A content sha256 (already cached) or a path to the binary.")] string program,
         [Description("Open for modification (needed by the write tools); default read-only.")] bool writable = false,
+        [Description(
+            "Processor to import as, e.g. 'SuperH:BE:32:SH-2' — required for a binary with no container " +
+            "for Ghidra to read it from (raw firmware, a decrypted payload, a ROM dump); list_languages " +
+            "gives the exact spelling. Applies to the import only: the language is baked into the cached " +
+            "project, so a reopen ignores it, and naming a different one than the binary was imported " +
+            "with is refused rather than quietly ignored.")]
+        string? languageId = null,
         CancellationToken ct = default)
     {
-        var s = await sessions.OpenAsync(program, writable, ct).ConfigureAwait(false);
-        return new { program_id = s.ProgramId, sha = s.Sha256, writable = s.Writable };
+        var s = await sessions.OpenAsync(program, writable, languageId, ct).ConfigureAwait(false);
+        return new { program_id = s.ProgramId, sha = s.Sha256, writable = s.Writable, language = s.LanguageId };
     }
+
+    [McpServerTool(Name = "list_languages", ReadOnly = true)]
+    [Description(
+        "The processor languages this Ghidra install supports — how to spell the languageId that " +
+        "open_program needs for a headerless binary. Filter case-insensitively by processor, id or " +
+        "description ('superh', 'arm', 'v850'). Needs no open program.")]
+    public static async Task<object> ListLanguages(
+        SessionManager sessions,
+        [Description("Case-insensitive substring of the id, processor or description; omit for all.")] string? filter = null,
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description("Maximum rows to return.")] int limit = 50,
+        CancellationToken ct = default)
+    {
+        var all = await sessions.LanguagesAsync(ct).ConfigureAwait(false);
+        var matches = string.IsNullOrWhiteSpace(filter)
+            ? all
+            : [.. all.Where(l => Matches(l, filter))];
+        return Paginate.Of(
+            [.. matches.Select(l => new
+            {
+                id = l.Id,
+                processor = l.Processor,
+                endian = l.Endian,
+                size = l.Size,
+                variant = l.Variant,
+                description = l.Description,
+            })],
+            offset,
+            limit);
+    }
+
+    private static bool Matches(GhidraLanguage language, string filter) =>
+        language.Id.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || language.Processor.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || language.Description.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     [McpServerTool(Name = "list_programs", ReadOnly = true)]
     [Description(
@@ -38,6 +81,9 @@ public sealed class ProgramTools
             source = s.SourcePath,
             writable = s.Writable,
             unsaved_changes = s.IsDirty,
+            // Null unless the binary was imported as a named processor — the only surviving record of
+            // what a headerless image was disassembled as.
+            language = s.LanguageId,
             // Suspended is not closed: the id still works, the next call through it just pays a few
             // seconds to bring the JVM back from the cache.
             resident = s.IsResident,

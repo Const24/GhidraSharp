@@ -305,6 +305,40 @@ Both install paths are now verified: the dotnet tool against an unzipped Release
 `Const24.GhidraSharp.Server` package dropping the server beside a consumer app for a parameterless
 `StartAsync()`.
 
+## D19 — a headerless binary can be told its processor, and can find out how to spell it
+
+**Accepted.** Reported from real use: a raw 8 KB SH-2 ECU kernel could not be opened at all. `GhidraClient`
+had carried `languageId` on both entry points from the start; the MCP layer simply never passed it, so
+every input with no container — raw firmware, a decrypted payload, a ROM dump, the class this server is
+most useful for — died on Ghidra's `LoadException: No load spec found`. The second half of the gap made
+the first unusable anyway: nothing exposed the language catalogue, so a caller could not learn that the
+id is spelled `SuperH:BE:32:SH-2` and not `sh2`.
+
+`open_program` takes `languageId`; `list_languages` (filterable, paginated) answers how to spell it. The
+catalogue cannot change while the install does not, so it is fetched once per process through a
+short-lived scratch server: no pool slot, no interference with an analysing program, and later calls are
+free.
+
+The three questions the request deliberately left open, decided:
+
+- **A reopen ignores it, and that is not silent.** The language is chosen at import and baked into the
+  project; reopening by name cannot change it. So the id is recorded in the store beside the program
+  name and reported by `list_programs` — the only surviving answer to "what was this disassembled as",
+  which matters most when a wrong id produced plausible garbage.
+- **A mismatch is refused, not ignored.** Naming a different processor for an already-imported binary
+  would otherwise succeed while doing nothing, leaving the caller believing an import happened. Naming
+  the *same* id — an agent replaying its own recorded call after a restart — passes silently, which is
+  the common case. The error says how to force a re-import.
+- **An unknown id fails immediately.** It is validated against the catalogue on the very server that is
+  about to do the import, so a typo costs a JVM start rather than an import, and the message carries
+  near-matches instead of a loader stack.
+
+One defect of my own surfaced while testing this, and it is worth remembering: a *failed* import leaves
+its project directory behind, so `IsAnalyzed` (a `.gpr` existence check) says yes until `Heal` runs under
+the import lock. Keying the mismatch check on that would have meant the first blind attempt at a
+headerless binary permanently blocked the corrected one — exactly the two-step sequence a caller walks.
+The check is keyed on the program-name marker, which only a completed import writes.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores

@@ -116,6 +116,7 @@ public sealed class PersistStore(string baseDir)
         TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock")));
         TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock~")));
         TryDelete(() => File.Delete(Path.Combine(dir, ".program")));
+        TryDelete(() => File.Delete(Path.Combine(dir, ".language")));
     }
 
     private static void TryDelete(Action delete)
@@ -134,6 +135,28 @@ public sealed class PersistStore(string baseDir)
     {
         var path = Path.Combine(DirectoryFor(sha256), ".program");
         return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+    }
+
+    /// <summary>
+    /// Record the language id a headerless binary was imported with. The language is fixed at import
+    /// and cannot be changed by reopening, so this is the only place the answer to "what was this
+    /// disassembled as" survives — and what lets a later open with a *different* id be refused
+    /// instead of silently ignored. Empty for a binary whose container named its own processor.
+    /// </summary>
+    public void SaveLanguageId(string sha256, string languageId) =>
+        File.WriteAllText(Path.Combine(DirectoryFor(sha256), ".language"), languageId);
+
+    /// <summary>The language id a cached sha was imported with; <c>null</c> when it was not recorded
+    /// (either the loader inferred it, or the entry predates this marker).</summary>
+    public string? ReadLanguageId(string sha256)
+    {
+        var path = Path.Combine(DirectoryFor(sha256), ".language");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+        var id = File.ReadAllText(path).Trim();
+        return id.Length == 0 ? null : id;
     }
 
     /// <summary>
