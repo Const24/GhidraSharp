@@ -382,6 +382,18 @@ Not built: a standalone `disassemble`/`analyze` verb, offered as the alternative
 import here, because the import is what the content-addressed cache stores; a verb that re-analyses an
 already-cached project would make the cached artifact depend on call history rather than on the binary.
 
+Confirmed on the real artifact: 59 functions and 59 symbols from the import alone where it had been 0,
+and exactly the 5 expected data references to the cipher's S-box, at the addresses the consumer's own
+census predicted.
+
+One thing the acceptance taught, from the consumer's own misstep rather than a defect: **the load base
+belongs to the individual image and cannot be carried between them.** A second kernel of the same product
+imported at the first one's base analysed to 1 function; measured against its own pointer census it loads
+at `0xFFFF8000` (132 self-pointers there against 1 at the other base) and then analysed to 21 with its
+S-box verbatim. The failure mode is the dangerous one — the import *succeeds* and quietly analyses to
+almost nothing — so the parameter's description now says the base is per-image, says how to establish it,
+and deliberately carries no example address that could be copied to the wrong binary.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores

@@ -17,7 +17,8 @@ public sealed partial class ScriptTools
         "Run an arbitrary GhidraScript (Java) against the program and capture its output — the escape " +
         "hatch for anything the typed tools don't cover. inlineText takes either a bare statement body " +
         "(e.g. println(currentProgram.getName());) or a complete 'class X extends GhidraScript'. A bare " +
-        "body is wrapped in run(), so declare helpers as local classes or lambdas, not as methods. " +
+        "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
+        "class) and declare helpers as local classes or lambdas, not as methods. " +
         "DANGER: this executes code with your privileges; the full script text is journaled. Prefer a " +
         "typed tool where one exists.")]
     public static async Task<object> RunScript(
@@ -134,6 +135,17 @@ public sealed partial class ScriptTools
             body.Add(line.TrimEnd());
         }
         body.AddRange(heldComments);     // a snippet of nothing but comments still round-trips
+
+        // An import below the first statement cannot be hoisted — Java has no such position — so it
+        // would be wrapped into run(), where javac's complaint is "the class could not be found",
+        // naming the generated class and not the misplaced line. Say which line it was instead.
+        var strayImport = body.Find(l => l.TrimStart().StartsWith("import ", StringComparison.Ordinal));
+        if (strayImport is not null)
+        {
+            throw new McpException(
+                $"imports must come before the code: '{strayImport.Trim()}' appears after a statement, and Java " +
+                "has nowhere to put it. Move every import to the top of the snippet, or use fully-qualified names.");
+        }
 
         var source = new StringBuilder("import ghidra.app.script.GhidraScript;\n");
         foreach (var import in imports)

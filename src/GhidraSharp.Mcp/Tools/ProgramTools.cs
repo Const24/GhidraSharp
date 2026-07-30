@@ -25,9 +25,12 @@ public sealed class ProgramTools
             "gives the exact spelling.")]
         string? languageId = null,
         [Description(
-            "Where a headerless image actually runs, hex, e.g. '0xFFFF3000'. The raw loader places it at " +
-            "0, where its own pointers, jump tables and PC-relative constants resolve to nothing and " +
-            "analysis finds almost no code.")]
+            "Where this headerless image actually runs, hex. The raw loader places it at 0, where its own " +
+            "pointers, jump tables and PC-relative constants resolve to nothing and analysis finds almost " +
+            "no code. The base belongs to the individual image and must NOT be carried from a sibling: two " +
+            "kernels from one product routinely load at different addresses, and at the wrong one the " +
+            "import succeeds and analyses to almost nothing rather than failing. Establish it from the " +
+            "image itself — the base where the most of its own 32-bit words point back inside it.")]
         string? baseAddress = null,
         [Description(
             "Where to start disassembling, hex; defaults to the base address for a headerless import. " +

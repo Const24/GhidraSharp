@@ -81,6 +81,37 @@ public sealed class InlineScriptTests
     }
 
     [Fact]
+    public void Imports_after_a_comment_are_still_lifted()
+    {
+        // The reported failure: hoisting stopped at the first comment line, so a snippet opening with
+        // "// what this does" left every following import inside run() — illegal Java, reported as
+        // "the class could not be found", which points at the generated class and not at the line.
+        var (_, source) = ScriptTools.PrepareInline("""
+            // count the functions
+            import ghidra.program.model.listing.Function;
+            println("hi");
+            """, Generated);
+
+        var importAt = source.IndexOf("import ghidra.program.model.listing.Function;", StringComparison.Ordinal);
+        var classAt = source.IndexOf("public class", StringComparison.Ordinal);
+        Assert.True(importAt >= 0 && importAt < classAt, "a leading comment must not stop the hoisting");
+    }
+
+    [Fact]
+    public void An_import_below_the_code_is_refused_by_name()
+    {
+        // Java has nowhere to put it, so this cannot be fixed by hoisting — only said clearly. Left to
+        // javac it comes back as "the class could not be found", naming the generated class.
+        var ex = Assert.Throws<McpException>(() => ScriptTools.PrepareInline("""
+            println("hi");
+            import ghidra.program.model.listing.Function;
+            """, Generated));
+
+        Assert.Contains("import ghidra.program.model.listing.Function;", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("before the code", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_package_line_is_dropped_because_the_script_compiles_from_a_scratch_directory()
     {
         var (_, source) = ScriptTools.PrepareInline("""
