@@ -312,7 +312,8 @@ one is refused rather than quietly ignored.
 (call first for triage); `list_functions` / `list_symbols` / `imports` / `exports` /
 `find_strings` / `xrefs` / `data_at` / `data_type`; `read_bytes` (a hexdump — offset, hex,
 decoded text) / `read_string` (decoded, so text is never transcribed from hex by eye);
-`decompile` / `function` / `listing` / `instruction_detail`; `call_graph` / `anchors` /
+`decompile` / `function` / `listing` / `instruction_detail`; `call_graph` / `anchors` (who calls an API, with the calling function named — an import's call sites
+are not reachable from its IAT slot) /
 `function_fingerprint` (`code_hash` for "the very same code", and a shape — instruction and callee
 counts, named callees — for finding the same function in another release); `rename` / `comment` /
 `bookmark` / `set_type` / `save_program` / `markup_history`; `server_info`.

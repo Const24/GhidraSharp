@@ -178,7 +178,11 @@ public sealed partial class GraphTools
         && !name.StartsWith("SUB_", StringComparison.Ordinal);
 
     [McpServerTool(Name = "anchors", ReadOnly = true)]
-    [Description("Shortcut from known API fragments to their call sites: matches imports and symbols by name substring and returns each match's incoming references (how crypto is found, e.g. 'CryptDecrypt' to its callers).")]
+    [Description(
+        "Who calls these APIs. Matches imports and symbols by name substring and returns every incoming " +
+        "reference with the function it sits in — the one-step answer for 'which code uses CryptHashData', " +
+        "which xrefs cannot give directly because calls reach an import through Ghidra's EXTERNAL space. " +
+        "A row with no containing_function is the import's own table entry, not a caller.")]
     public static async Task<object> Anchors(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -195,6 +199,11 @@ public sealed partial class GraphTools
 
         var imports = await s.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
         var symbols = await s.Client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
+        // The question behind this verb is "who calls it", and a bare address does not answer it: a
+        // reader still has to resolve every call site to the function it sits in. Fetched once and
+        // searched locally rather than a round trip per row.
+        var functions = await s.Client.ListFunctionsAsync(ct: ct).ConfigureAwait(false);
+        var byEntry = FunctionIndex.Of(functions);
 
         var targets = new List<(string Name, string Address)>();
         targets.AddRange(imports
@@ -238,6 +247,10 @@ public sealed partial class GraphTools
                     symbol = name,
                     symbol_address = addr,
                     call_site = r.FromAddress,
+                    // Null means the reference is not inside any function — typically the import's own
+                    // IAT slot referring to itself. Those rows are the table, not a caller.
+                    containing_function = byEntry.Containing(r.FromAddress)?.Name,
+                    reference_type = r.ReferenceType,
                 });
             }
             if (capped)

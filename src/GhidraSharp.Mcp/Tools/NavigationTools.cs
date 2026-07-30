@@ -170,7 +170,11 @@ public sealed class NavigationTools
     }
 
     [McpServerTool(Name = "imports", ReadOnly = true)]
-    [Description("List imported functions/symbols with their library attribution; optionally filtered by library. Paginated.")]
+    [Description(
+        "List imported functions/symbols with their library attribution; optionally filtered by library. " +
+        "Paginated. To reach an import's CALL SITES use xref_address — call sites reference the import " +
+        "through Ghidra's EXTERNAL space, so xrefs on the IAT slot returns nothing. For 'who calls this " +
+        "API' in one step, anchors takes the name and returns the call sites with their functions.")]
     public static async Task<object> Imports(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -187,8 +191,11 @@ public sealed class NavigationTools
             {
                 name = i.Name,
                 library = i.Library,
-                external_address = i.ExternalAddress,
-                resolved_address = i.ResolvedAddress,
+                // Named for what it is FOR. The old pair — external_address / resolved_address — read
+                // as "internal detail" and "the real one", so a caller reasonably fed the second to
+                // xrefs, got nothing, and concluded an import had no reachable call sites.
+                xref_address = i.ExternalAddress,
+                iat_slot = i.ResolvedAddress,
                 is_function = i.IsFunction,
             })
             .ToList();
@@ -242,7 +249,11 @@ public sealed class NavigationTools
     }
 
     [McpServerTool(Name = "xrefs", ReadOnly = true)]
-    [Description("Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), or 'function' (all refs in the containing function). Paginated.")]
+    [Description(
+        "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +
+        "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +
+        "xref_address from imports — its IAT slot has no incoming references — or use anchors, which " +
+        "does the lookup by name and names the calling function.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

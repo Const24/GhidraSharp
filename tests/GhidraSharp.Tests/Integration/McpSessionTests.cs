@@ -49,6 +49,17 @@ public sealed class McpSessionTests
             Assert.False(string.IsNullOrEmpty(i.ExternalAddress));
         });
 
+        // An import's call sites are reachable from the address the import reports for that purpose —
+        // and NOT from its IAT slot, which is what a reader naturally tries first. Reported as a gap
+        // ("no path from an import to its callers") when the wrong one of the two was fed to xrefs.
+        var withRefs = imports.First(i => !string.IsNullOrEmpty(i.ExternalAddress));
+        var viaExternal = await session.Client.GetReferencesToAsync(withRefs.ExternalAddress, ct);
+        Assert.NotEmpty(viaExternal);
+        if (!string.IsNullOrEmpty(withRefs.ResolvedAddress))
+        {
+            Assert.Empty(await session.Client.GetReferencesToAsync(withRefs.ResolvedAddress, ct));
+        }
+
         // EXPORTS — the RPC round-trips a well-formed list (an .exe may export nothing; don't require any).
         var exports = await session.Client.ListExportsAsync(ct);
         Assert.All(exports, e => Assert.False(string.IsNullOrEmpty(e.Address)));

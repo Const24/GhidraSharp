@@ -394,6 +394,39 @@ S-box verbatim. The failure mode is the dangerous one — the import *succeeds* 
 almost nothing — so the parameter's description now says the base is per-image, says how to establish it,
 and deliberately carries no example address that could be copied to the wrong binary.
 
+## D21 — the import-callers gap was a naming failure, and the fix is names plus one field
+
+**Accepted.** Reported as a functional gap: "from an import there is no path to its call sites", with a
+careful diagnosis across several APIs showing `xrefs` on an import returning nothing every time. Measured
+before building anything, on a PE with real imports:
+
+```
+xrefs to xref_address  EXTERNAL:0000000a  -> 3 references
+xrefs to iat_slot      0026bdf0           -> 0
+```
+
+The path existed and worked. What failed is that the two addresses were called `external_address` and
+`resolved_address` — so the one that reads as an internal artefact was the load-bearing one, and the one
+that reads as "the real address" returns nothing, forever, for every import. D2 recorded which to use;
+nothing in the tool surface did. An expert reader fed the plausible one, got a consistent empty answer
+across several APIs, and correctly concluded the operation was unsupported.
+
+That is the naming rule in this repo's own CLAUDE.md failing exactly as it warns: a value has to read
+correctly to someone with no author present. The fields are `xref_address` and `iat_slot` now — named for
+what they are for and what they are — and `imports`, `xrefs` and `anchors` each say which is which.
+
+The second half was real. `anchors` already answered "who calls this API", but returned bare call-site
+addresses, so a reader still had to resolve each to its function — and could not tell a genuine call site
+from the import's own table entry. Rows now carry `containing_function` (null for a reference outside any
+function, which is what the IAT slot is) and `reference_type`. On the measured binary that turns three
+opaque addresses into: one table entry, and two named callers.
+
+Not built, of the four options offered: making `imports` return call sites per import. `imports` is the
+cheap listing — a PE has hundreds — and adding a reference query per row would make the common case pay
+for the rare one. `anchors` is that query, by name, and now names the caller. Nor a `reanalyze`: the
+suspicion that PE import analyzers had been skipped is ruled out by the measurement above — the
+references are there.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores
