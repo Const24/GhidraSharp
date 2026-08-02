@@ -559,10 +559,10 @@ so the obvious sequence — read an address from one tool, pass it to this one �
 It went unnoticed because an agent that has a name in hand uses the name, which does work.
 
 The syntactic guess is not fixable by picking a better prefix rule, because the ambiguity is real:
-`ffff3000` is a legal symbol name, and `dead`, `beef`, `cafe` are names analysts actually apply
-(D-something the decompile tool already learned — `CodeTools` resolves name-then-address for the same
-reason). What is different here is that this tool **writes**. A wrong guess in `decompile` costs a
-turn; a wrong guess in `rename` mutates the wrong symbol and the mistake is discovered later, if at all.
+`ffff3000` is a legal symbol name, and `dead`, `beef`, `cafe` are names analysts actually apply —
+`decompile` learned this first and resolves name-then-address for the same reason. What is different
+here is that this tool **writes**. A wrong guess in `decompile` costs a turn; a wrong guess in
+`rename` mutates the wrong symbol and the mistake is discovered later, if at all.
 
 So the target is resolved rather than guessed: look the value up as a name and as an address, both
 read-only, and act only when the answer is unambiguous. Two readings hitting **different** symbols is
