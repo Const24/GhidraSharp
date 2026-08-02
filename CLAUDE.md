@@ -315,7 +315,12 @@ it fails, restore. Two traps found doing exactly that here:
 
 Published NuGet versions are **immutable** — they cannot be overwritten or
 deleted, only unlisted. A mistake means bumping the version, so get it right
-before pushing. Order matters:
+before pushing.
+
+**Steps 1–3 are `scripts/publish.ps1`.** It checks the preconditions below, packs from a
+clean tree, and pushes in order, reading the key from the console rather than a file or a
+parameter. `-PreflightOnly` does everything except the push. Keep the script and this
+section in step — the script is the enforceable copy, this is the explanation.
 
 1. `dotnet nuget push` the **client** first (`.snupkg` alongside it is picked up
    automatically). The server package *depends* on the client; publish it first or
