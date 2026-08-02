@@ -337,8 +337,11 @@ static async Task<int> Run(GhidraClient ghidra, Dictionary<string, string> opts,
 
     if (opts.TryGetValue("apply-type", out var atAddr) && opts.TryGetValue("type", out var atType))
     {
-        var d = await ghidra.ApplyDataTypeAsync(atAddr, atType);
-        Console.WriteLine($"[apply-type] {atAddr} = {d.DataType} len={d.Length} value={d.Value} (in-memory)");
+        var applied = await ghidra.ApplyDataTypeAsync(atAddr, atType);
+        var d = applied.Data;
+        Console.WriteLine(
+            $"[apply-type] {atAddr} = {d.DataType} len={d.Length} value={d.Value} " +
+            $"(was {applied.Replaced ?? "undefined"}, in-memory)");
     }
 
     if (opts.TryGetValue("run-script", out var scriptPath))

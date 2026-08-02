@@ -318,6 +318,20 @@ public sealed record GhidraDataType
     public required int Length { get; init; }
 }
 
+/// <summary>
+/// A data type applied at an address, together with the one it displaced. The displaced type is
+/// almost always the analyzer's rather than an analyst's, so nothing else records it: after the call
+/// it is simply gone.
+/// </summary>
+public sealed record AppliedDataType
+{
+    /// <summary>The data now defined at the address.</summary>
+    public required DataItem Data { get; init; }
+
+    /// <summary>The type that was applied there before, or <c>null</c> if the address was undefined.</summary>
+    public string? Replaced { get; init; }
+}
+
 /// <summary>The captured output of a <see cref="GhidraClient.RunScriptAsync"/> call.</summary>
 public sealed record ScriptOutput
 {

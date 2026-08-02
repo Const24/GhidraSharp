@@ -73,7 +73,7 @@ service GhidraSharpService {
   rpc ListDataTypes(DataTypesRequest) returns (DataTypesReply);
 
   // Apply a data type at an address (needs a writable program; in-memory unless saved).
-  rpc ApplyDataType(ApplyDataTypeRequest) returns (DataReply);
+  rpc ApplyDataType(ApplyDataTypeRequest) returns (ApplyDataTypeReply);
 
   // Escape hatch: run a GhidraScript against the current program and capture its
   // output. Untyped by design — for the long tail the typed RPCs do not cover.
@@ -92,11 +92,11 @@ service GhidraSharpService {
 
   // Comments at an address (all five Ghidra comment types).
   rpc GetComments(CommentsRequest) returns (CommentsReply);
-  rpc SetComment(SetCommentRequest) returns (AckReply);
+  rpc SetComment(SetCommentRequest) returns (MarkupAckReply);
 
   // Bookmarks at an address.
   rpc GetBookmarks(BookmarksRequest) returns (BookmarksReply);
-  rpc SetBookmark(SetBookmarkRequest) returns (AckReply);
+  rpc SetBookmark(SetBookmarkRequest) returns (MarkupAckReply);
 
   // One instruction in full: structured operands + raw PCode.
   rpc GetInstructionDetail(InstructionDetailRequest) returns (InstructionDetailReply);
@@ -280,6 +280,11 @@ message RenameSymbolReply {
   string error = 2;
   string address = 3;
   string new_name = 4;
+
+  // The name the symbol had before this call. Every mutation reply carries what it replaced,
+  // because the caller journals the edit and the prior value exists only here: read it back
+  // afterwards and it is already gone, read it before and there is a window in between.
+  string replaced = 5;
 }
 
 message ReadBytesRequest {
@@ -436,6 +441,22 @@ message SaveProgramReply {
 message AckReply {
   bool success = 1;
   string error = 2;
+}
+
+// The ack of a markup write. Separate from AckReply on purpose: a `replaced` field there would be
+// meaningless for CloseProgram, and an always-empty field is indistinguishable from "nothing was
+// there" — the same conflation the client's nullable collections exist to avoid.
+message MarkupAckReply {
+  bool success = 1;
+  string error = 2;
+  string replaced = 3;  // the value this call overwrote; empty when there was none
+}
+
+message ApplyDataTypeReply {
+  bool success = 1;
+  DataItem data = 2;
+  string error = 3;
+  string replaced = 4;  // the data type that was applied here before, if any
 }
 
 message CommentsRequest {

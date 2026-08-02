@@ -13,7 +13,9 @@ import io.github.const24.ghidrasharp.proto.PingReply;
 import io.github.const24.ghidrasharp.proto.PingRequest;
 import com.google.protobuf.ByteString;
 import io.github.const24.ghidrasharp.proto.AckReply;
+import io.github.const24.ghidrasharp.proto.ApplyDataTypeReply;
 import io.github.const24.ghidrasharp.proto.ApplyDataTypeRequest;
+import io.github.const24.ghidrasharp.proto.MarkupAckReply;
 import io.github.const24.ghidrasharp.proto.Bookmark;
 import io.github.const24.ghidrasharp.proto.BookmarksReply;
 import io.github.const24.ghidrasharp.proto.BookmarksRequest;
@@ -247,6 +249,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setError(nullToEmpty(r.error()))
                 .setAddress(nullToEmpty(r.address()))
                 .setNewName(nullToEmpty(r.newName()))
+                .setReplaced(nullToEmpty(r.replaced()))
                 .build());
         responseObserver.onCompleted();
     }
@@ -354,8 +357,17 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     }
 
     @Override
-    public void applyDataType(ApplyDataTypeRequest request, StreamObserver<DataReply> responseObserver) {
-        respondData(engine.applyDataType(request.getAddress(), request.getDataType()), responseObserver);
+    public void applyDataType(ApplyDataTypeRequest request, StreamObserver<ApplyDataTypeReply> responseObserver) {
+        GhidraEngine.ApplyDataTypeResult r = engine.applyDataType(request.getAddress(), request.getDataType());
+        ApplyDataTypeReply.Builder reply = ApplyDataTypeReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setReplaced(nullToEmpty(r.replaced()));
+        if (r.data() != null) {
+            reply.setData(toDataItem(r.data()));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
     }
 
     @Override
@@ -524,19 +536,22 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()));
         if (r.data() != null) {
-            GhidraEngine.DataItemInfo d = r.data();
-            reply.setData(DataItem.newBuilder()
-                    .setAddress(nullToEmpty(d.address()))
-                    .setDataType(nullToEmpty(d.dataType()))
-                    .setLength(d.length())
-                    .setValue(nullToEmpty(d.value()))
-                    .setIsPointer(d.pointer())
-                    .setPointerTarget(nullToEmpty(d.pointerTarget()))
-                    .setDefined(d.defined())
-                    .build());
+            reply.setData(toDataItem(r.data()));
         }
         observer.onNext(reply.build());
         observer.onCompleted();
+    }
+
+    private static DataItem toDataItem(GhidraEngine.DataItemInfo d) {
+        return DataItem.newBuilder()
+                .setAddress(nullToEmpty(d.address()))
+                .setDataType(nullToEmpty(d.dataType()))
+                .setLength(d.length())
+                .setValue(nullToEmpty(d.value()))
+                .setIsPointer(d.pointer())
+                .setPointerTarget(nullToEmpty(d.pointerTarget()))
+                .setDefined(d.defined())
+                .build();
     }
 
     @Override
@@ -598,8 +613,20 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     }
 
     @Override
-    public void setComment(SetCommentRequest request, StreamObserver<AckReply> responseObserver) {
-        respondAck(engine.setComment(request.getAddress(), request.getType(), request.getComment()), responseObserver);
+    public void setComment(SetCommentRequest request, StreamObserver<MarkupAckReply> responseObserver) {
+        respondMarkupAck(
+                engine.setComment(request.getAddress(), request.getType(), request.getComment()), responseObserver);
+    }
+
+    // A markup write answers with what it replaced; CloseProgram's plain ack has nothing to replace.
+    private static void respondMarkupAck(
+            GhidraEngine.MarkupAckResult r, StreamObserver<MarkupAckReply> observer) {
+        observer.onNext(MarkupAckReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setReplaced(nullToEmpty(r.replaced()))
+                .build());
+        observer.onCompleted();
     }
 
     @Override
@@ -621,8 +648,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     }
 
     @Override
-    public void setBookmark(SetBookmarkRequest request, StreamObserver<AckReply> responseObserver) {
-        respondAck(engine.setBookmark(request.getAddress(), request.getType(),
+    public void setBookmark(SetBookmarkRequest request, StreamObserver<MarkupAckReply> responseObserver) {
+        respondMarkupAck(engine.setBookmark(request.getAddress(), request.getType(),
                 request.getCategory(), request.getComment()), responseObserver);
     }
 

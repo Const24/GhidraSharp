@@ -1,4 +1,6 @@
+using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -91,6 +93,43 @@ public sealed class McpSessionTests
             return (false, "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`", "", "");
         }
         return (true, "", argFile, binary);
+    }
+
+    [Fact]
+    public async Task An_overwritten_comment_is_recoverable_from_the_journal()
+    {
+        // The property that matters is not "the field is populated" but "a value that was overwritten
+        // can be got back". D6 promises revert as a human CLI operation; for the whole life of the
+        // feature the prior value was never recorded, so that promise had no mechanism behind it.
+        var (ok, reason, argFile, binary) = Gate();
+        Assert.SkipUnless(ok, reason);
+        var ct = TestContext.Current.CancellationToken;
+
+        var root = Directory.CreateTempSubdirectory("ghs_journal_").FullName;
+        var store = new PersistStore(Path.Combine(root, "store"));
+        var journal = new MarkupJournal(Path.Combine(root, "markup"));
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
+        };
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+
+        var session = await sessions.OpenAsync(binary, writable: true, ct: ct);
+        var entry = (await session.Client.ListFunctionsAsync(ct: ct))[0].EntryPoint;
+
+        const string First = "first reading of this routine";
+        const string Second = "second reading, which replaces the first";
+        await AnnotationTools.Comment(sessions, journal, session.ProgramId, entry, First, "Plate", ct);
+        await AnnotationTools.Comment(sessions, journal, session.ProgramId, entry, Second, "Plate", ct);
+
+        // The program itself now holds only the second: the first exists nowhere but the journal.
+        var comments = await session.Client.GetCommentsAsync(entry, ct);
+        Assert.Equal(Second, comments.Plate);
+
+        var history = await journal.ReadAsync(session.Sha256, ct);
+        var overwrite = Assert.Single(history, e => e.New == Second);
+        Assert.Equal(First, overwrite.Old);
     }
 
     [Fact]

@@ -72,7 +72,7 @@ public interface GhidraEngine {
     DataTypesResult listDataTypes(String nameContains);
 
     /** Apply {@code dataType} at {@code address}; needs a writable program. */
-    DataResult applyDataType(String address, String dataType);
+    ApplyDataTypeResult applyDataType(String address, String dataType);
 
     /** Escape hatch: run a GhidraScript against the current program, capturing stdout/stderr. */
     ScriptResult runScript(String scriptPath, List<String> args);
@@ -96,13 +96,13 @@ public interface GhidraEngine {
     CommentsResult getComments(String address);
 
     /** Set (or clear) a comment of {@code type} at an address; needs a writable program. */
-    AckResult setComment(String address, String type, String comment);
+    MarkupAckResult setComment(String address, String type, String comment);
 
     /** Bookmarks at an address. */
     BookmarksResult getBookmarks(String address);
 
     /** Add a bookmark at an address; needs a writable program. */
-    AckResult setBookmark(String address, String type, String category, String comment);
+    MarkupAckResult setBookmark(String address, String type, String category, String comment);
 
     /** One instruction in full: structured operands and raw PCode. */
     InstructionDetailResult instructionDetail(String address);
@@ -217,10 +217,10 @@ public interface GhidraEngine {
     }
 
     /** Result of a rename. */
-    record RenameResult(boolean success, String error, String address, String newName) {
+    record RenameResult(boolean success, String error, String address, String newName, String replaced) {
 
         public static RenameResult failure(String error) {
-            return new RenameResult(false, error, "", "");
+            return new RenameResult(false, error, "", "", "");
         }
     }
 
@@ -377,6 +377,30 @@ public interface GhidraEngine {
 
         public static AckResult failure(String error) {
             return new AckResult(false, error);
+        }
+    }
+
+    /**
+     * The ack of a markup write, carrying the value it overwrote. Only the mutation itself can supply
+     * that: read it back afterwards and it is already gone, read it before and there is a window in
+     * between — and the caller journals the edit, so the prior value has to travel with the reply.
+     */
+    record MarkupAckResult(boolean success, String error, String replaced) {
+
+        public static MarkupAckResult ok(String replaced) {
+            return new MarkupAckResult(true, "", replaced == null ? "" : replaced);
+        }
+
+        public static MarkupAckResult failure(String error) {
+            return new MarkupAckResult(false, error, "");
+        }
+    }
+
+    /** A data type applied, plus the one it displaced — analyzer-authored, so unrecoverable otherwise. */
+    record ApplyDataTypeResult(boolean success, DataItemInfo data, String error, String replaced) {
+
+        public static ApplyDataTypeResult failure(String error) {
+            return new ApplyDataTypeResult(false, null, error, "");
         }
     }
 

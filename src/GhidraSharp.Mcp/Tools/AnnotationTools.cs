@@ -8,9 +8,18 @@ using ModelContextProtocol.Server;
 namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>
-/// Markup that records findings back onto the program. Every mutation is journaled before it is
-/// applied and marks the session dirty; all require a program opened with writable:true.
+/// Markup that records findings back onto the program. Every mutation marks the session dirty and is
+/// journaled with what it replaced; all require a program opened with writable:true.
 /// </summary>
+/// <remarks>
+/// Journaled AFTER the write succeeds, not before. An entry for an edit that never happened actively
+/// lies — it makes a name look agent-set when it is not, and a revert built on it would restore
+/// something that was never there — while a missing entry merely omits. Of the two failure modes, the
+/// one that under-claims is the safe one. <c>run_script</c> is the deliberate exception: there the
+/// record is forensic and the code is arbitrary, so a failed run is exactly what must be kept.
+/// The residual window — the write lands, the process dies before the append — is accepted; closing
+/// it would mean moving the journal inside the server, which is what D6 keeps it out of.
+/// </remarks>
 [McpServerToolType]
 public sealed class AnnotationTools
 {
@@ -29,20 +38,15 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", addressOrCurrentName, null, name, ct)
-            .ConfigureAwait(false);
         // A symbol the agent found through list_functions is in hand by name, not address; making it
         // resolve the address first is an extra call and an easy place to pass the wrong argument.
-        if (addressOrCurrentName.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-        {
-            await s.Client.RenameSymbolAtAsync(addressOrCurrentName, name, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            await s.Client.RenameSymbolByNameAsync(addressOrCurrentName, name, ct).ConfigureAwait(false);
-        }
+        var replaced = addressOrCurrentName.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? await s.Client.RenameSymbolAtAsync(addressOrCurrentName, name, ct).ConfigureAwait(false)
+            : await s.Client.RenameSymbolByNameAsync(addressOrCurrentName, name, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        return "renamed";
+        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", addressOrCurrentName, replaced, name, ct)
+            .ConfigureAwait(false);
+        return $"renamed (was {replaced ?? "unnamed"})";
     }
 
     [McpServerTool(Name = "comment", Destructive = true)]
@@ -60,10 +64,10 @@ public sealed class AnnotationTools
         var s = lease.Session;
         RequireWritable(s);
         var type = ParseCommentType(commentType);
-        await journal.AppendAsync(s.Sha256, "agent", "comment", "comment", address, null, text, ct).ConfigureAwait(false);
-        await s.Client.SetCommentAsync(address, type, text, ct).ConfigureAwait(false);
+        var replaced = await s.Client.SetCommentAsync(address, type, text, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        return "comment set";
+        await journal.AppendAsync(s.Sha256, "agent", "comment", "comment", address, replaced, text, ct).ConfigureAwait(false);
+        return replaced is null ? "comment set" : "comment replaced";
     }
 
     [McpServerTool(Name = "bookmark", Destructive = true)]
@@ -80,10 +84,11 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        await journal.AppendAsync(s.Sha256, "agent", "bookmark", "bookmark", address, null, note, ct).ConfigureAwait(false);
-        await s.Client.SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, ct).ConfigureAwait(false);
+        var replaced = await s.Client
+            .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        return "bookmarked";
+        await journal.AppendAsync(s.Sha256, "agent", "bookmark", "bookmark", address, replaced, note, ct).ConfigureAwait(false);
+        return replaced is null ? "bookmarked" : "bookmark replaced";
     }
 
     [McpServerTool(Name = "set_type", Destructive = true)]
@@ -99,10 +104,11 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        await journal.AppendAsync(s.Sha256, "agent", "set_type", "set_type", address, null, type, ct).ConfigureAwait(false);
-        await s.Client.ApplyDataTypeAsync(address, type, ct).ConfigureAwait(false);
+        var applied = await s.Client.ApplyDataTypeAsync(address, type, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        return "type applied";
+        await journal.AppendAsync(s.Sha256, "agent", "set_type", "set_type", address, applied.Replaced, type, ct)
+            .ConfigureAwait(false);
+        return applied.Replaced is null ? "type applied" : $"type applied (was {applied.Replaced})";
     }
 
     [McpServerTool(Name = "save_program")]

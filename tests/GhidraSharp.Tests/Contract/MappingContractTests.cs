@@ -173,7 +173,9 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("1.5", d.Value);
 
         var applied = await Client.ApplyDataTypeAsync("0x3000", "float", ct);
-        Assert.Equal("float", applied.DataType);
+        Assert.Equal("float", applied.Data.DataType);
+        // The type it displaced — analyzer-authored, so this reply is the only place it exists.
+        Assert.Equal("undefined4", applied.Replaced);
 
         var t = Assert.Single(await Client.ListDataTypesAsync(ct: ct));
         Assert.Equal("int", t.Name);

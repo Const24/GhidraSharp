@@ -91,7 +91,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public RenameResult renameSymbol(String address, String oldName, String newName) {
-        return new RenameResult(true, "", "00001000", newName);
+        return new RenameResult(true, "", "00001000", newName, "FUN_00001000");
     }
 
     @Override
@@ -121,8 +121,8 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult applyDataType(String address, String dataType) {
-        return data();
+    public ApplyDataTypeResult applyDataType(String address, String dataType) {
+        return new ApplyDataTypeResult(true, data().data(), "", "undefined4");
     }
 
     private static DataResult data() {
@@ -157,8 +157,10 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public AckResult setComment(String address, String type, String comment) {
-        return new AckResult(true, type); // echo the type so the test can assert it
+    public MarkupAckResult setComment(String address, String type, String comment) {
+        // Echo the type as the error so the test can assert the wire casing, and report a prior value
+        // so a dropped `replaced` mapping cannot pass as an empty one.
+        return new MarkupAckResult(true, type, "the comment that was here");
     }
 
     @Override
@@ -167,8 +169,8 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public AckResult setBookmark(String address, String type, String category, String comment) {
-        return AckResult.ok();
+    public MarkupAckResult setBookmark(String address, String type, String category, String comment) {
+        return MarkupAckResult.ok("the note that was here");
     }
 
     @Override

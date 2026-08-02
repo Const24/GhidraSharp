@@ -461,7 +461,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="newName">The new name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No symbol at the address, the program is read-only, or the name is invalid.</exception>
-    public Task RenameSymbolAtAsync(string address, string newName, CancellationToken ct = default)
+    /// <returns>The name the symbol had before, or <c>null</c> if it had none.</returns>
+    public Task<string?> RenameSymbolAtAsync(string address, string newName, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentException.ThrowIfNullOrWhiteSpace(newName);
@@ -476,20 +477,22 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="newName">The new name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No such symbol, the program is read-only, or the name is invalid.</exception>
-    public Task RenameSymbolByNameAsync(string oldName, string newName, CancellationToken ct = default)
+    /// <returns>The name the symbol had before (the one you passed).</returns>
+    public Task<string?> RenameSymbolByNameAsync(string oldName, string newName, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(oldName);
         ArgumentException.ThrowIfNullOrWhiteSpace(newName);
         return RenameAsync(new RenameSymbolRequest { OldName = oldName, NewName = newName }, ct);
     }
 
-    private async Task RenameAsync(RenameSymbolRequest request, CancellationToken ct)
+    private async Task<string?> RenameAsync(RenameSymbolRequest request, CancellationToken ct)
     {
         var reply = await _client.RenameSymbolAsync(request, cancellationToken: ct);
         if (!reply.Success)
         {
             throw new GhidraException($"RenameSymbol failed: {reply.Error}");
         }
+        return Replaced(reply.Replaced);
     }
 
     /// <summary>Read <paramref name="length"/> raw bytes of program memory starting at <paramref name="address"/> (hex).</summary>
@@ -751,13 +754,17 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="dataType">Name or path of the type, e.g. <c>"float"</c> or <c>"/MyStructs/Header"</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Unknown type, read-only program, or it cannot be applied there.</exception>
-    public async Task<DataItem> ApplyDataTypeAsync(string address, string dataType, CancellationToken ct = default)
+    public async Task<AppliedDataType> ApplyDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataType);
         var reply = await _client.ApplyDataTypeAsync(
             new ApplyDataTypeRequest { Address = address, DataType = dataType }, cancellationToken: ct);
-        return ToDataItem(reply, "ApplyDataType");
+        if (!reply.Success || reply.Data is null)
+        {
+            throw new GhidraException($"ApplyDataType failed: {reply.Error}");
+        }
+        return new AppliedDataType { Data = ToDataItem(reply.Data), Replaced = Replaced(reply.Replaced) };
     }
 
     /// <summary>
@@ -790,18 +797,19 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         {
             throw new GhidraException($"{operation} failed: {reply.Error}");
         }
-        var d = reply.Data;
-        return new DataItem
-        {
-            Address = d.Address,
-            DataType = d.DataType,
-            Length = d.Length,
-            Value = d.Value,
-            IsPointer = d.IsPointer,
-            PointerTarget = d.PointerTarget,
-            Defined = d.Defined,
-        };
+        return ToDataItem(reply.Data);
     }
+
+    private static DataItem ToDataItem(Protocol.DataItem d) => new()
+    {
+        Address = d.Address,
+        DataType = d.DataType,
+        Length = d.Length,
+        Value = d.Value,
+        IsPointer = d.IsPointer,
+        PointerTarget = d.PointerTarget,
+        Defined = d.Defined,
+    };
 
     /// <summary>All comment types at <paramref name="address"/> (hex). Empty strings where there's no comment.</summary>
     /// <param name="address">The address to read.</param>
@@ -831,7 +839,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="comment">The text; empty clears it.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Read-only program or invalid address.</exception>
-    public async Task SetCommentAsync(string address, CommentType type, string comment, CancellationToken ct = default)
+    /// <returns>The comment of that type that was there before, or <c>null</c> if there was none.</returns>
+    public async Task<string?> SetCommentAsync(string address, CommentType type, string comment, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         var reply = await _client.SetCommentAsync(
@@ -841,7 +850,13 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         {
             throw new GhidraException($"SetComment failed: {reply.Error}");
         }
+        return Replaced(reply.Replaced);
     }
+
+    // The mutation is the only moment the prior value exists: reading it back afterwards finds the new
+    // one, and reading it before opens a window. Empty on the wire means "there was nothing", which is
+    // a different answer from "there was an empty comment" only in theory — Ghidra stores neither.
+    private static string? Replaced(string value) => value.Length == 0 ? null : value;
 
     /// <summary>Bookmarks at <paramref name="address"/> (hex).</summary>
     /// <param name="address">The address to read.</param>
@@ -871,7 +886,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="type">Bookmark type; <see cref="BookmarkType.Note"/> is the analyst's one.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Read-only program or invalid address.</exception>
-    public async Task SetBookmarkAsync(
+    /// <returns>The note the bookmark of that type and category carried before, or <c>null</c> if it is new.</returns>
+    public async Task<string?> SetBookmarkAsync(
         string address,
         string comment,
         string category = "",
@@ -886,6 +902,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         {
             throw new GhidraException($"SetBookmark failed: {reply.Error}");
         }
+        return Replaced(reply.Replaced);
     }
 
     /// <summary>One instruction in full: structured operands and raw PCode, at <paramref name="address"/> (hex).</summary>

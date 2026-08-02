@@ -427,6 +427,43 @@ for the rare one. `anchors` is that query, by name, and now names the caller. No
 suspicion that PE import analyzers had been skipped is ruled out by the measurement above — the
 references are there.
 
+## D22 — a mutation reports what it replaced, and is journalled after it succeeds
+
+**Accepted.** D6 promised that reverting the agent's markup is a deliberate human CLI operation. That
+promise never had a mechanism: `MarkupEntry.Old` was documented as "prior value, if the tool captured
+one" and all four call sites passed `null`, for the whole life of the feature.
+
+The consumer's first justification — "overwriting a comment destroys the previous text with no record
+anywhere" — was wrong, and they caught it themselves: every write journals its *new* value, so a prior
+value that was itself agent-written sits one entry earlier. Two arguments survive that correction and
+they are the ones recorded here:
+
+1. **Self-contained versus folded.** With `old` present, one entry answers "what was here before".
+   Without it, the answer has to be reconstructed by replaying every entry for that address in order
+   and trusting the ordering. That is a difference in kind — a record you can query against one you
+   have to rebuild.
+2. **`set_type` and `bookmark` genuinely lose, on every call.** The displaced value there is
+   analyzer-authored, never the agent's, so it appears in no earlier entry: after the write it is gone.
+
+The shape is the consumer's: the prior value comes back **from the mutation's own reply**, not from a
+read. A read afterwards finds the new value; a read before opens a window between it and the write.
+The bridge already holds the old value at the moment it mutates, so it costs nothing to return it.
+
+On the wire that meant new reply messages rather than a field on the shared `AckReply` — an
+always-empty `replaced` on `CloseProgram` is indistinguishable from "there was nothing there", which is
+the same conflation the client's nullable collections exist to avoid (B8).
+
+**Journalling moved to after a successful write**, inverting the previous deliberate order, and the
+consumer's framing is why: an entry for an edit that never happened *actively lies* — it makes a name
+look agent-set when it was not, and a revert built on it would restore something that never existed —
+whereas a missing entry merely omits. Given the two failure modes, prefer the one that under-claims.
+`run_script` is the deliberate exception and still journals *before*: there the record is forensic and
+the code is arbitrary, so a failed run is exactly what must be kept.
+
+The residual window — the write lands, the process dies before the append — is accepted rather than
+closed. Closing it properly means appending inside the same server-side lock as the mutation, which
+means moving the journal into the Java engine: precisely what D6 keeps it out of.
+
 ## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
 
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores

@@ -142,11 +142,13 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
-    void setComment_passes_the_type_through() {
-        AckReply r = stub.setComment(SetCommentRequest.newBuilder()
+    void setComment_passes_the_type_through_and_reports_what_it_replaced() {
+        MarkupAckReply r = stub.setComment(SetCommentRequest.newBuilder()
                 .setAddress("0x1000").setType("EOL").setComment("x").build());
         assertTrue(r.getSuccess());
         assertEquals("EOL", r.getError()); // FakeEngine echoes the received type
+        // The prior value only exists in this reply: read it back afterwards and it is the new one.
+        assertEquals("the comment that was here", r.getReplaced());
     }
 
     @Test

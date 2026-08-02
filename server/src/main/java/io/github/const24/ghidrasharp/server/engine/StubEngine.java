@@ -94,8 +94,8 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult applyDataType(String address, String dataType) {
-        return DataResult.failure("ApplyDataType not implemented yet (StubEngine)");
+    public ApplyDataTypeResult applyDataType(String address, String dataType) {
+        return ApplyDataTypeResult.failure("ApplyDataType not implemented yet (StubEngine)");
     }
 
     @Override
@@ -125,8 +125,8 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public AckResult setComment(String address, String type, String comment) {
-        return AckResult.failure("SetComment not implemented yet (StubEngine)");
+    public MarkupAckResult setComment(String address, String type, String comment) {
+        return MarkupAckResult.failure("SetComment not implemented yet (StubEngine)");
     }
 
     @Override
@@ -135,8 +135,8 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public AckResult setBookmark(String address, String type, String category, String comment) {
-        return AckResult.failure("SetBookmark not implemented yet (StubEngine)");
+    public MarkupAckResult setBookmark(String address, String type, String category, String comment) {
+        return MarkupAckResult.failure("SetBookmark not implemented yet (StubEngine)");
     }
 
     @Override

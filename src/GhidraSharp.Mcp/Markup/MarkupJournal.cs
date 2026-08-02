@@ -12,7 +12,14 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Tool">The tool that made it (rename, comment, set_type, run_script, ...).</param>
 /// <param name="Action">A short verb for the change.</param>
 /// <param name="Address">The address it applies to (empty for whole-program actions like run_script).</param>
-/// <param name="Old">Prior value, if the tool captured one.</param>
+/// <param name="Old">
+/// What the edit replaced, as the mutation itself reported it — <c>null</c> when there was nothing
+/// there. It comes from the write's own reply rather than a read, because a read afterwards finds the
+/// new value and a read before leaves a window. Without it the answer to "what was here" has to be
+/// reconstructed by replaying every entry for the address in order; with it one entry answers. It is
+/// the only record at all when the prior value was not the agent's — an analyzer's applied type, a
+/// name from the import — which is the normal case for <c>set_type</c>.
+/// </param>
 /// <param name="New">New value / payload (for run_script, the full script text).</param>
 public sealed record MarkupEntry(
     [property: JsonPropertyName("ts")] string Timestamp,

@@ -490,11 +490,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
 
                 Symbol renamed = target;
+                // Read before the write, inside the same lock: afterwards it is gone, and the caller
+                // journals this edit — so the only place the prior name can come from is right here.
+                String previous = renamed.getName();
                 mutate("GhidraSharp rename", () -> {
                     renamed.setName(newName, SourceType.USER_DEFINED);
                     return null;
                 });
-                return new RenameResult(true, "", renamed.getAddress().toString(), renamed.getName());
+                return new RenameResult(true, "", renamed.getAddress().toString(), renamed.getName(), previous);
             }
         } catch (Exception e) {
             return RenameResult.failure(describe(e));
@@ -706,29 +709,30 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public AckResult setComment(String address, String type, String comment) {
+    public MarkupAckResult setComment(String address, String type, String comment) {
         try {
             synchronized (lock) {
                 if (program == null) {
-                    return AckResult.failure("no program open; call OpenProgram first");
+                    return MarkupAckResult.failure("no program open; call OpenProgram first");
                 }
                 Address addr = parseAddress(address);
                 if (addr == null) {
-                    return AckResult.failure("bad address: " + address);
+                    return MarkupAckResult.failure("bad address: " + address);
                 }
                 CommentType ct = parseCommentType(type);
                 if (ct == null) {
-                    return AckResult.failure("bad comment type: " + type + " (EOL|PRE|POST|PLATE|REPEATABLE)");
+                    return MarkupAckResult.failure("bad comment type: " + type + " (EOL|PRE|POST|PLATE|REPEATABLE)");
                 }
+                String previous = nz(program.getListing().getComment(ct, addr));
                 mutate("SetComment", () -> {
                     program.getListing().setComment(addr, ct,
                             (comment == null || comment.isEmpty()) ? null : comment);
                     return null;
                 });
-                return AckResult.ok();
+                return MarkupAckResult.ok(previous);
             }
         } catch (Exception e) {
-            return AckResult.failure(describe(e));
+            return MarkupAckResult.failure(describe(e));
         }
     }
 
@@ -756,25 +760,30 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public AckResult setBookmark(String address, String type, String category, String comment) {
+    public MarkupAckResult setBookmark(String address, String type, String category, String comment) {
         try {
             synchronized (lock) {
                 if (program == null) {
-                    return AckResult.failure("no program open; call OpenProgram first");
+                    return MarkupAckResult.failure("no program open; call OpenProgram first");
                 }
                 Address addr = parseAddress(address);
                 if (addr == null) {
-                    return AckResult.failure("bad address: " + address);
+                    return MarkupAckResult.failure("bad address: " + address);
                 }
                 BookmarkManager bm = program.getBookmarkManager();
+                String wanted = nz(type).isEmpty() ? "Note" : type;
+                // Ghidra keys a bookmark by (address, type), so this call replaces the one of the same
+                // type — that is the note being overwritten, and the only one worth reporting.
+                Bookmark existing = bm.getBookmark(addr, wanted, nz(category));
+                String previous = existing == null ? "" : nz(existing.getComment());
                 mutate("SetBookmark", () -> {
-                    bm.setBookmark(addr, nz(type).isEmpty() ? "Note" : type, nz(category), nz(comment));
+                    bm.setBookmark(addr, wanted, nz(category), nz(comment));
                     return null;
                 });
-                return AckResult.ok();
+                return MarkupAckResult.ok(previous);
             }
         } catch (Exception e) {
-            return AckResult.failure(describe(e));
+            return MarkupAckResult.failure(describe(e));
         }
     }
 
@@ -1360,20 +1369,25 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult applyDataType(String address, String dataType) {
+    public ApplyDataTypeResult applyDataType(String address, String dataType) {
         try {
             synchronized (lock) {
                 if (program == null) {
-                    return DataResult.failure("no program open; call OpenProgram first");
+                    return ApplyDataTypeResult.failure("no program open; call OpenProgram first");
                 }
                 Address addr = parseAddress(address);
                 if (addr == null) {
-                    return DataResult.failure("bad address: " + address);
+                    return ApplyDataTypeResult.failure("bad address: " + address);
                 }
                 DataType dt = resolveDataType(dataType);
                 if (dt == null) {
-                    return DataResult.failure("unknown data type: " + dataType);
+                    return ApplyDataTypeResult.failure("unknown data type: " + dataType);
                 }
+
+                // The type being displaced is almost always the analyzer's, never the agent's — so
+                // unlike a rename it is in no journal entry anywhere, and this is its last moment.
+                Data existing = program.getListing().getDataAt(addr);
+                String previous = existing == null ? "" : nz(existing.getDataType().getName());
 
                 // The only multi-step mutation here: a failure after the clear leaves the address
                 // cleared but untyped. That is the accepted cost of never aborting — see mutate().
@@ -1382,10 +1396,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     program.getListing().clearCodeUnits(addr, addr.add(len - 1), false);
                     return program.getListing().createData(addr, dt);
                 });
-                return new DataResult(true, toDataItem(data), "");
+                return new ApplyDataTypeResult(true, toDataItem(data), "", previous);
             }
         } catch (Exception e) {
-            return DataResult.failure(describe(e));
+            return ApplyDataTypeResult.failure(describe(e));
         }
     }
 

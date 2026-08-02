@@ -141,7 +141,13 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         Task.FromResult(Symbols());
 
     public override Task<RenameSymbolReply> RenameSymbol(RenameSymbolRequest request, ServerCallContext context) =>
-        Task.FromResult(new RenameSymbolReply { Success = true, Address = request.Address, NewName = request.NewName });
+        Task.FromResult(new RenameSymbolReply
+        {
+            Success = true,
+            Address = request.Address,
+            NewName = request.NewName,
+            Replaced = "FUN_00001000",
+        });
 
     private static DataReply Data() =>
         new()
@@ -162,8 +168,13 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context) =>
         Task.FromResult(Data());
 
-    public override Task<DataReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(Data());
+    public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
+        Task.FromResult(new ApplyDataTypeReply
+        {
+            Success = true,
+            Data = Data().Data,
+            Replaced = "undefined4",   // the analyzer-authored type this call displaces
+        });
 
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context)
     {
@@ -222,8 +233,10 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Repeatable = "",
         });
 
-    public override Task<AckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
-        Task.FromResult(new AckReply { Success = true });
+    // A non-empty Replaced on purpose: an empty one is indistinguishable from the field not being
+    // mapped at all, which is exactly the regression this pins.
+    public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
+        Task.FromResult(new MarkupAckReply { Success = true, Replaced = "the comment that was here" });
 
     public override Task<BookmarksReply> GetBookmarks(BookmarksRequest request, ServerCallContext context)
     {
@@ -233,8 +246,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         return Task.FromResult(reply);
     }
 
-    public override Task<AckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
-        Task.FromResult(new AckReply { Success = true });
+    public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+        Task.FromResult(new MarkupAckReply { Success = true, Replaced = "the note that was here" });
 
     public override Task<SaveProgramReply> SaveProgram(SaveProgramRequest request, ServerCallContext context) =>
         Task.FromResult(new SaveProgramReply { Success = true });
@@ -335,11 +348,11 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
 /// <see cref="CommentType"/> enum → wire-string mapping in SetComment.</summary>
 internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
 {
-    public override Task<AckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
-        Task.FromResult(new AckReply { Success = false, Error = request.Type });
+    public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
+        Task.FromResult(new MarkupAckReply { Success = false, Error = request.Type });
 
-    public override Task<AckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
-        Task.FromResult(new AckReply
+    public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+        Task.FromResult(new MarkupAckReply
         {
             Success = false,
             Error = $"type={request.Type} category={request.Category} comment={request.Comment}",
@@ -492,8 +505,8 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context) =>
         Task.FromResult(new DataReply { Success = false, Error = Boom });
 
-    public override Task<DataReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(new DataReply { Success = false, Error = Boom });
+    public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
+        Task.FromResult(new ApplyDataTypeReply { Success = false, Error = Boom });
 
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context) =>
         Task.FromResult(new DataTypesReply { Success = false, Error = Boom });
@@ -501,14 +514,14 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<CommentsReply> GetComments(CommentsRequest request, ServerCallContext context) =>
         Task.FromResult(new CommentsReply { Success = false, Error = Boom });
 
-    public override Task<AckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
-        Task.FromResult(new AckReply { Success = false, Error = Boom });
+    public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
+        Task.FromResult(new MarkupAckReply { Success = false, Error = Boom });
 
     public override Task<BookmarksReply> GetBookmarks(BookmarksRequest request, ServerCallContext context) =>
         Task.FromResult(new BookmarksReply { Success = false, Error = Boom });
 
-    public override Task<AckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
-        Task.FromResult(new AckReply { Success = false, Error = Boom });
+    public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+        Task.FromResult(new MarkupAckReply { Success = false, Error = Boom });
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context) =>
         Task.FromResult(new ListMemoryBlocksReply { Success = false, Error = Boom });
