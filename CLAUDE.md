@@ -18,6 +18,7 @@ Pick by what would force the text to change.
 |---|---|---|
 | `README.md` | what it is, install, one quickstart, **the list of what is bridged**, links out | the pitch, the first five minutes, or the surface changes |
 | `CHANGELOG.md` | what changed per release, and what a consumer must fix | a release |
+| `SECURITY.md` | the posture, and where to report | the posture changes |
 | `docs/<subject>/using.md` | how to do a thing that is too long for the README | the surface changes |
 | `docs/<subject>/architecture.md` | how it is built — present tense, edited in place | the shape changes |
 | `docs/<subject>/decisions.md` | why — append-only, `Proposed` until code confirms it | never; supersede instead |
@@ -175,6 +176,11 @@ lower it toward host-RAM/N.
   JDK 21 the README promises, with `UnsupportedClassVersionError: class file version 69.0`. Verify
   after a toolchain change by reading the major version out of a class in the jar (65 = Java 21),
   not by trusting that the build succeeded — it succeeds either way.
+- **`Ping().ServerVersion` is empty in a source build**, and that is correct: it comes from
+  `getImplementationVersion()`, which reads the jar manifest, and an `@argfile` launch has loose
+  classes and no manifest. From the dist or the Release zip it reports the real version. Do not
+  "fix" it by hardcoding a constant — an unversioned build saying `0.7.0` is worse than one saying
+  nothing.
 - **`GHIDRASHARP_ENGINE=stub`** runs a real gRPC server backed by the
   transport-only `StubEngine` — no Ghidra, no `GHIDRA_INSTALL_DIR` needed. Useful
   for exercising the wire without an install. Anything else selects the real
@@ -258,8 +264,11 @@ Written down because each was invisible from the call site and expensive to find
   back to the last save and persist the wiped state, reporting success. One failed edit used to erase
   a whole session's markup.
 - **`OpenProgram(projectPath:)` matches the program's name inside the project**, not the project's.
-  It used to fall back to the first program silently; it now fails. The MCP layer stores the real name
-  in a `.program` marker for exactly this reason.
+  It used to fall back to the first program silently; it now fails. **Three callers were living off
+  that fallback** — the integration fixture and `bench/GhidraSharp.Parity`, which passed the PROJECT
+  name and got the program anyway, and the MCP layer, which is why it stores the real name in a
+  `.program` marker. The bench was found a week later, by running it (B12). There is no RPC that
+  answers "what programs are in this project", which is why every caller has to carry the name.
 - **The decompiler recycle counter is per engine, not per sweep.** The RSS it bounds belongs to the
   native `decompile.exe`, which outlives any one call — an interactive session of thousands of single
   decompiles needs recycling as much as a whole-program sweep does.
@@ -321,8 +330,15 @@ before pushing. Order matters:
    at Releases to download the server. If the `gh` CLI isn't available, use the
    web UI.
 
-Before step 1: `CHANGELOG.md` has this version's section, and the server jar's class files read
-major 65 (see the Java trap above).
+Before step 1, in order:
+
+- `CHANGELOG.md` has this version's section, and its heading says the date rather than `unreleased`.
+- The server jar's class files read major 65 (see the Java trap above).
+- `python bench/verify.py` has been re-run on **this** build — the README's correctness claim is
+  about the code being published, and a report from the previous release does not support it.
+- `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and
+  run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak
+  one `initialize` + `tools/list` to it (D18: the install path is rehearsed, not reasoned about).
 
 Publishing is outward-facing and irreversible: do it on an explicit instruction,
 never on an ambiguous signal.
@@ -334,22 +350,25 @@ binaries, no firmware, no ROMs, no third-party definition files, no private
 paths, no customer or downstream names — `bench/` is deliberately clean-room and
 says so. A leak in git history is not something you can quietly undo.
 
-## No CI (yet)
+## No CI, and not for want of a workflow
 
-There is currently **no CI** — `.github/` is absent and there is no README badge.
-Local commands are the only safety net, which is exactly why the silent-skip trap
-above matters.
+**GitHub Actions is not available on this account.** `.github/` is absent deliberately;
+a workflow file was written and removed rather than left to fail. Do not propose one
+again without checking that first — it is an account limitation, not an oversight.
 
-When CI is restored, a build+test workflow is nearly free enforcement:
-`TreatWarningsAsErrors` and `EnforceCodeStyleInBuild` are unconditional, so the
-build already *is* the analyzer and style gate — no separate lint step to keep in
-sync. Two things it still would **not** buy you: a runner has no Ghidra, so the
-integration and pool tiers skip there exactly as they do locally; and releases stay
-manual until a `publish.yml` (tag → pack → push → attach the server zip) exists.
+So local commands are the only safety net, which is why the silent-skip trap above
+matters more here than it would elsewhere. Everything a CI job would have enforced is
+already unconditional in the build: `TreatWarningsAsErrors` and
+`EnforceCodeStyleInBuild` make the build the analyzer and style gate, and
+`VersionAgreementTests` catches the version drifting between the five places it is
+stamped. Releases are manual by the same constraint.
 
 ## Backlog
 
-- Restore CI, plus a `publish.yml` (above).
+- Stream backpressure in `DecompileFunctions` (B11), when a consumer's load makes it real.
+- An RPC that lists the programs in a project. Three callers have now had to carry the program name
+  because there is no way to ask; the MCP layer pays for it with a marker file. Not built yet, but
+  this is the third occurrence rather than a speculative need.
 - A possible future RPC: bulk typed `DataItem`s + an address-keyed xref graph.
   Deliberately **not** built — it waits for a real consumer need, not a
   speculative one.

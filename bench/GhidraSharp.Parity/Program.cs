@@ -8,14 +8,18 @@ using Const24.GhidraSharp;
 // comparison with the pyghidra twin (../pyghidra_extract.py — same calls, same format).
 // Env: GHIDRASHARP_ARGFILE (java @argfile; defaults to server/build/ghidrasharp-java.args).
 
-if (args.Length < 2)
+// The program name is passed in rather than guessed. This used to open the project by the PROJECT
+// name and worked only because OpenProgram silently fell back to the first program; when that
+// fallback was removed as a correctness fix, this harness broke and reported it as a data mismatch.
+if (args.Length < 3)
 {
-    Console.Error.WriteLine("usage: GhidraSharp.Parity <project.gpr|dir> <out-dir>");
+    Console.Error.WriteLine("usage: GhidraSharp.Parity <project.gpr|dir> <out-dir> <program-name>");
     return 2;
 }
 
 var project = args[0];
 var outDir = args[1];
+var programName = args[2];
 Directory.CreateDirectory(outDir);
 
 await using var server = await GhidraServer.StartAsync(new GhidraServerOptions
@@ -24,7 +28,7 @@ await using var server = await GhidraServer.StartAsync(new GhidraServerOptions
 });
 var g = server.Client;
 
-var info = await g.OpenProgramAsync(Path.GetFileNameWithoutExtension(project), projectPath: project);
+var info = await g.OpenProgramAsync(programName, projectPath: project);
 Console.WriteLine($"[parity/cs] {info.Name} ({info.LanguageId}) functions={info.FunctionCount}");
 
 var timings = new Dictionary<string, object>();

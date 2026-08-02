@@ -153,14 +153,19 @@ def sha(p: Path) -> str | None:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
 
 
-def extract_cs(gpr: str, outdir: Path) -> None:
-    run(["dotnet", "run", "--project", "bench/GhidraSharp.Parity", "-c", "Release", "--no-build",
-         "--", gpr, str(outdir)])
+# Both return the extractor's stderr on failure, and "" on success. A side that did not run is NOT
+# a difference between the two sides: for a while this harness discarded the exit code, so a broken
+# extractor was reported as "DIFF: everything" and read as a bridge regression.
+def extract_cs(gpr: str, outdir: Path, program: str) -> str:
+    r = run(["dotnet", "run", "--project", "bench/GhidraSharp.Parity", "-c", "Release", "--no-build",
+             "--", gpr, str(outdir), program])
+    return "" if r.returncode == 0 else (r.stderr or r.stdout or "").strip()[-400:]
 
 
-def extract_py(gpr: str, outdir: Path) -> None:
-    subprocess.run([sys.executable, str(ROOT / "bench" / "pyghidra_extract.py"), gpr, str(outdir)],
-                   cwd=ROOT, capture_output=True, env=os.environ)
+def extract_py(gpr: str, outdir: Path) -> str:
+    r = subprocess.run([sys.executable, str(ROOT / "bench" / "pyghidra_extract.py"), gpr, str(outdir)],
+                       cwd=ROOT, capture_output=True, text=True, env=os.environ)
+    return "" if r.returncode == 0 else (r.stderr or r.stdout or "").strip()[-400:]
 
 
 def verify_target(label: str, binary: Path) -> dict:
@@ -175,8 +180,16 @@ def verify_target(label: str, binary: Path) -> dict:
     out = OUT / label
     if out.exists():
         shutil.rmtree(out, ignore_errors=True)
-    extract_cs(gpr, out / "cs")
-    extract_py(gpr, out / "py")
+    # Ghidra names the program after the file it imported; the pyghidra twin discovers it from the
+    # project instead. Both must land on the same program or the comparison means nothing — which
+    # holds here because each project is built from exactly one binary.
+    cs_err = extract_cs(gpr, out / "cs", binary.name)
+    py_err = extract_py(gpr, out / "py")
+    if cs_err or py_err:
+        shutil.rmtree(proj, ignore_errors=True)
+        side = "bridge" if cs_err else "pyghidra"
+        return {"label": label, "status": "extract-failed", "diffs": [],
+                "note": f"the {side} extractor failed: {cs_err or py_err}"}
 
     diffs = []
     for a in ARTIFACTS:
@@ -209,6 +222,8 @@ def write_report(results: list[dict]) -> bool:
             res = "8/8 identical" + (" \\*" if r.get("note") else "")
         elif r["status"] == "create-failed":
             res = "could not create project"
+        elif r["status"] == "extract-failed":
+            res = "EXTRACTOR FAILED — not a comparison"
         else:
             res = f"DIFF: {', '.join(r['diffs'])}"
         lines.append(f"| {r['label']} | {res} | {r.get('note', '')} |")

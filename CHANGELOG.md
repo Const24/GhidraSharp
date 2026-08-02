@@ -3,7 +3,7 @@
 What changed in each release, and what you have to do about it. The reasoning behind a change lives
 in [`docs/`](docs/) — this file states, and links.
 
-## 0.7.0 — unreleased
+## 0.7.0 — 2026-08-02
 
 ### You have to change five calls
 
@@ -24,7 +24,13 @@ still compiles.
 - **`GetDataTypeAsync(…).Kind` says `Structure`/`Union`/`Enum`**, matching `ListDataTypesAsync`. It
   used to say `struct`/`union`/`enum`, so one literal never matched both. ([B7](docs/bridge/decisions.md))
 
-Two behaviour changes with no signature to warn you:
+Three behaviour changes with no signature to warn you:
+
+- **A rename is screened before it is applied.** Ghidra accepts `FUN_00001000` as a user-applied name,
+  and the symbol then reads as named while carrying nothing the placeholder did not. Names with
+  illegal characters and Ghidra's own placeholder forms (`FUN_`/`LAB_`/`SUB_`/`DAT_`/`EXT_` plus an
+  address) are refused rather than applied. A duplicate now says which name is taken.
+  ([D23](docs/mcp/decisions.md))
 
 - Cancelling a call throws `OperationCanceledException`, not `RpcException`. Every
   `catch (OperationCanceledException)` a .NET caller writes used to miss. ([B2](docs/bridge/decisions.md))

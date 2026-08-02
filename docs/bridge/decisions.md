@@ -148,3 +148,29 @@ output in server heap. The fix is not cheap: the engine produces under the singl
 parking the producer there would deadlock every other call on that server. Doing it properly means
 moving production out from under the lock. Deferred deliberately — today's consumers drain into memory
 on loopback — and recorded here so the next person does not rediscover it as a mystery OOM.
+
+## B12 — a harness that cannot tell "they differ" from "one of them did not run"
+
+**Accepted.** `bench/verify.py` reported every target as `DIFF: functions, symbols, decompile,
+instructions, xrefs_to, bytes, function_detail, datatypes` — all eight capabilities, all six targets,
+including `bytes`, which is raw memory. Nothing regresses like that. The bridge side had produced no
+files at all, and the comparison read "no file" as "different file".
+
+The cause was our own correctness fix. `OpenProgram(projectPath:)` used to fall back to the first
+program in the project when the name did not match, and B-era work removed that fallback because a
+caller keying on success was analysing the wrong binary. `bench/GhidraSharp.Parity` opened the project
+by the **project** name and had been living off that fallback — exactly the way the integration
+fixture had, which was caught at the time. The bench was not.
+
+Two things are fixed, and the second is the one worth generalising:
+
+- The extractor is told the program name rather than guessing it, and the pyghidra twin's approach —
+  discover it from the project — is what it should have been doing all along.
+- `verify.py` now checks the exit code of both extractors and reports `EXTRACTOR FAILED — not a
+  comparison`. A tool whose output feeds a public correctness claim must not be able to express a
+  failure as a finding. This is B6 and D13 again: the shape of the result has to make the two states
+  distinguishable, because a reader will not.
+
+Cost of the gap: the README's parity claim was unverified from the day the fallback was removed until
+this run, and the report on disk described an older build. The release checklist now names re-running
+the harness as a step, rather than trusting the file that is already there.

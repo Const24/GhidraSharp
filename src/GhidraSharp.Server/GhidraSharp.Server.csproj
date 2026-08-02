@@ -27,6 +27,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>ghidra;reverse-engineering;decompiler;grpc;server</PackageTags>
     <Copyright>Copyright (c) 2026 Const24</Copyright>
+    <PackageReleaseNotes>See https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md</PackageReleaseNotes>
 
     <!-- The server distribution produced by `gradlew installDist` (run before packing). -->
     <GhidraServerDistDir>$(MSBuildThisFileDirectory)..\..\server\build\install\ghidrasharp-server</GhidraServerDistDir>

@@ -174,7 +174,8 @@ The latest run is in
 
 The server is unauthenticated and exposes `RunScript` — arbitrary GhidraScript — plus file and memory
 access. **It binds to loopback only.** It is a local tool driven by a client on the same host. Never
-expose its port.
+expose its port. The rest of the posture, and how to report something, is in
+[SECURITY.md](https://github.com/Const24/GhidraSharp/blob/main/SECURITY.md).
 
 ## Build and test
 

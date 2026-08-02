@@ -19,7 +19,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>ghidra;reverse-engineering;decompiler;grpc;binary-analysis</PackageTags>
     <Copyright>Copyright (c) 2026 Const24</Copyright>
-    <PackageReleaseNotes>See https://github.com/Const24/GhidraSharp/releases</PackageReleaseNotes>
+    <PackageReleaseNotes>See https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md</PackageReleaseNotes>
 
     <!-- Source Link: ship a symbol package and let consumers step into the source. -->
     <PublishRepositoryUrl>true</PublishRepositoryUrl>

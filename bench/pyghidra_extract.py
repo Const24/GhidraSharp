@@ -111,6 +111,15 @@ def extract(program, out, timings, timed, DecompInterface, TaskMonitor) -> int:
 
         def decompile():
             dec = DecompInterface()
+            # The bridge configures its DecompInterface (two memory ceilings it needs to survive a
+            # corpus), and a bare DecompInterface here is therefore NOT the same call. Left
+            # unmatched, the same function came back as `g_table + i*4` from the bridge and
+            # `DAT_00010078 + 0x1005c + i*4` here — a configuration difference read as a bridge bug.
+            from ghidra.app.decompiler import DecompileOptions
+            options = DecompileOptions()
+            options.setMaxPayloadMBytes(50)
+            options.setMaxInstructions(50_000)
+            dec.setOptions(options)
             dec.openProgram(program)
             parts = []
             for f in funcs:
@@ -127,11 +136,12 @@ def extract(program, out, timings, timed, DecompInterface, TaskMonitor) -> int:
             lines = []
             n = 0
             for f in funcs:
-                end = f.getBody().getMaxAddress()
-                it = listing.getInstructions(f.getEntryPoint(), True)
-                for ins in it:
-                    if ins.getAddress().compareTo(end) > 0:
-                        break
+                # Over the function's BODY, not the address range it spans. A body can be
+                # non-contiguous, and walking entry..maxAddress swept up the alignment NOPs lying
+                # between its fragments — 311 of them on one x86-64 target — which belong to no
+                # function. The bridge asks for the body; asking for the range is a different
+                # question, and comparing two different questions is not a parity test.
+                for ins in listing.getInstructions(f.getBody(), True):
                     lines.append(f"{ins.getAddress().toString()}\t{ins.getMnemonicString()}\t{ins.toString()}\n")
                     n += 1
             (out / "instructions.txt").write_text("".join(lines), encoding="utf-8", newline="")
