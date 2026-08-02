@@ -14,7 +14,9 @@ public sealed class ProgramTools
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
         "valid until you close it — keep it. Opening the same binary again returns the same id. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
-        "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId.")]
+        "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
+        "The reply says how many functions the program has, and on a first import whether analysis is " +
+        "what found them — for a headerless image that is how a wrong base shows itself.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         [Description("A content sha256 (already cached) or a path to the binary.")] string program,
@@ -50,6 +52,15 @@ public sealed class ProgramTools
             language = s.Import?.LanguageId,
             base_address = s.Import?.BaseAddress,
             entry_point = s.Import?.EntryPoint,
+            functions = s.Functions,
+            // Only when this call did the import. A cached reopen runs no analyzer, and saying so
+            // would read as "never analysed" about a program analysed on some earlier open.
+            import = s.Imported is not { } i ? null : new
+            {
+                analyzed = i.Analyzed,
+                functions_before_analysis = i.FunctionsBeforeAnalysis,
+                functions_after_analysis = i.FunctionsAfterAnalysis,
+            },
         };
     }
 

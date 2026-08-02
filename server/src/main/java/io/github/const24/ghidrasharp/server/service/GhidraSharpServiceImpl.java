@@ -127,6 +127,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setLanguageId(nullToEmpty(r.languageId()))
                 .setImageBase(r.imageBase())
                 .setFunctionCount(r.functionCount())
+                .setAnalyzed(r.analyzed())
+                .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
                 .setError(nullToEmpty(r.error()));
 
         responseObserver.onNext(reply.build());
@@ -571,6 +573,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setLanguageId(nullToEmpty(r.languageId()))
                 .setImageBase(r.imageBase())
                 .setFunctionCount(r.functionCount())
+                .setAnalyzed(r.analyzed())
+                .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
                 .setError(nullToEmpty(r.error()))
                 .build());
         responseObserver.onCompleted();

@@ -235,6 +235,15 @@ public sealed class McpSessionTests
         var functions = await session.Client.ListFunctionsAsync(ct: ct);
         Assert.NotEmpty(functions);
 
+        // And the import says what it did. A bare count cannot be told from a project someone
+        // analysed last week; the pair separates the one function the placement itself made at the
+        // entry point from whatever the analyzer went on to find.
+        Assert.NotNull(session.Imported);
+        Assert.True(session.Imported.Analyzed);
+        Assert.Equal(1, session.Imported.FunctionsBeforeAnalysis);
+        Assert.Equal(functions.Count, session.Imported.FunctionsAfterAnalysis);
+        Assert.Equal(functions.Count, session.Functions);
+
         // Naming a different placement for an already-imported binary is refused: language, base and
         // entry are all baked in, and quietly answering with the original would let the caller believe
         // an import happened that did not.

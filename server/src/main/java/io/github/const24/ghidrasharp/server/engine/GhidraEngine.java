@@ -132,10 +132,17 @@ public interface GhidraEngine {
             String languageId,
             long imageBase,
             int functionCount,
-            String error) {
+            String error,
+            boolean analyzed,
+            int functionsBeforeAnalysis) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error);
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0);
+        }
+
+        /** An open that ran no analysis — reopening an already-analysed project. */
+        public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
+            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount);
         }
     }
 

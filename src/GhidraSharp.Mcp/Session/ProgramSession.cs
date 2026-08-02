@@ -27,6 +27,13 @@ public sealed class ProgramSession
     /// field null when its container stated them. Fixed at import; a reopen cannot change it.</summary>
     public PersistStore.ImportSpec? Import { get; init; }
 
+    /// <summary>Functions in the program when this session opened it.</summary>
+    public required int Functions { get; init; }
+
+    /// <summary>What the import found, or <c>null</c> when this session opened an already-imported
+    /// project — the analysis it reports on ran at some earlier open, not here.</summary>
+    public ImportOutcome? Imported { get; init; }
+
     /// <summary>
     /// The server JVM holding this program, or <c>null</c> while the session is suspended — evicted
     /// to free memory, but still known. Replaced by a transparent re-open if it dies.
@@ -60,3 +67,12 @@ public sealed class ProgramSession
     public GhidraClient Client => Server?.Client
         ?? throw new InvalidOperationException($"'{ProgramId}' is suspended; lease it before using its client.");
 }
+
+/// <summary>
+/// What an import produced. For a headerless image the two numbers are the answer to "is this base
+/// right": a wrong one imports and analyses successfully, into almost no code.
+/// </summary>
+/// <param name="Analyzed">Whether Ghidra's analyzers were run.</param>
+/// <param name="FunctionsBeforeAnalysis">Functions the loader defined on its own.</param>
+/// <param name="FunctionsAfterAnalysis">Functions once analysis finished.</param>
+public sealed record ImportOutcome(bool Analyzed, int FunctionsBeforeAnalysis, int FunctionsAfterAnalysis);

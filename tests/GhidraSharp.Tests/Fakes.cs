@@ -24,6 +24,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             LanguageId = "Toy:LE:32:default",
             ImageBase = 0x1000,
             FunctionCount = 7,
+            Analyzed = false,
+            FunctionsBeforeAnalysis = 7,
         });
 
     public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context) =>
@@ -34,6 +36,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             LanguageId = "Toy:LE:32:default",
             ImageBase = 0x2000,
             FunctionCount = 3,
+            Analyzed = true,
+            FunctionsBeforeAnalysis = 1,
         });
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>

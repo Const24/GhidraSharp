@@ -52,6 +52,7 @@ import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
+import ghidra.program.model.symbol.SymbolUtilities;
 import ghidra.util.task.TaskMonitor;
 
 import java.io.File;
@@ -109,6 +110,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // so an interactive session of thousands of single decompiles needs recycling exactly as a sweep does.
     private int sinceRecycle;
     private volatile String cachedGhidraVersion;
+    // What the loader found before any analyzer ran. Reported so a caller can see whether analysis
+    // is what produced the functions, instead of running one to watch the count move.
+    private int importedFunctionsBeforeAnalysis;
 
     public GhidraLibraryEngine() {
         String env = System.getenv("GHIDRA_INSTALL_DIR");
@@ -158,11 +162,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             synchronized (lock) {
                 closeCurrent();
                 boolean opened = false;
+                boolean analysed = false;
+                int before = 0;
                 try {
                     if (projectPath != null && !projectPath.isBlank()) {
                         openFromProject(projectPath, programPath, writable);
                     } else if (programPath != null && new File(programPath).isFile()) {
                         importBinary(new File(programPath), languageId, analyze);
+                        analysed = analyze;
+                        before = importedFunctionsBeforeAnalysis;
                     } else {
                         return OpenResult.failure(
                                 "program_path is neither a file on disk nor accompanied by an existing project_path: " + programPath);
@@ -170,13 +178,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
                     bindDecompiler(program);
                     opened = true;
+                    int count = program.getFunctionManager().getFunctionCount();
                     return new OpenResult(
                             true,
                             program.getName(),
                             program.getLanguageID().getIdAsString(),
                             program.getImageBase().getOffset(),
-                            program.getFunctionManager().getFunctionCount(),
-                            "");
+                            count,
+                            "",
+                            analysed,
+                            analysed ? before : count);
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -465,6 +476,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (newName == null || newName.isBlank()) {
                     return RenameResult.failure("new_name is required");
                 }
+                String rejected = screenName(newName.trim());
+                if (rejected != null) {
+                    return RenameResult.failure(rejected);
+                }
 
                 SymbolTable symbols = program.getSymbolTable();
                 Symbol target = null;
@@ -493,15 +508,39 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 // Read before the write, inside the same lock: afterwards it is gone, and the caller
                 // journals this edit — so the only place the prior name can come from is right here.
                 String previous = renamed.getName();
-                mutate("GhidraSharp rename", () -> {
-                    renamed.setName(newName, SourceType.USER_DEFINED);
-                    return null;
-                });
+                try {
+                    mutate("GhidraSharp rename", () -> {
+                        renamed.setName(newName.trim(), SourceType.USER_DEFINED);
+                        return null;
+                    });
+                } catch (ghidra.util.exception.DuplicateNameException e) {
+                    return RenameResult.failure(
+                            "'" + newName.trim() + "' is already used in this namespace; pick another name");
+                }
                 return new RenameResult(true, "", renamed.getAddress().toString(), renamed.getName(), previous);
             }
         } catch (Exception e) {
             return RenameResult.failure(describe(e));
         }
+    }
+
+    /**
+     * Why a proposed name cannot be used, or null if it can. Both rules are Ghidra's own — a local
+     * list of bad prefixes would drift from the generator that produces them.
+     */
+    private String screenName(String name) {
+        if (SymbolUtilities.containsInvalidChars(name)) {
+            return "'" + name + "' is not a legal symbol name (spaces and punctuation are not allowed); "
+                    + "use underscores";
+        }
+        // The quiet one: Ghidra accepts FUN_0001234 as a name, and the symbol then reads as named
+        // while carrying no information. Downstream that is worse than a refusal — the "is this a
+        // real name" test the fingerprint and anchors rely on starts answering yes.
+        if (SymbolUtilities.isReservedDynamicLabelName(name, program.getAddressFactory())) {
+            return "'" + name + "' is one of Ghidra's placeholder names (FUN_/LAB_/SUB_/DAT_/EXT_ + an "
+                    + "address); naming a symbol that makes it look named while saying nothing";
+        }
+        return null;
     }
 
     private static SymbolSummary toSummary(Symbol s) {
@@ -626,6 +665,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
                         prepareRawImage(imported, raw, baseAddress, entryPoint);
+                        importedFunctionsBeforeAnalysis = imported.getFunctionManager().getFunctionCount();
                         if (analyze) {
                             analyzeInTransaction(imported);
                         }
@@ -646,7 +686,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getLanguageID().getIdAsString(),
                             program.getImageBase().getOffset(),
                             program.getFunctionManager().getFunctionCount(),
-                            "");
+                            "",
+                            analyze,
+                            importedFunctionsBeforeAnalysis);
                 } finally {
                     if (!opened) {
                         try {
@@ -923,6 +965,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try (LoadResults<Program> results = loaderFor(file, languageId).load()) {
             program = results.getPrimaryDomainObject(this);
         }
+        importedFunctionsBeforeAnalysis = program.getFunctionManager().getFunctionCount();
         if (analyze) {
             analyzeInTransaction(program);
         }

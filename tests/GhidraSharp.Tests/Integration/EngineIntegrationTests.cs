@@ -215,6 +215,30 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     }
 
     [Fact]
+    public async Task A_rename_that_would_say_nothing_is_refused_rather_than_applied()
+    {
+        // Ghidra accepts FUN_00001000 as a user-applied name. The symbol then reads as named while
+        // carrying no more information than the placeholder it replaced, and every downstream "has
+        // this been named yet" test starts answering yes.
+        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        var ct = TestContext.Current.CancellationToken;
+        await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: true, ct: ct);
+        var entry = await FirstFunctionEntryAsync();
+
+        var placeholder = await Assert.ThrowsAsync<GhidraException>(
+            () => Client.RenameSymbolAtAsync(entry, "FUN_00001000", ct));
+        Assert.Contains("placeholder", placeholder.Message, StringComparison.Ordinal);
+
+        var illegal = await Assert.ThrowsAsync<GhidraException>(
+            () => Client.RenameSymbolAtAsync(entry, "two words", ct));
+        Assert.Contains("legal symbol name", illegal.Message, StringComparison.Ordinal);
+
+        // Refused, not half-applied: the symbol still answers to whatever it was called.
+        var symbols = await Client.GetSymbolsAtAsync(entry, ct);
+        Assert.DoesNotContain(symbols, s => s.Name == "FUN_00001000");
+    }
+
+    [Fact]
     public async Task Opening_a_program_name_the_project_does_not_have_fails_instead_of_opening_another()
     {
         // It used to fall back to the first program in the project and report success, so a caller
@@ -230,6 +254,10 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         // And the failed open left nothing half-open behind it.
         var stillOpen = await Assert.ThrowsAsync<GhidraException>(() => Client.ListFunctionsAsync(ct: ct));
         Assert.Contains("no program open", stillOpen.Message, StringComparison.Ordinal);
+
+        // This is the one test that ends with nothing open, so it is the one that has to put the
+        // class invariant back — whichever test runs next inherits this server's current program.
+        await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, ct: ct);
     }
 
     [Fact]

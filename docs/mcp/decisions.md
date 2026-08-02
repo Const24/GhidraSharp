@@ -469,3 +469,35 @@ means moving the journal into the Java engine: precisely what D6 keeps it out of
 **Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores
 and its attribute/host surface (`[McpServerTool]`, `WithStdioServerTransport`, the readOnly/
 destructive hints) compile clean on net10.0 with Extensions 10.0.7. Bump deliberately later.
+
+## D23 — a rename is screened by Ghidra's own rules, and a placeholder name is not a name
+
+**Accepted.** Ghidra accepts `FUN_00001000` as a user-applied symbol name. The symbol then reads as
+named while carrying nothing the placeholder did not, and every downstream "has this been named yet"
+test — `anchors`, the fingerprint, a human skimming `list_symbols` — starts answering yes. That is
+worse than a refusal, because it is silent.
+
+The screen is server-side, before the transaction opens, and both rules come from Ghidra:
+`SymbolUtilities.containsInvalidChars` and `isReservedDynamicLabelName`. A local list of bad prefixes
+was the obvious alternative and was rejected: it would drift from the generator that produces them,
+and the drift would show up as a name that passed the screen and still said nothing.
+
+A collision keeps Ghidra's own `DuplicateNameException` and rewrites only the message — the engine
+already refuses it correctly, and the value we add is telling the caller which name is taken.
+
+## D24 — the import reports what it did, because a function count alone does not say
+
+**Accepted.** `open_program` returned a `program_id` and nothing about the import. For a headerless
+image that is the one thing worth knowing: a wrong base imports and analyses **successfully**, into
+almost no code, and the caller who sees a small number has no way to tell that from a small program.
+
+The reply now carries `functions` always, and an `import` object only when this call actually did the
+import: `analyzed`, `functions_before_analysis`, `functions_after_analysis`. The pair separates the
+one function the placement itself creates at the entry point from whatever the analyzer went on to
+find — which is exactly the "is this base right" signal.
+
+`import` is absent rather than false on a cached reopen. A reopen runs no analyzer, so reporting
+`analyzed: false` there would read as "never analysed" about a program analysed weeks ago — the same
+conflation of "no" with "nothing to say" that B8 and D22 exist to avoid. On the wire the invariant is
+the other half: `functions_before_analysis` equals `function_count` when no analyzer ran, never 0,
+because 0 is a real answer meaning "analysis found nothing".

@@ -326,7 +326,7 @@ public sealed class SessionManager(
             using var importLock = await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false);
             // Another opener may have imported it while we waited for the lock, with its own placement.
             RefuseImportChange(sha, spec);
-            var (server, name) = await OpenOrCreateAsync(sha, sourcePath, writable, spec, ct).ConfigureAwait(false);
+            var (server, name, functions, imported) = await OpenOrCreateAsync(sha, sourcePath, writable, spec, ct).ConfigureAwait(false);
 
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
@@ -346,6 +346,8 @@ public sealed class SessionManager(
                     // Read back from the store, not from the argument: for a cached open the argument
                     // is empty and the store holds what the binary was actually imported as.
                     Import = store.ReadImport(sha),
+                    Functions = functions,
+                    Imported = imported,
                     Server = server,
                     Writable = writable,
                     LastUsedUtc = DateTime.UtcNow,
@@ -496,7 +498,7 @@ public sealed class SessionManager(
         return (sha, resolver.ResolveSource(sha) ?? "");
     }
 
-    private async Task<(GhidraServer Server, string ProgramName)> OpenOrCreateAsync(
+    private async Task<(GhidraServer Server, string ProgramName, int Functions, ImportOutcome? Imported)> OpenOrCreateAsync(
         string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         // Before trusting the cache: clear a lock whose owner is gone and discard an entry a
@@ -506,6 +508,7 @@ public sealed class SessionManager(
         var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
         try
         {
+            ImportOutcome? imported = null;
             if (!store.IsAnalyzed(sha))
             {
                 if (string.IsNullOrEmpty(sourcePath))
@@ -524,14 +527,15 @@ public sealed class SessionManager(
                     .ConfigureAwait(false);
                 store.SaveProgramName(sha, created.Name);
                 store.SaveImport(sha, spec);
+                imported = new ImportOutcome(created.Analyzed, created.FunctionsBeforeAnalysis, created.FunctionCount);
             }
 
             var name = store.ReadProgramName(sha)
                 ?? throw new McpException($"cached project for {Short(sha)} is missing its program-name marker");
-            await server.Client
+            var opened = await server.Client
                 .OpenProgramAsync(name, projectPath: store.GprPathFor(sha), writable: writable, ct: ct)
                 .ConfigureAwait(false);
-            return (server, name);
+            return (server, name, opened.FunctionCount, imported);
         }
         catch
         {

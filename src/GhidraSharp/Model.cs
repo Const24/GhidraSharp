@@ -40,6 +40,16 @@ public sealed record ProgramInfo
 
     /// <summary>Number of functions Ghidra has defined in the program.</summary>
     public required int FunctionCount { get; init; }
+
+    /// <summary>Whether this open ran Ghidra's analyzers. False when reopening a saved project.</summary>
+    public required bool Analyzed { get; init; }
+
+    /// <summary>
+    /// Functions the loader defined on its own, before any analyzer ran — equal to
+    /// <see cref="FunctionCount"/> when <see cref="Analyzed"/> is false. The two together say
+    /// whether analysis is what found the functions, which for a raw image is the whole question.
+    /// </summary>
+    public required int FunctionsBeforeAnalysis { get; init; }
 }
 
 /// <summary>

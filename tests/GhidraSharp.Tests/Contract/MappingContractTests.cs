@@ -36,6 +36,10 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("Toy:LE:32:default", p.LanguageId);
         Assert.Equal("1000", p.ImageBase);
         Assert.Equal(7, p.FunctionCount);
+        // Reopening an existing project runs no analyzer, and then "before" is the count itself —
+        // 0 would read as "analysis found nothing", the opposite of what happened.
+        Assert.False(p.Analyzed);
+        Assert.Equal(7, p.FunctionsBeforeAnalysis);
     }
 
     [Fact]
@@ -44,6 +48,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var p = await Client.CreateProjectAsync("b", "loc", "name", ct: TestContext.Current.CancellationToken);
         Assert.Equal("created.bin", p.Name);
         Assert.Equal(3, p.FunctionCount);
+        Assert.True(p.Analyzed);
+        Assert.Equal(1, p.FunctionsBeforeAnalysis);
     }
 
     [Fact]

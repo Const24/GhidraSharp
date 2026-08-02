@@ -264,6 +264,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         // back as hex by the server and silently resolve to a different address.
         ImageBase = reply.ImageBase.ToString("x", CultureInfo.InvariantCulture),
         FunctionCount = checked((int)reply.FunctionCount),
+        Analyzed = reply.Analyzed,
+        FunctionsBeforeAnalysis = checked((int)reply.FunctionsBeforeAnalysis),
     };
 
     /// <summary>Decompile the function whose entry point is <paramref name="address"/> (hex, e.g. <c>0x21e0</c>).</summary>
