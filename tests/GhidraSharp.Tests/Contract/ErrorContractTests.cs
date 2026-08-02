@@ -83,10 +83,9 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     [Fact]
     public async Task A_cancelled_call_throws_OperationCanceledException_not_RpcException()
     {
-        // Pinned on a single call, deliberately. The pool's cancellation test passes on the token
-        // check alone, so it does NOT prove this: without ThrowOperationCanceledOnCancellation on the
-        // channel, grpc-dotnet reports a fired token as RpcException(Cancelled), and every
-        // `catch (OperationCanceledException)` a .NET caller writes silently fails to match.
+        // On a single call, deliberately: the pool's cancellation test passes on its own token check
+        // and so does not prove this one. Without ThrowOperationCanceledOnCancellation, grpc-dotnet
+        // reports a fired token as RpcException and every `catch (OperationCanceledException)` misses.
         //
         // Cancelled mid-flight, not before the call: an already-cancelled token races the transport's
         // own cancellation and the exception type is then whichever side notices first.

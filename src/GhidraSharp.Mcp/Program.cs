@@ -31,12 +31,9 @@ builder.Services.AddSingleton(sp => new SessionManager(
     sp.GetRequiredService<PersistStore>(),
     sp.GetRequiredService<IProgramResolver>()));
 
-// Register tools explicitly (not WithToolsFromAssembly) so the script tool is only advertised when
-// enabled — a gated capability should be invisible, not merely refused.
-// The SDK reports any exception that is not an McpException as "An error occurred invoking 'X'" with
-// the cause dropped, so a plain "that address is not inside a function" reached the agent as a dead
-// end it had to spend a turn guessing at. Ghidra's own diagnosis is the useful part, and this is a
-// local single-user tool, so pass it through instead of hiding it.
+// The SDK turns anything that is not an McpException into "An error occurred invoking 'X'" and drops
+// the cause, so "that address is not inside a function" reached the agent as a dead end. This is a
+// local single-user tool; Ghidra's own diagnosis is the useful part.
 static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
     McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
     async (context, ct) =>
@@ -52,6 +49,8 @@ static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
         }
     };
 
+// Listed explicitly rather than WithToolsFromAssembly: run_script must not appear in tools/list when
+// it is off — a gated capability should be invisible, not merely refused.
 var mcp = builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
@@ -66,11 +65,6 @@ var mcp = builder.Services
 if (options.AllowScripts)
 {
     mcp.WithTools<ScriptTools>();
-}
-
-if (options.AllowScripts)
-{
-    // A loud one-time banner, straight to stderr (stdout is the protocol channel).
     Console.Error.WriteLine(
         "[GhidraSharp.Mcp] run_script is ENABLED (--dangerously-allow-scripts): arbitrary code execution " +
         "with your privileges. A binary's own content can steer the agent into running code (prompt " +

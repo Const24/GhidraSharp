@@ -313,8 +313,6 @@ public sealed class SessionManager(
         finally { _gate.Release(); }
     }
 
-    // --- internals ---------------------------------------------------------------------------
-
     // The long part of an open: runs OUTSIDE the gate so an import (minutes) never blocks reads on
     // other programs. Registration at the end retakes the gate briefly.
     private async Task<ProgramSession> OpenAndRegisterAsync(

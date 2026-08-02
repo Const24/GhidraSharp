@@ -14,11 +14,8 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Address">The address it applies to (empty for whole-program actions like run_script).</param>
 /// <param name="Old">
 /// What the edit replaced, as the mutation itself reported it — <c>null</c> when there was nothing
-/// there. It comes from the write's own reply rather than a read, because a read afterwards finds the
-/// new value and a read before leaves a window. Without it the answer to "what was here" has to be
-/// reconstructed by replaying every entry for the address in order; with it one entry answers. It is
-/// the only record at all when the prior value was not the agent's — an analyzer's applied type, a
-/// name from the import — which is the normal case for <c>set_type</c>.
+/// there. Often the only record of it: a value the agent did not write itself, such as an analyzer's
+/// applied type, appears in no earlier entry.
 /// </param>
 /// <param name="New">New value / payload (for run_script, the full script text).</param>
 public sealed record MarkupEntry(
@@ -87,8 +84,8 @@ public sealed class MarkupJournal(string baseDir) : IDisposable
                 continue;
             }
             // One torn line — a kill mid-append, or two server instances interleaving writes — must
-            // not make the whole history unreadable. This is the store the project cache cannot
-            // regenerate, so a damaged line is skipped, never fatal.
+            // not make the whole history unreadable. Surfaced rather than dropped: this is the store
+            // the project cache cannot regenerate, so a reader has to see that something was lost.
             try
             {
                 var entry = JsonSerializer.Deserialize<MarkupEntry>(line, Json);

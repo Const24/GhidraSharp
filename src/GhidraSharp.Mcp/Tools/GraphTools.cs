@@ -120,20 +120,16 @@ public sealed partial class GraphTools
         var detail = await s.Client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
         var instructions = await s.Client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
 
-        // Operands are normalized, NOT dropped. Dropping them (mnemonics only) makes two functions
-        // that differ solely in a constant — a key, an S-box pointer, a table offset — hash the same,
-        // which is precisely the claim that must never be wrong here: it would carry an analysis, and
-        // its constants, into a build where they differ. Masking only the address-shaped parts keeps
-        // constants inside the signature; a rebase or a re-register-allocation instead produces a
-        // mismatch, and an unnecessary re-check is the cheap direction to be wrong in.
+        // Operands are normalized, NOT dropped. On mnemonics alone, two functions differing only in a
+        // constant — a key, an S-box pointer — hash the same, and this hash is what carries an
+        // analysis into another build. Masking only address-shaped parts keeps the constants in.
         var normalized = string.Join('\n', instructions.Select(i => NormalizeOperands(i.Representation)));
         var hash = CodeHashVersion + Convert.ToHexStringLower(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
 
         var functions = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
         var self = functions.FirstOrDefault(f => f.EntryPoint == detail.EntryPoint);
-        // Auto-generated names (FUN_/LAB_/DAT_/SUB_) embed an address, so they differ between builds by
-        // construction; only real names — imports and applied names — are comparable across versions.
+        // Only real names survive across versions: an auto-generated one embeds an address.
         var namedCallees = (self?.Calls ?? [])
             .Where(IsRealName)
             .OrderBy(n => n, StringComparer.Ordinal)
