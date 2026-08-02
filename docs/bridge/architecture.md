@@ -1,0 +1,107 @@
+# The bridge — architecture
+
+How the C# client, the wire contract and the Java server fit together. Present tense; this file is
+edited in place and its history is in git. *Why* any of it is shaped this way is in
+[`decisions.md`](decisions.md); the MCP server built on top has its own pair in [`../mcp/`](../mcp/).
+
+## The shape
+
+Ghidra is a Java application. Everything worth having — the loaders, the analyzers, the decompiler,
+the language definitions — is reachable only from inside a JVM with `GHIDRA_INSTALL_DIR` on hand.
+This repository does not reimplement any of it. It runs Ghidra as a library in a JVM it owns, and
+puts a typed .NET API in front of it.
+
+    C# caller
+      └── GhidraServer            spawns and owns one JVM, hands back a connected client
+            └── GhidraClient      typed async API; records in, records out
+                  └── gRPC over loopback
+                        └── GhidraSharpServiceImpl    wire glue, no logic
+                              └── GhidraEngine        the Ghidra-facing interface
+                                    └── GhidraLibraryEngine   the real one
+
+`proto/ghidrasharp.proto` is the single source of truth for that boundary: both sides generate from
+it, and a field's documentation lives there rather than being written twice and drifting.
+
+## The three seams, and what each is for
+
+**`GhidraClient`** is the public .NET surface. It owns no process and no state beyond the channel —
+`FromChannel` connects to a server someone else runs. Everything it returns is an immutable record
+from `Model.cs`, so a caller can hold, compare and serialize results without thinking about the wire.
+It is the layer that turns Ghidra's vocabulary into one a .NET caller expects: addresses are hex
+strings everywhere (B7), a truncated result carries its own flag (B6), and "nobody asked" is null
+while "genuinely none" is empty (B8).
+
+**`GhidraServer`** owns a process. It launches the JVM two ways — an unzipped distribution
+(`ServerDirectory`, what the Releases ship) or a `@argfile` from the `writeServerArgs` Gradle task
+(a source build) — waits for the port to answer, and keeps a bounded tail of what the JVM printed so
+a death mid-call can say why (B10). Disposing it shuts the server down.
+
+**`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
+implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`
+answers with canned data. That seam is what lets the wire contract be tested without a Ghidra install,
+which is most of what the Java test suite does.
+
+## One program per JVM
+
+Ghidra's `GhidraProject`/`Program` model is not built for several programs open at once in one
+process, and the engine does not pretend otherwise: an engine instance holds **one** open program,
+guarded by one lock. Every RPC that touches Ghidra takes it. Concurrency comes from running more
+JVMs, not from sharing one — which is why `GhidraServerPool` exists, and why the MCP layer's session
+model (D3, D14) is built the way it is.
+
+The practical consequences are worth stating, because they are not obvious from any single file:
+
+- A long call (an import, a whole-program analysis) holds the lock for its whole duration. Nothing
+  else on that server proceeds meanwhile. This is why no RPC carries a deadline (B3): the honest
+  answer to "it is taking minutes" is that it legitimately does.
+- The decompiler timeout a caller supplies is clamped server-side, so one pathological function
+  cannot pin the lock for as long as it asks.
+- Shutdown drains the gRPC server and *then* closes the program, because the JVM halts as soon as the
+  hooks return and a program closed by process death leaves its on-disk lock for the next opener to
+  reclaim.
+
+## Mutation
+
+A program opened writable through `GhidraProject` carries an outer transaction for its whole
+lifetime, so every edit the engine makes is a nested entry. All of them go through one helper,
+`mutate()`, which ends its transaction as **committed unconditionally** — never as aborted, because a
+nested abort marks the entire outer transaction aborted and the next save persists the rolled-back
+state while reporting success. B1 is the whole story; it is the most expensive bug this codebase has
+had and the reason the helper exists at all.
+
+Mutations report what they replaced. The prior value comes back in the mutation's own reply rather
+than from a read before or after, because the engine already holds it at the moment it writes.
+
+## Transport and process model
+
+The server binds **loopback only**. It is unauthenticated and exposes `RunScript` — arbitrary
+GhidraScript — plus file and memory access, so it must never be reachable off the host. The port
+defaults to 50080 and `GhidraServer` normally picks a free one per process.
+
+Messages are capped at 256 MiB inbound. Large reads are paged rather than streamed in one message:
+`ReadBytes` answers from at most 1 MiB per request and the client stitches, asking until the caller's
+byte count is satisfied, so a short result means only what it says (B6).
+
+Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
+`Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
+translates only the statuses whose raw form misleads; everything else keeps its status code.
+
+## Batch
+
+`GhidraServerPool` runs N servers over one queue of binaries; `BatchExtractor` is the shape most
+callers want on top of it (open, extract, write, next). The rules that matter are all failure rules:
+one batch at a time per pool, because a second batch's open swaps the program under the first batch's
+item; a failed slot *restart* is an environment failure rather than an item failure, and three
+consecutive ones end the batch; and ending it means stopping the other workers promptly through a
+linked cancellation source, not letting them drain the queue for hours and then discarding a nearly
+complete result (B5).
+
+`ProcessJob` attaches spawned JVMs to a Windows job object so they die with the parent instead of
+outliving a crashed run (D9 covers the same ground from the MCP side).
+
+## What is deliberately not here
+
+Streaming backpressure. `DecompileFunctions` writes without consulting `isReady()`, so a consumer
+slower than the decompiler accumulates output in server heap. Doing it properly means moving
+production out from under the engine lock. Deferred, and recorded in B11 so it is not rediscovered as
+a mystery OOM.

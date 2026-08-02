@@ -10,6 +10,12 @@ prerequisites, install, quickstart, running the server, `GhidraServerPool` /
 loopback security posture. This file does **not** restate those; it points at
 README and covers what README does not.
 
+`docs/` owns the design record, one pair per subject —
+[`bridge/`](docs/bridge/) (client, wire, Java server) and [`mcp/`](docs/mcp/) (the
+agent-facing server). In each, `architecture.md` is the current shape and is edited
+in place; `decisions.md` is append-only and says why, with a `Proposed` entry
+becoming `Accepted` only once code confirms it.
+
 ## Three artifacts that must move together
 
 | Artifact | Built from | Ships as |

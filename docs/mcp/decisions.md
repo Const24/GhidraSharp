@@ -501,3 +501,51 @@ find — which is exactly the "is this base right" signal.
 conflation of "no" with "nothing to say" that B8 and D22 exist to avoid. On the wire the invariant is
 the other half: `functions_before_analysis` equals `function_count` when no analyzer ran, never 0,
 because 0 is a real answer meaning "analysis found nothing".
+
+## D25 — Ghidra has an AI source type, and stamping USER_DEFINED is arguably laundering
+
+**Proposed.** The item this came from was phrased "`USER_DEFINED` is a protection flag, not a
+provenance claim — document and leave". Half of that is right and the conclusion does not follow,
+because 12.0 added a fifth `SourceType` and I had not looked.
+
+Measured against the 12.1.2 source tree and confirmed with `javap` on the shipped
+`SoftwareModeling.jar`:
+
+    DEFAULT      1
+    ANALYSIS     2    "content produced by an analyzer"
+    AI           2    "content produced through AI assistance"
+    IMPORTED     3
+    USER_DEFINED 4
+
+`AI` is Ghidra's own word for exactly what this tool produces, and the Symbol Table filters on it
+(`NewSymbolFilter`: `symbol.getSource() == SourceType.AI`) — a human opens the project, filters to
+AI, and reviews what the model contributed. That is the workflow the consumer asked for, and it
+already exists.
+
+What it costs: `AI` sits at ANALYSIS priority, below the `>= IMPORTED` line Ghidra's own code calls
+"trusted" (`ApplyFidEntriesCommand.hasUserOrImportedSymbols`, javadoc's word). Measured consequences —
+the FunctionID analyzer renames AI-sourced functions on re-analysis; Clear Flow and Repair clears
+them; the demangler and `DecompilerParameterIdCmd` replace signatures at `<= ANALYSIS`. Our own tools
+never re-analyse after markup exists, so the exposure is a human re-analysing in the GUI — which is
+the same human the filter exists for.
+
+Against keeping `USER_DEFINED`: it is the same laundering D23 refuses. D23 rejects `FUN_00001000`
+because it makes a symbol *look* named while saying nothing; stamping a model's guess `USER_DEFINED`
+makes it look human-vetted while saying nothing about who vetted it. Consistency points one way.
+
+Two measurements decide how expensive the switch would be, and both were checked in the source:
+
+- Promotion is one call. `Symbol.setSource(SourceType)` is public API, so "I reviewed this name, it
+  is mine now" is a single operation and could be a verb rather than a chore.
+- Renaming a symbol to its own name does **not** promote it: `SymbolDB.doSetNameAndNamespace` returns
+  early when neither name nor namespace changed, before it touches the source bits. So promotion has
+  to be `setSource`; a caller who assumes "just rename it to itself" silently gets nothing.
+
+What does **not** change either way: `SourceType` labels symbols only. Comments carry no source,
+bookmarks carry none, an applied type carries a `SourceArchive` and not a source type. So the journal
+(D6, D22) stays the general provenance record regardless; `AI` would cover one of the four mutators.
+
+Left **Proposed** deliberately. It changes what this tool writes into other people's project
+databases, and which side of the trade is right depends on whether the consumer's humans review in
+the GUI or work from `markup_history`. That is theirs to answer, not mine to assume — and the
+laundering argument is strong enough that "document and leave" is no longer an honest resting place.

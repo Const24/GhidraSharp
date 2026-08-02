@@ -23,10 +23,15 @@ fills that gap with a deliberately small, typed surface:
 * **`src/GhidraSharp.Sample/`** — a console smoke test for the bridge.
 * **`server/`** — the Java gRPC server that runs Ghidra as a library and serves
   decompilation / analysis (Gradle build).
+* **`docs/`** — how it is built and why, one pair per subject:
+  [`bridge/`](https://github.com/Const24/GhidraSharp/tree/main/docs/bridge) (client, wire, Java server)
+  and [`mcp/`](https://github.com/Const24/GhidraSharp/tree/main/docs/mcp) (the agent-facing server).
+  `architecture.md` is the current shape; `decisions.md` is append-only and says why.
 
 ## Requirements
 
-* **.NET 8 or later** — the client multi-targets `net8.0` and `net10.0`.
+* **.NET 8 or later** — the client multi-targets `net8.0` and `net10.0`. The MCP
+  tool is `net10.0` only.
 * **JDK 21 or later** — to build and run the server (Ghidra 12.1 requires 21+).
 * **Ghidra 12.1 or later** — point `GHIDRA_INSTALL_DIR` at the install (built and tested against 12.1).
 
@@ -275,6 +280,10 @@ walk its xrefs to the containing function, decompile, chase the call chain, read
 referenced bytes, and record findings back with renames and comments. Several programs stay
 open at once for cross-binary work, and analyzed programs are cached content-addressed so
 only the first open of a binary pays for analysis.
+
+```sh
+dotnet tool install -g Const24.GhidraSharp.Mcp   # the tool itself needs .NET 10
+```
 
 Configure it in your MCP client (e.g. Claude Code `.mcp.json`):
 
