@@ -10,6 +10,15 @@ repositories {
     mavenCentral()
 }
 
+// The README and the dist README both promise JDK 21. Without this the class files carry whatever
+// JDK built them — a JDK 25 maintainer shipped a Release zip that a JDK 21 user cannot load at all
+// (UnsupportedClassVersionError, class file version 69 against a runtime that reads 65). `release`
+// rather than a toolchain: it compiles against the Java 21 API with the JDK already installed,
+// instead of making every contributor download a second one.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}
+
 ext {
     grpcVersion = '1.81.0'
     // protobuf-java 4.35.x is the Java runtime paired with C# Google.Protobuf 3.35.x

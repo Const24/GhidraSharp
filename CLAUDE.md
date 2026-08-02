@@ -10,11 +10,34 @@ prerequisites, install, quickstart, running the server, `GhidraServerPool` /
 loopback security posture. This file does **not** restate those; it points at
 README and covers what README does not.
 
-`docs/` owns the design record, one pair per subject —
-[`bridge/`](docs/bridge/) (client, wire, Java server) and [`mcp/`](docs/mcp/) (the
-agent-facing server). In each, `architecture.md` is the current shape and is edited
-in place; `decisions.md` is append-only and says why, with a `Proposed` entry
-becoming `Accepted` only once code confirms it.
+## Which file a thing goes in
+
+Pick by what would force the text to change.
+
+| | owns | changes when |
+|---|---|---|
+| `README.md` | what it is, install, one quickstart, **the list of what is bridged**, links out | the pitch, the first five minutes, or the surface changes |
+| `CHANGELOG.md` | what changed per release, and what a consumer must fix | a release |
+| `docs/<subject>/using.md` | how to do a thing that is too long for the README | the surface changes |
+| `docs/<subject>/architecture.md` | how it is built — present tense, edited in place | the shape changes |
+| `docs/<subject>/decisions.md` | why — append-only, `Proposed` until code confirms it | never; supersede instead |
+| this file | rules for whoever maintains it | a rule changes |
+
+Two subjects: [`bridge/`](docs/bridge/) (client, wire, Java server) and [`mcp/`](docs/mcp/) (the
+agent-facing server).
+
+**The changelog and the decisions do not overlap, because the changelog never argues.** It states the
+change, says what to do about it, and links `Bn`/`Dn` for the reasoning. A rationale that appears in
+both will rot in one of them.
+
+**The bridged-surface list lives in the README and nowhere else.** It was briefly split into a
+`docs/bridge/api.md`; two lists of the same thing drift, and the README is the one an evaluator
+actually reads. A new RPC adds its line there in the same commit that adds the RPC.
+
+**The README ships inside all three NuGet packages** (`PackageReadmeFile`), and nuget.org does not
+resolve repo-relative links. Links to files in this repo must be absolute
+`https://github.com/Const24/GhidraSharp/blob/main/…`. It is ugly and it is the only thing that works
+in both places.
 
 ## Three artifacts that must move together
 
@@ -37,6 +60,8 @@ together:
 - `src/GhidraSharp.Server/GhidraSharp.Server.csproj`
 - `src/GhidraSharp.Mcp/GhidraSharp.Mcp.csproj`
 - `server/build.gradle` (`version = ...`)
+
+`CHANGELOG.md` gets that version's section in the same breath, before the tag.
 
 A client and a server from different versions can disagree about the proto. The
 `Ping` handshake (→ `server_version`, and gRPC `UNIMPLEMENTED` → "update your
@@ -145,6 +170,11 @@ lower it toward host-RAM/N.
   `DirectoryNotFoundException`; on a machine lacking that exact path you get a
   wall of `cannot find symbol: ghidra.*` instead of a clear message. Always set
   `GHIDRA_INSTALL_DIR` explicitly.
+- **The Java build pins `options.release = 21`, and it is load-bearing for a release.** Without it
+  the class files carry whatever JDK Gradle ran on: built on JDK 25, the shipped zip fails on the
+  JDK 21 the README promises, with `UnsupportedClassVersionError: class file version 69.0`. Verify
+  after a toolchain change by reading the major version out of a class in the jar (65 = Java 21),
+  not by trusting that the build succeeded — it succeeds either way.
 - **`GHIDRASHARP_ENGINE=stub`** runs a real gRPC server backed by the
   transport-only `StubEngine` — no Ghidra, no `GHIDRA_INSTALL_DIR` needed. Useful
   for exercising the wire without an install. Anything else selects the real
@@ -290,6 +320,9 @@ before pushing. Order matters:
    optional — the README and the client's runtime error message both point users
    at Releases to download the server. If the `gh` CLI isn't available, use the
    web UI.
+
+Before step 1: `CHANGELOG.md` has this version's section, and the server jar's class files read
+major 65 (see the Java trap above).
 
 Publishing is outward-facing and irreversible: do it on an explicit instruction,
 never on an ambiguous signal.

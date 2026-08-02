@@ -1,0 +1,109 @@
+# Driving Ghidra from an agent
+
+`Const24.GhidraSharp.Mcp` is a stdio MCP server. An agent gets the reverse-engineering surface as
+tools it calls directly: open a program, find a string, walk its xrefs to the containing function,
+decompile, chase the call chain, read the referenced bytes, and write findings back as renames and
+comments.
+
+Several programs stay open at once for cross-binary work, and analysed programs are cached by content
+hash, so only the first open of a binary pays for analysis.
+
+## Install and configure
+
+```sh
+dotnet tool install -g Const24.GhidraSharp.Mcp   # needs .NET 10
+```
+
+```jsonc
+{
+  "mcpServers": {
+    "ghidra": {
+      "command": "ghidrasharp-mcp",
+      "args": ["--server-dir", "C:\\path\\to\\ghidrasharp-server"]
+    }
+  }
+}
+```
+
+The host still needs a Ghidra install (`GHIDRA_INSTALL_DIR`) and JDK 21 or later.
+
+| flag | |
+|---|---|
+| `--server-dir` | an unzipped `ghidrasharp-server`; or `--argfile` for a source build |
+| `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
+| `--data-dir` | root for everything below; each can be set individually |
+| `--store-dir` | the cache of analysed projects. Regenerable: delete it and the next open re-imports |
+| `--journal-dir` | the markup journal. **Not** regenerable — keep it |
+| `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
+| `--max-open` | how many programs hold a JVM at once (default 4) |
+| `--dangerously-allow-scripts` | see below |
+
+`--max-open` is a memory knob, not a limit on how many programs you can work with. Past it the
+least-recently-used program is suspended: its JVM goes, its `program_id` stays valid, and the next
+call through that id brings it back from the cache in seconds. Raise it if you interleave many
+binaries and have the RAM — each JVM is around 1 GB.
+
+## Opening a binary with no header
+
+Raw firmware, a decrypted payload, a ROM dump: Ghidra has no container to read the processor from, so
+you describe the image.
+
+```
+open_program(path, languageId: "SuperH:BE:32:SH-2", baseAddress: "0xFFFF3000")
+```
+
+`list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not
+`sh2`). The base matters as much as the processor: at the loader's default of 0 the image's own
+pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
+the base unless `entryPoint` says otherwise, and a raw block is marked executable.
+
+The reply says what the import did — `functions`, and whether analysis is what found them. On a wrong
+base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how
+you see that the analyser added nothing.
+
+All three placement values are fixed by the import. They are recorded against the cached project,
+reported by `list_programs`, and a later open naming a different one is refused rather than quietly
+ignored.
+
+## The tools
+
+| | |
+|---|---|
+| program | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `server_info` |
+| navigate | `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
+| read code | `decompile` `function` `listing` |
+| structure | `survey_program` `call_graph` `anchors` `function_fingerprint` |
+| mark up | `rename` `comment` `bookmark` `set_type` `markup_history` |
+| gated | `run_script` |
+
+A few are worth knowing about before you need them:
+
+- **`survey_program`** — one-call triage. Call it first instead of chaining `list_functions` and
+  `imports`.
+- **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
+  import's call sites are not reachable from its IAT slot, which is the usual dead end.
+- **`function_fingerprint`** — `code_hash` answers "the very same code"; the shape it returns
+  alongside (instruction and callee counts, named callees) is for finding the same function in another
+  release, where the hash will differ.
+- **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+
+## Your markup is kept outside the cache
+
+Every rename, comment, type and bookmark is appended to a journal in its own directory, separate from
+the regenerable project cache, with the value it replaced. `markup_history` reads it. The agent cannot
+rewrite it; reverting is a human operation on the file.
+
+`open_program` tells you when a program already carries markup from an earlier session, so resuming
+one does not depend on remembering to ask.
+
+## run_script is off by default and not even listed
+
+It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own
+content, a decompiled string or a symbol name, can steer an agent into invoking it. Enable it with
+`--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its full
+text.
+
+---
+
+How the server is built: [`architecture.md`](architecture.md). Why it is built that way:
+[`decisions.md`](decisions.md).
