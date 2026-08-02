@@ -133,6 +133,46 @@ public sealed class McpSessionTests
     }
 
     [Fact]
+    public async Task Opening_a_program_that_was_marked_up_before_says_so()
+    {
+        // The consumer's own finding: they had never read markup_history, and resolved to make reading
+        // it a habit. D13 says the opposite — a discipline the caller has to remember belongs in the
+        // return shape. The program shows the names a previous session chose but nothing about their
+        // being chosen, so the open is the only place that can raise it.
+        var (ok, reason, argFile, binary) = Gate();
+        Assert.SkipUnless(ok, reason);
+        var ct = TestContext.Current.CancellationToken;
+
+        var root = Directory.CreateTempSubdirectory("ghs_prior_").FullName;
+        var store = new PersistStore(Path.Combine(root, "store"));
+        var journal = new MarkupJournal(Path.Combine(root, "markup"));
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
+        };
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+
+        var first = await ProgramTools.OpenProgram(sessions, journal, binary, writable: true, ct: ct);
+        Assert.Null(Field(first, "prior_markup"));
+
+        var entry = (await sessions.OpenSessions()[0].Client.ListFunctionsAsync(ct: ct))[0].EntryPoint;
+        await AnnotationTools.Comment(sessions, journal, "prog_1", entry, "an earlier session's reading", "Plate", ct);
+        await ProgramTools.CloseProgram(sessions, "prog_1", force: true, ct: ct);
+
+        var prior = Field(await ProgramTools.OpenProgram(sessions, journal, binary, ct: ct), "prior_markup");
+        Assert.NotNull(prior);
+        Assert.Equal(1, Field(prior, "entries"));
+        // The reader has to be told where to go, not merely that something happened.
+        Assert.Contains("markup_history", (string)Field(prior, "note")!, StringComparison.Ordinal);
+    }
+
+    // On the anonymous reply object, not its JSON: whether a null field is dropped on the wire is the
+    // SDK serializer's business, and asserting on text would pin that instead of this tool's contract.
+    private static object? Field(object value, string name) =>
+        value.GetType().GetProperty(name)?.GetValue(value);
+
+    [Fact]
     public async Task Rename_takes_an_address_in_the_form_every_other_tool_returns_it()
     {
         // The regression: rename decided address-versus-name on a "0x" prefix, and no tool here emits

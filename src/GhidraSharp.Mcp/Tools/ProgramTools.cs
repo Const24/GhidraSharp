@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol.Server;
@@ -15,10 +16,12 @@ public sealed class ProgramTools
         "valid until you close it — keep it. Opening the same binary again returns the same id. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
         "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
-        "The reply says how many functions the program has, and on a first import whether analysis is " +
-        "what found them — for a headerless image that is how a wrong base shows itself.")]
+        "The reply says how many functions the program has, on a first import whether analysis is what " +
+        "found them — for a headerless image that is how a wrong base shows itself — and whether the " +
+        "program already carries markup from earlier sessions.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
+        MarkupJournal journal,
         [Description("A content sha256 (already cached) or a path to the binary.")] string program,
         [Description("Open for modification (needed by the write tools); default read-only.")] bool writable = false,
         [Description(
@@ -44,6 +47,11 @@ public sealed class ProgramTools
         // and naming a different one than the binary was imported with is refused rather than ignored.
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint);
         var s = await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+        // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
+        // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
+        // otherwise have to remember belongs in the return shape, so the open says it rather than
+        // relying on the habit of asking.
+        var history = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
         return new
         {
             program_id = s.ProgramId,
@@ -60,6 +68,15 @@ public sealed class ProgramTools
                 analyzed = i.Analyzed,
                 functions_before_analysis = i.FunctionsBeforeAnalysis,
                 functions_after_analysis = i.FunctionsAfterAnalysis,
+            },
+            // Null — which the transport drops — when there is none: a first open has nothing to say,
+            // and an "entries: 0" on every open trains a reader to skip the field on the open that matters.
+            prior_markup = history.Count == 0 ? null : new
+            {
+                entries = history.Count,
+                last = history[^1].Timestamp,
+                note = "this program was marked up before — markup_history has each edit and the value "
+                     + "it replaced, including the reasoning left in comments",
             },
         };
     }

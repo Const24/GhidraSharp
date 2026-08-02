@@ -573,3 +573,49 @@ round trips on loopback, which is the right price for a destructive verb.
 The rename is then always issued **by address**, so the journal records where the edit landed instead
 of whichever spelling reached the tool. A history keyed on a name cannot be replayed against the
 program, and D6's promise is that it can.
+
+## D27 — D25 rejected: in a single-analyst project `SourceType` partitions nothing
+
+**Accepted (and D25 is Rejected).** The consumer answered the question D25 could not: their humans do
+not open the Ghidra GUI at all — measured, not just asserted. `%APPDATA%\ghidra\...\preferences` holds
+only project paths, no window geometry or plugin state; `tools/` has the four default templates,
+never modified; `RecentProjects` is mostly our own test fixtures.
+
+Their argument is better than the one I made, and it is not "there is no reviewer":
+
+**Where the agent is the only analyst, the flag is a constant column.** Switch to `AI` and every
+symbol becomes `AI`; nothing is ever `USER_DEFINED`, because no human writes here. It would look like
+provenance and answer no question — which is the defect it was meant to fix, one level up. It carries
+information only when two kinds of author share a program.
+
+That disposes of the laundering objection without waving it away. Laundering needs someone misled. In
+a GUI that is a human reading a name as vetted; here the only reader is a later agent session, and for
+that reader one bit is strictly dominated by `markup_history`, which carries the comment bodies — the
+reasoning, not just the fact of authorship. (`list_symbols` already returns `source` per row, so an
+agent can read the flag today without a GUI; that makes `AI` visible-and-constant rather than
+invisible-and-constant, which changes nothing.)
+
+**A premise of mine was wrong and is corrected here.** D25 said "our tools never re-analyse after
+markup exists, so the exposure is a human re-analysing in the GUI". Not true of their loop:
+`analyzeAll(currentProgram)` through `run_script` is routine — four runs in their journal on
+2026-07-30 — and the ROM phase is exactly rebase, analyse, name, analyse again as the base is
+corrected. Verified in the journal rather than taken on report. So dropping below the `>= IMPORTED`
+line would put the FunctionID analyzer and `DecompilerParameterIdCmd` on top of the work that is most
+expensive to redo, in the phase they are entering.
+
+`USER_DEFINED` stays. **The answer flips if a second, human analyst ever works in these projects** —
+then the flag partitions something real, and the protection argument has to be re-weighed against it.
+
+## D28 — the open says what the program already carries; remembering to ask is not a plan
+
+**Accepted.** The consumer noticed they had never read `markup_history` and resolved to make reading
+it a habit before resuming a program. D13 says the opposite: a discipline the caller has to remember
+belongs in the return shape. A reopened program shows the names an earlier session chose but nothing
+about their having been chosen, nor why — and the open is the only moment that can raise it.
+
+`open_program` now carries `prior_markup` — the entry count, the last timestamp, and where to read the
+rest. Null (which the transport drops) when there is none: a first open has nothing to say, and an
+`entries: 0` on every open teaches a reader to skip the field on the one open where it matters.
+
+It costs one journal read per open, against an open that already pays for an import or a project
+reopen. Not free, plainly worth it.
