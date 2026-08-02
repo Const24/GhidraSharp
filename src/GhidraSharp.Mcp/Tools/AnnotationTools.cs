@@ -31,22 +31,74 @@ public sealed class AnnotationTools
         SessionManager sessions,
         MarkupJournal journal,
         [Description("The program_id to edit.")] string programId,
-        [Description("Address of the symbol (hex), or its current name.")] string addressOrCurrentName,
+        [Description(
+            "Address of the symbol (hex, with or without 0x — the form other tools return works), or " +
+            "its current name. Prefix an address with 0x when a symbol of that literal name may also " +
+            "exist; an unprefixed value that means both is refused rather than guessed.")]
+        string addressOrCurrentName,
         [Description("The new name.")] string name,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        // A symbol the agent found through list_functions is in hand by name, not address; making it
-        // resolve the address first is an extra call and an easy place to pass the wrong argument.
-        var replaced = addressOrCurrentName.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-            ? await s.Client.RenameSymbolAtAsync(addressOrCurrentName, name, ct).ConfigureAwait(false)
-            : await s.Client.RenameSymbolByNameAsync(addressOrCurrentName, name, ct).ConfigureAwait(false);
+        var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
+        var replaced = await s.Client.RenameSymbolAtAsync(address, name, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", addressOrCurrentName, replaced, name, ct)
+        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", address, replaced, name, ct)
             .ConfigureAwait(false);
         return $"renamed (was {replaced ?? "unnamed"})";
+    }
+
+    // Which symbol the caller meant, as an address — so the journal records where the edit landed and
+    // not whatever spelling reached the tool. "ffff3000" is both a valid address and a legal name, and
+    // every address this API hands out is bare hex, so a syntactic guess renames the wrong symbol on
+    // real input. Both readings are resolved and a genuine collision is refused, not decided: this
+    // tool writes, and a silently wrong write is the failure worth two read-only calls to avoid.
+    private static async Task<string> ResolveTargetAsync(GhidraClient client, string target, CancellationToken ct)
+    {
+        if (target.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return target;   // spelled as an address; nothing to resolve
+        }
+
+        var named = await client.ListSymbolsAsync(exactName: target, ct: ct).ConfigureAwait(false);
+        var atAddress = await SymbolsAtAsync(client, target, ct).ConfigureAwait(false);
+
+        // Both readings hitting the SAME symbol is not a collision — a symbol named after its own
+        // address is odd, not ambiguous, and refusing it would be pedantry with no wrong answer behind it.
+        if (named.Count > 0 && atAddress.Count > 0 && named[0].Address != atAddress[0].Address)
+        {
+            throw new McpException(
+                $"'{target}' is both an address in this program and the name of a symbol at " +
+                $"{named[0].Address}; say which — '0x{target}' for the address, or rename the symbol " +
+                "by an unambiguous name first");
+        }
+        if (named.Count > 0)
+        {
+            return named[0].Address;
+        }
+        if (atAddress.Count > 0)
+        {
+            return target;
+        }
+        throw new McpException(
+            $"'{target}' names no symbol, and no symbol sits at that address — check list_symbols");
+    }
+
+    // An argument that is not an address at all is a name, not an error: the caller is told so by
+    // ResolveTargetAsync in the caller's own terms.
+    private static async Task<IReadOnlyList<GhidraSymbol>> SymbolsAtAsync(
+        GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            return await client.GetSymbolsAtAsync(address, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException)
+        {
+            return [];
+        }
     }
 
     [McpServerTool(Name = "comment", Destructive = true)]

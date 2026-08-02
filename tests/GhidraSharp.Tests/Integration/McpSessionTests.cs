@@ -133,6 +133,48 @@ public sealed class McpSessionTests
     }
 
     [Fact]
+    public async Task Rename_takes_an_address_in_the_form_every_other_tool_returns_it()
+    {
+        // The regression: rename decided address-versus-name on a "0x" prefix, and no tool here emits
+        // one — list_functions returns "ffff3000", a space-qualified entry returns "ram:00401000".
+        // Both went to the name lookup and came back "no symbol named ...", so the natural sequence of
+        // reading an address from one tool and passing it to this one could not work at all.
+        var (ok, reason, argFile, binary) = Gate();
+        Assert.SkipUnless(ok, reason);
+        var ct = TestContext.Current.CancellationToken;
+
+        var root = Directory.CreateTempSubdirectory("ghs_rename_").FullName;
+        var store = new PersistStore(Path.Combine(root, "store"));
+        var journal = new MarkupJournal(Path.Combine(root, "markup"));
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
+        };
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+
+        var session = await sessions.OpenAsync(binary, writable: true, ct: ct);
+        var entry = (await session.Client.ListFunctionsAsync(ct: ct))[0].EntryPoint;
+
+        await AnnotationTools.Rename(sessions, journal, session.ProgramId, entry, "renamed_by_address", ct);
+        Assert.Contains(
+            await session.Client.GetSymbolsAtAsync(entry, ct),
+            s => s.Name == "renamed_by_address");
+
+        // And the journal records WHERE the edit landed, not the spelling that reached the tool — a
+        // history keyed on a name cannot be replayed against the program.
+        var history = await journal.ReadAsync(session.Sha256, ct);
+        var renamed = Assert.Single(history, e => e.New == "renamed_by_address");
+        Assert.Equal(entry, renamed.Address);
+
+        // A name still works, and resolves to the same symbol.
+        await AnnotationTools.Rename(sessions, journal, session.ProgramId, "renamed_by_address", "renamed_by_name", ct);
+        Assert.Contains(
+            await session.Client.GetSymbolsAtAsync(entry, ct),
+            s => s.Name == "renamed_by_name");
+    }
+
+    [Fact]
     public async Task An_evicted_program_keeps_its_id_and_comes_back_by_itself()
     {
         // The failure this pins, reported from a real cross-binary session: with more binaries than

@@ -549,3 +549,27 @@ Left **Proposed** deliberately. It changes what this tool writes into other peop
 databases, and which side of the trade is right depends on whether the consumer's humans review in
 the GUI or work from `markup_history`. That is theirs to answer, not mine to assume — and the
 laundering argument is strong enough that "document and leave" is no longer an honest resting place.
+
+## D26 — a tool that writes resolves its target; it does not guess
+
+**Accepted.** `rename` took "an address or the current name" and decided between them on a `0x`
+prefix. **No tool in this server emits one**: `list_functions` returns `ffff3000`, a space-qualified
+entry returns `ram:00401000`. Both fell to the name lookup and came back "no symbol named 140001000",
+so the obvious sequence — read an address from one tool, pass it to this one — could not work at all.
+It went unnoticed because an agent that has a name in hand uses the name, which does work.
+
+The syntactic guess is not fixable by picking a better prefix rule, because the ambiguity is real:
+`ffff3000` is a legal symbol name, and `dead`, `beef`, `cafe` are names analysts actually apply
+(D-something the decompile tool already learned — `CodeTools` resolves name-then-address for the same
+reason). What is different here is that this tool **writes**. A wrong guess in `decompile` costs a
+turn; a wrong guess in `rename` mutates the wrong symbol and the mistake is discovered later, if at all.
+
+So the target is resolved rather than guessed: look the value up as a name and as an address, both
+read-only, and act only when the answer is unambiguous. Two readings hitting **different** symbols is
+refused with the way to disambiguate. Two readings hitting the **same** symbol is not a collision —
+a symbol named after its own address is odd, not ambiguous — and proceeds. Cost is two read-only
+round trips on loopback, which is the right price for a destructive verb.
+
+The rename is then always issued **by address**, so the journal records where the edit landed instead
+of whichever spelling reached the tool. A history keyed on a name cannot be replayed against the
+program, and D6's promise is that it can.
