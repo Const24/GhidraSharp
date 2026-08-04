@@ -3,7 +3,7 @@
 What changed in each release, and what you have to do about it. The reasoning behind a change lives
 in [`docs/`](docs/) — this file states, and links.
 
-## 0.7.0 — 2026-08-02
+## 0.7.0 — 2026-08-04
 
 ### You have to change five calls
 
