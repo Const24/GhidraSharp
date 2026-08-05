@@ -338,6 +338,13 @@ Before step 1, in order:
 - The server jar's class files read major 65 (see the Java trap above).
 - `python bench/verify.py` has been re-run on **this** build — the README's correctness claim is
   about the code being published, and a report from the previous release does not support it.
+- **Pack with `-p:ContinuousIntegrationBuild=true`.** `Directory.Build.props` sets it only under
+  `GITHUB_ACTIONS`, and there is no CI, so a local pack silently produces a non-reproducible build:
+  0.7.0 shipped with `D:\Dev\GhidraSharp\...\Const24.GhidraSharp.pdb` embedded in the assembly where
+  the flag would have written `/_/src/GhidraSharp/...`. Source Link still works without it — this is
+  reproducibility and a machine path, not a broken package — but there is no reason to ship either.
+  The flag belongs on the command, not in the props file, which is kept byte-identical to
+  the consumer's copy.
 - `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and
   run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak
   one `initialize` + `tools/list` to it (D18: the install path is rehearsed, not reasoned about).
