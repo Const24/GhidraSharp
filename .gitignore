@@ -1,6 +1,3 @@
-# Machine-local LSP pointer (absolute path; untracked by decision)
-.csharp-ls-solution
-
 # ---------- .NET ----------
 # Build output (SDK-style)
 bin/
