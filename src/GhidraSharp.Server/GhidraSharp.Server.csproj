@@ -8,7 +8,7 @@
     assembly of its own.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>false</SuppressDependenciesWhenPacking>
     <!-- NU5128: content/build package, no lib for the TFM is intentional.
@@ -19,7 +19,7 @@
     <PackageId>Const24.GhidraSharp.Server</PackageId>
     <Version>0.7.0</Version>
     <Authors>Const24</Authors>
-    <Description>The GhidraSharpServer (Ghidra-as-a-library gRPC server) for Const24.GhidraSharp. Drops the server next to your app at build time so GhidraServer.StartAsync() finds it — ships with your publish output, no runtime download. Pulls in the Const24.GhidraSharp client. Requires JDK 21+ and a Ghidra 12.1+ install (GHIDRA_INSTALL_DIR).</Description>
+    <Description>The GhidraSharpServer (Ghidra-as-a-library gRPC server) for Const24.GhidraSharp. Drops the server next to your app at build time so GhidraServer.StartAsync() finds it — ships with your publish output, no runtime download. Pulls in the Const24.GhidraSharp client. Requires a Ghidra 12.1+ install (GHIDRA_INSTALL_DIR) and the JDK it needs (25 for 12.2+, 21 for 12.1.x).</Description>
     <PackageProjectUrl>https://github.com/Const24/GhidraSharp</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Const24/GhidraSharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

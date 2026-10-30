@@ -44,7 +44,7 @@ in both places.
 
 | Artifact | Built from | Ships as |
 |---|---|---|
-| C# client | `src/GhidraSharp/` (`net8.0;net10.0`) | NuGet `Const24.GhidraSharp` |
+| C# client | `src/GhidraSharp/` (`net10.0`) | NuGet `Const24.GhidraSharp` |
 | Java server | `server/` (Gradle, Ghidra-as-library) | NuGet `Const24.GhidraSharp.Server` + a GitHub Release zip |
 | MCP server | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp` |
 
@@ -123,14 +123,13 @@ Run `cd server && ./gradlew writeServerArgs` first, then — before believing a
 green run touched real Ghidra — confirm the integration tests actually **ran**:
 
 ```sh
-dotnet test -- --filter-trait "Category=Integration"   # expect 0 skipped — a skip here means untested
+dotnet test --solution GhidraSharp.slnx --filter-trait "Category=Integration"   # expect 0 skipped — a skip here means untested
 ```
 
-**The filter must follow `--`.** These tests run on Microsoft.Testing.Platform;
-VSTest's `--filter "Category=Integration"` is not rejected, it is *silently
-ignored* (only a `warning MTP0001`) and the whole suite runs — which hands you
-exactly the false picture this check exists to prevent. CI cannot cover this gap
-either: a runner has no Ghidra install.
+**A filter can no longer be silently ignored.** `global.json` selects the
+Microsoft.Testing.Platform runner, so a filter matching nothing exits 8 instead of
+running the suite. That leaves the skip above as the one false picture, and CI cannot
+cover it: a runner has no Ghidra install.
 
 ## Server pool memory knobs
 
@@ -165,12 +164,9 @@ lower it toward host-RAM/N.
 
 ## Environment & build traps
 
-- **Gradle silently fakes a Ghidra install.** `server/build.gradle` falls back to
-  a hardcoded `C:/ghidra_12.1_PUBLIC` when `GHIDRA_INSTALL_DIR` is unset (`:21`).
-  So `./gradlew` appears to "work" with no env var while the C# side throws
-  `DirectoryNotFoundException`; on a machine lacking that exact path you get a
-  wall of `cannot find symbol: ghidra.*` instead of a clear message. Always set
-  `GHIDRA_INSTALL_DIR` explicitly.
+- **Gradle needs `GHIDRA_INSTALL_DIR`.** `server/build.gradle` stops at once when the
+  variable is unset or does not hold a Ghidra install. It used to fall back to a hardcoded
+  path, which surfaced as a wall of `cannot find symbol: ghidra.*`.
 - **The Java build pins `options.release = 21`, and it is load-bearing for a release.** Without it
   the class files carry whatever JDK Gradle ran on: built on JDK 25, the shipped zip fails on the
   JDK 21 the README promises, with `UnsupportedClassVersionError: class file version 69.0`. Verify
@@ -228,10 +224,14 @@ hand when either changes.
   does **not** match a repo-root `tests/` folder.
 - **`Directory.Packages.props`** — central package versions; csprojs carry a
   `PackageReference` with no version.
-- **`global.json`** — pins the SDK band (`rollForward: latestFeature`).
+- **`global.json`** — floors the SDK at 10.0.100 and floats across 10.0 bands
+  (`rollForward: latestFeature`), and selects the Microsoft.Testing.Platform runner.
+- **`nuget.config`** — clears the machine's feeds and names nuget.org. With Central
+  Package Management and `TreatWarningsAsErrors`, a second HTTP feed in someone's user
+  config is otherwise a hard `NU1507` restore error on a clean clone.
 
 Deliberately absent: lock files (contributor and dependabot friction; consumers
-are pinned by the nuspec) and `nuget.config`.
+are pinned by the nuspec).
 
 ## Conventions the tooling does not enforce
 
@@ -308,8 +308,8 @@ it fails, restore. Two traps found doing exactly that here:
   `RunScript` (arbitrary GhidraScript) plus file/memory access, so it must never
   be reachable off the host. This is a load-bearing safety property, not a
   default to relax.
-- Ghidra **12.1+** and **JDK 21+** are hard external prerequisites — same as for
-  any Ghidra tool. Don't try to engineer them away.
+- Ghidra **12.1+** and the JDK it needs (**25** for 12.2+, **21** for 12.1.x) are hard
+  external prerequisites — same as for any Ghidra tool. Don't try to engineer them away.
 
 ## Release process
 
@@ -338,12 +338,10 @@ Before step 1, in order:
 - The server jar's class files read major 65 (see the Java trap above).
 - `python bench/verify.py` has been re-run on **this** build — the README's correctness claim is
   about the code being published, and a report from the previous release does not support it.
-- **Pack with `-p:ContinuousIntegrationBuild=true`.** `Directory.Build.props` sets it only under
-  `GITHUB_ACTIONS`, and there is no CI, so a local pack silently produces a non-reproducible build:
-  0.7.0 shipped with `D:\Dev\GhidraSharp\...\Const24.GhidraSharp.pdb` embedded in the assembly where
-  the flag would have written `/_/src/GhidraSharp/...`. Source Link still works without it — this is
-  reproducibility and a machine path, not a broken package — but there is no reason to ship either.
-  The flag belongs on the command, not in the props file, which is kept byte-identical to
+- **The packed assembly says `/_/src/GhidraSharp/...`, not a machine path.** The packable csprojs set
+  `ContinuousIntegrationBuild` for Release, because 0.7.0 shipped with
+  `D:\Dev\GhidraSharp\...\Const24.GhidraSharp.pdb` embedded when the flag depended on the command
+  line. The shared props keep only the `GITHUB_ACTIONS` form, so they stay byte-identical to
   the consumer's copy.
 - `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and
   run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak

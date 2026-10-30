@@ -15,7 +15,7 @@
     <PackageId>Const24.GhidraSharp.Mcp</PackageId>
     <Version>0.7.0</Version>
     <Authors>Const24</Authors>
-    <Description>An MCP (Model Context Protocol) server for GhidraSharp: headless Ghidra reverse-engineering exposed as stdio tools an LLM agent drives directly (open a program, find strings, walk xrefs, decompile, chase the call chain, read bytes, record findings). Install as a dotnet tool: ghidrasharp-mcp. Needs a ghidrasharp-server (Const24.GhidraSharp.Server or the Release zip), a Ghidra 12.1+ install, and JDK 21+.</Description>
+    <Description>An MCP (Model Context Protocol) server for GhidraSharp: headless Ghidra reverse-engineering exposed as stdio tools an LLM agent drives directly (open a program, find strings, walk xrefs, decompile, chase the call chain, read bytes, record findings). Install as a dotnet tool: ghidrasharp-mcp. Needs a ghidrasharp-server (Const24.GhidraSharp.Server or the Release zip), a Ghidra 12.1+ install, and the JDK that Ghidra requires (25 for 12.2+, 21 for 12.1.x).</Description>
     <PackageProjectUrl>https://github.com/Const24/GhidraSharp</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Const24/GhidraSharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -24,6 +24,12 @@
     <PackageTags>ghidra;reverse-engineering;mcp;model-context-protocol;llm;agent</PackageTags>
     <Copyright>Copyright (c) 2026 Const24</Copyright>
     <PackageReleaseNotes>See https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md</PackageReleaseNotes>
+  </PropertyGroup>
+
+  <!-- Release builds only: a debug build keeps real paths for the debugger. A local pack without this
+       shipped 0.7.0 with a machine path embedded in the assembly. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>

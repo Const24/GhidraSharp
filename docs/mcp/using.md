@@ -28,7 +28,7 @@ dotnet tool install -g Const24.GhidraSharp.Mcp   # needs .NET 10
 The tool does not carry the server. Download `ghidrasharp-server-<version>.zip` from
 [Releases](https://github.com/Const24/GhidraSharp/releases), unzip it anywhere, and point
 `--server-dir` at the unzipped folder. The host also needs a Ghidra install (`GHIDRA_INSTALL_DIR`)
-and JDK 21 or later.
+and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x).
 
 | flag | |
 |---|---|

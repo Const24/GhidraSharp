@@ -24,7 +24,7 @@ Flags: `--quick` (JVM only, fast), `--no-risc` (skip the clang zoo), `--skip-bui
 
 | Component | Needed for |
 | --- | --- |
-| **.NET SDK**, **JDK 21+** (`JAVA_HOME`), **Ghidra 12.x** (`GHIDRA_INSTALL_DIR`) | required — these also run the bridge itself |
+| **.NET SDK**, **JDK 25 for Ghidra 12.2+, 21+ for 12.1.x** (`JAVA_HOME`), **Ghidra 12.x** (`GHIDRA_INSTALL_DIR`) | required — these also run the bridge itself |
 | **Python + `pip install pyghidra`** | the vs-pyghidra baseline |
 | **clang / LLVM** | optional — adds the ARM64 / ARM32 / RISC-V64 / x86-32 targets |
 

@@ -3,6 +3,20 @@
 What changed in each release, and what you have to do about it. The reasoning behind a change lives
 in [`docs/`](docs/) — this file states, and links.
 
+## Unreleased
+
+### You may have to change your target framework
+
+- **The client and the server package now target `net10.0` only.** .NET 8 leaves support on
+  2026-11-10. Projects on .NET 8 stay on 0.7.x.
+- **Ghidra 12.2 needs JDK 25.** The server jar still runs on both; the requirements now name the JDK
+  per Ghidra version.
+
+### Under the hood
+
+- ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients.
+- grpc-java 1.85 with Netty 4.2, protobuf 4.36 / 3.36, Grpc.* 2.85, Gradle 9.8.2.
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls

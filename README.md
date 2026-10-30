@@ -11,14 +11,14 @@ This fills that gap with a small typed surface over the core reverse-engineering
 ```
   ┌─────────────────────┐   gRPC (protobuf)  ┌─────────────────────────────┐
   │ Const24.GhidraSharp │   ──────────────>  │ GhidraSharpServer (Java)    │
-  │ C# client (net8/10) │   <──────────────  │ Ghidra-as-library, headless │
+  │ C# client (net10)   │   <──────────────  │ Ghidra-as-library, headless │
   └─────────────────────┘                    └─────────────────────────────┘
 ```
 
 ## Requirements
 
-- **.NET 8 or later.** The client targets `net8.0` and `net10.0`; the MCP tool is `net10.0`.
-- **JDK 21 or later**, to run the server.
+- **.NET 10 or later.** The client and the MCP tool target `net10.0`.
+- **JDK 25 for Ghidra 12.2 and later, JDK 21 or later for Ghidra 12.1.x**, to run the server.
 - **Ghidra 12.1 or later**, with `GHIDRA_INSTALL_DIR` pointing at it.
 
 The JDK and Ghidra are not shipped with the packages.
@@ -181,7 +181,7 @@ expose its port. The rest of the posture, and how to report something, is in
 
 ```sh
 dotnet build GhidraSharp.slnx
-dotnet test tests/GhidraSharp.Tests -- --filter-not-trait "Category=Integration"
+dotnet test --project tests/GhidraSharp.Tests --filter-not-trait "Category=Integration"
 cd server && ./gradlew test
 ```
 

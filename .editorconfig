@@ -1,5 +1,5 @@
 # Self-contained. Full style canon + repo deltas.
-# shared-core v1 (2026-07) — sync: GhidraSharp <-> RomForge.Lab
+# shared-core v2 (2026-10) — sync by hand: GhidraSharp <-> the consumer's copy
 root = true
 
 [*]

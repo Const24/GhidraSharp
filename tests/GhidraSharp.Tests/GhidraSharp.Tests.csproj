@@ -7,7 +7,6 @@
     <IsTestProject>true</IsTestProject>
     <!-- xUnit v3 test projects are stand-alone executables on Microsoft.Testing.Platform. -->
     <OutputType>Exe</OutputType>
-    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
   </PropertyGroup>
 
   <!-- ASP.NET Core, to host an in-test fake gRPC server (Kestrel on a free port). -->

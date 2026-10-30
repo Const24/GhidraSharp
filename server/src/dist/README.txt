@@ -5,7 +5,7 @@ A headless gRPC server that runs Ghidra as a library for the
 Const24.GhidraSharp .NET client (https://github.com/Const24/GhidraSharp).
 
 Requirements
-  - Java (JDK) 21 or later on PATH
+  - The JDK your Ghidra requires on PATH: 25 for Ghidra 12.2 and later, 21 or later for 12.1.x
   - Ghidra 12.1 or later installed; set GHIDRA_INSTALL_DIR to point at it
 
 Run (Windows / PowerShell):
