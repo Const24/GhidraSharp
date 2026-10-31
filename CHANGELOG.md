@@ -17,8 +17,10 @@ in [`docs/`](docs/) — this file states, and links.
 - **`dotnet publish src/GhidraSharp.Mcp` needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`, and fails without
   them.** It lays the Java server in `ghidrasharp-server/` beside the dll, with an argfile naming those
   copies, so a published copy runs on its own and a rebuild of the checkout cannot change it. Point a host
-  at the copy with `--ghidra <install>`, and drop any `--argfile` into the checkout's `server/build`.
-  ([D29](docs/mcp/decisions.md)) The NuGet tool still does not carry a server.
+  at the copy with `--server-dir <copy>/ghidrasharp-server --ghidra <install>`, and drop any `--argfile`
+  into the checkout's `server/build`. With `--ghidra` alone the folder beside the dll is still found, but a
+  `GHIDRASHARP_SERVER_DIR` in the host's environment wins over it. ([D29, D30](docs/mcp/decisions.md)) The
+  NuGet tool still does not carry a server.
 - A missing `GhidraServerOptions.ArgFile` now says where each kind comes from: `writeServerArgs` for a
   source build, `dotnet publish` for a published copy.
 

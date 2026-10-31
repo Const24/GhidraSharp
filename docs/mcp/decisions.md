@@ -656,3 +656,23 @@ worse failure of the two. The rename was done by hand for the measurement above.
 
 Not built: a check at start that the server matches the client. This removes the way the two come apart in
 normal use, and reporting which server is in use belongs with the startup identity work.
+
+## D30 — D29's better locator yields to the environment, so a copy names its own server
+
+**Accepted (supersedes D29's "beside-the-dll is the better one").** D29 called the folder beside the dll the
+better locator because a copy then needs no flag, and did not weigh that the resolution chain reads
+`GHIDRASHARP_SERVER_DIR` first. That order is deliberate and pinned: it is what the variable is for. So a copy
+started with `--ghidra` alone, on a host whose environment sets the variable, runs the server the variable names
+and says nothing about it. That is the skew D29 exists to prevent, arriving through the locator it recommended.
+Measured on 2026-10-31 with the variable pointing at a second server in the child's environment: the JVM's
+class-load log shows the main class coming from that second server.
+
+`--server-dir <copy>/ghidrasharp-server --ghidra <install>` is now what the docs give a host. It sits at the
+top of the chain, so the variable cannot move it, and it builds its classpath at launch, so it keeps neither
+the argfile's frozen Ghidra nor its trouble with a non-ASCII folder (run from a folder with a space and Cyrillic
+letters, on a host whose ANSI code page holds them). Moving the folder means an edit to the host config, which
+already names the dll by absolute path.
+
+The chain stays. Reordering it for one caller would make the variable mean different things to the client and
+to the MCP server, and one flag rules the failure out. The folder beside the dll remains the no-flag default,
+with this one exception written where a host author reads it.

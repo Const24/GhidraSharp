@@ -375,16 +375,21 @@ dotnet publish src/GhidraSharp.Mcp -c Release -o <new folder>   # needs GHIDRA_I
 
 `ghidrasharp-server/` lands beside the dll, holding the server's jar, its dependencies and
 `ghidrasharp-java.args`, which names those copies and Ghidra's jars and nothing in this tree. A host
-starts it with `--ghidra <install>` alone, and the server is found beside the dll, or with
-`--argfile <new folder>/ghidrasharp-server/ghidrasharp-java.args` as well. `PublishedCopyTests` pins
-both, and reads the JVM's class-load log to see where the classes really came from.
+starts it with `--server-dir <new folder>/ghidrasharp-server --ghidra <install>`. Two other launches work:
+`--ghidra <install>` alone finds the server beside the dll, unless the host's environment sets
+`GHIDRASHARP_SERVER_DIR`, which wins over that folder without a word
+([D30](docs/mcp/decisions.md)), and `--argfile <new folder>/ghidrasharp-server/ghidrasharp-java.args`
+states the classpath. `PublishedCopyTests` pins all three, and reads the JVM's class-load log to see where
+the classes really came from.
 
-The argfile is the less forgiving of the two, because it is frozen at publish time:
+The argfile is the least forgiving, because it is frozen at publish time:
 
 - **Its paths are absolute.** Moving the folder leaves `Could not find or load main class`.
 - **Its Ghidra jars are the ones `GHIDRA_INSTALL_DIR` named then.** A new Ghidra needs a new publish.
 - **The java launcher reads it in the ANSI code page and Gradle writes UTF-8**, so a publish folder
-  with non-ASCII characters fails the same way. Beside-the-dll is unaffected by any of the three.
+  with non-ASCII characters fails the same way. The other two launches build the classpath at launch, so the
+  last two do not touch them. Moving the folder does break `--server-dir`, whose flag has to follow it as the
+  dll's path does.
 
 Always publish to a new folder: a session running from the old one holds its jars open, and the task
 replaces `ghidrasharp-server/` wholesale. Why the hook sits where it does, and what it had to stay out

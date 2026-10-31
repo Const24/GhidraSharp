@@ -33,12 +33,7 @@ public sealed class PublishedCopyTests
         var copy = Path.Combine(work, copyName);
         try
         {
-            var (exit, output) = await CommandLine.RunAsync(
-                "dotnet", ["publish", project, "-c", Configuration, "--no-build", "-o", copy, "-nr:false"], repo);
-            Assert.True(exit == 0, output);
-
-            var argFile = Path.Combine(copy, "ghidrasharp-server", "ghidrasharp-java.args");
-            Assert.True(File.Exists(argFile), "dotnet publish left no argfile beside the dll:\n" + output);
+            var argFile = await PublishAsync(repo, project, copy);
             AssertClasspathStaysOutOfTheDevTree(argFile, copyName, ghidra, repo);
 
             // The version comes from the jar's manifest, so a launch from loose classes reports none.
@@ -64,6 +59,35 @@ public sealed class PublishedCopyTests
 
             // No flag naming the server at all: the resolver finds it beside the dll.
             AssertRanOnlyFrom(ownServer, repo, await ClassSourcesOfARunAsync(work, copy, ["--ghidra", ghidra]));
+        }
+        finally
+        {
+            TryDelete(work);
+        }
+    }
+
+    [Fact]
+    public async Task GHIDRASHARP_SERVER_DIR_moves_a_copy_found_beside_the_dll_but_not_one_that_names_its_server()
+    {
+        var (repo, project, ghidra) = RequireBuiltCheckout();
+
+        var work = Directory.CreateTempSubdirectory("ghs_published_").FullName;
+        var copyName = $"copy-{Guid.NewGuid():N}";
+        var copy = Path.Combine(work, copyName);
+        try
+        {
+            await PublishAsync(repo, project, copy);
+            var ownServer = Path.Combine(copy, "ghidrasharp-server");
+            var otherName = $"other-{Guid.NewGuid():N}";
+            var otherServer = Path.Combine(work, otherName);
+            CopyTree(ownServer, otherServer);
+
+            AssertRanOnlyFrom($"{copyName}/ghidrasharp-server", repo,
+                await ClassSourcesOfARunAsync(work, copy, ["--server-dir", ownServer, "--ghidra", ghidra], serverDirVariable: otherServer));
+
+            // The launch the docs warn about, and the control that the variable reached the launch at all.
+            AssertRanOnlyFrom(otherName, repo,
+                await ClassSourcesOfARunAsync(work, copy, ["--ghidra", ghidra], serverDirVariable: otherServer));
         }
         finally
         {
@@ -117,6 +141,18 @@ public sealed class PublishedCopyTests
         return (repo!, project, ghidra!);
     }
 
+    // Hands back the argfile the publish left beside the dll.
+    private static async Task<string> PublishAsync(string repo, string project, string copy)
+    {
+        var (exit, output) = await CommandLine.RunAsync(
+            "dotnet", ["publish", project, "-c", Configuration, "--no-build", "-o", copy, "-nr:false"], repo);
+        Assert.True(exit == 0, output);
+
+        var argFile = Path.Combine(copy, "ghidrasharp-server", "ghidrasharp-java.args");
+        Assert.True(File.Exists(argFile), "dotnet publish left no argfile beside the dll:\n" + output);
+        return argFile;
+    }
+
     private static void AssertClasspathStaysOutOfTheDevTree(string argFile, string copyName, string ghidra, string repo)
     {
         var lines = File.ReadAllLines(argFile);
@@ -132,7 +168,7 @@ public sealed class PublishedCopyTests
     }
 
     // Serves a real program from the copy and hands back the " source: " lines of every JVM that ran.
-    private static async Task<List<string>> ClassSourcesOfARunAsync(string work, string copy, string[] locator)
+    private static async Task<List<string>> ClassSourcesOfARunAsync(string work, string copy, string[] locator, string? serverDirVariable = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
@@ -149,7 +185,7 @@ public sealed class PublishedCopyTests
                 // Relative, resolved against the JVM's working directory: the colon of a drive letter
                 // would end -Xlog's file option.
                 ["JAVA_TOOL_OPTIONS"] = "-Xlog:class+load:file=class-load-%p.log",
-                ["GHIDRASHARP_SERVER_DIR"] = null,
+                ["GHIDRASHARP_SERVER_DIR"] = serverDirVariable,
                 ["GHIDRASHARP_ENGINE"] = null,
                 ["GHIDRA_INSTALL_DIR"] = null,
             },
@@ -202,6 +238,16 @@ public sealed class PublishedCopyTests
             bytes[i] = 0x09;
         }
         return bytes;
+    }
+
+    private static void CopyTree(string from, string to)
+    {
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 
     private static string Forward(string path) => path.Replace('\\', '/');

@@ -101,6 +101,7 @@ the root and everything else defaults under it; `--store-dir`, `--journal-dir`, 
 individually.
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
-in `ghidrasharp-server/` beside the dll, where that chain finds it with no flag, and the argfile written
-there names only those copies and the Ghidra install, so a published copy shares nothing with the source
-tree it came from (D29).
+in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the
+Ghidra install, so a published copy shares nothing with the source tree it came from (D29). The chain finds
+that folder with no flag, but it reads `GHIDRASHARP_SERVER_DIR` first, so a host that must run the copy's own
+server names it with `--server-dir` (D30).
