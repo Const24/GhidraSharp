@@ -90,6 +90,19 @@ public sealed class PrePushHookTests
             return (await GitAsync("rev-parse", "--short", "HEAD")).Trim();
         }
 
+        public async Task CommitWithEnvironmentAsync(IReadOnlyDictionary<string, string?> extra)
+        {
+            await File.WriteAllTextAsync(Path.Combine(Clone, "a.txt"), "clean\n", TestContext.Current.CancellationToken);
+            await GitAsync("add", "-A");
+            var environment = new Dictionary<string, string?>(_environment);
+            foreach (var (name, value) in extra)
+            {
+                environment[name] = value;
+            }
+            var (exit, output) = await CommandLine.RunAsync("git", ["commit", "--quiet", "-m", "clean"], Clone, environment);
+            Assert.True(exit == 0, output);
+        }
+
         /// <summary>Puts this history on the remote without the hook: what is already public.</summary>
         public async Task PublishAsync(string branch = "main")
         {
@@ -189,15 +202,46 @@ public sealed class PrePushHookTests
         AssertRefused(await box.PushAsync("origin", "main"), sha, "message or identity");
     }
 
-    [Fact]
-    public async Task A_term_in_the_commit_identity_is_refused()
+    [Theory]
+    [InlineData("GIT_AUTHOR_NAME")]
+    [InlineData("GIT_AUTHOR_EMAIL")]
+    [InlineData("GIT_COMMITTER_NAME")]
+    [InlineData("GIT_COMMITTER_EMAIL")]
+    public async Task A_term_in_any_field_of_the_commit_identity_is_refused(string field)
     {
         using var box = await Sandbox.CreateAsync();
-        await File.WriteAllTextAsync(Path.Combine(box.Clone, "a.txt"), "clean\n", TestContext.Current.CancellationToken);
-        await box.GitAsync("add", "-A");
-        await box.GitAsync("commit", "--quiet", "-m", "clean", $"--author=someone <someone@{Term}.example>");
+        await box.CommitWithEnvironmentAsync(new Dictionary<string, string?> { [field] = Term });
 
         AssertRefused(await box.PushAsync("origin", "main"), "message or identity");
+    }
+
+    [Fact]
+    public async Task A_term_in_a_file_git_takes_for_binary_is_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllBytesAsync(
+            Path.Combine(box.Clone, "a.dat"),
+            [0x00, 0x01, 0x0A, .. System.Text.Encoding.ASCII.GetBytes($"{Term}\n")],
+            TestContext.Current.CancellationToken);
+        await box.GitAsync("add", "-A");
+        await box.GitAsync("commit", "--quiet", "-m", "a change");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    // What a clone's own git config can do to the patch the hook reads: a colour escape in front of a
+    // marker, or a filter that shows some other text in place of the file.
+    [Theory]
+    [InlineData("color.ui", "always")]
+    [InlineData("diff.hide.textconv", "true")]
+    public async Task A_clones_diff_config_does_not_hide_an_added_line(string name, string value)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.GitAsync("config", name, value);
+        await File.WriteAllTextAsync(Path.Combine(box.Clone, ".gitattributes"), "*.txt diff=hide\n", TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", $"{Term}\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
     }
 
     [Fact]
@@ -277,10 +321,12 @@ public sealed class PrePushHookTests
     [Fact]
     public async Task Renaming_a_public_file_goes_through_though_its_old_name_and_its_lines_hold_a_term()
     {
-        // Cleaning up an old name must stay possible, and a rename adds no line of its own.
+        // Cleaning up an old name must stay possible, and a rename adds no line of its own, whatever
+        // this clone's config says about detecting one.
         using var box = await Sandbox.CreateAsync();
         await box.CommitAsync($"{Term}.txt", $"an old {Term} mention, long enough to count as a rename\n");
         await box.PublishAsync();
+        await box.GitAsync("config", "diff.renames", "false");
 
         await box.GitAsync("mv", $"{Term}.txt", "clean.txt");
         await box.GitAsync("commit", "--quiet", "-m", "a rename");
@@ -655,6 +701,19 @@ public sealed class PrePushHookTests
         await box.CommitAsync("a.txt", "clean\n");
 
         AssertChecked(await box.PushAsync("origin", "main"), commits: 1);
+    }
+
+    [Theory]
+    [InlineData($"   {Term}\n")]
+    [InlineData($"{Term}   \n")]
+    [InlineData($"\t{Term}\t\n")]
+    public async Task Whitespace_around_a_term_is_not_part_of_it(string list)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, list, TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", $"({Term})\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
     }
 
     [Fact]

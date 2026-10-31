@@ -78,7 +78,7 @@ check_commit() {
 
     # Names from a listing, because a patch omits an empty file's name and a merge's rename, and
     # escapes a non-ASCII one. Only added names: a path a parent already holds was read in that parent.
-    git diff-tree -r -c --root --no-commit-id --no-renames --diff-filter=A --name-only -z "$1" >"$work/names" ||
+    git diff-tree -r -c --root --no-commit-id --diff-filter=A --name-only -z "$1" >"$work/names" ||
         refuse "cannot read commit $short."
     tr '\000' '\n' <"$work/names" >"$work/text"
     check_text "commit $short, file name"
@@ -86,7 +86,7 @@ check_commit() {
     # Each commit on its own: the history is what gets published, so a term that a later commit
     # deletes still arrives. A merge prints one marker column per parent, and a line is new only if
     # every parent lacks it. Hunk bodies only, since a +++ header holds a name that may already be public.
-    git show --format= --no-color --no-ext-diff --no-textconv --text -M --cc "$1" >"$work/patch" ||
+    git show --format= --no-color --no-textconv --text -M --cc "$1" >"$work/patch" ||
         refuse "cannot read commit $short."
     parents=$(($(git rev-list --parents -n 1 "$1" | wc -w) - 1))
     [ "$parents" -ge 1 ] || parents=1 # a root commit prints one column too
