@@ -44,9 +44,10 @@ case $(head -c 2 "$terms_file") in
     "$(printf '\377\376')" | "$(printf '\376\377')") refuse "$not_utf8" ;;
 esac
 
-# A BOM or a CRLF from a Windows editor would turn a term into one that silently never matches.
+# A BOM or a stray CR would turn a term into one that silently never matches. Git for Windows' sed and
+# grep -f drop a CR before a newline by themselves and a Linux pair does not, so this does it for both.
 bom=$(printf '\357\273\277')
-tr -d '\r' <"$terms_file" |
+tr '\r' '\n' <"$terms_file" |
     sed -e "1s/^$bom//" -e 's/^[[:space:]]*//' -e '/^#/d' -e 's/[[:space:]][[:space:]]*#.*$//' \
         -e 's/[[:space:]]*$//' -e '/^$/d' >"$work/terms"
 [ -s "$work/terms" ] || refuse "'$terms_file' holds no terms, so this check would measure nothing."

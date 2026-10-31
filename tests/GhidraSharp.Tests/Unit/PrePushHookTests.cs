@@ -678,16 +678,34 @@ public sealed class PrePushHookTests
     }
 
     [Fact]
-    public async Task A_list_saved_with_a_BOM_and_CRLF_still_matches()
+    public async Task A_list_saved_with_a_BOM_still_matches()
     {
-        // Either one alone would turn the term into a string no line contains: a list that looks fine
-        // in an editor and protects nothing.
         using var box = await Sandbox.CreateAsync();
         await File.WriteAllBytesAsync(
             box.TermsFile,
-            [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.ASCII.GetBytes($"{Term}\r\nOther\r\n")],
+            [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.ASCII.GetBytes($"{Term}\nOther\n")],
             TestContext.Current.CancellationToken);
         await box.CommitAsync("a.txt", $"{Term}\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    // Each list holds two terms and a blank line, so a CR left in place shows as a term that does not
+    // match, or as a third one. CRLF cannot go red on Windows: Git for Windows' sed and grep -f both
+    // drop a CR before a newline by themselves, so there only the bare CR row bites. Both rows go
+    // through the same tr, which CRLF needs on Linux, where those tools keep the CR.
+    [Theory]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public async Task A_CR_ends_a_line_of_the_list_whichever_tools_read_it(string lineEnd)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, $"Other{lineEnd}{lineEnd}{Term}{lineEnd}", TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", "clean\n");
+        var (_, output) = await box.PushAsync("--dry-run", "origin", "main");
+        Assert.Contains("checked against 2 term(s)", output, StringComparison.Ordinal);
+
+        await box.CommitAsync("b.txt", $"{Term}\n");
 
         AssertRefused(await box.PushAsync("origin", "main"), Term);
     }
