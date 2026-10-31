@@ -26,10 +26,19 @@ esac
 work=$(mktemp -d) || refuse 'cannot create a temporary folder.'
 trap 'rm -rf "$work"' EXIT
 
+# UTF-16 is what Windows PowerShell 5's > writes, and it compiles into patterns that never match. NUL
+# first: a shell warns about one in a command substitution.
+not_utf8="'$terms_file' looks like UTF-16, so none of its patterns could match. Save it as UTF-8."
+[ "$(tr -d '\000' <"$terms_file" | wc -c)" -eq "$(wc -c <"$terms_file")" ] || refuse "$not_utf8"
+case $(head -c 2 "$terms_file") in
+    "$(printf '\377\376')" | "$(printf '\376\377')") refuse "$not_utf8" ;;
+esac
+
 # A BOM or a CRLF from a Windows editor would turn a term into one that silently never matches.
 bom=$(printf '\357\273\277')
 tr -d '\r' <"$terms_file" |
-    sed -e "1s/^$bom//" -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' >"$work/terms"
+    sed -e "1s/^$bom//" -e 's/^[[:space:]]*//' -e '/^#/d' -e 's/[[:space:]][[:space:]]*#.*$//' \
+        -e 's/[[:space:]]*$//' -e '/^$/d' >"$work/terms"
 [ -s "$work/terms" ] || refuse "'$terms_file' holds no terms, so this check would measure nothing."
 grep -E -f "$work/terms" </dev/null
 [ $? -le 1 ] || refuse "'$terms_file' holds a malformed pattern."
@@ -104,4 +113,4 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 done
 
 [ "$hit" -eq 0 ] || refuse 'the lines above would become public history. Deleting them in a new commit does not help; fix the commit that adds them.'
-printf 'pre-push: %s commit(s) checked against %s term(s), no hit.\n' "$checked" "$(wc -l <"$work/terms" | tr -d ' ')" >&2
+printf 'pre-push: %s commit(s) checked against %s term(s), no hit.\n' "$checked" "$(grep -c '' "$work/terms")" >&2

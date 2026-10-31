@@ -404,17 +404,18 @@ cp scripts/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
 git config ghidrasharp.downstreamTermsFile /path/outside/this/repo/terms.txt
 ```
 
-The list holds one extended regex per line, matched case-sensitively, with `#` for comments. Keep it
-short, write `\bWORD\b` for a word that is a fragment of others, and leave a word ruled generic off
-it. What the hook guarantees, each pinned by `PrePushHookTests`:
+The list is UTF-8 and holds one extended regex per line, matched case-sensitively. A `#` at the start
+of a line or after whitespace begins a comment. Keep it short, write `\bWORD\b` for a word that is a
+fragment of others, and leave a word ruled generic off it. What the hook guarantees, each pinned by
+`PrePushHookTests`:
 
 - It reads each commit the remote lacks, on its own: message, identity, added lines and file names,
   plus branch and tag names. A term deleted again before the push is still refused, because the
   commit that added it still arrives.
 - It does not read the tree. A line already public does not block a push, and cleaning those up is
   separate work.
-- A list that is configured but missing, empty or malformed refuses the push. No list configured lets
-  it through and says that nothing was checked, which is what anyone else's clone sees.
+- A list that is configured but missing, empty, malformed or UTF-16 refuses the push. No list configured
+  lets it through and says that nothing was checked, which is what anyone else's clone sees.
 
 `git push --dry-run` prints `N commit(s) checked against M term(s)` when the hook is on. Without that
 line it did not run, and a clean-looking push proves nothing.

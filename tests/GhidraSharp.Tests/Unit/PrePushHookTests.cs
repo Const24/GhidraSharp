@@ -418,6 +418,52 @@ public sealed class PrePushHookTests
         Assert.Contains("nothing was checked", output, StringComparison.Ordinal);
     }
 
+    // Windows PowerShell 5's `>` writes the first shape. Each compiles into patterns that cannot match,
+    // and the check then reports a clean push against a list that protects nothing.
+    [Theory]
+    [InlineData("FF FE 58 00 79 00 6C 00 0D 00 0A 00")]
+    [InlineData("FE FF 00 58 00 79 00 6C 00 0D 00 0A")]
+    [InlineData("58 00 79 00 6C 00 0D 00 0A 00")]
+    [InlineData("FF FE 1A 04 41 04")]
+    public async Task A_list_saved_as_UTF_16_refuses_the_push_instead_of_matching_nothing(string bytes)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllBytesAsync(box.TermsFile, Convert.FromHexString(bytes.Replace(" ", "", StringComparison.Ordinal)), TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", "clean\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), "UTF-16");
+    }
+
+    [Fact]
+    public async Task A_list_with_no_final_newline_still_counts_its_last_term()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, Term, TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", "clean\n");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 1);
+    }
+
+    [Fact]
+    public async Task A_comment_after_a_term_leaves_the_term_matching()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, $"{Term}  # the owner asked\n", TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", $"{Term}\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    [Fact]
+    public async Task A_hash_inside_a_term_is_part_of_the_term()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, "Xylo#phone\n", TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", "Xylo#phone\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), "Xylo#phone");
+    }
+
     [Fact]
     public async Task A_list_saved_with_a_BOM_and_CRLF_still_matches()
     {
