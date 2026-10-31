@@ -360,9 +360,10 @@ Before step 1, in order:
   goes out unread.
 
   ```sh
-  git fetch && git log -p -m --text --format=fuller origin/main..HEAD | grep -a -n -i -E -f <list>
+  git fetch && git -c core.quotePath=false log -p -m --text --format=fuller origin/main..HEAD | grep -a -n -i -E -f <list>
   ```
 
+  Without `core.quotePath=false`, git escapes a non-ASCII file name and the list cannot match it.
   `<list>` is the maintainer's, and stays out of this repository because it names what must not appear here:
   one extended regular expression per line, `\bWORD\b` for a word that is a fragment of others, generic words
   left off so that a hit means something. Without it there is no scan and no publish. Save it as UTF-8 with no
@@ -390,7 +391,7 @@ starts it with `--server-dir <new folder>/ghidrasharp-server --ghidra <install>`
 `--ghidra <install>` alone finds the server beside the dll, unless the host's environment sets
 `GHIDRASHARP_SERVER_DIR`, which wins over that folder without a word
 ([D30](docs/mcp/decisions.md)), and `--argfile <new folder>/ghidrasharp-server/ghidrasharp-java.args`
-states the classpath. `PublishedCopyTests` pins all three, and reads the JVM's class-load log to see where
+states the classpath, and still needs `--ghidra` or `GHIDRA_INSTALL_DIR` to find the engine. `PublishedCopyTests` pins all three, and reads the JVM's class-load log to see where
 the classes really came from.
 
 The argfile is the least forgiving, because it is frozen at publish time:
@@ -398,9 +399,10 @@ The argfile is the least forgiving, because it is frozen at publish time:
 - **Its paths are absolute.** Moving the folder leaves `Could not find or load main class`.
 - **Its Ghidra jars are the ones `GHIDRA_INSTALL_DIR` named then.** A new Ghidra needs a new publish.
 - **The java launcher reads it in the ANSI code page and Gradle writes UTF-8**, so a publish folder
-  with non-ASCII characters fails the same way. The other two launches build the classpath at launch, so the
-  last two do not touch them. Moving the folder does break `--server-dir`, whose flag has to follow it as the
-  dll's path does.
+  with non-ASCII characters fails the same way. The other two launches build the classpath at launch, which
+  frees them from the Ghidra jars above, and from this limit only for characters the code page holds, because
+  the launcher reads its command line in ANSI too. Moving the folder does break `--server-dir`, whose flag has
+  to follow it as the dll's path does.
 
 Always publish to a new folder: a session running from the old one holds its jars open, and the task
 replaces `ghidrasharp-server/` wholesale. Why the MSBuild target `PublishJavaServerBesideApp` runs after
