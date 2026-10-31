@@ -417,8 +417,9 @@ fragment of others, and leave a word ruled generic off it. What the hook guarant
   vouches for nothing. A remote that cannot be asked refuses the push.
 - It does not read the tree. A line already public does not block a push, and cleaning those up is
   separate work.
-- A list that is configured but missing, empty, malformed or UTF-16 refuses the push. No list configured
-  lets it through and says that nothing was checked, which is what anyone else's clone sees.
+- A list that is configured but missing, empty, malformed, UTF-16 or inside this repository refuses the
+  push. No list configured lets it through and says that nothing was checked, which is what anyone else's
+  clone sees.
 
 `git push --dry-run` prints `N commit(s) checked against M term(s)` when the hook is on. Without that
 line it did not run, and a clean-looking push proves nothing.

@@ -23,6 +23,16 @@ case $? in
 esac
 [ -f "$terms_file" ] || refuse "ghidrasharp.downstreamTermsFile names '$terms_file', and there is no such file."
 
+# Inside the repository one commit would publish the list, and nothing else stops that, since \bWORD\b
+# does not match its own line. Git compares the two, so a linked worktree or another spelling counts too.
+own_repo=$(git rev-parse --path-format=absolute --git-common-dir) || refuse 'cannot tell which repository this is.'
+list_repo=$(
+    cd "$(dirname "$terms_file")" || exit
+    unset $(git rev-parse --local-env-vars)
+    git rev-parse --path-format=absolute --git-common-dir 2>/dev/null
+)
+[ "$list_repo" != "$own_repo" ] || refuse "'$terms_file' is inside this repository, where one commit would publish it. Move it out."
+
 work=$(mktemp -d) || refuse 'cannot create a temporary folder.'
 trap 'rm -rf "$work"' EXIT
 

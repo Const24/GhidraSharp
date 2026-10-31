@@ -75,6 +75,11 @@ public sealed class PrePushHookTests
 
         public Task<(int ExitCode, string Output)> PushAsync(params string[] args) => TryGitAsync(["push", .. args]);
 
+        public Task<(int ExitCode, string Output)> PushWithEnvironmentAsync(
+            IReadOnlyDictionary<string, string?> extra,
+            params string[] args) =>
+            CommandLine.RunAsync("git", ["push", .. args], Clone, _environment.Concat(extra).ToDictionary());
+
         public async Task<string> CommitAsync(string path, string content, string message = "a change")
         {
             var full = Path.Combine(Clone, path);
@@ -701,16 +706,50 @@ public sealed class PrePushHookTests
         AssertRefused(await box.PushAsync("origin", "main"), "the word QRS alone");
     }
 
-    [Fact]
-    public async Task A_list_committed_into_the_repo_refuses_itself()
+    // One commit would publish the terms, and no other check stops it: a list of \bWORD\b patterns does
+    // not match its own lines, because the b sits next to the word.
+    [Theory]
+    [InlineData("terms.txt")]
+    [InlineData("notes/terms.txt")]
+    public async Task A_list_inside_the_repo_refuses_the_push_whatever_it_holds(string path)
     {
         using var box = await Sandbox.CreateAsync();
-        var inRepo = Path.Combine(box.Clone, "terms.txt");
-        File.Copy(box.TermsFile, inRepo);
+        var inRepo = Path.Combine(box.Clone, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(inRepo)!);
+        await File.WriteAllTextAsync(inRepo, "# the list\n\\bQRS\\b\n\\bXYZ\\b\n", TestContext.Current.CancellationToken);
         await box.GitAsync("config", "ghidrasharp.downstreamTermsFile", inRepo);
         await box.GitAsync("add", "-A");
         await box.GitAsync("commit", "--quiet", "-m", "oops");
 
-        AssertRefused(await box.PushAsync("origin", "main"), Term);
+        AssertRefused(await box.PushAsync("origin", "main"), "inside this repository");
+        Assert.Null(await box.RemoteHeadAsync());
+    }
+
+    [Fact]
+    public async Task A_list_in_a_linked_worktree_of_the_repo_refuses_the_push()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        var linked = box.Clone + "-linked";
+        await box.GitAsync("worktree", "add", "--quiet", "-b", "linked", linked);
+        var inLinked = Path.Combine(linked, "terms.txt");
+        File.Copy(box.TermsFile, inLinked);
+        await box.GitAsync("config", "ghidrasharp.downstreamTermsFile", inLinked);
+
+        AssertRefused(await box.PushAsync("origin", "main"), "inside this repository");
+    }
+
+    [Fact]
+    public async Task An_exported_GIT_DIR_does_not_make_a_list_outside_the_repo_look_inside_it()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+
+        var push = await box.PushWithEnvironmentAsync(
+            new Dictionary<string, string?> { ["GIT_DIR"] = Path.Combine(box.Clone, ".git") },
+            "origin",
+            "main");
+
+        AssertChecked(push, commits: 1);
     }
 }
