@@ -19,6 +19,8 @@ in [`docs/`](docs/) — this file states, and links.
   copies, so a published copy runs on its own and a rebuild of the checkout cannot change it. Point a host
   at the copy with `--ghidra <install>`, and drop any `--argfile` into the checkout's `server/build`.
   ([D29](docs/mcp/decisions.md)) The NuGet tool still does not carry a server.
+- A missing `GhidraServerOptions.ArgFile` now says where each kind comes from: `writeServerArgs` for a
+  source build, `dotnet publish` for a published copy.
 
 ### Under the hood
 
