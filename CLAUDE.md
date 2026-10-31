@@ -112,7 +112,7 @@ final mandatory step of adding an RPC.
 
 README lists the commands. The maintainer-critical subtlety it doesn't spell out:
 **a green `dotnet test` can mean nothing was really tested.** The integration and
-pool tests are gated by `Assert.SkipUnless` and **skip silently** when
+pool tests are gated by `Prerequisite.Require` and **skip silently** when
 prerequisites are absent:
 
 - `EngineIntegrationTests` needs `GHIDRA_INSTALL_DIR` + `JAVA_HOME` + the argfile
@@ -130,7 +130,8 @@ GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx   # an
 
 Every gate goes through `Prerequisite.Require`, and `PrerequisiteTests` refuses a new test
 that skips on its own. A platform limit — no job objects off Windows, no byte-range locks on
-macOS — stays a plain skip naming `OperatingSystem`, because no install would cure it.
+macOS — stays a plain skip with `OperatingSystem` as its whole condition, because no install
+would cure it.
 
 **A filter can no longer be silently ignored.** `global.json` selects the
 Microsoft.Testing.Platform runner, so a filter matching nothing exits 8 instead of
@@ -244,8 +245,8 @@ are pinned by the nuspec).
 - File-scoped namespaces under `Const24.GhidraSharp`. The public surface is the
   hand-written records in `Model.cs`; a missing XML doc there is a build error.
 - **Tests:** xUnit **v3** on Microsoft.Testing.Platform — the test project is an
-  `Exe`, there is no `Test.Sdk`/VSTest runner, and skip is native
-  (`Assert.SkipUnless`). The integration gate is `[Trait("Category","Integration")]`.
+  `Exe`, there is no `Test.Sdk`/VSTest runner, and skip is native, reached through
+  `Prerequisite.Require`. The integration gate is `[Trait("Category","Integration")]`.
   Java: JUnit 5.
 - **Ghidra jars are on the main compile/runtime classpath only, never the test
   set** — that is why `server/gradlew test` runs on any machine.
