@@ -163,7 +163,7 @@ public sealed class PublishedCopyTests
         var sources = Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal)).ToList();
         var main = Assert.Single(sources, l => l.Contains("server.GhidraSharpServer source: file:", StringComparison.Ordinal));
         Assert.Contains($"/{copyName}/ghidrasharp-server/lib/", main, StringComparison.OrdinalIgnoreCase);
-        var stranger = sources.FirstOrDefault(l => l.Contains(Forward(repo) + "/", StringComparison.OrdinalIgnoreCase) || l.Contains("/.gradle/", StringComparison.OrdinalIgnoreCase));
+        var stranger = sources.FirstOrDefault(l => ClassLoadLog.CameFrom(l, repo) || l.Contains("/.gradle/", StringComparison.OrdinalIgnoreCase));
         Assert.True(stranger is null, "a class came from the dev tree or Gradle's cache: " + stranger);
     }
 
