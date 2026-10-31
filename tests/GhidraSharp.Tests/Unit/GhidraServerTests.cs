@@ -21,7 +21,12 @@ public sealed class GhidraServerTests
     public async Task StartAsync_throws_a_clear_error_when_the_argfile_is_missing()
     {
         var options = new GhidraServerOptions { ArgFile = "definitely-not-here.args" };
-        await Assert.ThrowsAsync<FileNotFoundException>(
+        var missing = await Assert.ThrowsAsync<FileNotFoundException>(
             () => GhidraServer.StartAsync(options, TestContext.Current.CancellationToken));
+
+        // The argfile is either a source build's or a published copy's, and each is written by its own command.
+        Assert.Contains(Path.GetFullPath("definitely-not-here.args"), missing.Message, StringComparison.Ordinal);
+        Assert.Contains("writeServerArgs", missing.Message, StringComparison.Ordinal);
+        Assert.Contains("dotnet publish", missing.Message, StringComparison.Ordinal);
     }
 }

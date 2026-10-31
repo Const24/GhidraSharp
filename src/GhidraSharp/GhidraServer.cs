@@ -291,7 +291,9 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
             if (!File.Exists(argFile))
             {
                 throw new FileNotFoundException(
-                    $"Java argfile not found: {argFile}. Run the server's 'writeServerArgs' Gradle task first.", argFile);
+                    $"Java argfile not found: {argFile}. A source build gets one from the server's 'writeServerArgs' Gradle " +
+                    "task; a published MCP copy has its own in ghidrasharp-server/ beside the dll, written by 'dotnet publish'.",
+                    argFile);
             }
             args.Add("@" + argFile);
             return args;
