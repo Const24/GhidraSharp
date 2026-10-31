@@ -4,7 +4,7 @@ namespace Const24.GhidraSharp.Tests;
 /// The one way a test says it cannot run here. By default that is a skip, and a skip reads as green;
 /// with <see cref="StrictVariable"/> set it is a failure naming what is missing, so a green run means
 /// the prerequisite was really there. A platform limit (no job objects off Windows) is not a missing
-/// prerequisite and stays a plain <c>Assert.Skip*</c> naming <c>OperatingSystem</c>.
+/// prerequisite and stays a plain <c>Assert.Skip*</c> with <c>OperatingSystem</c> as its whole condition.
 /// </summary>
 internal static class Prerequisite
 {

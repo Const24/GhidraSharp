@@ -264,6 +264,17 @@ public sealed class PrePushHookTests
     }
 
     [Fact]
+    public async Task A_commit_id_is_not_read_as_a_file_name()
+    {
+        // A short hex term would otherwise refuse a commit by chance, for what its own id spells.
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, "^[0-9a-f]{40}$\n", TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", "clean\n");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 1);
+    }
+
+    [Fact]
     public async Task A_file_renamed_to_a_term_is_refused_although_no_line_changed()
     {
         using var box = await Sandbox.CreateAsync();
@@ -720,8 +731,11 @@ public sealed class PrePushHookTests
     {
         using var box = await Sandbox.CreateAsync();
         await File.WriteAllTextAsync(box.TermsFile, "Xylo#phone\n", TestContext.Current.CancellationToken);
-        await box.CommitAsync("a.txt", "Xylo#phone\n");
 
+        await box.CommitAsync("a.txt", "Xylo alone\n");
+        AssertChecked(await box.PushAsync("--dry-run", "origin", "main"), commits: 1);
+
+        await box.CommitAsync("b.txt", "Xylo#phone\n");
         AssertRefused(await box.PushAsync("origin", "main"), "Xylo#phone");
     }
 

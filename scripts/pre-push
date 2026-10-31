@@ -100,7 +100,7 @@ cat >"$work/updates"
 
 # What the remote holds, asked of the remote: a tracking ref outlives a branch deleted there and says
 # nothing after set-url, and cleaning up a leak is where that would count most.
-git ls-remote --refs "$2" >"$work/live" || refuse "cannot ask $2 what it holds."
+git ls-remote "$2" >"$work/live" || refuse "cannot ask $2 what it holds."
 # An object this clone lacks cannot be in what it pushes, so it has nothing to exclude.
 cut -f1 "$work/live" | sed 's/$/^{commit}/' |
     git cat-file --batch-check='^%(objectname) %(objecttype)' 2>/dev/null |
