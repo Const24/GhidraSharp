@@ -32,7 +32,7 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 
 | flag | |
 |---|---|
-| `--server-dir` | the unzipped server folder; or `--argfile` for a source build |
+| `--server-dir` | the unzipped server folder; or `--argfile` for a source build or a copy you published |
 | `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
 | `--data-dir` | root for everything below; each can be set individually |
 | `--store-dir` | the cache of analysed projects. Regenerable: delete it and the next open re-imports |
@@ -45,6 +45,25 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 least-recently-used program is suspended: its JVM goes, its `program_id` stays valid, and the next
 call through that id brings it back from the cache in seconds. Raise it if you interleave many
 binaries and have the RAM — each JVM is around 1 GB.
+
+## Running a copy you built
+
+From a checkout, `dotnet publish src/GhidraSharp.Mcp -c Release -o <folder>` gives a folder that runs on
+its own: the Java server sits in `ghidrasharp-server/` beside the dll, where no flag has to name it.
+
+```jsonc
+{
+  "mcpServers": {
+    "ghidra": {
+      "command": "dotnet",
+      "args": ["<folder>/Const24.GhidraSharp.Mcp.dll", "--ghidra", "<ghidra install>"]
+    }
+  }
+}
+```
+
+The publish builds the Java server, so it needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`. Nothing in the
+checkout is used after that, so rebuilding it does not change the server under a running session.
 
 ## Opening a binary with no header
 

@@ -619,3 +619,40 @@ rest. Null (which the transport drops) when there is none: a first open has noth
 
 It costs one journal read per open, against an open that already pays for an import or a project
 reopen. Not free, plainly worth it.
+
+## D29 — a published copy carries its own Java server, because half a copy is not a copy
+
+**Accepted.** The consumer's host ran a versioned dll from outside the repo and passed `--argfile` into
+the dev tree, whose classpath names `server/build`. So the version held for the C# half only: a Java
+rebuild changed the server under every open session, which is the skew the `Ping` handshake exists to make
+loud, arriving with nothing to check it. The client from one commit talks to the server from another for
+as long as the session stays open, and the first symptom is whatever that proto difference breaks.
+
+`dotnet publish` of the MCP project now also lays the server beside the dll, through the Gradle task
+`publishServerBeside`, with an argfile naming those copies and the Ghidra install. Measured on 2026-10-31
+with `server/build` renamed away: the launch the consumer has today dies with `ClassNotFoundException`, and
+the copy imports and analyses a real PE, decompiles from it, and its JVM's class-load log shows 1,563
+classes from the copy, 4,503 from Ghidra and none from the dev tree or Gradle's cache.
+
+Decisions inside it:
+
+- **Both locators stand, and beside-the-dll is the better one.** That folder was already on the
+  resolution chain (for the server package), so a copy needs no flag naming its server. The argfile exists
+  for a launch that wants the classpath stated. It is the frozen one: it breaks when the folder moves or its
+  path is not ASCII, and it keeps the Ghidra it was published against. All three are measured, and listed in
+  the maintainer guide.
+- **Gradle writes the argfile.** It already holds the filter that picks Ghidra's jars, which exists in three
+  other places as it is.
+- **`dotnet pack` has to stay out of it, and that took a measurement.** Packing a tool runs the `Publish`
+  target and then packs all of `PublishDir`. The first version hooked `Publish` with a comment saying the
+  tool package does not carry a server; `dotnet pack` then ran Gradle and failed on `NU5111`, with the server
+  on its way into the package. Under `dotnet pack` the hook now does nothing, and it deletes a server an
+  earlier publish left in the default folder, which would otherwise ship. `_IsPacking` is set by the CLI only,
+  so `msbuild -t:Pack` is not covered; the release process is `dotnet pack`, and a test pins that path.
+
+The test asks the JVM, through its class-load log, rather than renaming `server/build` under a running
+suite. A killed run would leave the folder gone, and every integration test skipping silently, which is the
+worse failure of the two. The rename was done by hand for the measurement above.
+
+Not built: a check at start that the server matches the client. This removes the way the two come apart in
+normal use, and reporting which server is in use belongs with the startup identity work.

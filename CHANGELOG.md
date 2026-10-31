@@ -12,6 +12,14 @@ in [`docs/`](docs/) — this file states, and links.
 - **Ghidra 12.2 needs JDK 25.** The server jar still runs on both; the requirements now name the JDK
   per Ghidra version.
 
+### Publishing the MCP server from source now builds the Java server
+
+- **`dotnet publish src/GhidraSharp.Mcp` needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`, and fails without
+  them.** It lays the Java server in `ghidrasharp-server/` beside the dll, with an argfile naming those
+  copies, so a published copy runs on its own and a rebuild of the checkout cannot change it. Point a host
+  at the copy with `--ghidra <install>`, and drop any `--argfile` into the checkout's `server/build`.
+  ([D29](docs/mcp/decisions.md)) The NuGet tool still does not carry a server.
+
 ### Under the hood
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients.

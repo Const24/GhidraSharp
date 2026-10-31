@@ -25,7 +25,7 @@ public sealed record McpOptions
     /// <summary>Unzipped <c>ghidrasharp-server</c> directory (one of ServerDir / ArgFile locates the server).</summary>
     public string? ServerDir { get; init; }
 
-    /// <summary>Java <c>@argfile</c> from a source build (alternative to ServerDir).</summary>
+    /// <summary>Java <c>@argfile</c> from a source build or a published copy (alternative to ServerDir).</summary>
     public string? ArgFile { get; init; }
 
     /// <summary>Ghidra install passed to the server (else it uses <c>GHIDRA_INSTALL_DIR</c>).</summary>

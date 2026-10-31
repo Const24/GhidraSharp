@@ -1,0 +1,216 @@
+using System.IO.Compression;
+using System.Text.Json;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>
+/// A published MCP server has to run on its own Java server, or rebuilding this tree changes the server
+/// under every session started from the copy (D29). Publishes this checkout's build to a temp folder,
+/// then asks the JVM itself, through its class-load log, where every class came from.
+/// </summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class PublishedCopyTests
+{
+#if DEBUG
+    private const string Configuration = "Debug";
+#else
+    private const string Configuration = "Release";
+#endif
+    private const string Dll = "Const24.GhidraSharp.Mcp.dll";
+
+    [Fact]
+    public async Task A_published_copy_runs_from_its_own_java_server_however_it_is_located()
+    {
+        var (repo, project, ghidra) = RequireBuiltCheckout();
+        var ct = TestContext.Current.CancellationToken;
+
+        var work = Directory.CreateTempSubdirectory("ghs_published_").FullName;
+        var copyName = $"copy-{Guid.NewGuid():N}";
+        var copy = Path.Combine(work, copyName);
+        try
+        {
+            var (exit, output) = await CommandLine.RunAsync(
+                "dotnet", ["publish", project, "-c", Configuration, "--no-build", "-o", copy, "-nr:false"], repo);
+            Assert.True(exit == 0, output);
+
+            var argFile = Path.Combine(copy, "ghidrasharp-server", "ghidrasharp-java.args");
+            Assert.True(File.Exists(argFile), "dotnet publish left no argfile beside the dll:\n" + output);
+            AssertClasspathStaysOutOfTheDevTree(argFile, copyName, ghidra, repo);
+
+            // The version comes from the jar's manifest, so a launch from loose classes reports none.
+            var jar = Assert.Single(Directory.GetFiles(Path.Combine(copy, "ghidrasharp-server", "lib"), "GhidraSharpServer-*.jar"));
+            await using (var server = await GhidraServer.StartAsync(
+                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, ct))
+            {
+                var ping = await server.Client.PingAsync(ct);
+                Assert.Equal(Path.GetFileNameWithoutExtension(jar)["GhidraSharpServer-".Length..], ping.ServerVersion);
+            }
+
+            await AssertServesFromAsync(work, copy, copyName, repo, ["--argfile", argFile, "--ghidra", ghidra]);
+            // No flag naming the server at all: the resolver finds it beside the dll.
+            await AssertServesFromAsync(work, copy, copyName, repo, ["--ghidra", ghidra]);
+        }
+        finally
+        {
+            TryDelete(work);
+        }
+    }
+
+    [Fact]
+    public async Task The_tool_package_stays_without_a_java_server_even_after_a_publish_to_the_default_folder()
+    {
+        // Packing a tool runs the Publish target and then packs all of PublishDir, so both the hook
+        // and whatever an earlier publish left there would end up inside the package.
+        var (repo, project, _) = RequireBuiltCheckout();
+
+        var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
+        try
+        {
+            var (publishExit, publishOutput) = await CommandLine.RunAsync(
+                "dotnet", ["publish", project, "-c", Configuration, "--no-build", "-nr:false"], repo);
+            Assert.True(publishExit == 0, publishOutput);
+
+            var (packExit, packOutput) = await CommandLine.RunAsync(
+                "dotnet", ["pack", project, "-c", Configuration, "--no-build", "-o", feed, "-nr:false"], repo);
+            Assert.True(packExit == 0, packOutput);
+
+            using var package = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(feed, "*.nupkg")));
+            var entries = package.Entries.Select(e => e.FullName).ToList();
+            Assert.Contains(entries, e => e.EndsWith(Dll, StringComparison.Ordinal));
+            var server = entries.Where(e => e.EndsWith(".jar", StringComparison.Ordinal) || e.EndsWith(".args", StringComparison.Ordinal)).ToList();
+            Assert.True(server.Count == 0, "the tool package carries a server: " + string.Join(", ", server));
+        }
+        finally
+        {
+            TryDelete(feed);
+        }
+    }
+
+    // --no-build: the publish reuses the build this suite already ran from, which keeps it in seconds.
+    private static (string Repo, string Project, string Ghidra) RequireBuiltCheckout()
+    {
+        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
+        var repo = RepoLayout.Root;
+        Prerequisite.Require(
+            !string.IsNullOrEmpty(ghidra) && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && repo is not null,
+            "set GHIDRA_INSTALL_DIR + JAVA_HOME, and run from the repo");
+        Prerequisite.Require(CommandLine.IsAvailable("dotnet"), "dotnet is not on PATH");
+        var project = Path.Combine(repo!, "src", "GhidraSharp.Mcp");
+        Prerequisite.Require(
+            File.Exists(Path.Combine(project, "bin", Configuration, "net10.0", Dll)),
+            $"no {Configuration} build in the source tree to publish; a build under --artifacts-path leaves none");
+        return (repo!, project, ghidra!);
+    }
+
+    private static void AssertClasspathStaysOutOfTheDevTree(string argFile, string copyName, string ghidra, string repo)
+    {
+        var lines = File.ReadAllLines(argFile);
+        Assert.Equal("-cp", lines[0]);
+        var entries = lines[1].Trim('"').Split(Path.PathSeparator);
+        Assert.NotEmpty(entries);
+
+        var stranger = entries.Where(e =>
+            !File.Exists(e)
+            || IsInside(e, repo)
+            || !(Forward(e).Contains($"/{copyName}/ghidrasharp-server/lib/", StringComparison.OrdinalIgnoreCase) || IsInside(e, ghidra))).ToList();
+        Assert.True(stranger.Count == 0, "classpath entries outside the copy and the Ghidra install: " + string.Join("; ", stranger));
+    }
+
+    private static async Task AssertServesFromAsync(string work, string copy, string copyName, string repo, string[] locator)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
+        var image = Path.Combine(run, "image.bin");
+        await File.WriteAllBytesAsync(image, RawImage(), ct);
+
+        var transport = new StdioClientTransport(new StdioClientTransportOptions
+        {
+            Command = "dotnet",
+            Arguments = [Path.Combine(copy, Dll), .. locator, "--data-dir", Path.Combine(run, "data")],
+            WorkingDirectory = run,
+            EnvironmentVariables = new Dictionary<string, string?>
+            {
+                // Relative, resolved against the JVM's working directory: the colon of a drive letter
+                // would end -Xlog's file option.
+                ["JAVA_TOOL_OPTIONS"] = "-Xlog:class+load:file=class-load-%p.log",
+                ["GHIDRASHARP_SERVER_DIR"] = null,
+                ["GHIDRASHARP_ENGINE"] = null,
+                ["GHIDRA_INSTALL_DIR"] = null,
+            },
+        });
+        await using (var client = await McpClient.CreateAsync(transport, cancellationToken: ct))
+        {
+            var opened = JsonSerializer.Deserialize<JsonElement>(await CallAsync(client, "open_program", new()
+            {
+                ["program"] = image,
+                ["languageId"] = "SuperH:BE:32:SH-2",
+                ["baseAddress"] = "0x1000",
+            }));
+            Assert.True(opened.GetProperty("functions").GetInt32() > 0, opened.ToString());
+
+            await CallAsync(client, "decompile", new()
+            {
+                ["programId"] = opened.GetProperty("program_id").GetString(),
+                ["nameOrAddress"] = "0x1000",
+            });
+        }
+
+        // Each JVM wrote its own log. The one line every launch must have is the positive control: with
+        // no such line, an empty log would pass the search for strangers below.
+        var sources = Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal)).ToList();
+        var main = Assert.Single(sources, l => l.Contains("server.GhidraSharpServer source: file:", StringComparison.Ordinal));
+        Assert.Contains($"/{copyName}/ghidrasharp-server/lib/", main, StringComparison.OrdinalIgnoreCase);
+        var stranger = sources.FirstOrDefault(l => l.Contains(Forward(repo) + "/", StringComparison.OrdinalIgnoreCase) || l.Contains("/.gradle/", StringComparison.OrdinalIgnoreCase));
+        Assert.True(stranger is null, "a class came from the dev tree or Gradle's cache: " + stranger);
+    }
+
+    private static async Task<string> CallAsync(McpClient client, string tool, Dictionary<string, object?> args)
+    {
+        var result = await client.CallToolAsync(tool, args, cancellationToken: TestContext.Current.CancellationToken);
+        var text = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
+        Assert.True(result.IsError != true, $"{tool}: {text}");
+        return text;
+    }
+
+    // SH-2 big-endian NOPs: no container and no analysis worth waiting for, on the real engine all the same.
+    private static byte[] RawImage()
+    {
+        var bytes = new byte[4096];
+        for (var i = 1; i < bytes.Length; i += 2)
+        {
+            bytes[i] = 0x09;
+        }
+        return bytes;
+    }
+
+    private static string Forward(string path) => path.Replace('\\', '/');
+
+    private static bool IsInside(string path, string directory) =>
+        Forward(path).StartsWith(Forward(directory).TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
+
+    // The JVM may still be going down when this reads, with the file open.
+    private static IEnumerable<string> ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
+    }
+
+    private static void TryDelete(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A JVM going down can hold a file for a moment longer; a temp folder is not worth a failure.
+        }
+    }
+}

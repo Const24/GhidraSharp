@@ -50,4 +50,26 @@
     <ProjectReference Include="..\GhidraSharp\GhidraSharp.csproj" />
   </ItemGroup>
 
+  <!-- `dotnet pack` runs Publish for a tool and then packs all of PublishDir. The tool package does not
+       carry a server, so that run gets no Gradle and loses whatever an earlier publish left there. -->
+  <Target Name="KeepJavaServerOutOfToolPackage" AfterTargets="Publish" Condition="'$(_IsPacking)' == 'true'">
+    <RemoveDir Directories="$(PublishDir)ghidrasharp-server" />
+  </Target>
+
+  <!-- A published copy carries its own Java server, so rebuilding this tree cannot change what an open
+       session runs (docs/mcp/decisions.md, D29). -->
+  <Target Name="PublishJavaServerBesideApp" AfterTargets="Publish" Condition="'$(_IsPacking)' != 'true'">
+    <PropertyGroup>
+      <GradleWrapper>./gradlew</GradleWrapper>
+      <GradleWrapper Condition="$([MSBuild]::IsOSPlatform('Windows'))">.\gradlew.bat</GradleWrapper>
+      <!-- GetDirectoryName drops the trailing separator, which would escape the closing quote below. -->
+      <PublishedAppDir>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PublishDir)'))))</PublishedAppDir>
+    </PropertyGroup>
+    <!-- Gradle's own wording stays out of MSBuild's warning scan, where one "warning:" line would fail the publish. -->
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\server"
+          Command="$(GradleWrapper) --no-daemon --quiet publishServerBeside &quot;-PappDir=$(PublishedAppDir)&quot;"
+          IgnoreStandardErrorWarningFormat="true" />
+    <Message Importance="high" Text="$(MSBuildProjectName) -> Java server in $(PublishedAppDir)\ghidrasharp-server" />
+  </Target>
+
 </Project>

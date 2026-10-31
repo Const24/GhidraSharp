@@ -118,6 +118,8 @@ prerequisites are absent:
 - `EngineIntegrationTests` needs `GHIDRA_INSTALL_DIR` + `JAVA_HOME` + the argfile
   `server/build/ghidrasharp-java.args`.
 - `ServerPoolTests` uses the stub engine and needs only `JAVA_HOME` + that argfile.
+- `PublishedCopyTests` needs `GHIDRA_INSTALL_DIR` + `JAVA_HOME` + the build in the source tree it
+  publishes, which a build under `--artifacts-path` does not leave.
 
 Run `cd server && ./gradlew writeServerArgs` first, then — before believing a
 green run touched real Ghidra — turn a missing prerequisite into a failure:
@@ -357,6 +359,34 @@ Before step 1, in order:
 
 Publishing is outward-facing and irreversible: do it on an explicit instruction,
 never on an ambiguous signal.
+
+## A copy for running sessions
+
+A long-lived MCP host keeps the dll it started from, but a server launched through
+`server/build/ghidrasharp-java.args` runs whatever that folder holds *now*. A Java rebuild changes the
+server under every open session, and a client from one commit ends up talking to a server from
+another. So the copy a host runs from carries its own server:
+
+```sh
+dotnet publish src/GhidraSharp.Mcp -c Release -o <new folder>   # needs GHIDRA_INSTALL_DIR and JAVA_HOME
+```
+
+`ghidrasharp-server/` lands beside the dll, holding the server's jar, its dependencies and
+`ghidrasharp-java.args`, which names those copies and Ghidra's jars and nothing in this tree. A host
+starts it with `--ghidra <install>` alone, and the server is found beside the dll, or with
+`--argfile <new folder>/ghidrasharp-server/ghidrasharp-java.args` as well. `PublishedCopyTests` pins
+both, and reads the JVM's class-load log to see where the classes really came from.
+
+The argfile is the less forgiving of the two, because it is frozen at publish time:
+
+- **Its paths are absolute.** Moving the folder leaves `Could not find or load main class`.
+- **Its Ghidra jars are the ones `GHIDRA_INSTALL_DIR` named then.** A new Ghidra needs a new publish.
+- **The java launcher reads it in the ANSI code page and Gradle writes UTF-8**, so a publish folder
+  with non-ASCII characters fails the same way. Beside-the-dll is unaffected by any of the three.
+
+Always publish to a new folder: a session running from the old one holds its jars open, and the task
+replaces `ghidrasharp-server/` wholesale. Why the hook sits where it does, and what it had to stay out
+of: [D29](docs/mcp/decisions.md).
 
 ## Repo hygiene
 

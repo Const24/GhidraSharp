@@ -18,8 +18,9 @@ public sealed class GhidraServerOptions
     public string? ServerDirectory { get; init; }
 
     /// <summary>
-    /// Path to the Java <c>@argfile</c> produced by the server's <c>writeServerArgs</c>
-    /// Gradle task (classpath + main class) — for running from a source build. Set this
+    /// Path to a Java <c>@argfile</c> (classpath + main class): the one the server's
+    /// <c>writeServerArgs</c> Gradle task produces for running from a source build, or the one
+    /// inside a published MCP copy. Set this
     /// <b>or</b> <see cref="ServerDirectory"/>; an explicit <see cref="ArgFile"/> beats
     /// the auto-detected directories.
     /// </summary>

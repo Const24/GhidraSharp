@@ -121,10 +121,15 @@ distributions {
 // ghidrasharp-server.ps1 / .sh launchers (from src/dist).
 tasks.named('startScripts') { enabled = false }
 
-// Emit a Java @argfile (classpath + main class) so a non-Gradle launcher (the
-// C# GhidraServer) can start the server with `java @<file>`. Keeps the Ghidra
-// jars in place (layout/native discovery) and dodges the Windows command-line
-// length limit.
+// A Java @argfile (classpath + main class) lets a non-Gradle launcher (the C#
+// GhidraServer) start the server with `java @<file>`. Keeps the Ghidra jars in
+// place (layout/native discovery) and dodges the Windows command-line length limit.
+// Backslash is an escape character inside an argfile, so the classpath goes in with
+// forward slashes (accepted by the JVM on Windows too).
+def javaArgFile = { String classpath, String mainClass ->
+    "-cp\n\"${classpath.replace('\\', '/')}\"\n${mainClass}\n"
+}
+
 tasks.register('writeServerArgs') {
     dependsOn 'classes'
     def out = layout.buildDirectory.file('ghidrasharp-java.args')
@@ -132,9 +137,22 @@ tasks.register('writeServerArgs') {
     def cpProvider = sourceSets.main.runtimeClasspath
     def mainClassProvider = application.mainClass
     doLast {
-        // Backslash is an escape character inside a Java @argfile, so emit the
-        // classpath with forward slashes (accepted by the JVM on Windows too).
-        def cp = cpProvider.asPath.replace('\\', '/')
-        out.get().asFile.text = "-cp\n\"${cp}\"\n${mainClassProvider.get()}\n"
+        out.get().asFile.text = javaArgFile(cpProvider.asPath, mainClassProvider.get())
+    }
+}
+
+// What `dotnet publish` of the MCP server runs (-PappDir=<publish folder>): the distribution plus an
+// argfile naming those copies, so nothing in this tree stays on the classpath and rebuilding it cannot
+// change the server under an open session (docs/mcp/decisions.md, D29).
+tasks.register('publishServerBeside', Sync) {
+    with distributions.main.contents
+    into providers.gradleProperty('appDir').map { "${it}/ghidrasharp-server" }
+    // The argfile names Ghidra's jars, which no copied file reflects.
+    inputs.property('ghidraInstall', ghidraInstall)
+    def mainClassProvider = application.mainClass
+    doLast {
+        def bundled = fileTree("${destinationDir}/lib") { include '*.jar' }
+        new File(destinationDir, 'ghidrasharp-java.args').text =
+            javaArgFile((bundled + ghidraJars).asPath, mainClassProvider.get())
     }
 }

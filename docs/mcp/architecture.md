@@ -99,3 +99,8 @@ Flags only, parsed in `McpOptions` — no config file, no environment-variable l
 the root and everything else defaults under it; `--store-dir`, `--journal-dir`, `--source-dir`,
 `--max-open`, `--server-dir` / `--argfile` / `--ghidra`, `--dangerously-allow-scripts` override
 individually.
+
+The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
+in `ghidrasharp-server/` beside the dll, where that chain finds it with no flag, and the argfile written
+there names only those copies and the Ghidra install, so a published copy shares nothing with the source
+tree it came from (D29).
