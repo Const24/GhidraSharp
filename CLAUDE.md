@@ -356,8 +356,19 @@ Before step 1, in order:
   run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak
   one `initialize` + `tools/list` to it (D18: the install path is rehearsed, not reasoned about).
 - Every commit the remote lacks is scanned for downstream terms, in its message, identity, added lines
-  and file names, against a list kept outside this repository, and the maintainer approves the result.
-  This comes last, because a commit made after it goes out unread.
+  and file names, and the maintainer approves the result. This comes last, because a commit made after it
+  goes out unread.
+
+  ```sh
+  git fetch && git log -p -m --text --format=fuller origin/main..HEAD | grep -a -n -i -E -f <list>
+  ```
+
+  `<list>` is the maintainer's, and stays out of this repository because it names what must not appear here:
+  one extended regular expression per line, `\bWORD\b` for a word that is a fragment of others, generic words
+  left off so that a hit means something. Without it there is no scan and no publish. Save it as UTF-8 with no
+  BOM: grep reads a UTF-16 list, and the first line after a BOM, as patterns that match nothing, and no hits
+  then looks clean, so see it hit a line you know holds a term first. An annotated tag has a message and an
+  identity of its own; read those too.
 
 Publishing is outward-facing and irreversible: do it on an explicit instruction,
 never on an ambiguous signal.
