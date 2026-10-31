@@ -344,8 +344,6 @@ Before step 1, in order:
 - `CHANGELOG.md` has this version's section, and its heading says the date rather than `unreleased`.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
   so the integration tier ran rather than skipped.
-- `git push --dry-run origin main` prints `checked against`, so the downstream-term hook is on (see
-  Repo hygiene).
 - The server jar's class files read major 65 (see the Java trap above).
 - `python bench/verify.py` has been re-run on **this** build — the README's correctness claim is
   about the code being published, and a report from the previous release does not support it.
@@ -357,6 +355,9 @@ Before step 1, in order:
 - `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and
   run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak
   one `initialize` + `tools/list` to it (D18: the install path is rehearsed, not reasoned about).
+- Every commit the remote lacks is scanned for downstream terms, in its message, identity, added lines
+  and file names, against a list kept outside this repository, and the maintainer approves the result.
+  This comes last, because a commit made after it goes out unread.
 
 Publishing is outward-facing and irreversible: do it on an explicit instruction,
 never on an ambiguous signal.
@@ -395,35 +396,6 @@ Apache-2.0 (matching Ghidra, which the server links). The repo is **public**: no
 binaries, no firmware, no ROMs, no third-party definition files, no private
 paths, no customer or downstream names — `bench/` is deliberately clean-room and
 says so. A leak in git history is not something you can quietly undo.
-
-**`scripts/pre-push` refuses a push that carries a downstream term.** The list cannot live here,
-because publishing it would publish the terms, and nothing under `.git` survives a clone, so each
-maintainer's clone is set up once:
-
-```sh
-cp scripts/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
-git config ghidrasharp.downstreamTermsFile /path/outside/this/repo/terms.txt
-```
-
-The list is UTF-8 and holds one extended regex per line, matched case-sensitively. A `#` at the start
-of a line or after whitespace begins a comment. Keep it short, write `\bWORD\b` for a word that is a
-fragment of others, and leave a word ruled generic off it. What the hook guarantees, each pinned by
-`PrePushHookTests`:
-
-- It reads each commit the remote lacks, on its own: message, identity, added lines and file names,
-  plus branch and tag names and every tag in a chain. A term deleted again before the push is still
-  refused, because the commit that added it still arrives. A tag that does not lead to a commit refuses
-  the push, because nothing behind it would be read.
-- What the remote lacks is asked of the remote, so a tracking ref left behind by a branch deleted there
-  vouches for nothing. A remote that cannot be asked refuses the push.
-- It does not read the tree. A line already public does not block a push, and cleaning those up is
-  separate work.
-- A list that is configured but missing, empty, malformed, UTF-16 or inside this repository refuses the
-  push. No list configured lets it through and says that nothing was checked, which is what anyone else's
-  clone sees.
-
-`git push --dry-run` prints `N commit(s) checked against M term(s)` when the hook is on. Without that
-line it did not run, and a clean-looking push proves nothing.
 
 ## No CI, and not for want of a workflow
 
