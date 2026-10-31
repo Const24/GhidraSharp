@@ -341,6 +341,8 @@ Before step 1, in order:
 - `CHANGELOG.md` has this version's section, and its heading says the date rather than `unreleased`.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
   so the integration tier ran rather than skipped.
+- `git push --dry-run origin main` prints `checked against`, so the downstream-term hook is on (see
+  Repo hygiene).
 - The server jar's class files read major 65 (see the Java trap above).
 - `python bench/verify.py` has been re-run on **this** build — the README's correctness claim is
   about the code being published, and a report from the previous release does not support it.
@@ -362,6 +364,30 @@ Apache-2.0 (matching Ghidra, which the server links). The repo is **public**: no
 binaries, no firmware, no ROMs, no third-party definition files, no private
 paths, no customer or downstream names — `bench/` is deliberately clean-room and
 says so. A leak in git history is not something you can quietly undo.
+
+**`scripts/pre-push` refuses a push that carries a downstream term.** The list cannot live here,
+because publishing it would publish the terms, and nothing under `.git` survives a clone, so each
+maintainer's clone is set up once:
+
+```sh
+cp scripts/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+git config ghidrasharp.downstreamTermsFile /path/outside/this/repo/terms.txt
+```
+
+The list holds one extended regex per line, matched case-sensitively, with `#` for comments. Keep it
+short, write `\bWORD\b` for a word that is a fragment of others, and leave a word ruled generic off
+it. What the hook guarantees, each pinned by `PrePushHookTests`:
+
+- It reads each commit the remote lacks, on its own: message, identity, added lines and file names,
+  plus branch and tag names. A term deleted again before the push is still refused, because the
+  commit that added it still arrives.
+- It does not read the tree. A line already public does not block a push, and cleaning those up is
+  separate work.
+- A list that is configured but missing, empty or malformed refuses the push. No list configured lets
+  it through and says that nothing was checked, which is what anyone else's clone sees.
+
+`git push --dry-run` prints `N commit(s) checked against M term(s)` when the hook is on. Without that
+line it did not run, and a clean-looking push proves nothing.
 
 ## No CI, and not for want of a workflow
 

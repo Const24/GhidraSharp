@@ -1,0 +1,373 @@
+namespace Const24.GhidraSharp.Tests.Unit;
+
+/// <summary>The real hook under a real <c>git push</c> into a throwaway bare repository.</summary>
+public sealed class PrePushHookTests
+{
+    private const string Term = "Xylophone";
+
+    private sealed class Sandbox : IDisposable
+    {
+        private readonly string _root = Directory.CreateTempSubdirectory("ghs_hook_").FullName;
+        private readonly Dictionary<string, string?> _environment;
+
+        public string Clone => Path.Combine(_root, "clone");
+        public string Remote => Path.Combine(_root, "remote.git");
+        public string TermsFile => Path.Combine(_root, "terms.txt");
+
+        private Sandbox()
+        {
+            // The machine's own git config must not decide what these tests see.
+            var noConfig = Path.Combine(_root, "no-config");
+            File.WriteAllText(noConfig, "");
+            _environment = new Dictionary<string, string?>
+            {
+                ["GIT_CONFIG_NOSYSTEM"] = "1",
+                ["GIT_CONFIG_GLOBAL"] = noConfig,
+                ["GIT_AUTHOR_NAME"] = "tester",
+                ["GIT_AUTHOR_EMAIL"] = "tester@example.invalid",
+                ["GIT_COMMITTER_NAME"] = "tester",
+                ["GIT_COMMITTER_EMAIL"] = "tester@example.invalid",
+            };
+        }
+
+        /// <summary>A clone with the hook installed the documented way and <see cref="Term"/> listed.</summary>
+        public static async Task<Sandbox> CreateAsync()
+        {
+            Prerequisite.Require(CommandLine.IsAvailable("git"), "git is not on PATH");
+            Prerequisite.Require(RepoLayout.Root is not null, "not run from the repo");
+
+            var box = new Sandbox();
+            await box.GitInAsync(box._root, "init", "--quiet", "--bare", "--initial-branch=main", box.Remote);
+            await box.GitInAsync(box._root, "clone", "--quiet", box.Remote, box.Clone);
+            await box.GitAsync("checkout", "--quiet", "-b", "main");
+
+            var hooks = (await box.GitAsync("rev-parse", "--git-common-dir")).Trim();
+            File.Copy(
+                Path.Combine(RepoLayout.Root!, "scripts", "pre-push"),
+                Path.Combine(box.Clone, hooks, "hooks", "pre-push"));
+
+            await File.WriteAllTextAsync(box.TermsFile, $"# one pattern per line\n{Term}\n", TestContext.Current.CancellationToken);
+            await box.GitAsync("config", "ghidrasharp.downstreamTermsFile", box.TermsFile);
+            return box;
+        }
+
+        public void Dispose()
+        {
+            // git marks its objects read-only, which Directory.Delete refuses on Windows.
+            foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+            Directory.Delete(_root, recursive: true);
+        }
+
+        private async Task<string> GitInAsync(string where, params string[] args)
+        {
+            var (exit, output) = await CommandLine.RunAsync("git", args, where, _environment);
+            Assert.True(exit == 0, $"git {string.Join(' ', args)} exited {exit}: {output}");
+            return output;
+        }
+
+        public Task<string> GitAsync(params string[] args) => GitInAsync(Clone, args);
+
+        public Task<(int ExitCode, string Output)> TryGitAsync(params string[] args) =>
+            CommandLine.RunAsync("git", args, Clone, _environment);
+
+        public Task<(int ExitCode, string Output)> PushAsync(params string[] args) => TryGitAsync(["push", .. args]);
+
+        public async Task<string> CommitAsync(string path, string content, string message = "a change")
+        {
+            var full = Path.Combine(Clone, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllTextAsync(full, content, TestContext.Current.CancellationToken);
+            await GitAsync("add", "-A");
+            await GitAsync("commit", "--quiet", "-m", message);
+            return (await GitAsync("rev-parse", "--short", "HEAD")).Trim();
+        }
+
+        /// <summary>Puts this history on the remote without the hook: what is already public.</summary>
+        public async Task PublishAsync(string branch = "main")
+        {
+            var (exit, output) = await PushAsync("--no-verify", "origin", branch);
+            Assert.True(exit == 0, output);
+        }
+
+        public async Task<string?> RemoteHeadAsync(string branch = "main")
+        {
+            var (exit, output) = await CommandLine.RunAsync(
+                "git", ["--git-dir", Remote, "rev-parse", "--verify", "--quiet", $"refs/heads/{branch}"], _root, _environment);
+            return exit == 0 ? output.Trim() : null;
+        }
+    }
+
+    private static void AssertRefused((int ExitCode, string Output) push, params string[] says)
+    {
+        Assert.True(push.ExitCode != 0, "the push went through: " + push.Output);
+        Assert.Contains("pre-push: refused", push.Output, StringComparison.Ordinal);
+        Assert.All(says, s => Assert.Contains(s, push.Output, StringComparison.Ordinal));
+    }
+
+    // The hook's own line is the proof it ran: without it a green push says nothing about the check.
+    private static void AssertChecked((int ExitCode, string Output) push, int commits)
+    {
+        Assert.True(push.ExitCode == 0, "the push was refused: " + push.Output);
+        Assert.Contains($"pre-push: {commits} commit(s) checked against 1 term(s), no hit.", push.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_clean_push_goes_through_and_says_what_it_checked()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "nothing to see\n");
+        await box.CommitAsync("b.txt", "nor here\n");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 2);
+        Assert.NotNull(await box.RemoteHeadAsync());
+    }
+
+    [Fact]
+    public async Task A_commit_adding_a_listed_term_is_refused_and_the_remote_does_not_move()
+    {
+        using var box = await Sandbox.CreateAsync();
+        var sha = await box.CommitAsync("a.txt", $"a mention of {Term} here\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), sha, $"a mention of {Term} here");
+        Assert.Null(await box.RemoteHeadAsync());
+    }
+
+    [Fact]
+    public async Task A_term_in_the_commit_message_is_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        var sha = await box.CommitAsync("a.txt", "clean\n", $"chore: support {Term}");
+
+        AssertRefused(await box.PushAsync("origin", "main"), sha, "message or identity");
+    }
+
+    [Fact]
+    public async Task A_term_in_the_commit_identity_is_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(Path.Combine(box.Clone, "a.txt"), "clean\n", TestContext.Current.CancellationToken);
+        await box.GitAsync("add", "-A");
+        await box.GitAsync("commit", "--quiet", "-m", "clean", $"--author=someone <someone@{Term}.example>");
+
+        AssertRefused(await box.PushAsync("origin", "main"), "message or identity");
+    }
+
+    [Fact]
+    public async Task A_term_in_a_file_name_is_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync($"docs/{Term}.md", "clean\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), $"docs/{Term}.md");
+    }
+
+    [Fact]
+    public async Task A_file_renamed_to_a_term_is_refused_although_no_line_changed()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "the same content either way, long enough to count as a rename\n");
+        await box.PublishAsync();
+        await box.GitAsync("mv", "a.txt", $"{Term}.txt");
+        await box.GitAsync("commit", "--quiet", "-m", "a rename");
+
+        AssertRefused(await box.PushAsync("origin", "main"), $"rename to {Term}.txt");
+    }
+
+    [Fact]
+    public async Task A_term_deleted_again_before_the_push_is_still_refused_because_history_carries_it()
+    {
+        using var box = await Sandbox.CreateAsync();
+        var adds = await box.CommitAsync("a.txt", $"{Term}\n");
+        await box.CommitAsync("a.txt", "clean now\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), adds);
+        Assert.Null(await box.RemoteHeadAsync());
+    }
+
+    [Fact]
+    public async Task A_line_already_public_does_not_block_a_later_clean_push()
+    {
+        // The shape of the first real run: mentions already on the remote are cleaned separately, and
+        // until then a hook searching the whole tree would refuse every push, whatever it carried.
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("old.txt", $"line one\nan old {Term} mention\nline three\n");
+        await box.PublishAsync();
+
+        await box.CommitAsync("new.txt", "clean\n");
+        await box.CommitAsync("old.txt", $"line one, edited\nan old {Term} mention\nline three\n");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 2);
+    }
+
+    [Fact]
+    public async Task A_new_branch_is_checked_only_for_what_the_remote_lacks()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("old.txt", $"an old {Term} mention\n");
+        await box.PublishAsync();
+
+        await box.GitAsync("checkout", "--quiet", "-b", "clean-side");
+        await box.CommitAsync("a.txt", "clean\n");
+        AssertChecked(await box.PushAsync("origin", "clean-side"), commits: 1);
+
+        await box.GitAsync("checkout", "--quiet", "-b", "dirty-side");
+        await box.CommitAsync("b.txt", $"{Term}\n");
+        AssertRefused(await box.PushAsync("origin", "dirty-side"), Term);
+        Assert.Null(await box.RemoteHeadAsync("dirty-side"));
+    }
+
+    [Fact]
+    public async Task A_merge_that_resolves_into_a_term_is_refused_though_neither_side_has_it()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "base\n");
+        await box.PublishAsync();
+
+        await box.GitAsync("checkout", "--quiet", "-b", "side");
+        await box.CommitAsync("a.txt", "side\n");
+        await box.GitAsync("checkout", "--quiet", "main");
+        await box.CommitAsync("a.txt", "main\n");
+
+        // The conflict is expected: this merge exits non-zero until it is resolved below.
+        await box.TryGitAsync("merge", "--quiet", "side");
+        await File.WriteAllTextAsync(Path.Combine(box.Clone, "a.txt"), $"{Term}\n", TestContext.Current.CancellationToken);
+        await box.GitAsync("add", "-A");
+        await box.GitAsync("commit", "--quiet", "-m", "merge");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    [Fact]
+    public async Task A_listed_term_in_the_branch_name_is_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.GitAsync("checkout", "--quiet", "-b", $"support-{Term}");
+        await box.CommitAsync("a.txt", "clean\n");
+
+        AssertRefused(await box.PushAsync("origin", $"support-{Term}"), $"the name refs/heads/support-{Term}");
+    }
+
+    [Fact]
+    public async Task An_annotated_tag_message_is_checked()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.PublishAsync();
+        await box.GitAsync("tag", "-a", "v1", "-m", $"the {Term} release");
+
+        AssertRefused(await box.PushAsync("origin", "v1"), "tag refs/tags/v1", $"the {Term} release");
+    }
+
+    [Fact]
+    public async Task Deleting_a_remote_branch_publishes_nothing_and_is_not_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.GitAsync("checkout", "--quiet", "-b", "side");
+        await box.CommitAsync("a.txt", $"{Term}\n");
+        await box.PublishAsync("side");
+
+        AssertChecked(await box.PushAsync("origin", "--delete", "side"), commits: 0);
+        Assert.Null(await box.RemoteHeadAsync("side"));
+    }
+
+    [Fact]
+    public async Task A_dry_run_reports_the_same_way_so_the_release_checklist_can_ask_it()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+
+        AssertChecked(await box.PushAsync("--dry-run", "origin", "main"), commits: 1);
+        Assert.Null(await box.RemoteHeadAsync());
+    }
+
+    [Fact]
+    public async Task A_configured_list_that_is_missing_refuses_the_push()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        File.Delete(box.TermsFile);
+
+        AssertRefused(await box.PushAsync("origin", "main"), "there is no such file");
+        Assert.Null(await box.RemoteHeadAsync());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("# only a comment\n\n   \n")]
+    public async Task A_configured_list_with_no_terms_refuses_the_push_because_it_would_measure_nothing(string content)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await File.WriteAllTextAsync(box.TermsFile, content, TestContext.Current.CancellationToken);
+
+        AssertRefused(await box.PushAsync("origin", "main"), "holds no terms");
+    }
+
+    [Fact]
+    public async Task A_malformed_pattern_refuses_the_push_instead_of_matching_nothing()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await File.WriteAllTextAsync(box.TermsFile, "Xylo(\n", TestContext.Current.CancellationToken);
+
+        AssertRefused(await box.PushAsync("origin", "main"), "malformed pattern");
+    }
+
+    [Fact]
+    public async Task With_no_list_configured_the_push_goes_through_and_says_nothing_was_checked()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", $"{Term}\n");
+        await box.GitAsync("config", "--unset", "ghidrasharp.downstreamTermsFile");
+
+        var (exit, output) = await box.PushAsync("origin", "main");
+
+        Assert.True(exit == 0, output);
+        Assert.Contains("nothing was checked", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_list_saved_with_a_BOM_and_CRLF_still_matches()
+    {
+        // Either one alone would turn the term into a string no line contains: a list that looks fine
+        // in an editor and protects nothing.
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllBytesAsync(
+            box.TermsFile,
+            [0xEF, 0xBB, 0xBF, .. System.Text.Encoding.ASCII.GetBytes($"{Term}\r\nOther\r\n")],
+            TestContext.Current.CancellationToken);
+        await box.CommitAsync("a.txt", $"{Term}\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    [Fact]
+    public async Task Matching_is_case_sensitive_and_a_pattern_can_bound_a_word()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await File.WriteAllTextAsync(box.TermsFile, @"\bQRS\b" + "\n", TestContext.Current.CancellationToken);
+
+        await box.CommitAsync("a.txt", "qrs in lower case, and QRST as part of a longer word\n");
+        var (exit, output) = await box.PushAsync("origin", "main");
+        Assert.True(exit == 0, output);
+
+        await box.CommitAsync("b.txt", "the word QRS alone\n");
+        AssertRefused(await box.PushAsync("origin", "main"), "the word QRS alone");
+    }
+
+    [Fact]
+    public async Task A_list_committed_into_the_repo_refuses_itself()
+    {
+        using var box = await Sandbox.CreateAsync();
+        var inRepo = Path.Combine(box.Clone, "terms.txt");
+        File.Copy(box.TermsFile, inRepo);
+        await box.GitAsync("config", "ghidrasharp.downstreamTermsFile", inRepo);
+        await box.GitAsync("add", "-A");
+        await box.GitAsync("commit", "--quiet", "-m", "oops");
+
+        AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+}
