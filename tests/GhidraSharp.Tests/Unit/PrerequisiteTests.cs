@@ -3,8 +3,40 @@ using Xunit.Sdk;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
+// Flipping the variable while another test reads it would turn that test's skip into a failure, or its
+// failure into a skip. A collection with parallelization off runs alone.
+[CollectionDefinition("GHIDRASHARP_REQUIRE_INTEGRATION", DisableParallelization = true)]
+public sealed class StrictVariableSerialization { }
+
+[Collection("GHIDRASHARP_REQUIRE_INTEGRATION")]
 public sealed partial class PrerequisiteTests
 {
+    // Spelled out here, because a comparison with the constant cannot catch a misspelt constant, and
+    // this name is what the guide and the release checklist tell a person to set.
+    private const string DocumentedVariable = "GHIDRASHARP_REQUIRE_INTEGRATION";
+
+    [Fact]
+    public void The_variable_has_the_name_the_guide_gives_it() =>
+        Assert.Equal(DocumentedVariable, Prerequisite.StrictVariable);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    public void The_overload_every_gate_calls_skips_when_the_variable_is_off(string? value)
+    {
+        using var scope = new EnvVarScope(DocumentedVariable, value);
+
+        Assert.IsType<SkipException>(Thrown(() => Prerequisite.Require(false, "no engine here")));
+    }
+
+    [Fact]
+    public void The_overload_every_gate_calls_fails_when_the_variable_is_on()
+    {
+        using var scope = new EnvVarScope(DocumentedVariable, "1");
+
+        Assert.IsType<FailException>(Thrown(() => Prerequisite.Require(false, "no engine here")));
+    }
+
     [Fact]
     public void A_missing_prerequisite_skips_by_default()
     {
