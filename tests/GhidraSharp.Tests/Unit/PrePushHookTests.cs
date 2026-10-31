@@ -175,6 +175,28 @@ public sealed class PrePushHookTests
     }
 
     [Fact]
+    public async Task A_term_in_the_name_of_an_empty_new_file_is_refused()
+    {
+        // The usual shape of a placeholder, and a patch prints no +++ line for it.
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync($"docs/{Term}/.gitkeep", "");
+
+        AssertRefused(await box.PushAsync("origin", "main"), "file name", $"docs/{Term}/.gitkeep");
+    }
+
+    [Fact]
+    public async Task A_non_ASCII_term_in_a_file_name_is_refused()
+    {
+        // A patch prints such a name in octal escapes, which no line of a UTF-8 list matches.
+        using var box = await Sandbox.CreateAsync();
+        const string cyrillic = "Ксилофон";
+        await File.WriteAllTextAsync(box.TermsFile, cyrillic + "\n", TestContext.Current.CancellationToken);
+        await box.CommitAsync($"docs/{cyrillic}.md", "clean\n");
+
+        AssertRefused(await box.PushAsync("origin", "main"), "file name");
+    }
+
+    [Fact]
     public async Task A_file_renamed_to_a_term_is_refused_although_no_line_changed()
     {
         using var box = await Sandbox.CreateAsync();
@@ -183,7 +205,52 @@ public sealed class PrePushHookTests
         await box.GitAsync("mv", "a.txt", $"{Term}.txt");
         await box.GitAsync("commit", "--quiet", "-m", "a rename");
 
-        AssertRefused(await box.PushAsync("origin", "main"), $"rename to {Term}.txt");
+        AssertRefused(await box.PushAsync("origin", "main"), "file name", $"{Term}.txt");
+    }
+
+    [Fact]
+    public async Task A_merge_that_renames_a_file_to_a_term_is_refused()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "the same content either way, long enough to count as a rename\n");
+        await box.PublishAsync();
+
+        await box.GitAsync("checkout", "--quiet", "-b", "side");
+        await box.CommitAsync("side.txt", "side\n");
+        await box.GitAsync("checkout", "--quiet", "main");
+        await box.CommitAsync("main.txt", "main\n");
+
+        await box.GitAsync("merge", "--quiet", "--no-commit", "side");
+        await box.GitAsync("mv", "a.txt", $"{Term}.txt");
+        await box.GitAsync("commit", "--quiet", "-m", "a merge that also renames");
+
+        AssertRefused(await box.PushAsync("origin", "main"), "file name", $"{Term}.txt");
+    }
+
+    [Fact]
+    public async Task An_edit_to_a_file_whose_name_is_already_public_goes_through()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync($"docs/{Term}.md", "clean\n");
+        await box.PublishAsync();
+
+        await box.CommitAsync($"docs/{Term}.md", "clean, edited\n");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 1);
+    }
+
+    [Fact]
+    public async Task Renaming_a_public_file_goes_through_though_its_old_name_and_its_lines_hold_a_term()
+    {
+        // Cleaning up an old name must stay possible, and a rename adds no line of its own.
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync($"{Term}.txt", $"an old {Term} mention, long enough to count as a rename\n");
+        await box.PublishAsync();
+
+        await box.GitAsync("mv", $"{Term}.txt", "clean.txt");
+        await box.GitAsync("commit", "--quiet", "-m", "a rename");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 1);
     }
 
     [Fact]
