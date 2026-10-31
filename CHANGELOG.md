@@ -21,8 +21,8 @@ in [`docs/`](docs/) — this file states, and links.
   into the checkout's `server/build`. With `--ghidra` alone the folder beside the dll is still found, but a
   `GHIDRASHARP_SERVER_DIR` in the host's environment wins over it. ([D29, D30](docs/mcp/decisions.md)) The
   NuGet tool still does not carry a server.
-- A missing `GhidraServerOptions.ArgFile` now says where each kind comes from: `writeServerArgs` for a
-  source build, `dotnet publish` for a published copy.
+- A `GhidraServerOptions.ArgFile` naming a file that does not exist now says where each kind comes from:
+  `writeServerArgs` for a source build, `dotnet publish` for a published copy.
 
 ### Under the hood
 
