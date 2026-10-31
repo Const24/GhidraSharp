@@ -92,6 +92,16 @@ public sealed class PrePushHookTests
             Assert.True(exit == 0, output);
         }
 
+        public async Task AdvanceRemoteFromAnotherCloneAsync()
+        {
+            var other = Path.Combine(_root, "other");
+            await GitInAsync(_root, "clone", "--quiet", Remote, other);
+            await File.WriteAllTextAsync(Path.Combine(other, "theirs.txt"), "theirs\n", TestContext.Current.CancellationToken);
+            await GitInAsync(other, "add", "-A");
+            await GitInAsync(other, "commit", "--quiet", "-m", "someone else's commit");
+            await GitInAsync(other, "push", "--quiet", "origin", "main");
+        }
+
         public async Task<string?> RemoteHeadAsync(string branch = "main")
         {
             var (exit, output) = await CommandLine.RunAsync(
@@ -238,6 +248,18 @@ public sealed class PrePushHookTests
         await box.GitAsync("commit", "--quiet", "-m", "merge");
 
         AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    [Fact]
+    public async Task A_remote_that_moved_since_the_last_fetch_refuses_rather_than_guessing_what_it_lacks()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.PublishAsync();
+        await box.AdvanceRemoteFromAnotherCloneAsync();
+        await box.CommitAsync("b.txt", "clean too\n");
+
+        AssertRefused(await box.PushAsync("--force", "origin", "main"), "git fetch");
     }
 
     [Fact]
