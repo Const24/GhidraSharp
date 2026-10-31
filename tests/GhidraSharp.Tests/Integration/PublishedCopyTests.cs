@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Xunit.Sdk;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -49,9 +50,20 @@ public sealed class PublishedCopyTests
                 Assert.Equal(Path.GetFileNameWithoutExtension(jar)["GhidraSharpServer-".Length..], ping.ServerVersion);
             }
 
-            await AssertServesFromAsync(work, copy, copyName, repo, ["--argfile", argFile, "--ghidra", ghidra]);
+            var ownServer = $"{copyName}/ghidrasharp-server";
+            var viaArgFile = await ClassSourcesOfARunAsync(work, copy, ["--argfile", argFile, "--ghidra", ghidra]);
+            AssertRanOnlyFrom(ownServer, repo, viaArgFile);
+
+            // The search for strangers has to be able to refuse. Nothing in a healthy run gets past the
+            // classpath and the main class to reach it, so it reads these same lines with the copy named
+            // as the dev tree (by name alone: the temp path can be spelled shorter than the JVM logs it),
+            // then with one line from Gradle's cache added.
+            Assert.Throws<TrueException>(() => AssertRanOnlyFrom(ownServer, devTree: copyName, viaArgFile));
+            Assert.Throws<TrueException>(() => AssertRanOnlyFrom(ownServer, repo,
+                [.. viaArgFile, "[0.9s][info][class,load] Stray source: file:/C:/Users/me/.gradle/caches/modules-2/stray.jar"]));
+
             // No flag naming the server at all: the resolver finds it beside the dll.
-            await AssertServesFromAsync(work, copy, copyName, repo, ["--ghidra", ghidra]);
+            AssertRanOnlyFrom(ownServer, repo, await ClassSourcesOfARunAsync(work, copy, ["--ghidra", ghidra]));
         }
         finally
         {
@@ -119,7 +131,8 @@ public sealed class PublishedCopyTests
         Assert.True(stranger.Count == 0, "classpath entries outside the copy and the Ghidra install: " + string.Join("; ", stranger));
     }
 
-    private static async Task AssertServesFromAsync(string work, string copy, string copyName, string repo, string[] locator)
+    // Serves a real program from the copy and hands back the " source: " lines of every JVM that ran.
+    private static async Task<List<string>> ClassSourcesOfARunAsync(string work, string copy, string[] locator)
     {
         var ct = TestContext.Current.CancellationToken;
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
@@ -158,12 +171,17 @@ public sealed class PublishedCopyTests
             });
         }
 
-        // Each JVM wrote its own log. The one line every launch must have is the positive control: with
-        // no such line, an empty log would pass the search for strangers below.
-        var sources = Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal)).ToList();
+        // Each JVM wrote its own log.
+        return [.. Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
+    }
+
+    private static void AssertRanOnlyFrom(string serverFolder, string devTree, List<string> sources)
+    {
+        // The one line every launch must have is the positive control: with no such line, an empty log
+        // would pass the search for strangers below.
         var main = Assert.Single(sources, l => l.Contains("server.GhidraSharpServer source: file:", StringComparison.Ordinal));
-        Assert.Contains($"/{copyName}/ghidrasharp-server/lib/", main, StringComparison.OrdinalIgnoreCase);
-        var stranger = sources.FirstOrDefault(l => ClassLoadLog.CameFrom(l, repo) || l.Contains("/.gradle/", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains($"/{serverFolder}/lib/", main, StringComparison.OrdinalIgnoreCase);
+        var stranger = sources.FirstOrDefault(l => ClassLoadLog.CameFrom(l, devTree) || l.Contains("/.gradle/", StringComparison.OrdinalIgnoreCase));
         Assert.True(stranger is null, "a class came from the dev tree or Gradle's cache: " + stranger);
     }
 
