@@ -84,6 +84,15 @@ check_commit() {
     check_text "commit $short, content"
 }
 
+# What the remote holds, asked of the remote: a tracking ref outlives a branch deleted there and says
+# nothing after set-url, and cleaning up a leak is where that would count most. Stdin stays closed
+# because a transport helper reading it would eat the updates below and leave nothing to check.
+git ls-remote --refs "$2" </dev/null >"$work/live" || refuse "cannot ask $2 what it holds."
+# An object this clone lacks cannot be in what it pushes, so it has nothing to exclude.
+cut -f1 "$work/live" | sed 's/$/^{commit}/' |
+    git cat-file --batch-check='^%(objectname) %(objecttype)' 2>/dev/null |
+    sed -n 's/ commit$//p' >"$work/public"
+
 checked=0
 while read -r local_ref local_sha remote_ref remote_sha; do
     case $local_sha in
@@ -101,10 +110,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
     # Only what the remote lacks: a line already public is not this push's doing, and a tree-wide
     # search would refuse every push until the last old mention is gone.
-    case $remote_sha in
-        *[!0]*) git rev-list "$local_sha" --not --remotes="$1" "$remote_sha" >"$work/commits" ;;
-        *) git rev-list "$local_sha" --not --remotes="$1" >"$work/commits" ;;
-    esac || refuse "cannot tell what $remote_ref lacks. Run git fetch and push again."
+    {
+        cat "$work/public"
+        case $remote_sha in
+            *[!0]*) printf '^%s\n' "$remote_sha" ;;
+        esac
+    } | git rev-list --stdin "$local_sha" >"$work/commits" ||
+        refuse "cannot tell what $remote_ref lacks. Run git fetch and push again."
 
     while read -r commit; do
         check_commit "$commit"
@@ -112,5 +124,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     done <"$work/commits"
 done
 
+if [ "$hit" -ne 0 ] && [ "$(grep -c '' "$work/live")" -ne "$(grep -c '' "$work/public")" ]; then
+    printf 'pre-push: the remote holds commits this clone lacks, so the lines above may already be public. Run git fetch and push again.\n' >&2
+fi
 [ "$hit" -eq 0 ] || refuse 'the lines above would become public history. Deleting them in a new commit does not help; fix the commit that adds them.'
 printf 'pre-push: %s commit(s) checked against %s term(s), no hit.\n' "$checked" "$(grep -c '' "$work/terms")" >&2

@@ -412,6 +412,8 @@ fragment of others, and leave a word ruled generic off it. What the hook guarant
 - It reads each commit the remote lacks, on its own: message, identity, added lines and file names,
   plus branch and tag names. A term deleted again before the push is still refused, because the
   commit that added it still arrives.
+- What the remote lacks is asked of the remote, so a tracking ref left behind by a branch deleted there
+  vouches for nothing. A remote that cannot be asked refuses the push.
 - It does not read the tree. A line already public does not block a push, and cleaning those up is
   separate work.
 - A list that is configured but missing, empty, malformed or UTF-16 refuses the push. No list configured

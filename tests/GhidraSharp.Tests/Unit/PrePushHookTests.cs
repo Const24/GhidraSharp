@@ -102,6 +102,16 @@ public sealed class PrePushHookTests
             await GitInAsync(other, "push", "--quiet", "origin", "main");
         }
 
+        public async Task DeleteOnRemoteAsync(string branch) =>
+            await GitInAsync(_root, "--git-dir", Remote, "update-ref", "-d", $"refs/heads/{branch}");
+
+        public async Task<string> CreateEmptyRemoteAsync()
+        {
+            var path = Path.Combine(_root, "elsewhere.git");
+            await GitInAsync(_root, "init", "--quiet", "--bare", "--initial-branch=main", path);
+            return path;
+        }
+
         public async Task<string?> RemoteHeadAsync(string branch = "main")
         {
             var (exit, output) = await CommandLine.RunAsync(
@@ -327,6 +337,100 @@ public sealed class PrePushHookTests
         await box.CommitAsync("b.txt", "clean too\n");
 
         AssertRefused(await box.PushAsync("--force", "origin", "main"), "git fetch");
+    }
+
+    [Fact]
+    public async Task A_branch_deleted_on_the_remote_and_still_tracked_here_is_read_again()
+    {
+        // The leak-cleanup shape, where this hook counts most: git fetch does not prune by default, so
+        // a tracking ref outlives the branch and would vouch for commits the remote no longer holds.
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.PublishAsync();
+        await box.GitAsync("checkout", "--quiet", "-b", "leak");
+        var leak = await box.CommitAsync("b.txt", $"{Term}\n");
+        await box.PublishAsync("leak");
+        await box.DeleteOnRemoteAsync("leak");
+        await box.GitAsync("fetch", "--quiet", "origin");
+
+        await box.GitAsync("checkout", "--quiet", "main");
+        await box.GitAsync("merge", "--quiet", "--ff-only", "leak");
+
+        AssertRefused(await box.PushAsync("origin", "main"), leak);
+    }
+
+    [Fact]
+    public async Task A_new_remote_url_counts_nothing_as_public()
+    {
+        using var box = await Sandbox.CreateAsync();
+        var old = await box.CommitAsync("a.txt", $"{Term}\n");
+        await box.PublishAsync();
+        await box.GitAsync("remote", "set-url", "origin", await box.CreateEmptyRemoteAsync());
+
+        AssertRefused(await box.PushAsync("origin", "main"), old);
+    }
+
+    [Fact]
+    public async Task A_commit_public_only_on_another_remote_branch_is_not_read_again()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.PublishAsync();
+        await box.GitAsync("checkout", "--quiet", "-b", "other");
+        await box.CommitAsync("old.txt", $"an old {Term} mention\n");
+        await box.PublishAsync("other");
+
+        await box.GitAsync("checkout", "--quiet", "main");
+        await box.GitAsync("merge", "--quiet", "--ff-only", "other");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 0);
+    }
+
+    [Fact]
+    public async Task A_remote_branch_this_clone_has_not_fetched_costs_a_second_reading_and_no_refusal()
+    {
+        // Only the unfetched tip vouched for the older commit, and no walk starts from an object this
+        // clone lacks. Reading it again is the safe side of not knowing.
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.PublishAsync();
+        await box.AdvanceRemoteFromAnotherCloneAsync();
+
+        await box.GitAsync("checkout", "--quiet", "-b", "side");
+        await box.CommitAsync("b.txt", "clean too\n");
+
+        AssertChecked(await box.PushAsync("origin", "side"), commits: 2);
+    }
+
+    [Fact]
+    public async Task A_hit_in_a_clone_behind_the_remote_says_to_fetch_and_is_gone_after_the_fetch()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("old.txt", $"an old {Term} mention\n");
+        await box.PublishAsync();
+        await box.AdvanceRemoteFromAnotherCloneAsync();
+
+        await box.GitAsync("checkout", "--quiet", "-b", "side");
+        await box.CommitAsync("b.txt", "clean\n");
+        AssertRefused(await box.PushAsync("origin", "side"), "git fetch");
+
+        await box.GitAsync("fetch", "--quiet", "origin");
+        AssertChecked(await box.PushAsync("origin", "side"), commits: 1);
+    }
+
+    [Fact]
+    public async Task A_remote_that_cannot_be_asked_refuses_rather_than_trusting_what_this_clone_remembers()
+    {
+        // A dead remote stops a real push on its own, so the hook is driven directly here.
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        var head = (await box.GitAsync("rev-parse", "HEAD")).Trim();
+        var updates = Path.Combine(box.Clone, "..", "updates.txt");
+        await File.WriteAllTextAsync(updates, $"refs/heads/main {head} refs/heads/main {new string('0', 40)}\n", TestContext.Current.CancellationToken);
+
+        var run = await box.TryGitAsync("hook", "run", $"--to-stdin={updates}", "pre-push", "--", "origin", box.Remote + ".gone");
+
+        AssertRefused(run, "cannot ask");
     }
 
     [Fact]
