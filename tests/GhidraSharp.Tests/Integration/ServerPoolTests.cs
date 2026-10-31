@@ -29,7 +29,7 @@ public sealed class ServerPoolTests
     public async Task Pool_runs_every_item_across_servers_and_reports_progress()
     {
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -52,7 +52,7 @@ public sealed class ServerPoolTests
     public async Task Pool_captures_per_item_errors_and_keeps_going()
     {
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -76,7 +76,7 @@ public sealed class ServerPoolTests
     public async Task A_crashed_server_is_restarted_and_the_batch_finishes()
     {
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -106,7 +106,7 @@ public sealed class ServerPoolTests
         // the token, so a cancelled batch chewed through every queued item and recorded each as a
         // failure — a progress bar racing to 100% with an exploding failure count.
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -138,7 +138,7 @@ public sealed class ServerPoolTests
         // check's own case: a body that never looks at its token. Without the check the queue is
         // already full, so all 200 items run to completion after cancellation.
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -168,7 +168,7 @@ public sealed class ServerPoolTests
         // program: the second open swaps the program under the first item, whose output is then
         // written from the wrong binary with no error anywhere.
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -195,7 +195,7 @@ public sealed class ServerPoolTests
     public async Task BatchExtractor_turns_pool_errors_into_failure_summaries_in_input_order()
     {
         var (ok, reason, argFile) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
 
         // The stub engine fails OpenProgram, so every item takes the pool-error path:

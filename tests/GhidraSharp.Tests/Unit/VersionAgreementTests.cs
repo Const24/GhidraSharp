@@ -13,7 +13,7 @@ public sealed class VersionAgreementTests
     [Fact]
     public void Every_place_the_version_is_stamped_agrees()
     {
-        Assert.SkipWhen(RepoLayout.Root is null, "not run from the repo");
+        Prerequisite.Require(RepoLayout.Root is not null, "not run from the repo");
         var root = RepoLayout.Root!;
 
         var stamped = new Dictionary<string, string>(StringComparer.Ordinal)

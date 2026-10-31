@@ -19,7 +19,7 @@ public sealed class McpSessionTests
     public async Task SessionManager_opens_a_real_PE_and_the_new_import_export_type_RPCs_work()
     {
         var (ok, reason, argFile, binary) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
 
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_mcp_store_").FullName);
@@ -102,7 +102,7 @@ public sealed class McpSessionTests
         // can be got back". D6 promises revert as a human CLI operation; for the whole life of the
         // feature the prior value was never recorded, so that promise had no mechanism behind it.
         var (ok, reason, argFile, binary) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
 
         var root = Directory.CreateTempSubdirectory("ghs_journal_").FullName;
@@ -140,7 +140,7 @@ public sealed class McpSessionTests
         // return shape. The program shows the names a previous session chose but nothing about their
         // being chosen, so the open is the only place that can raise it.
         var (ok, reason, argFile, binary) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
 
         var root = Directory.CreateTempSubdirectory("ghs_prior_").FullName;
@@ -180,7 +180,7 @@ public sealed class McpSessionTests
         // Both went to the name lookup and came back "no symbol named ...", so the natural sequence of
         // reading an address from one tool and passing it to this one could not work at all.
         var (ok, reason, argFile, binary) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
 
         var root = Directory.CreateTempSubdirectory("ghs_rename_").FullName;
@@ -223,7 +223,7 @@ public sealed class McpSessionTests
         // handle stays, and the next call through it resumes from the content-addressed cache.
         var (ok, reason, argFile, binary) = Gate();
         var second = SleighBinary(Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"));
-        Assert.SkipUnless(ok && second is not null, ok ? "Ghidra's sleigh binary was not found" : reason);
+        Prerequisite.Require(ok && second is not null, ok ? "Ghidra's sleigh binary was not found" : reason);
         var ct = TestContext.Current.CancellationToken;
 
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_mcp_evict_").FullName);
@@ -267,7 +267,7 @@ public sealed class McpSessionTests
         // container to read the processor from, and the MCP layer dropped languageId on the floor —
         // which made every headerless input (firmware, decrypted payloads, ROM dumps) unopenable.
         var (ok, reason, argFile, _) = Gate();
-        Assert.SkipUnless(ok, reason);
+        Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
 
         // A raw image with no header, built here: SH-2 big-endian instruction words, nothing more.

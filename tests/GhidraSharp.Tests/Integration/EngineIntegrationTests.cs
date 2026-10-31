@@ -129,7 +129,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task Opening_a_created_project_yields_functions()
     {
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var fns = await Client.ListFunctionsAsync(includeCalls: true, ct: TestContext.Current.CancellationToken);
         Assert.NotEmpty(fns);
     }
@@ -137,7 +137,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task A_function_decompiles_to_nonempty_C()
     {
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var entry = await FirstFunctionEntryAsync();
         var dec = await Client.DecompileAtAsync(entry, ct: TestContext.Current.CancellationToken);
         Assert.True(dec.IsSuccess);
@@ -148,7 +148,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     public async Task GetFunction_works_for_a_space_qualified_address()
     {
         // Regression: JVM entry points are "ram:...." — the address parser must handle them.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var entry = await FirstFunctionEntryAsync();
         Assert.StartsWith("ram:", entry);
         var detail = await Client.GetFunctionAtAsync(entry, ct: TestContext.Current.CancellationToken);
@@ -158,7 +158,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task Instruction_detail_is_readable()
     {
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var entry = await FirstFunctionEntryAsync();
         var detail = await Client.GetInstructionDetailAsync(entry, TestContext.Current.CancellationToken);
         Assert.Equal(entry, detail.Address);
@@ -169,7 +169,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     public async Task Rename_then_save_then_reopen_persists_the_name()
     {
         // Regression: edits must survive SaveProgram + a fresh read-only reopen.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
 
         // Self-sufficient on purpose: the class shares one client, and a sibling test may
         // have left a transiently-imported program on it (which SaveProgram rightly rejects).
@@ -194,7 +194,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         // as aborted marks the whole transaction ABORTED. Save then rolled everything back to the
         // last save and persisted the empty result, reporting success at every step. One routine
         // failure between two good edits used to erase both.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: true, ct: ct);
         var entry = await FirstFunctionEntryAsync();
@@ -220,7 +220,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         // Ghidra accepts FUN_00001000 as a user-applied name. The symbol then reads as named while
         // carrying no more information than the placeholder it replaced, and every downstream "has
         // this been named yet" test starts answering yes.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: true, ct: ct);
         var entry = await FirstFunctionEntryAsync();
@@ -244,7 +244,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         // It used to fall back to the first program in the project and report success, so a caller
         // keying on success analysed the wrong binary. Our own fixture lived off that fallback: it
         // passed the PROJECT name and got the program anyway.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
 
         var ex = await Assert.ThrowsAsync<GhidraException>(
@@ -263,7 +263,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task ListLanguages_returns_the_processor_catalog()
     {
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var langs = await Client.ListLanguagesAsync(ct: TestContext.Current.CancellationToken);
         Assert.NotEmpty(langs);
         Assert.Contains(langs, l => l.Id == "x86:LE:64:default"); // always present in Ghidra
@@ -274,7 +274,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     {
         // OpenProgram with a binary and no project path imports into a scratch program —
         // the "just show me the functions" path, no projectLocation/name.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         var info = await Client.OpenProgramAsync(fixture.ClassFile, ct: ct); // JVM .class auto-detects the language
         Assert.True(info.FunctionCount > 0);
@@ -288,7 +288,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task GetFunctionReferences_returns_a_functions_outgoing_refs()
     {
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         var fns = await Client.ListFunctionsAsync(ct: ct);
 
@@ -307,7 +307,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task ListMemoryBlocks_returns_the_programs_sections()
     {
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         await Client.OpenProgramAsync(fixture.ClassFile, ct: ct);
         var blocks = await Client.ListMemoryBlocksAsync(ct);
@@ -321,7 +321,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         // Lenient smoke: a JVM .class may expose few or no Ghidra-defined strings, so we only
         // assert the RPC round-trips a well-formed list. Precise field mapping is covered by the
         // contract test against the fake server.
-        Assert.SkipUnless(fixture.Available, fixture.SkipReason);
+        Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         await Client.OpenProgramAsync(fixture.ClassFile, ct: ct);
         var all = await Client.FindStringsAsync(ct: ct); // null substring = every defined string

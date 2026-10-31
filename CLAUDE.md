@@ -120,11 +120,15 @@ prerequisites are absent:
 - `ServerPoolTests` uses the stub engine and needs only `JAVA_HOME` + that argfile.
 
 Run `cd server && ./gradlew writeServerArgs` first, then — before believing a
-green run touched real Ghidra — confirm the integration tests actually **ran**:
+green run touched real Ghidra — turn a missing prerequisite into a failure:
 
 ```sh
-dotnet test --solution GhidraSharp.slnx --filter-trait "Category=Integration"   # expect 0 skipped — a skip here means untested
+GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx   # anything but unset, empty or 0 turns it on
 ```
+
+Every gate goes through `Prerequisite.Require`, and `PrerequisiteTests` refuses a new test
+that skips on its own. A platform limit — no job objects off Windows, no byte-range locks on
+macOS — stays a plain skip naming `OperatingSystem`, because no install would cure it.
 
 **A filter can no longer be silently ignored.** `global.json` selects the
 Microsoft.Testing.Platform runner, so a filter matching nothing exits 8 instead of
@@ -335,6 +339,8 @@ Order matters:
 Before step 1, in order:
 
 - `CHANGELOG.md` has this version's section, and its heading says the date rather than `unreleased`.
+- `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
+  so the integration tier ran rather than skipped.
 - The server jar's class files read major 65 (see the Java trap above).
 - `python bench/verify.py` has been re-run on **this** build — the README's correctness claim is
   about the code being published, and a report from the previous release does not support it.
