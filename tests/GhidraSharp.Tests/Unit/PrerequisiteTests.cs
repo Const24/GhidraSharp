@@ -91,26 +91,84 @@ public sealed partial class PrerequisiteTests
     public void Only_a_platform_limit_skips_outside_the_helper()
     {
         Prerequisite.Require(RepoLayout.Root is not null, "not run from the repo");
-        var tests = Path.Combine(RepoLayout.Root!, "tests");
 
-        var offenders = Directory
-            .EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories)
-            .Where(path => Path.GetFileName(path) is not (nameof(Prerequisite) + ".cs" or nameof(PrerequisiteTests) + ".cs"))
-            .Where(path => !IsBuildOutput(path))
-            .SelectMany(path => File.ReadLines(path).Select((line, i) => (path, number: i + 1, line)))
-            .Where(l => SkipCall().IsMatch(l.line) && !l.line.Contains("OperatingSystem.", StringComparison.Ordinal))
-            .Select(l => $"{Path.GetRelativePath(tests, l.path)}:{l.number}")
-            .ToList();
+        var (offenders, platformSkips) = ScanForSkips(Path.Combine(RepoLayout.Root!, "tests"));
 
         Assert.True(offenders.Count == 0, "route these through Prerequisite.Require: " + string.Join(", ", offenders));
+        // A scan that saw nothing would pass the line above for ever, so it has to find the two it knows.
+        Assert.Contains(platformSkips, skip => skip.Contains("ProcessJobTests.cs", StringComparison.Ordinal));
+        Assert.Contains(platformSkips, skip => skip.Contains("PersistStoreHealTests.cs", StringComparison.Ordinal));
     }
 
-    private static bool IsBuildOutput(string path)
+    [Theory]
+    [InlineData("""Assert.SkipUnless(File.Exists("x"), "x");""")]
+    [InlineData("""Assert.SkipUnless(OperatingSystem.IsWindows() && File.Exists("x"), "x");""")]
+    [InlineData("""throw SkipException.ForSkip("x");""")]
+    [InlineData("""[Fact(Skip = "x")]""")]
+    public void The_scan_reports_a_skip_of_its_own_even_under_a_folder_named_bin(string line)
     {
-        var parts = path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // A checkout anywhere under a folder named bin must not have its whole tree taken for build output.
+        var root = Directory.CreateTempSubdirectory("ghs_scan_").FullName;
+        try
+        {
+            var tests = Path.Combine(root, "bin", "repo", "tests");
+            Directory.CreateDirectory(tests);
+            File.WriteAllText(Path.Combine(tests, "Zzz.cs"), line + "\n");
+
+            Assert.Equal(["Zzz.cs:1"], ScanForSkips(tests).Offenders);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_scan_passes_a_platform_limit_and_ignores_build_output_under_the_folder()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_scan_").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Some", "obj"));
+            File.WriteAllText(Path.Combine(root, "Some", "obj", "Generated.cs"), """Assert.Skip("x");""" + "\n");
+            File.WriteAllText(Path.Combine(root, "Zzz.cs"), """    Assert.SkipWhen(OperatingSystem.IsMacOS(), "x");""" + "\n");
+
+            var (offenders, platformSkips) = ScanForSkips(root);
+
+            Assert.Empty(offenders);
+            Assert.Equal(["Zzz.cs:1"], platformSkips);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static (List<string> Offenders, List<string> PlatformSkips) ScanForSkips(string tests)
+    {
+        var skips = Directory
+            .EnumerateFiles(tests, "*.cs", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(path) is not (nameof(Prerequisite) + ".cs" or nameof(PrerequisiteTests) + ".cs"))
+            .Select(path => (path, relative: Path.GetRelativePath(tests, path)))
+            .Where(file => !IsBuildOutput(file.relative))
+            .SelectMany(file => File.ReadLines(file.path).Select((line, i) => (file.relative, number: i + 1, line)))
+            .Where(l => SkipCall().IsMatch(l.line))
+            .ToLookup(l => PlatformSkip().IsMatch(l.line), l => $"{l.relative}:{l.number}");
+
+        return ([.. skips[false]], [.. skips[true]]);
+    }
+
+    private static bool IsBuildOutput(string relativePath)
+    {
+        var parts = relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return parts.Contains("bin", StringComparer.Ordinal) || parts.Contains("obj", StringComparer.Ordinal);
     }
 
-    [GeneratedRegex(@"Assert\.Skip|\bSkip(When|Unless)?\s*=")]
+    [GeneratedRegex(@"Assert\.Skip|SkipException|\bSkip(When|Unless)?\s*=")]
     private static partial Regex SkipCall();
+
+    // The whole condition and nothing else: joined to any other check, a platform test would let a
+    // missing prerequisite skip under the exemption.
+    [GeneratedRegex(@"Assert\.Skip(When|Unless)\(!?OperatingSystem\.Is\w+\(\),")]
+    private static partial Regex PlatformSkip();
 }
