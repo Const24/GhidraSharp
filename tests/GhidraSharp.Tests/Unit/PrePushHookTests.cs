@@ -75,10 +75,8 @@ public sealed class PrePushHookTests
 
         public Task<(int ExitCode, string Output)> PushAsync(params string[] args) => TryGitAsync(["push", .. args]);
 
-        public Task<(int ExitCode, string Output)> PushWithEnvironmentAsync(
-            IReadOnlyDictionary<string, string?> extra,
-            params string[] args) =>
-            CommandLine.RunAsync("git", ["push", .. args], Clone, _environment.Concat(extra).ToDictionary());
+        public Task<(int ExitCode, string Output)> TryGitWithVariableAsync(string name, string value, params string[] args) =>
+            CommandLine.RunAsync("git", args, Clone, new Dictionary<string, string?>(_environment) { [name] = value });
 
         public async Task<string> CommitAsync(string path, string content, string message = "a change")
         {
@@ -88,19 +86,6 @@ public sealed class PrePushHookTests
             await GitAsync("add", "-A");
             await GitAsync("commit", "--quiet", "-m", message);
             return (await GitAsync("rev-parse", "--short", "HEAD")).Trim();
-        }
-
-        public async Task CommitWithEnvironmentAsync(IReadOnlyDictionary<string, string?> extra)
-        {
-            await File.WriteAllTextAsync(Path.Combine(Clone, "a.txt"), "clean\n", TestContext.Current.CancellationToken);
-            await GitAsync("add", "-A");
-            var environment = new Dictionary<string, string?>(_environment);
-            foreach (var (name, value) in extra)
-            {
-                environment[name] = value;
-            }
-            var (exit, output) = await CommandLine.RunAsync("git", ["commit", "--quiet", "-m", "clean"], Clone, environment);
-            Assert.True(exit == 0, output);
         }
 
         /// <summary>Puts this history on the remote without the hook: what is already public.</summary>
@@ -210,7 +195,10 @@ public sealed class PrePushHookTests
     public async Task A_term_in_any_field_of_the_commit_identity_is_refused(string field)
     {
         using var box = await Sandbox.CreateAsync();
-        await box.CommitWithEnvironmentAsync(new Dictionary<string, string?> { [field] = Term });
+        await File.WriteAllTextAsync(Path.Combine(box.Clone, "a.txt"), "clean\n", TestContext.Current.CancellationToken);
+        await box.GitAsync("add", "-A");
+        var (exit, output) = await box.TryGitWithVariableAsync(field, Term, "commit", "--quiet", "-m", "clean");
+        Assert.True(exit == 0, output);
 
         AssertRefused(await box.PushAsync("origin", "main"), "message or identity");
     }
@@ -684,6 +672,7 @@ public sealed class PrePushHookTests
     [InlineData("FE FF 00 58 00 79 00 6C 00 0D 00 0A")]
     [InlineData("58 00 79 00 6C 00 0D 00 0A 00")]
     [InlineData("FF FE 1A 04 41 04")]
+    [InlineData("FE FF 04 1A 04 41")]
     public async Task A_list_saved_as_UTF_16_refuses_the_push_instead_of_matching_nothing(string bytes)
     {
         using var box = await Sandbox.CreateAsync();
@@ -822,10 +811,7 @@ public sealed class PrePushHookTests
         using var box = await Sandbox.CreateAsync();
         await box.CommitAsync("a.txt", "clean\n");
 
-        var push = await box.PushWithEnvironmentAsync(
-            new Dictionary<string, string?> { ["GIT_DIR"] = Path.Combine(box.Clone, ".git") },
-            "origin",
-            "main");
+        var push = await box.TryGitWithVariableAsync("GIT_DIR", Path.Combine(box.Clone, ".git"), "push", "origin", "main");
 
         AssertChecked(push, commits: 1);
     }

@@ -95,10 +95,12 @@ check_commit() {
     check_text "commit $short, content"
 }
 
+# Drained first, because a child that read stdin would leave nothing to check and a clean report.
+cat >"$work/updates"
+
 # What the remote holds, asked of the remote: a tracking ref outlives a branch deleted there and says
-# nothing after set-url, and cleaning up a leak is where that would count most. Stdin stays closed
-# because a transport helper reading it would eat the updates below and leave nothing to check.
-git ls-remote --refs "$2" </dev/null >"$work/live" || refuse "cannot ask $2 what it holds."
+# nothing after set-url, and cleaning up a leak is where that would count most.
+git ls-remote --refs "$2" >"$work/live" || refuse "cannot ask $2 what it holds."
 # An object this clone lacks cannot be in what it pushes, so it has nothing to exclude.
 cut -f1 "$work/live" | sed 's/$/^{commit}/' |
     git cat-file --batch-check='^%(objectname) %(objecttype)' 2>/dev/null |
@@ -138,7 +140,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         check_commit "$commit"
         checked=$((checked + 1))
     done <"$work/commits"
-done
+done <"$work/updates"
 
 if [ "$hit" -ne 0 ] && [ "$(grep -c '' "$work/live")" -ne "$(grep -c '' "$work/public")" ]; then
     printf 'pre-push: the remote holds commits this clone lacks, so the lines above may already be public. Run git fetch and push again.\n' >&2
