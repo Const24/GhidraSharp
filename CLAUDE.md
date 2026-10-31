@@ -403,8 +403,8 @@ The argfile is the least forgiving, because it is frozen at publish time:
   dll's path does.
 
 Always publish to a new folder: a session running from the old one holds its jars open, and the task
-replaces `ghidrasharp-server/` wholesale. Why the hook sits where it does, and what it had to stay out
-of: [D29](docs/mcp/decisions.md).
+replaces `ghidrasharp-server/` wholesale. Why the MSBuild target `PublishJavaServerBesideApp` runs after
+`Publish`, and what it had to stay out of: [D29](docs/mcp/decisions.md).
 
 ## Repo hygiene
 

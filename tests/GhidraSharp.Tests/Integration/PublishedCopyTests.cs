@@ -98,8 +98,8 @@ public sealed class PublishedCopyTests
     [Fact]
     public async Task The_tool_package_stays_without_a_java_server_even_after_a_publish_to_the_default_folder()
     {
-        // Packing a tool runs the Publish target and then packs all of PublishDir, so both the hook
-        // and whatever an earlier publish left there would end up inside the package.
+        // Packing a tool runs the Publish target and then packs all of PublishDir, so what the publish
+        // target lays down and whatever an earlier publish left there would both end up inside the package.
         var (repo, project, _) = RequireBuiltCheckout();
 
         var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
