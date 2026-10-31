@@ -102,6 +102,26 @@ public sealed class PrePushHookTests
             await GitInAsync(other, "push", "--quiet", "origin", "main");
         }
 
+        public async Task MergeConflictingAsync(string branch, string path, string resolution)
+        {
+            // The conflict is expected: this merge exits non-zero until it is resolved below.
+            await TryGitAsync("merge", "--quiet", branch);
+            await File.WriteAllTextAsync(Path.Combine(Clone, path), resolution, TestContext.Current.CancellationToken);
+            await GitAsync("add", "-A");
+            await GitAsync("commit", "--quiet", "-m", "merge");
+        }
+
+        /// <summary>Commits a.txt on a new public branch and returns to main; gives the branch's full sha.</summary>
+        public async Task<string> PublishedBranchFromMainAsync(string branch, string content)
+        {
+            await GitAsync("checkout", "--quiet", "-b", branch, "main");
+            await CommitAsync("a.txt", content);
+            await PublishAsync(branch);
+            var tip = (await GitAsync("rev-parse", "HEAD")).Trim();
+            await GitAsync("checkout", "--quiet", "main");
+            return tip;
+        }
+
         public async Task DeleteOnRemoteAsync(string branch) =>
             await GitInAsync(_root, "--git-dir", Remote, "update-ref", "-d", $"refs/heads/{branch}");
 
@@ -318,13 +338,69 @@ public sealed class PrePushHookTests
         await box.GitAsync("checkout", "--quiet", "main");
         await box.CommitAsync("a.txt", "main\n");
 
-        // The conflict is expected: this merge exits non-zero until it is resolved below.
-        await box.TryGitAsync("merge", "--quiet", "side");
-        await File.WriteAllTextAsync(Path.Combine(box.Clone, "a.txt"), $"{Term}\n", TestContext.Current.CancellationToken);
-        await box.GitAsync("add", "-A");
-        await box.GitAsync("commit", "--quiet", "-m", "merge");
+        await box.MergeConflictingAsync("side", "a.txt", $"{Term}\n");
 
         AssertRefused(await box.PushAsync("origin", "main"), Term);
+    }
+
+    // A term a merge keeps from one parent is that parent's doing, and is printed in the same hunk as
+    // what the merge resolved. Which column stays blank depends on which parent kept it.
+    [Theory]
+    [InlineData("main", "side")]
+    [InlineData("side", "main")]
+    public async Task A_merge_keeping_a_public_line_inside_a_conflict_hunk_goes_through(string keeps, string deletes)
+    {
+        using var box = await Sandbox.CreateAsync();
+        var mention = $"an old {Term} mention\n";
+        await box.CommitAsync("a.txt", $"first\n{mention}last\n");
+        await box.PublishAsync();
+        await box.GitAsync("branch", "side");
+
+        await box.GitAsync("checkout", "--quiet", keeps);
+        await box.CommitAsync("a.txt", $"first, as {keeps} has it\n{mention}last\n");
+        await box.GitAsync("checkout", "--quiet", deletes);
+        await box.CommitAsync("a.txt", $"first, as {deletes} has it\nlast\n");
+
+        await box.GitAsync("checkout", "--quiet", "main");
+        await box.MergeConflictingAsync("side", "a.txt", $"first, resolved\n{mention}last\n");
+
+        AssertChecked(await box.PushAsync("origin", "main"), commits: 3);
+    }
+
+    // Git's octopus strategy refuses a conflict, so this merge is assembled by hand. Each parent is
+    // public, and the third one holds the term, which puts it in the column nearest the line.
+    [Theory]
+    [InlineData($"resolved\nan old {Term} mention\n", false)]
+    [InlineData($"resolved\na new {Term} mention\n", true)]
+    public async Task An_octopus_merge_counts_a_line_as_new_only_if_all_its_parents_lack_it(string resolution, bool refused)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "base\n");
+        await box.PublishAsync();
+
+        string[] tips =
+        [
+            await box.PublishedBranchFromMainAsync("first", "the first\n"),
+            await box.PublishedBranchFromMainAsync("second", "the second\n"),
+            await box.PublishedBranchFromMainAsync("third", $"an old {Term} mention\n"),
+        ];
+        await File.WriteAllTextAsync(Path.Combine(box.Clone, "a.txt"), resolution, TestContext.Current.CancellationToken);
+        await box.GitAsync("add", "-A");
+        var tree = (await box.GitAsync("write-tree")).Trim();
+        var octopus = (await box.GitAsync(
+            "commit-tree", tree, "-p", tips[0], "-p", tips[1], "-p", tips[2], "-m", "an octopus")).Trim();
+        await box.GitAsync("update-ref", "refs/heads/main", octopus);
+
+        var push = await box.PushAsync("origin", "main");
+
+        if (refused)
+        {
+            AssertRefused(push, $"a new {Term} mention");
+        }
+        else
+        {
+            AssertChecked(push, commits: 1);
+        }
     }
 
     [Fact]

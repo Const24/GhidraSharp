@@ -73,13 +73,13 @@ check_commit() {
     check_text "commit $short, file name"
 
     # Each commit on its own: the history is what gets published, so a term that a later commit
-    # deletes still arrives. A merge shows only what it resolved into, in one marker column per parent.
-    # Hunk bodies only, since a +++ header holds a name that may already be public.
+    # deletes still arrives. A merge prints one marker column per parent, and a line is new only if
+    # every parent lacks it. Hunk bodies only, since a +++ header holds a name that may already be public.
     git show --format= --no-color --no-ext-diff --no-textconv --text -M --cc "$1" >"$work/patch" ||
         refuse "cannot read commit $short."
-    added='^\+'
-    [ "$(git rev-list --parents -n 1 "$1" | wc -w)" -le 2 ] || added='^[ +]*\+'
-    sed -n '/^@@/,/^diff /p' "$work/patch" | grep -a -E "$added" >"$work/text"
+    parents=$(($(git rev-list --parents -n 1 "$1" | wc -w) - 1))
+    [ "$parents" -ge 1 ] || parents=1 # a root commit prints one column too
+    sed -n '/^@@/,/^diff /p' "$work/patch" | grep -a -E "^\\+{$parents}" >"$work/text"
     [ $? -le 1 ] || refuse 'grep failed while reading the push.'
     check_text "commit $short, content"
 }
