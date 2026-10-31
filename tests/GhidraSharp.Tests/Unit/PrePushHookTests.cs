@@ -455,6 +455,34 @@ public sealed class PrePushHookTests
     }
 
     [Fact]
+    public async Task Every_tag_in_a_chain_is_read()
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.PublishAsync();
+        await box.GitAsync("tag", "-a", "inner", "-m", $"the {Term} release");
+        await box.GitAsync("tag", "-a", "outer", "-m", "clean", "inner");
+
+        AssertRefused(await box.PushAsync("origin", "outer"), $"the {Term} release");
+    }
+
+    // A commit walk finds nothing behind these, so a clean report would mean only that it read nothing.
+    [Theory]
+    [InlineData("HEAD:a.txt", false)]
+    [InlineData("HEAD:docs", false)]
+    [InlineData("HEAD:docs", true)]
+    public async Task A_tag_that_does_not_lead_to_a_commit_refuses_the_push(string target, bool annotated)
+    {
+        using var box = await Sandbox.CreateAsync();
+        await box.CommitAsync("a.txt", "clean\n");
+        await box.CommitAsync("docs/b.txt", "clean\n");
+        await box.PublishAsync();
+        await box.GitAsync(annotated ? ["tag", "-a", "v1", "-m", "clean", target] : ["tag", "v1", target]);
+
+        AssertRefused(await box.PushAsync("origin", "v1"), "refs/tags/v1", "not a commit");
+    }
+
+    [Fact]
     public async Task Deleting_a_remote_branch_publishes_nothing_and_is_not_refused()
     {
         using var box = await Sandbox.CreateAsync();

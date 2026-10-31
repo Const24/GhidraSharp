@@ -410,8 +410,9 @@ fragment of others, and leave a word ruled generic off it. What the hook guarant
 `PrePushHookTests`:
 
 - It reads each commit the remote lacks, on its own: message, identity, added lines and file names,
-  plus branch and tag names. A term deleted again before the push is still refused, because the
-  commit that added it still arrives.
+  plus branch and tag names and every tag in a chain. A term deleted again before the push is still
+  refused, because the commit that added it still arrives. A tag that does not lead to a commit refuses
+  the push, because nothing behind it would be read.
 - What the remote lacks is asked of the remote, so a tracking ref left behind by a branch deleted there
   vouches for nothing. A remote that cannot be asked refuses the push.
 - It does not read the tree. A line already public does not block a push, and cleaning those up is

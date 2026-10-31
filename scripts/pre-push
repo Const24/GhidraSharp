@@ -103,10 +103,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     printf '%s\n' "$remote_ref" >"$work/text"
     check_text "the name $remote_ref"
 
-    if [ "$(git cat-file -t "$local_sha")" = tag ]; then
-        git cat-file tag "$local_sha" >"$work/text" || refuse "cannot read tag $remote_ref."
+    # Every tag in a chain is published with its own message, and a commit walk finds nothing behind a
+    # tag at a blob or a tree, whose content and names would go out unread.
+    target=$local_sha
+    while [ "$(git cat-file -t "$target")" = tag ]; do
+        git cat-file tag "$target" >"$work/text" || refuse "cannot read tag $remote_ref."
         check_text "tag $remote_ref"
-    fi
+        target=$(sed -n '1s/^object //p' "$work/text")
+    done
+    [ "$(git cat-file -t "$target")" = commit ] || refuse "$remote_ref leads to $target, not a commit, and this hook reads only commits."
 
     # Only what the remote lacks: a line already public is not this push's doing, and a tree-wide
     # search would refuse every push until the last old mention is gone.
@@ -115,7 +120,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         case $remote_sha in
             *[!0]*) printf '^%s\n' "$remote_sha" ;;
         esac
-    } | git rev-list --stdin "$local_sha" >"$work/commits" ||
+    } | git rev-list --stdin "$target" >"$work/commits" ||
         refuse "cannot tell what $remote_ref lacks. Run git fetch and push again."
 
     while read -r commit; do
