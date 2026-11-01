@@ -317,6 +317,57 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
+    public async Task An_edit_its_caller_stopped_waiting_for_still_gets_its_line()
+    {
+        // Sent, an edit waits its turn on the engine lock and lands whether or not anyone still waits. A
+        // caller leaving during that wait used to skip the line, and the session's dirty flag with it.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_cancel_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        // Something to wait behind, and proof it has the lock before anything queues.
+        var holding = Path.Combine(root, "holding").Replace('\\', '/');
+        var script = ScriptTools.RunScript(
+            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); Thread.sleep(3000);", ct: ct);
+        while (!File.Exists(holding))
+        {
+            await Task.Delay(10, ct);
+        }
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var queued = new Task[]
+        {
+            AnnotationTools.Comment(sessions, journal, id, "1000", "queued comment", "Plate", cancel.Token),
+            AnnotationTools.Bookmark(sessions, journal, id, "1002", "queued bookmark", "queued", cancel.Token),
+            AnnotationTools.SetType(sessions, journal, id, "1100", "int", cancel.Token),
+            AnnotationTools.Rename(sessions, journal, id, "0x1000", "queued_name", cancel.Token),
+            AnnotationTools.SaveProgram(sessions, journal, id, cancel.Token),
+        };
+        await Task.Delay(500, ct);
+        cancel.Cancel();
+
+        await script;
+        await Task.WhenAll(queued);
+
+        var kinds = (await journal.ReadAsync(sha, ct)).Select(l => l.Kind).ToList();
+        Assert.Contains("comment", kinds);
+        Assert.Contains("bookmark", kinds);
+        Assert.Contains("set_type", kinds);
+        Assert.Contains("rename", kinds);
+        Assert.Contains("save", kinds);
+
+        using var lease = await sessions.LeaseAsync(id, ct);
+        Assert.Equal("queued comment", (await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate);
+    }
+
+    [Fact]
     public async Task A_read_only_JVM_writes_no_line_because_it_cannot_save()
     {
         var (_, options) = RequireServer();
