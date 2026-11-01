@@ -823,8 +823,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
                 BookmarkManager bm = program.getBookmarkManager();
                 String wanted = nz(type).isEmpty() ? "Note" : type;
-                // Ghidra keys a bookmark by (address, type), so this call replaces the one of the same
-                // type — that is the note being overwritten, and the only one worth reporting.
+                // Ghidra keys a bookmark by (address, type, category), so this call replaces only the one
+                // matching all three — that is the note being overwritten, and the only one worth reporting.
                 Bookmark existing = bm.getBookmark(addr, wanted, nz(category));
                 String previous = existing == null ? "" : nz(existing.getComment());
                 mutate("SetBookmark", () -> {
