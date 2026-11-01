@@ -89,7 +89,7 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   in `prior_markup`, not `lost`, and `jvm_death` and `last_jvm_death` carry `edits_unknown` and `scripts_unknown` in place of
   `edits_lost` and `scripts_lost`. Code that reads the journal or counts `lost` has to allow for it. ([D49](docs/mcp/decisions.md))
 - **A call a JVM dies under says so,** with the exit code, the last output and what that cost the program. It used to be
-  told to download a server. ([D45](docs/mcp/decisions.md))
+  told to download a server. If its caller has cancelled, the next call through the id says it. ([D45, D50](docs/mcp/decisions.md))
 - **In the client, a server a `GhidraServer` started that dies under a call throws `GhidraServerDiedException`,** a
   `GhidraException` with `ExitCode`, `LastOutput` and `Server`. One still running that does not answer says that. Code reading
   the old message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))

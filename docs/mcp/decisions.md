@@ -960,3 +960,14 @@ because a missing one states that something is gone.
 
 Not built: resolving `save_unknown` by reading the project. Whether a comment is there says nothing of the scripts' changes, and
 this is a count of what to look at, not a verdict.
+
+## D50 — the call a JVM dies under takes the report only if its caller is still there
+
+**Accepted (supersedes in D45: that the filter takes the report because "this caller has it").** A write's RPC outlives its
+caller (D42), so under a host whose timeout is shorter than the limit the tool was still waiting when the JVM went. The filter took
+the report for a reply that a cancelled request does not get, and the next `save_program` answered `saved` over a clean reopen. That
+was the false "saved" D44 set out to end, on the path any hung write takes. The filter now leaves the report alone once its call
+is cancelled, and the next call through the id hears it.
+
+A cancel that arrives after that check and before the reply is written still loses it, since nothing here sees the write. That
+window is the time it takes to serialise one error.

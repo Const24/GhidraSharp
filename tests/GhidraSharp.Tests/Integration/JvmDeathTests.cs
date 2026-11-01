@@ -52,9 +52,7 @@ public sealed class JvmDeathTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), "freezes the JVM through ntdll");
         await using var run = await Program.OpenAsync("ghs_death_watchdog_", "--call-limit-seconds", "5");
         await run.CallAsync("comment", new() { ["address"] = "1000", ["text"] = "gone with its JVM" });
-        var script = await run.CallAsync("run_script", new() { ["inlineText"] = "println(\"pid=\" + ProcessHandle.current().pid());" });
-        var stdout = JsonDocument.Parse(McpReply.Text(script)).RootElement.GetProperty("stdout").GetString()!;
-        NtSuspendProcess(int.Parse(stdout[(stdout.IndexOf("pid=", StringComparison.Ordinal) + 4)..].Trim(), CultureInfo.InvariantCulture));
+        await run.FreezeJvmAsync();
 
         var reply = await run.CallAsync("memory_map", []);
 
@@ -68,6 +66,28 @@ public sealed class JvmDeathTests
         Assert.False(McpReply.IsError(next), McpReply.Text(next));
         var saved = await run.CallAsync("save_program", []);
         Assert.False(McpReply.IsError(saved), McpReply.Text(saved));
+    }
+
+    [Fact]
+    public async Task A_caller_who_left_the_edit_its_JVM_died_under_leaves_the_report_for_the_next_call()
+    {
+        // A write's RPC outlives its caller, so a host that timed out left the tool waiting when the JVM went.
+        // The report was then claimed for a reply nobody gets, and the next save answered "saved" over a clean reopen.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "freezes the JVM through ntdll");
+        await using var run = await Program.OpenAsync("ghs_death_left_edit_", "--call-limit-seconds", "5");
+        await run.CallAsync("comment", new() { ["address"] = "1000", ["text"] = "gone with its JVM" });
+        await run.FreezeJvmAsync();
+
+        var hung = run.Begin("comment", new() { ["address"] = "1002", ["text"] = "sent to a frozen JVM" });
+        await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        run.Cancel(hung);
+        await run.WaitUntilJvmIsKilledAsync();
+        // Time for the tool's own failure to reach the filter, which is what took the report.
+        await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+
+        var saved = await run.CallAsync("save_program", []);
+
+        Assert.True(McpReply.IsError(saved), McpReply.Text(saved));
     }
 
     private static void NtSuspendProcess(int processId)
@@ -120,10 +140,39 @@ public sealed class JvmDeathTests
             return server.CallAsync(tool, arguments).WaitAsync(LongerThanAnyAnswer, TestContext.Current.CancellationToken);
         }
 
+        public int Begin(string tool, Dictionary<string, object?> arguments)
+        {
+            arguments["programId"] = id;
+            return server.Begin(tool, arguments);
+        }
+
+        public void Cancel(int call) => server.Cancel(call);
+
+        public Task<JsonElement> ReplyTo(int call) =>
+            server.ReplyTo(call).WaitAsync(LongerThanAnyAnswer, TestContext.Current.CancellationToken);
+
         public async Task<JsonElement> ListedRowAsync()
         {
             var listed = await server.CallAsync("list_programs", []).WaitAsync(LongerThanAnyAnswer, TestContext.Current.CancellationToken);
             return JsonDocument.Parse(McpReply.Text(listed)).RootElement[0].Clone();
+        }
+
+        /// <summary>Freeze this server's own JVM, whose id it asks the JVM for. That takes a script, which counts as unsaved.</summary>
+        public async Task FreezeJvmAsync()
+        {
+            var script = await CallAsync("run_script", new() { ["inlineText"] = "println(\"pid=\" + ProcessHandle.current().pid());" });
+            var stdout = JsonDocument.Parse(McpReply.Text(script)).RootElement.GetProperty("stdout").GetString()!;
+            NtSuspendProcess(int.Parse(stdout[(stdout.IndexOf("pid=", StringComparison.Ordinal) + 4)..].Trim(), CultureInfo.InvariantCulture));
+        }
+
+        public async Task WaitUntilJvmIsKilledAsync()
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            limit.CancelAfter(LongerThanAnyAnswer);
+            while (!(await ListedRowAsync()).TryGetProperty("last_jvm_death", out _))
+            {
+                await Task.Delay(100, limit.Token);
+            }
         }
 
         public ValueTask DisposeAsync() => server.DisposeAsync();
