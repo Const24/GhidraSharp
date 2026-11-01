@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class CodeTools
 {
-    private const string CallersScope =
+    internal const string CallersScope =
         "no function has a recorded call to this one. An indirect call analysis did not resolve is not " +
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 

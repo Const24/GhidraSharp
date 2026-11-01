@@ -1267,3 +1267,47 @@ and `BatchExtractor` give each reference once, and the changelog tells a library
 had to remember which fields came from which layer. It is a break for no gain on its own, and this release already breaks
 what reads `call_graph`, so a caller migrates once. The record property names stay C#; `JsonPropertyName` holds the wire. A test reads the field names through `McpJsonUtilities.DefaultOptions`,
 which is what the SDK serialises a reply with.
+
+## D56 — `call_graph` returns edges, keyed on entries, and says why it stopped
+
+**Accepted (supersedes D31's row for `NodeCap`).** The walk had no test and did not do what its reply implied. It keyed everything on
+`getName()`, and on Ghidra's own Linux `decompile` 1,202 names belong to 4,481 of 9,380 functions (B13). It was depth-first with
+one visited set, so a function reached twice appeared under whichever parent came first, and one first met at the depth limit was
+marked visited and read as a leaf from every shallower route. Its order came from a `HashSet` in Ghidra, so the same call could lose
+different edges. An empty `children` had four meanings. A path search with no `depth` looked one hop, and said "no path" for a hop
+limit, an exhausted search and a target that did not exist, in one sentence.
+
+So `up` and `down` are a breadth-first walk returning an edge list. Each function is expanded once, from its nearest route, and each
+expansion lists all its edges, so a neighbour already met keeps its edge and nothing has to mean "see above". A graph has no shape a
+tree reply can page; rows do, and D31 wants a continuation. The cap goes because it bounded nothing: the graph is in memory from
+one `ListFunctions`, and only the page reaches the context. A row reads from caller to callee in both directions, because a reader
+should not have to remember which walk produced it.
+
+What an empty node used to hide is now said where it applies, per D31:
+
+- `edges_past_depth` on a row, which is the omission reason per function, present only when something was left out. There is no
+  `already_shown`, because no edge is left out for having been seen, and no `node_cap`, because there is no cap.
+- `stopped_by` on the reply: `exhausted`, `depth`, `imported`, `not_disassembled`, and `target` on a search.
+- A scope caveat only on an empty reply.
+
+A search has `goal_status`, because `stopped_by` alone leaves the caller to work out that `depth` means "no answer". `found` went
+rather than stay for a release: beside `goal_status: "unknown"` it would read `false`, the misreading this exists to end. `unknown`
+is also what a start with no code gets. Unresolved indirect calls do not make a search `unknown`, because nothing counts them yet:
+that waits for `call-edge-coverage`, and until then the description says what `not_reached` leaves out.
+
+Decisions inside it:
+
+- **A thunk's forward is an edge, and is marked.** B13 has the numbers. It is added here rather than to `calls`, which keeps
+  Ghidra's meaning. A walk that stopped at a thunk would answer "nothing" for a function reached only through one, on 35 of the 36
+  thunks of `decompile.exe`.
+- **An unknown target is refused**, not `target_known: false`. A caller who sees `goal_status` on a search that never had a goal
+  has been told something false in a well-formed shape.
+- **`target` resolves as `function` does (B14), and then in `imports`**, because D35 made `Foo::baz` the name `imports` hands out, and
+  no function has it. A placeholder's address walks as its import.
+- **Reading the instructions of a start with no edges** costs one call, on an empty `down` or search only, and turns "calls nothing"
+  into "nothing there to read". Mid-walk the same shape still reads as a leaf; finding it would cost a call per row.
+- **`depth` keeps its ceiling of 50**, clamped and echoed. Past it a row says what lies on, and that function can start a new walk.
+
+On the Linux `decompile`, measured on 2026-11-01 with Ghidra 12.2 through the tool: 24,026 recorded call edges; `up` on the function
+4,447 others call gives 105 characters a row, so 10,509 for the default page of 100 and 103,372 for the ceiling of 1,000; each call
+takes about 500 ms, nearly all of it the one `ListFunctions`; and `up` at `xref_address` has rows for 124 of the 124 imported functions.

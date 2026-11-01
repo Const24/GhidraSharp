@@ -566,6 +566,90 @@ public sealed class McpToolRepliesTests
             (await bench.ClientCallAsync(c => c.GetFunctionAtAsync(ThunkAt, includeCallers: false, Ct))).ThunkTargetEntry);
     }
 
+    private static List<object> Items(object reply) => [.. (IEnumerable<object>)ToolReply.Field(reply, "items")!];
+
+    private static IEnumerable<string> Entries(object reply) =>
+        ((System.Collections.IEnumerable)ToolReply.Field(reply, "path")!).Cast<object>().Select(step => (string)ToolReply.Field(step, "entry")!);
+
+    // Keyed on names, this graph has one same_name: its two edges collapse into one, and the callers of one
+    // are the callers of the other.
+    [Fact]
+    public async Task Call_graph_keeps_two_functions_of_one_name_apart()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("ShareAName", ShareAName);
+
+        var down = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "down", ct: Ct);
+
+        Assert.Equal(
+            [LoadsFirstGlobal, LoadsSecondGlobal, ReturnsOne, ReturnsTwo],
+            Items(down).Select(row => (string)ToolReply.Field(row, "to_entry")!));
+        Assert.Equal("exhausted", ToolReply.Field(down, "stopped_by"));
+
+        var up = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, ReturnsTwo, "up", ct: Ct);
+        Assert.Equal(Entry, ToolReply.Field(Assert.Single(Items(up)), "from_entry"));
+        Assert.Equal("same_name", ToolReply.Field(ToolReply.Field(up, "root")!, "name"));
+
+        // By its entry, because its name no longer says which.
+        var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "path", target: ReturnsTwo, ct: Ct);
+        Assert.Equal([Entry, ReturnsTwo], Entries(path));
+    }
+
+    // Every call to an import on an ELF goes through its stub, so a walk that stopped there, or could not
+    // start from the address imports gives, would say nothing calls it.
+    [Fact]
+    public async Task Call_graph_reaches_an_import_through_its_stub_and_back()
+    {
+        var (image, _) = ElfWithImports.Build();
+        await using var bench = await Bench.OpenAsync(image, writable: false, baseAddress: null, language: null);
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+        var functions = await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct));
+        var import = imports.Single(i => i.Name == "Foo::Bar::baz");
+        var use = functions.Single(f => f.Name == "use").EntryPoint;
+
+        var oneHop = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, import.ExternalAddress, "up", ct: Ct);
+        var stubRow = Assert.Single(Items(oneHop));
+        Assert.Equal(true, ToolReply.Field(stubRow, "thunk"));
+        Assert.Equal(1, ToolReply.Field(stubRow, "edges_past_depth"));
+        Assert.Equal("depth", ToolReply.Field(oneHop, "stopped_by"));
+
+        var twoHops = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, import.ExternalAddress, "up", depth: 2, ct: Ct);
+        Assert.Contains(Items(twoHops), row => (string)ToolReply.Field(row, "from_entry")! == use);
+        Assert.Equal("exhausted", ToolReply.Field(twoHops, "stopped_by"));
+
+        // By the name imports hands out, which no function has.
+        var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, use, "path", target: import.Name, ct: Ct);
+        Assert.Equal("reached", ToolReply.Field(path, "goal_status"));
+        Assert.Equal([use, (string)ToolReply.Field(stubRow, "from_entry")!, import.ExternalAddress], Entries(path));
+
+        // The control: this one has a stub and nothing calls it.
+        var unused = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, use, "path", target: "Foo::unused", ct: Ct);
+        Assert.Equal("not_reached", ToolReply.Field(unused, "goal_status"));
+    }
+
+    [Fact]
+    public async Task Call_graph_goes_through_a_thunk_that_records_no_call()
+    {
+        await using var bench = await Bench.OpenAsync(CallThroughAThunk(), writable: false);
+
+        var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "path", target: ThunkTarget, ct: Ct);
+
+        Assert.Equal("reached", ToolReply.Field(path, "goal_status"));
+        Assert.Equal([Entry, ThunkAt, ThunkTarget], Entries(path));
+    }
+
+    [Fact]
+    public async Task Call_graph_refuses_a_target_name_two_functions_have()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("ShareAName", ShareAName);
+
+        var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
+            () => GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "path", target: "same_name", ct: Ct));
+
+        Assert.Equal([ReturnsOne, ReturnsTwo], refused.Entries);
+    }
+
     private const string DirectCall = "UNCONDITIONAL_CALL";
 
     private static string AddressPlus(string address, int offset) =>

@@ -173,6 +173,25 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   ([B25](docs/bridge/decisions.md))
 - `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
 ### MCP replies that changed: you may have to adjust what reads them
+### `call_graph` is an edge list now
+
+**Breaking for anything that reads `call_graph`.** ([D56](docs/mcp/decisions.md))
+
+- **`up` and `down` return paged rows, not a tree.** `root.children` is gone. `root` is `{name, entry}`, and `items` holds
+  `{from, from_entry, to, to_entry, level}`, reading from caller to callee in either direction, with `offset`, `limit`, `total`,
+  `has_more` and `next_offset`. Take `offset` and `limit` to page. The tree lost edges: a function reached twice appeared once,
+  and one first met at the depth limit read as a leaf.
+- **The node cap of 500 is gone.** Every edge the walk reached is in the rows.
+- **An empty or shortened reply says why.** `stopped_by` is `exhausted`, `depth`, `imported` or `not_disassembled`, and
+  `unexpanded_at_depth` counts what the limit left. A row with `edges_past_depth` says that many edges lead on from its far end.
+- **`direction: "path"` drops `found`.** Read `goal_status`: `reached`, `not_reached` when the search ran out of edges, `unknown`
+  when it could not finish. `stopped_by` says why, `target` and `explored` come beside it, and an omitted `depth` searches to 50
+  rather than one hop, so a path that used to read as missing is found.
+- **`target` is held to what it names.** A name matches exactly, where any case used to match the first function met. A name
+  several functions have is refused with their entries, an unknown one is refused rather than reported as no path, and the name
+  or `xref_address` from `imports` is a target. `target` without `direction: "path"` is refused.
+- **Functions are told apart by entry.** Two functions with one name used to share their edges.
+- **A thunk forwards along an edge marked `thunk`**, so a walk goes on through it. It used to stop there.
 
 - **Breaking: `function` and `decompile` refuse a name several functions have, and list each with its entry.** They used
   to answer with the first. `decompile` also fails as a tool error when no function answers, where it used to reply with

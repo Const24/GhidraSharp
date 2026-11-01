@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -12,9 +12,8 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed partial class GraphTools
 {
-    // NodeCap and the two anchor caps lose data and offer no continuation, which D31 does not allow; they
-    // go when those replies are reworked. MaxDepth is clamped and echoed, so it loses nothing.
-    private const int NodeCap = 500;
+    // The two anchor caps lose data and offer no continuation, which D31 does not allow; they go when that
+    // reply is reworked. MaxDepth is clamped and echoed, and a row says what lies past it.
     private const int MaxDepth = 50;
     private const int AnchorTargetCap = 200;
     private const int AnchorRowCap = 1000;
@@ -25,81 +24,206 @@ public sealed partial class GraphTools
     // Bump whenever the masking or the hashed text changes.
     private const string CodeHashVersion = "v2:";
 
-    private sealed record CallNode(
-        [property: JsonPropertyName("name")] string Name,
-        [property: JsonPropertyName("entry")] string Entry,
-        [property: JsonPropertyName("children")] IReadOnlyList<CallNode> Children);
+    private const string CalleesScope =
+        "no call is recorded out of this function. An indirect call analysis did not resolve is not counted: " +
+        "xrefs with direction 'function' lists every recorded reference out of it.";
 
     [McpServerTool(Name = "call_graph", ReadOnly = true)]
-    [Description("Bounded call graph around a function: 'up' (callers), 'down' (callees), or 'path' (find a route to target); capped at 500 nodes.")]
+    [Description(
+        "Call edges around a function, keyed on entry addresses, so two functions sharing a name stay two. " +
+        "'down' and 'up' walk breadth-first and return each edge they reach once, as a paged row reading from " +
+        "caller to callee, with level, its distance from the start. stopped_by says why the walk ended: " +
+        "'exhausted' when it ran out of edges, 'depth' when the limit stopped it. A row with edges_past_depth " +
+        "says that many edges lead on from its far end; any other far end with no row of its own has no " +
+        "recorded edge. 'path' searches callees for target and returns the shortest route, with goal_status " +
+        "reached, not_reached when the search ran out of edges, or unknown when it could not finish: stopped_by " +
+        "says depth, or that the start is imported or not disassembled, so there is no code to follow. Edges " +
+        "are the direct calls analysis recorded and a thunk's forward to its target, marked thunk. An indirect " +
+        "call it did not resolve is no edge, so neither an empty reply nor not_reached proves there is no call.")]
     public static async Task<object> CallGraph(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function entry address, or any address inside it.")] string address,
+        [Description("A function entry address, or any address inside it. For an import, xref_address from imports.")] string address,
         [Description("'up' for callers, 'down' for callees, or 'path' to search for target."), AllowedValues("up", "down", "path")] string direction = "up",
-        [Description("How many call edges to traverse.")] int depth = 1,
-        [Description("For direction=path, the function name (or entry address) to reach.")] string? target = null,
+        [Description("How many edges to walk, at most 50. Omitted, 1 for 'up' and 'down', and 50 for 'path'.")] int? depth = null,
+        [Description(
+            "For direction=path only, the function to reach: a name as list_functions or imports give it, or an " +
+            "address. A name several functions have is refused with their entries.")] string? target = null,
+        [Description("Row offset to start the page at, for 'up' and 'down'.")] int offset = 0,
+        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
+        var walk = ParseWalk(direction, target);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var dir = direction.ToLowerInvariant();
-        if (dir is not ("up" or "down" or "path"))
+        return await CallGraphOf(lease.Session.Client, address, walk, depth, target, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    // Refused before the lease, so a typo does not pay to bring a suspended program back. A target on a walk
+    // would be dropped, and the rows read as an answer to the question it asked.
+    internal static string ParseWalk(string direction, string? target)
+    {
+        var walk = direction?.ToLowerInvariant();
+        if (walk is not ("up" or "down" or "path"))
         {
             throw new McpException($"unknown direction '{direction}'; use up, down, or path");
         }
-        depth = Math.Clamp(depth, 0, MaxDepth);
-
-        // One RPC gives every call edge; forward and reverse adjacency are derived from it in memory,
-        // so the whole traversal costs a single ListFunctions call regardless of direction.
-        var root = await s.Client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
-        var funcs = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
-
-        var entryByName = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var f in funcs)
+        if (walk == "path" && string.IsNullOrWhiteSpace(target))
         {
-            entryByName[f.Name] = f.EntryPoint;
+            throw new McpException("direction=path requires a target function name or address");
         }
-
-        if (dir == "path")
+        if (walk != "path" && target is not null)
         {
-            return BuildPath(root.Name, target, depth, funcs, entryByName);
+            throw new McpException($"target only applies to direction=path, and this asked for direction={walk}");
         }
+        return walk;
+    }
 
-        var adjacency = dir == "down" ? BuildForward(funcs) : BuildReverse(funcs);
-        var visited = new HashSet<string>(StringComparer.Ordinal) { root.Name };
-        var capped = false;
+    internal static async Task<object> CallGraphOf(
+        GhidraClient client, string address, string walk, int? depth, string? target, int offset, int limit, CancellationToken ct)
+    {
+        var limitDepth = Math.Clamp(depth ?? (walk == "path" ? MaxDepth : 1), 0, MaxDepth);
+        var detail = await client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
 
-        CallNode Expand(string name, int remaining)
+        // One RPC gives every call edge, so the walk costs one ListFunctions whichever way it goes.
+        var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+        var edges = CallEdges.Of(functions);
+        var defined = IsDefined(functions, detail);
+        var root = NodeOf(functions, detail);
+
+        if (walk == "path")
         {
-            var children = new List<CallNode>();
-            if (remaining > 0 && adjacency.TryGetValue(name, out var neighbors))
+            var goal = await ResolveTargetAsync(client, functions, target!, ct).ConfigureAwait(false);
+            var search = edges.PathTo(root, goal, limitDepth);
+            var stoppedBy = await WhyTheWalkEndedAsync(client, search, root, defined, ct).ConfigureAwait(false);
+            return new
             {
-                foreach (var n in neighbors)
+                direction = walk,
+                depth = limitDepth,
+                root = Row(root),
+                target = Row(goal),
+                goal_status = stoppedBy switch
                 {
-                    if (visited.Count >= NodeCap)
-                    {
-                        capped = true;
-                        break;
-                    }
-                    if (!visited.Add(n))
-                    {
-                        continue;
-                    }
-                    children.Add(Expand(n, remaining - 1));
-                }
-            }
-            return new CallNode(name, entryByName.GetValueOrDefault(name, ""), children);
+                    "target" => "reached",
+                    "exhausted" => "not_reached",
+                    _ => "unknown",
+                },
+                stopped_by = stoppedBy,
+                path = (search.Route ?? []).Select(Row).ToList(),
+                explored = new
+                {
+                    nodes = search.NodesSeen,
+                    edges = search.Edges.Count,
+                    depth_reached = search.DepthReached,
+                },
+                unexpanded_at_depth = search.UnexpandedAtDepth > 0 ? search.UnexpandedAtDepth : (int?)null,
+                notice = PathNotice(root, goal, stoppedBy, limitDepth, search),
+            };
         }
 
-        var tree = Expand(root.Name, depth);
+        var result = walk == "down" ? edges.Callees(root, limitDepth) : edges.Callers(root, limitDepth);
+        var ended = walk == "down"
+            ? await WhyTheWalkEndedAsync(client, result, root, defined, ct).ConfigureAwait(false)
+            : result.StoppedBy;
+        var page = Paginate.Of(result.Edges.Select(EdgeRow).ToList(), offset, limit);
         return new
         {
-            direction = dir,
-            depth,
-            root = tree,
-            notice = capped ? $"node cap ({NodeCap}) reached; graph truncated" : null,
+            direction = walk,
+            depth = limitDepth,
+            root = Row(root),
+            items = page.Items,
+            offset = page.Offset,
+            limit = page.Limit,
+            total = page.Total,
+            has_more = page.HasMore,
+            next_offset = page.NextOffset,
+            stopped_by = ended,
+            unexpanded_at_depth = result.UnexpandedAtDepth > 0 ? result.UnexpandedAtDepth : (int?)null,
+            notice = page.Notice ?? (page.Total == 0 ? EmptyWalkNotice(walk, root, ended) : null),
         };
+    }
+
+    private static object Row(CallNode node) => new { name = node.Name, entry = node.Entry };
+
+    // Null, which the transport drops, wherever there is nothing to say: most rows are plain calls.
+    private static object EdgeRow(WalkedEdge row) => new
+    {
+        from = row.Edge.From.Name,
+        from_entry = row.Edge.From.Entry,
+        to = row.Edge.To.Name,
+        to_entry = row.Edge.To.Entry,
+        level = row.Level,
+        thunk = row.Edge.IsThunk ? true : (bool?)null,
+        edges_past_depth = row.EdgesPastDepth > 0 ? row.EdgesPastDepth : (int?)null,
+    };
+
+    private static bool IsDefined(IReadOnlyList<GhidraFunction> functions, FunctionDetail detail) =>
+        functions.Any(f => f.EntryPoint == detail.EntryPoint);
+
+    // A loader's placeholder is an import over again, and the edges name the import.
+    private static CallNode NodeOf(IReadOnlyList<GhidraFunction> functions, FunctionDetail detail) =>
+        !IsDefined(functions, detail) && detail.ThunkTargetEntry is { } import
+            ? new CallNode(detail.Name, import)
+            : new CallNode(detail.Name, detail.EntryPoint);
+
+    // Reading the far side of an empty walk costs one call, and only an empty walk pays it: without this a
+    // start with no code to follow reads as a function that calls nothing.
+    private static async Task<string> WhyTheWalkEndedAsync(
+        GhidraClient client, CallWalk walk, CallNode root, bool defined, CancellationToken ct)
+    {
+        if (walk.StoppedBy != "exhausted" || walk.Edges.Count > 0)
+        {
+            return walk.StoppedBy;
+        }
+        if (!defined)
+        {
+            return "imported";
+        }
+        var instructions = await client.GetInstructionsAsync(root.Entry, 0, ct).ConfigureAwait(false);
+        return instructions.Count == 0 ? "not_disassembled" : walk.StoppedBy;
+    }
+
+    private static string? EmptyWalkNotice(string walk, CallNode root, string stoppedBy) => stoppedBy switch
+    {
+        "depth" => "depth 0 walks nothing, and this function has edges to walk.",
+        "imported" => $"'{root.Name}' is imported: its code is not in this program, so nothing is recorded out of it. direction 'up' walks its callers.",
+        "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so no call out of it can be recorded. It is not a leaf.",
+        _ => walk == "up" ? CodeTools.CallersScope : CalleesScope,
+    };
+
+    private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search) => stoppedBy switch
+    {
+        "target" => null,
+        "depth" => $"depth {depth} stopped the search with {search.UnexpandedAtDepth} functions still to expand, so this is no answer. Raise depth, to at most {MaxDepth}.",
+        "imported" => $"'{root.Name}' is imported: its code is not in this program, so there is nothing to search from.",
+        "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so there is nothing to search from.",
+        _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}'. An indirect call analysis did not resolve is no edge, so this does not prove there is no call.",
+    };
+
+    private static async Task<CallNode> ResolveTargetAsync(
+        GhidraClient client, IReadOnlyList<GhidraFunction> functions, string target, CancellationToken ct)
+    {
+        try
+        {
+            var detail = await CodeTools.ResolveFunctionAsync(client, target, includeCallers: false, ct).ConfigureAwait(false);
+            return NodeOf(functions, detail);
+        }
+        catch (GhidraException e) when (e is not AmbiguousFunctionNameException)
+        {
+            // Not a function this program defines, nor an address in one. It can still be the name imports
+            // gives, where a namespace is part of the name and no function has it.
+            var named = (await client.ListImportsAsync(null, ct).ConfigureAwait(false))
+                .Where(i => i.IsFunction && i.Name == target)
+                .ToList();
+            return named.Count switch
+            {
+                0 => throw new McpException($"'{target}' names no function or import of this program, and no function holds that address"),
+                1 => new CallNode(named[0].Name, named[0].ExternalAddress),
+                _ => throw new AmbiguousFunctionNameException(
+                    target,
+                    [.. named.Select(i => i.ExternalAddress)],
+                    $"{named.Count} imports are named '{target}': {string.Join(", ", named.Select(i => $"from {i.Library} at {i.ExternalAddress}"))}, so ask for one by its address"),
+            };
+        }
     }
 
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
@@ -332,124 +456,6 @@ public sealed partial class GraphTools
                 .Select(f => new { name = f.Name, entry = f.EntryPoint, size = f.Size })
                 .ToList(),
             note = "top_functions_by_size is a cheap size proxy; ranking by incoming xrefs would cost one query per function and is deliberately skipped",
-        };
-    }
-
-    private static Dictionary<string, List<string>> BuildForward(IReadOnlyList<GhidraFunction> funcs)
-    {
-        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var f in funcs)
-        {
-            // Callers of this pass ListFunctions(includeCalls: true), so Calls is populated; an empty
-            // list for a null would quietly turn every function into a leaf and the graph into dust.
-            map[f.Name] = [.. f.Calls ?? throw new InvalidOperationException(
-                $"the call graph needs callees: '{f.Name}' was listed without them.")];
-        }
-        return map;
-    }
-
-    private static Dictionary<string, List<string>> BuildReverse(IReadOnlyList<GhidraFunction> funcs)
-    {
-        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var f in funcs)
-        {
-            foreach (var callee in f.Calls ?? throw new InvalidOperationException(
-                $"the call graph needs callees: '{f.Name}' was listed without them."))
-            {
-                if (!map.TryGetValue(callee, out var callers))
-                {
-                    callers = [];
-                    map[callee] = callers;
-                }
-                callers.Add(f.Name);
-            }
-        }
-        return map;
-    }
-
-    private static object BuildPath(
-        string rootName,
-        string? target,
-        int depth,
-        IReadOnlyList<GhidraFunction> funcs,
-        Dictionary<string, string> entryByName)
-    {
-        if (string.IsNullOrWhiteSpace(target))
-        {
-            throw new McpException("direction=path requires a target function name or address");
-        }
-        var forward = BuildForward(funcs);
-        var normalizedTarget = AddressForm.Normalize(target);
-
-        bool Matches(string name) =>
-            name.Equals(target, StringComparison.OrdinalIgnoreCase)
-            || (entryByName.TryGetValue(name, out var e) && AddressForm.Normalize(e) == normalizedTarget);
-
-        var parent = new Dictionary<string, string?>(StringComparer.Ordinal) { [rootName] = null };
-        var depthOf = new Dictionary<string, int>(StringComparer.Ordinal) { [rootName] = 0 };
-        var queue = new Queue<string>();
-        queue.Enqueue(rootName);
-        string? found = null;
-        var capped = false;
-
-        while (queue.Count > 0)
-        {
-            var cur = queue.Dequeue();
-            if (Matches(cur))
-            {
-                found = cur;
-                break;
-            }
-            if (depthOf[cur] >= depth || !forward.TryGetValue(cur, out var callees))
-            {
-                continue;
-            }
-            foreach (var c in callees)
-            {
-                if (parent.ContainsKey(c))
-                {
-                    continue;
-                }
-                if (parent.Count >= NodeCap)
-                {
-                    capped = true;
-                    break;
-                }
-                parent[c] = cur;
-                depthOf[c] = depthOf[cur] + 1;
-                queue.Enqueue(c);
-            }
-            if (capped)
-            {
-                break;
-            }
-        }
-
-        if (found is null)
-        {
-            return new
-            {
-                direction = "path",
-                found = false,
-                path = Array.Empty<object>(),
-                notice = capped
-                    ? $"node cap ({NodeCap}) reached before target; no path found within the search"
-                    : $"no path from {rootName} to {target} within depth {depth}",
-            };
-        }
-
-        var chain = new List<string>();
-        for (var n = found; n is not null; n = parent[n])
-        {
-            chain.Add(n);
-        }
-        chain.Reverse();
-        return new
-        {
-            direction = "path",
-            found = true,
-            path = chain.Select(n => new { name = n, entry = entryByName.GetValueOrDefault(n, "") }).ToList(),
-            notice = (string?)null,
         };
     }
 
