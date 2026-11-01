@@ -173,6 +173,10 @@ message OpenProgramReply {
   // one that was never analysed costs the caller an analysis run to watch the count move.
   bool analyzed = 7;
   uint32 functions_before_analysis = 8;  // equals function_count when no analyzer ran
+
+  // The compiler spec the program carries, e.g. "windows" or "default". The language id names the
+  // processor; this decides calling conventions, so it is half of what a decompile depends on.
+  string compiler_spec = 9;
 }
 
 message DecompileRequest {
@@ -462,6 +466,8 @@ message ApplyDataTypeReply {
   DataItem data = 2;
   string error = 3;
   string replaced = 4;  // the data type that was applied here before, if any
+  string resolved = 5;  // the full path of the type that landed, e.g. "/MyStructs/Header"
+  string displaced = 6; // what its bytes held: "instruction", "data" or "none"
 }
 
 message CommentsRequest {

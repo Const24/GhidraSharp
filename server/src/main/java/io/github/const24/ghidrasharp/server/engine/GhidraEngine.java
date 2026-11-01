@@ -134,15 +134,16 @@ public interface GhidraEngine {
             int functionCount,
             String error,
             boolean analyzed,
-            int functionsBeforeAnalysis) {
+            int functionsBeforeAnalysis,
+            String compilerSpec) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error, false, 0);
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "");
         }
 
         /** An open that ran no analysis — reopening an already-analysed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
-            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount);
+            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "");
         }
     }
 
@@ -403,11 +404,17 @@ public interface GhidraEngine {
         }
     }
 
-    /** A data type applied, plus the one it displaced — analyzer-authored, so unrecoverable otherwise. */
-    record ApplyDataTypeResult(boolean success, DataItemInfo data, String error, String replaced) {
+    /**
+     * A data type applied, plus the one it displaced — analyzer-authored, so unrecoverable otherwise.
+     * {@code resolved} is the full path of the type that landed, because a name means only what the
+     * program's types happened to make of it; {@code displaced} is what its bytes held: "instruction",
+     * "data" or "none".
+     */
+    record ApplyDataTypeResult(
+            boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced) {
 
         public static ApplyDataTypeResult failure(String error) {
-            return new ApplyDataTypeResult(false, null, error, "");
+            return new ApplyDataTypeResult(false, null, error, "", "", "");
         }
     }
 

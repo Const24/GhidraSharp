@@ -22,6 +22,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             ProgramName = "prog.bin",
             LanguageId = "Toy:LE:32:default",
+            CompilerSpec = "toycc",
             ImageBase = 0x1000,
             FunctionCount = 7,
             Analyzed = false,
@@ -34,6 +35,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             ProgramName = "created.bin",
             LanguageId = "Toy:LE:32:default",
+            CompilerSpec = "toycc",
             ImageBase = 0x2000,
             FunctionCount = 3,
             Analyzed = true,
@@ -178,6 +180,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             Data = Data().Data,
             Replaced = "undefined4",   // the analyzer-authored type this call displaces
+            Resolved = "/MyStructs/Header",
+            Displaced = "instruction",
         });
 
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context)

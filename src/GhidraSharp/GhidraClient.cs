@@ -264,6 +264,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         // back as hex by the server and silently resolve to a different address.
         ImageBase = reply.ImageBase.ToString("x", CultureInfo.InvariantCulture),
         FunctionCount = checked((int)reply.FunctionCount),
+        CompilerSpec = reply.CompilerSpec,
         Analyzed = reply.Analyzed,
         FunctionsBeforeAnalysis = checked((int)reply.FunctionsBeforeAnalysis),
     };
@@ -766,7 +767,13 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         {
             throw new GhidraException($"ApplyDataType failed: {reply.Error}");
         }
-        return new AppliedDataType { Data = ToDataItem(reply.Data), Replaced = Replaced(reply.Replaced) };
+        return new AppliedDataType
+        {
+            Data = ToDataItem(reply.Data),
+            Replaced = Replaced(reply.Replaced),
+            ResolvedPath = reply.Resolved,
+            Displaced = reply.Displaced,
+        };
     }
 
     /// <summary>

@@ -221,4 +221,19 @@ class GhidraSharpServiceImplTest {
         assertEquals("0xFFFF3000", engine.createProjectBaseAddress);
         assertEquals("0xFFFF3100", engine.createProjectEntryPoint);
     }
+
+    @Test
+    void both_ways_of_opening_a_program_report_its_compiler_spec() {
+        assertEquals("toycc", stub.openProgram(OpenProgramRequest.getDefaultInstance()).getCompilerSpec());
+        assertEquals("toycc", stub.createProject(CreateProjectRequest.getDefaultInstance()).getCompilerSpec());
+    }
+
+    @Test
+    void applyDataType_reports_what_it_resolved_and_what_it_displaced() {
+        ApplyDataTypeReply r = stub.applyDataType(
+                ApplyDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("Header").build());
+        assertEquals("undefined4", r.getReplaced());
+        assertEquals("/MyStructs/Header", r.getResolved());
+        assertEquals("instruction", r.getDisplaced());
+    }
 }

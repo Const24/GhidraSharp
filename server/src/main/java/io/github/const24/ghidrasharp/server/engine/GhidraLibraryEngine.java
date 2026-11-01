@@ -16,6 +16,7 @@ import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.base.project.GhidraProject;
 import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
@@ -31,6 +32,7 @@ import ghidra.program.model.lang.OperandType;
 import ghidra.program.util.DefaultLanguageService;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
+import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.util.DefinedDataIterator;
@@ -43,6 +45,7 @@ import ghidra.framework.model.DomainFolder;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.listing.Variable;
@@ -187,7 +190,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             count,
                             "",
                             analysed,
-                            analysed ? before : count);
+                            analysed ? before : count,
+                            program.getCompilerSpec().getCompilerSpecID().getIdAsString());
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -688,7 +692,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getFunctionManager().getFunctionCount(),
                             "",
                             analyze,
-                            importedFunctionsBeforeAnalysis);
+                            importedFunctionsBeforeAnalysis,
+                            program.getCompilerSpec().getCompilerSpecID().getIdAsString());
                 } finally {
                     if (!opened) {
                         try {
@@ -1429,17 +1434,20 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
                 // The type being displaced is almost always the analyzer's, never the agent's — so
                 // unlike a rename it is in no journal entry anywhere, and this is its last moment.
+                // getDataAt also answers for undefined bytes, and those held no type to displace.
                 Data existing = program.getListing().getDataAt(addr);
-                String previous = existing == null ? "" : nz(existing.getDataType().getName());
+                String previous = existing == null || !existing.isDefined() ? "" : nz(existing.getDataType().getName());
+                Address last = addr.add(Math.max(1, dt.getLength()) - 1);
+                String displaced = displacedBetween(addr, last);
 
                 // The only multi-step mutation here: a failure after the clear leaves the address
                 // cleared but untyped. That is the accepted cost of never aborting — see mutate().
                 Data data = mutate("ApplyDataType", () -> {
-                    long len = Math.max(1, dt.getLength());
-                    program.getListing().clearCodeUnits(addr, addr.add(len - 1), false);
+                    program.getListing().clearCodeUnits(addr, last, false);
                     return program.getListing().createData(addr, dt);
                 });
-                return new ApplyDataTypeResult(true, toDataItem(data), "", previous);
+                return new ApplyDataTypeResult(
+                        true, toDataItem(data), "", previous, nz(data.getDataType().getPathName()), displaced);
             }
         } catch (Exception e) {
             return ApplyDataTypeResult.failure(describe(e));
@@ -1486,6 +1494,24 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 GhidraScriptUtil.releaseBundleHostReference();
             }
         }
+    }
+
+    // What clearing this range takes with it, and a type's length can run past the unit at its start.
+    // The clear also widens to a unit straddling either end, so the walk starts from the containing one.
+    private String displacedBetween(Address first, Address last) {
+        Listing listing = program.getListing();
+        CodeUnit straddling = listing.getCodeUnitContaining(first);
+        Address from = straddling == null ? first : straddling.getMinAddress();
+        String displaced = "none";
+        for (CodeUnit unit : listing.getCodeUnits(new AddressSet(from, last), true)) {
+            if (unit instanceof Instruction) {
+                return "instruction";
+            }
+            if (unit instanceof Data data && data.isDefined()) {
+                displaced = "data";
+            }
+        }
+        return displaced;
     }
 
     private DataType resolveDataType(String name) {

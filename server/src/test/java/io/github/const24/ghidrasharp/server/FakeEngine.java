@@ -21,7 +21,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable) {
-        return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7);
+        return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc");
     }
 
     /** The placement a raw import was asked for, so a service test can pin that it reached the engine. */
@@ -33,7 +33,7 @@ final class FakeEngine implements GhidraEngine {
                                     String languageId, boolean analyze, String baseAddress, String entryPoint) {
         createProjectBaseAddress = baseAddress;
         createProjectEntryPoint = entryPoint;
-        return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3);
+        return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc");
     }
 
     @Override
@@ -122,7 +122,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public ApplyDataTypeResult applyDataType(String address, String dataType) {
-        return new ApplyDataTypeResult(true, data().data(), "", "undefined4");
+        return new ApplyDataTypeResult(true, data().data(), "", "undefined4", "/MyStructs/Header", "instruction");
     }
 
     private static DataResult data() {

@@ -47,6 +47,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     {
         var p = await Client.CreateProjectAsync("b", "loc", "name", ct: TestContext.Current.CancellationToken);
         Assert.Equal("created.bin", p.Name);
+        Assert.Equal("toycc", p.CompilerSpec);
         Assert.Equal(3, p.FunctionCount);
         Assert.True(p.Analyzed);
         Assert.Equal(1, p.FunctionsBeforeAnalysis);
@@ -182,6 +183,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("float", applied.Data.DataType);
         // The type it displaced — analyzer-authored, so this reply is the only place it exists.
         Assert.Equal("undefined4", applied.Replaced);
+        Assert.Equal("/MyStructs/Header", applied.ResolvedPath);
+        Assert.Equal("instruction", applied.Displaced);
 
         var t = Assert.Single(await Client.ListDataTypesAsync(ct: ct));
         Assert.Equal("int", t.Name);

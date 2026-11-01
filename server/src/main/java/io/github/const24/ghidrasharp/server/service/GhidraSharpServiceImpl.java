@@ -125,6 +125,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setSuccess(r.success())
                 .setProgramName(nullToEmpty(r.programName()))
                 .setLanguageId(nullToEmpty(r.languageId()))
+                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
                 .setImageBase(r.imageBase())
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())
@@ -364,7 +365,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         ApplyDataTypeReply.Builder reply = ApplyDataTypeReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
-                .setReplaced(nullToEmpty(r.replaced()));
+                .setReplaced(nullToEmpty(r.replaced()))
+                .setResolved(nullToEmpty(r.resolved()))
+                .setDisplaced(nullToEmpty(r.displaced()));
         if (r.data() != null) {
             reply.setData(toDataItem(r.data()));
         }
@@ -571,6 +574,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setSuccess(r.success())
                 .setProgramName(nullToEmpty(r.programName()))
                 .setLanguageId(nullToEmpty(r.languageId()))
+                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
                 .setImageBase(r.imageBase())
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())

@@ -71,6 +71,8 @@ had and the reason the helper exists at all.
 
 Mutations report what they replaced. The prior value comes back in the mutation's own reply rather
 than from a read before or after, because the engine already holds it at the moment it writes.
+`ApplyDataType` also reports the full path of the type that landed and what its bytes held, because a name
+means whatever the program's types made of it, and `replaced` has nothing to say about code.
 
 ## Transport and process model
 

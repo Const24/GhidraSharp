@@ -41,6 +41,12 @@ public sealed record ProgramInfo
     /// <summary>Number of functions Ghidra has defined in the program.</summary>
     public required int FunctionCount { get; init; }
 
+    /// <summary>
+    /// The compiler spec the program carries, e.g. <c>"windows"</c> or <c>"default"</c>. The language
+    /// id names the processor; this decides calling conventions.
+    /// </summary>
+    public required string CompilerSpec { get; init; }
+
     /// <summary>Whether this open ran Ghidra's analyzers. False when reopening a saved project.</summary>
     public required bool Analyzed { get; init; }
 
@@ -340,6 +346,18 @@ public sealed record AppliedDataType
 
     /// <summary>The type that was applied there before, or <c>null</c> if the address was undefined.</summary>
     public string? Replaced { get; init; }
+
+    /// <summary>
+    /// The full path of the type that landed, e.g. <c>/MyStructs/Header</c>. A name means whatever the
+    /// program's own types made of it, so this is the part that can be looked up again.
+    /// </summary>
+    public required string ResolvedPath { get; init; }
+
+    /// <summary>
+    /// What the bytes the type now covers held: <c>instruction</c>, <c>data</c> or <c>none</c>.
+    /// <see cref="Replaced"/> names a data type at the address and has nothing to say about code.
+    /// </summary>
+    public required string Displaced { get; init; }
 }
 
 /// <summary>The captured output of a <see cref="GhidraClient.RunScriptAsync"/> call.</summary>
