@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
-using System.Net.Sockets;
 using Grpc.Core;
 
 namespace Const24.GhidraSharp;
@@ -30,16 +28,14 @@ public sealed class GhidraServerOptions
     /// <summary>Java executable. Defaults to <c>$JAVA_HOME/bin/java</c>, else <c>java</c> on PATH.</summary>
     public string? JavaExe { get; init; }
 
-    /// <summary>Ghidra installation directory, passed as <c>GHIDRA_INSTALL_DIR</c>. Required for a
-    /// <see cref="ServerDirectory"/> (dist) launch: falls back to the <c>GHIDRA_INSTALL_DIR</c>
-    /// environment variable, else the launch throws. An <see cref="ArgFile"/> launch defers to
-    /// the server's own resolution.</summary>
+    /// <summary>Ghidra installation directory, passed as <c>GHIDRA_INSTALL_DIR</c>. Falls back to the
+    /// <c>GHIDRA_INSTALL_DIR</c> environment variable, else the start fails.</summary>
     public string? GhidraInstallDir { get; init; }
 
     /// <summary>TCP port to serve on. <c>null</c> picks a free port automatically.</summary>
     public int? Port { get; init; }
 
-    /// <summary>How long to wait for the server to start listening before failing.</summary>
+    /// <summary>How long to wait for the server to start listening and Ghidra to load before failing.</summary>
     public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(120);
 
     /// <summary>
@@ -211,6 +207,12 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     /// <summary>The connected client for this server.</summary>
     public GhidraClient Client { get; }
 
+    /// <summary>
+    /// What this server answered when it started: the Ghidra it runs on and its own version, which is empty in a
+    /// source build. A start that could not get this far failed.
+    /// </summary>
+    public ServerInfo Info { get; private set; } = new() { GhidraVersion = "" };
+
     /// <summary>The port the server is listening on.</summary>
     public int Port { get; }
 
@@ -224,17 +226,19 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         }
     }
 
-    /// <summary>Launch the server and return once it is accepting connections.</summary>
+    /// <summary>Launch the server and return once it has answered, from the Ghidra it runs on (<see cref="Info"/>).</summary>
     /// <param name="options">How to launch it. Omit for the batteries-included case: the server is
     /// found next to the app (the <c>Const24.GhidraSharp.Server</c> package puts it there) or through
     /// <c>GHIDRASHARP_SERVER_DIR</c>, and Ghidra through <c>GHIDRA_INSTALL_DIR</c>.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The server started and Ghidra did not, such as with no install named.</exception>
+    /// <exception cref="InvalidOperationException">The server exited first, or reports a port it was not asked for.</exception>
+    /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
     public static async Task<GhidraServer> StartAsync(GhidraServerOptions? options = null, CancellationToken ct = default)
     {
         options ??= new GhidraServerOptions();
         var launchArgs = BuildLaunchArgs(options);
-
-        var port = options.Port ?? FindFreePort();
+        var deadline = DateTime.UtcNow + options.StartupTimeout;
 
         var psi = new ProcessStartInfo
         {
@@ -248,15 +252,25 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         {
             psi.ArgumentList.Add(arg);
         }
-        psi.Environment["GHIDRASHARP_PORT"] = port.ToString(CultureInfo.InvariantCulture);
+        // 0 has the JVM take any free port and say which. A free port found here and bound there can go to
+        // another process in between, and any listener answering on it would pass for the server.
+        psi.Environment["GHIDRASHARP_PORT"] = (options.Port ?? 0).ToString(CultureInfo.InvariantCulture);
         if (!string.IsNullOrWhiteSpace(options.GhidraInstallDir))
         {
             psi.Environment["GHIDRA_INSTALL_DIR"] = options.GhidraInstallDir;
         }
 
         var log = new ProcessLog();
+        var announced = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var process = new Process { StartInfo = psi };
-        process.OutputDataReceived += (_, e) => log.Append(e.Data);
+        process.OutputDataReceived += (_, e) =>
+        {
+            log.Append(e.Data);
+            if (AnnouncedPort(e.Data) is { } said)
+            {
+                announced.TrySetResult(said);
+            }
+        };
         process.ErrorDataReceived += (_, e) => log.Append(e.Data);
 
         process.Start();
@@ -266,68 +280,89 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
+        GhidraServer? server = null;
         try
         {
-            await WaitUntilListening(process, port, options.StartupTimeout, log, ct);
+            var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, ct).ConfigureAwait(false);
+            server = new GhidraServer(process, port, log, options.CallLimit);
+            await server.HandshakeAsync(deadline, ct).ConfigureAwait(false);
+            return server;
         }
         catch
         {
-            TryKill(process);
-            process.Dispose();
+            if (server is not null)
+            {
+                server.Dispose();
+            }
+            else
+            {
+                TryKill(process);
+                process.Dispose();
+            }
             throw;
         }
-
-        return new GhidraServer(process, port, log, options.CallLimit);
     }
 
-    private static async Task WaitUntilListening(
-        Process process, int port, TimeSpan timeout, ProcessLog log, CancellationToken ct)
+    // First contact, so a Ghidra that cannot load fails the start rather than the first real call. Ping alone has no deadline.
+    private async Task HandshakeAsync(DateTime deadline, CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow + timeout;
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bound.CancelAfter(Max(deadline - DateTime.UtcNow, TimeSpan.Zero));
+        try
+        {
+            Info = await Client.PingAsync(bound.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is RpcException { StatusCode: StatusCode.Cancelled } or OperationCanceledException)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new TimeoutException($"Ghidra did not load behind GhidraSharpServer on port {Port} in time.\n{_log}", e);
+        }
+        catch (RpcException e)
+        {
+            throw new GhidraException($"GhidraSharpServer started and Ghidra did not: {e.Status.Detail}", e);
+        }
+
+        static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
+    }
+
+    private const string ListeningLine = "[GhidraSharpServer] listening on 127.0.0.1:";
+
+    // The JVM's own stdout, which is what proves the listener is this child and not whatever holds that port.
+    private static int? AnnouncedPort(string? line)
+    {
+        if (line is null || !line.StartsWith(ListeningLine, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var rest = line.AsSpan(ListeningLine.Length);
+        var end = rest.IndexOf(' ');
+        return int.TryParse(end < 0 ? rest : rest[..end], NumberStyles.None, CultureInfo.InvariantCulture, out var port) ? port : null;
+    }
+
+    private static async Task<int> WaitUntilListening(
+        Process process, Task<int> announced, int? asked, DateTime deadline, ProcessLog log, CancellationToken ct)
+    {
         while (DateTime.UtcNow < deadline)
         {
             ct.ThrowIfCancellationRequested();
+            if (announced.IsCompleted)
+            {
+                var port = await announced.ConfigureAwait(false);
+                // 0 is what a server from before it could report a port it was given says, when asked to pick one.
+                return port != 0 && (asked is null || asked == port)
+                    ? port
+                    : throw new InvalidOperationException(
+                        $"GhidraSharpServer says it is listening on port {port}, asked for {asked?.ToString(CultureInfo.InvariantCulture) ?? "any free port"}. " +
+                        "It is most likely older than this client: use a matching server version.");
+            }
             if (process.HasExited)
             {
                 throw new InvalidOperationException(
                     $"GhidraSharpServer exited with code {process.ExitCode} before listening.\n{log}");
             }
-            if (await CanConnect(port, ct))
-            {
-                return;
-            }
-            await Task.Delay(200, ct);
+            await Task.WhenAny(announced, Task.Delay(200, ct)).ConfigureAwait(false);
         }
-        throw new TimeoutException(
-            $"GhidraSharpServer did not start listening on port {port} within {timeout.TotalSeconds:F0}s.\n{log}");
-    }
-
-    private static async Task<bool> CanConnect(int port, CancellationToken ct)
-    {
-        try
-        {
-            using var probe = new TcpClient();
-            await probe.ConnectAsync(IPAddress.Loopback, port, ct);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    internal static int FindFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try
-        {
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
-        }
-        finally
-        {
-            listener.Stop();
-        }
+        throw new TimeoutException($"GhidraSharpServer did not start listening in time.\n{log}");
     }
 
     internal static string ResolveJava(string? javaExe)

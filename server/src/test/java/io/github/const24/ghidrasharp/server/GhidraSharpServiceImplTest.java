@@ -32,7 +32,7 @@ class GhidraSharpServiceImplTest {
         String name = InProcessServerBuilder.generateName();
         engine = new FakeEngine();
         server = InProcessServerBuilder.forName(name).directExecutor()
-                .addService(new GhidraSharpServiceImpl(engine))
+                .addService(GhidraSharpServiceImpl.definition(engine))
                 .build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         stub = GhidraSharpServiceGrpc.newBlockingStub(channel);
@@ -42,6 +42,19 @@ class GhidraSharpServiceImplTest {
     void stop() {
         channel.shutdownNow();
         server.shutdownNow();
+    }
+
+    @Test
+    void a_linkage_failure_in_an_engine_call_reaches_the_client_with_its_cause() {
+        // A Ghidra jar missing or from another version throws an Error, which nothing in the engine or
+        // the service catches, and gRPC alone turns that into a bare UNKNOWN with no description.
+        engine.openFails = new NoClassDefFoundError("ghidra/framework/Missing");
+
+        var failure = assertThrows(io.grpc.StatusRuntimeException.class,
+                () -> stub.openProgram(OpenProgramRequest.getDefaultInstance()));
+
+        assertEquals(io.grpc.Status.Code.INTERNAL, failure.getStatus().getCode());
+        assertTrue(failure.getStatus().getDescription().contains("ghidra/framework/Missing"));
     }
 
     @Test

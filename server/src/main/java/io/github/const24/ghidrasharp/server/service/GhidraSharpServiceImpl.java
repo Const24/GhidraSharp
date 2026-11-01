@@ -78,6 +78,8 @@ import io.github.const24.ghidrasharp.proto.RenameSymbolRequest;
 import io.github.const24.ghidrasharp.proto.SymbolsAtRequest;
 import io.github.const24.ghidrasharp.proto.Variable;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine;
+import io.grpc.ServerInterceptors;
+import io.grpc.ServerServiceDefinition;
 import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 
@@ -88,6 +90,11 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     public GhidraSharpServiceImpl(GhidraEngine engine) {
         this.engine = engine;
+    }
+
+    /** The service as a server carries it, with what no handler can do for itself. */
+    public static ServerServiceDefinition definition(GhidraEngine engine) {
+        return ServerInterceptors.intercept(new GhidraSharpServiceImpl(engine), new LinkageFailureInterceptor());
     }
 
     @Override
@@ -126,6 +133,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setProgramName(nullToEmpty(r.programName()))
                 .setLanguageId(nullToEmpty(r.languageId()))
                 .setCompilerSpec(nullToEmpty(r.compilerSpec()))
+                .setCreatedWith(nullToEmpty(r.createdWith()))
                 .setImageBase(r.imageBase())
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())
@@ -575,6 +583,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setProgramName(nullToEmpty(r.programName()))
                 .setLanguageId(nullToEmpty(r.languageId()))
                 .setCompilerSpec(nullToEmpty(r.compilerSpec()))
+                .setCreatedWith(nullToEmpty(r.createdWith()))
                 .setImageBase(r.imageBase())
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())

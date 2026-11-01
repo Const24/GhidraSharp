@@ -5,7 +5,10 @@ public sealed class UnreachableServerTests
     [Fact]
     public async Task A_call_to_an_unreachable_server_throws_a_helpful_GhidraException()
     {
-        var port = GhidraServer.FindFreePort(); // nothing is listening on this port
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port; // nothing is listening on this port once stopped
+        listener.Stop();
         await using var client = GhidraClient.Connect($"http://127.0.0.1:{port}");
 
         var ex = await Assert.ThrowsAsync<GhidraException>(

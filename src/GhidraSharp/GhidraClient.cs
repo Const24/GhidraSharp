@@ -273,6 +273,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         ImageBase = reply.ImageBase.ToString("x", CultureInfo.InvariantCulture),
         FunctionCount = checked((int)reply.FunctionCount),
         CompilerSpec = reply.CompilerSpec,
+        CreatedWith = reply.CreatedWith.Length == 0 ? null : reply.CreatedWith,
         Analyzed = reply.Analyzed,
         FunctionsBeforeAnalysis = checked((int)reply.FunctionsBeforeAnalysis),
     };

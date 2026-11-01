@@ -122,8 +122,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private int importedFunctionsBeforeAnalysis;
 
     public GhidraLibraryEngine() {
-        String env = System.getenv("GHIDRA_INSTALL_DIR");
-        this.installDir = (env != null && !env.isBlank()) ? env : "C:/ghidra_12.1_PUBLIC";
+        this.installDir = System.getenv("GHIDRA_INSTALL_DIR");
     }
 
     @Override
@@ -145,10 +144,17 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return cached;
     }
 
+    private static String createdWith(Program p) {
+        return p.getOptions(Program.PROGRAM_INFO).getString(Program.CREATED_WITH_GHIDRA_VERSION, "");
+    }
+
     private void ensureInitialized() {
         synchronized (lock) {
             if (initialized) {
                 return;
+            }
+            if (installDir == null || installDir.isBlank()) {
+                throw new IllegalStateException("GHIDRA_INSTALL_DIR is not set, so there is no Ghidra to run on; point it at a Ghidra install");
             }
             try {
                 if (!Application.isInitialized()) {
@@ -195,7 +201,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             "",
                             analysed,
                             analysed ? before : count,
-                            program.getCompilerSpec().getCompilerSpecID().getIdAsString());
+                            program.getCompilerSpec().getCompilerSpecID().getIdAsString(),
+                            createdWith(program));
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -697,7 +704,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             "",
                             analyze,
                             importedFunctionsBeforeAnalysis,
-                            program.getCompilerSpec().getCompilerSpecID().getIdAsString());
+                            program.getCompilerSpec().getCompilerSpecID().getIdAsString(),
+                            createdWith(program));
                 } finally {
                     if (!opened) {
                         try {

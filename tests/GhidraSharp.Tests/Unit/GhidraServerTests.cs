@@ -1,19 +1,7 @@
-using System.Net;
-using System.Net.Sockets;
-
 namespace Const24.GhidraSharp.Tests.Unit;
 
 public sealed class GhidraServerTests
 {
-    [Fact]
-    public void FindFreePort_returns_a_port_that_can_be_bound()
-    {
-        var port = GhidraServer.FindFreePort();
-        Assert.InRange(port, 1, 65535);
-        using var listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start(); // throws SocketException if the port is not actually free
-    }
-
     [Fact]
     public void ResolveJava_returns_an_explicit_executable_unchanged() => Assert.Equal("/opt/jdk/bin/java", GhidraServer.ResolveJava("/opt/jdk/bin/java"));
 

@@ -35,11 +35,13 @@ public final class GhidraSharpServer {
         Server server = NettyServerBuilder
                 .forAddress(new InetSocketAddress(InetAddress.getLoopbackAddress(), port))
                 .maxInboundMessageSize(MAX_MESSAGE_BYTES)
-                .addService(new GhidraSharpServiceImpl(engine))
+                .addService(GhidraSharpServiceImpl.definition(engine))
                 .build()
                 .start();
 
-        System.out.println("[GhidraSharpServer] listening on 127.0.0.1:" + port + " (engine=" + engine.name() + ")");
+        // The client that spawned this reads the port from this line, which is what tells it the listener is
+        // its own child and not whoever else holds that port. GHIDRASHARP_PORT=0 takes any free one.
+        System.out.println("[GhidraSharpServer] listening on 127.0.0.1:" + server.getPort() + " (engine=" + engine.name() + ")");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> shutdown(server, engine), "grpc-shutdown"));
         server.awaitTermination();
     }

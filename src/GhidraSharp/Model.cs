@@ -42,6 +42,12 @@ public sealed record ProgramInfo
     public required int FunctionCount { get; init; }
 
     /// <summary>
+    /// The Ghidra version that created this program's database, as the program itself records it, or <c>null</c> if it
+    /// does not say. On a project made earlier it can differ from the version running now, <see cref="GhidraServer.Info"/>.
+    /// </summary>
+    public string? CreatedWith { get; init; }
+
+    /// <summary>
     /// The compiler spec the program carries, e.g. <c>"windows"</c> or <c>"default"</c>. The language
     /// id names the processor; this decides calling conventions.
     /// </summary>

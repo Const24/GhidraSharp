@@ -177,6 +177,10 @@ message OpenProgramReply {
   // The compiler spec the program carries, e.g. "windows" or "default". The language id names the
   // processor; this decides calling conventions, so it is half of what a decompile depends on.
   string compiler_spec = 9;
+
+  // The Ghidra version that created this program's database, as the program itself records it. The
+  // running Ghidra is Ping's answer; a cached project may come from another. Empty if it does not say.
+  string created_with = 10;
 }
 
 message DecompileRequest {
