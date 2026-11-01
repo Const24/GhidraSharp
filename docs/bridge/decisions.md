@@ -266,3 +266,31 @@ same moment as a script could lose the race and be counted behind it, and a scri
 both the race and hours of script, and a fair lock means rewriting all of the engine's call sites. Nor has a retried call been made
 cheap: one so slow that every attempt is given up on before its answer comes keeps the engine busy and answers nobody, and is
 killed at the limit like a stuck one.
+
+## B24 — a start ends with an answer from the child it spawned
+
+**Accepted.** A port found free here and bound there could go to another process in between, and any TCP accept on it counted as
+ready, so a caller could get a client talking to whatever held the port. The JVM now takes the port and names it on its stdout,
+and the client reads that line from its own child. A bearer token would prove the same at the cost of the settled posture, that
+the server is loopback and unauthenticated, for a single-user tool. The race was read from the code and never seen.
+
+`StartAsync` then pings under `StartupTimeout`, which makes three things true that were not. A Ghidra that cannot load fails the
+start and not the first real call. `GhidraServer.Info` says what is running, where the claim that the handshake makes skew loud
+was untrue, since nothing but the sample called it. And an older server, which prints the 0 it was given, fails loudly. Ghidra's
+load is now paid at the start, in parallel across a pool: the same cost, earlier. `Ping` joins the calls the call limit does not
+count, because the first one carries that load and has the start's own deadline.
+
+The engine's hardcoded install path is gone, since a path nobody has only moved the failure. A `LinkageError` is no `Exception`,
+so a jar missing or from another version escaped every handler and gRPC said a bare `UNKNOWN`; an interceptor gives it its cause.
+
+## B25 — cancelling ends the wait, and a script may hear of it
+
+**Accepted (supersedes in B3: "Cancellation is the caller's lever").** Only the whole-program sweep ever checked for a cancel. For
+every other call a cancel ends the client's wait, the lease drops, and the JVM keeps its engine lock, so the next call is admitted
+and hangs behind it. Killing on cancel is declined: the program's unsaved edits are worth more than the time.
+
+A script's `monitor` is now backed by its call, which helps only a script that checks it, and nothing can stop one that does not.
+On the MCP side D41 stands: a caller leaving `run_script` does not cancel the call, so what reaches the monitor there is a forced
+close. `GhidraServer.CallGivenUp` names the latest call given up on until the engine next answers, and `list_programs` shows it. It
+says the JVM may still be on that call, not that it is, since nothing can see the end of a call given up on. The way out of one
+that never ends stays B22's limit, or a close.

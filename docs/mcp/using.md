@@ -40,7 +40,14 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 | `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
 | `--max-open` | how many programs hold a JVM at once (default 4) |
 | `--call-limit-seconds` | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. Scripts have no limit |
+| `--jvm-max-heap-mb` | the ceiling of each program's JVM heap, default 8192. On a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native decompiler |
+| `--startup-timeout-seconds` | how long a JVM may take to listen and load Ghidra, default 120 |
 | `--dangerously-allow-scripts` | see below |
+
+At start the server prints to stderr which Ghidra server it will run, what made that one win, what it passed
+over, and any check that fails. `server_info` says the same and more, with no JVM: each check is `ok`, `failed`
+or `unknown`, and `unknown` means it could not be read, not that anything is wrong. `list_store` lists every
+binary in the cache, open or not.
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with. Past it the
 least-recently-used program is suspended: its JVM goes, its `program_id` stays valid, and the next

@@ -66,7 +66,9 @@ together:
 
 A client and a server from different versions can disagree about the proto. The
 `Ping` handshake (→ `server_version`, and gRPC `UNIMPLEMENTED` → "update your
-server") exists precisely to make that skew *loud* instead of mysterious.
+server") exists precisely to make that skew *loud* instead of mysterious. `GhidraServer.StartAsync` pings under
+its deadline and reads the port from the server's `listening on` line, so a server too old to report a port it
+picked fails the start ([B24](docs/bridge/decisions.md)).
 
 ## Adding an RPC — the full stack, in order
 
@@ -188,7 +190,8 @@ lower it toward host-RAM/N.
   transport-only `StubEngine` — no Ghidra, no `GHIDRA_INSTALL_DIR` needed. Useful
   for exercising the wire without an install. Anything else selects the real
   `GhidraLibraryEngine`.
-- **`GHIDRASHARP_PORT`** overrides the listen port (default `50080`).
+- **`GHIDRASHARP_PORT`** overrides the listen port (default `50080`), and 0 takes any free one. The line the server
+  prints is a contract: the client reads its port from there.
 - **Source-build loop:** use `./gradlew writeServerArgs` (emits a Java `@argfile`
   at `server/build/ghidrasharp-java.args`) and launch with
   `java @build/ghidrasharp-java.args`, or feed the argfile to
@@ -197,7 +200,7 @@ lower it toward host-RAM/N.
 - **Server resolution** (`GhidraServer.StartAsync`): explicit `ServerDirectory`
   → explicit `ArgFile` → env `GHIDRASHARP_SERVER_DIR` →
   `AppContext.BaseDirectory/ghidrasharp-server` (dir must contain `lib/`).
-  Explicit options beat the ambient env; callers should not have to know paths.
+  Explicit options beat the ambient env; callers should not have to know paths. `GhidraServer.Locate` says which won.
 - **MSBuild output is locale-dependent here** (currently emits Russian-locale
   text). Scrape **exit codes**, not stdout, for "error"/"warning" when scripting a
   build.

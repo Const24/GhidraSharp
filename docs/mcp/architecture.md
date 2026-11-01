@@ -33,7 +33,8 @@ durable handle onto a scarce process.
   registration at the end retakes the gate.
 - `MaxOpen` bounds resident JVMs (~1.1 GB each). Over that, the least-recently-used session is
   **suspended**, not closed: its `program_id` stays valid and the next call through it pays a few
-  seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14).
+  seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14). It comes from the binary's content, so one
+  kept over a restart means that program or nothing (D52).
 - A dirty session is never evicted, because its markup is not yet on disk (D5). Nor is one running a script, with or
   without a caller, because that would end the script.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
@@ -115,7 +116,7 @@ is additionally `OpenWorld`.
 
 | Group | Tools |
 |---|---|
-| Program | `open_program`, `close_program`, `save_program`, `list_programs`, `list_languages`, `memory_map`, `server_info` |
+| Program | `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`, `server_info` |
 | Navigate | `list_functions`, `list_symbols`, `imports`, `exports`, `xrefs`, `find_strings`, `read_bytes`, `read_string`, `data_at`, `data_type`, `instruction_detail` |
 | Read code | `decompile`, `function`, `listing` |
 | Reason over structure | `call_graph`, `anchors`, `function_fingerprint`, `survey_program` |
@@ -149,7 +150,7 @@ headerless binary names `list_languages` and the shape of the id it needs, rathe
 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
 the root and everything else defaults under it; `--store-dir`, `--journal-dir`, `--source-dir`,
-`--max-open`, `--call-limit-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--dangerously-allow-scripts` override
+`--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--dangerously-allow-scripts` override
 individually.
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one

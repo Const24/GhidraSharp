@@ -119,6 +119,34 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - `list_languages` keeps only an answer. A first fetch that failed, or a first caller that left, used to be the answer
   for every later call until the server restarted.
 
+### A server says what it is, and an id means its program
+
+- **`program_id` is now `prog_` and sixteen hex digits of the binary's sha, not `prog_<n>`.** A counter gave the first
+  program of every process the same id, so one kept over a restart read another binary. Anything that spelled `prog_1`
+  has to read the id from `open_program`. A kept id this process has not opened is refused until it is opened again.
+  ([D52](docs/mcp/decisions.md))
+- **`server_info` returns an object, not a line of text**: the version, which server wins and what it passes over, and
+  checks that each say `ok`, `failed` or `unknown`. It still needs no JVM. The MCP server prints the winner and any failed
+  check to stderr at start. ([D54](docs/mcp/decisions.md))
+- **`GhidraServer.StartAsync` now waits for an answer, from the JVM it spawned.** It reads the port from the server's
+  stdout and pings under `StartupTimeout`, so Ghidra's load is paid at the start, across a whole `GhidraServerPool` at
+  once. If 120 seconds is short on a slow machine, raise `StartupTimeout`. A Ghidra that cannot load now throws
+  `GhidraException` from the start instead of failing the first call, and a server older than this client fails the
+  start. ([B24](docs/bridge/decisions.md))
+- **The server no longer falls back to a hardcoded Ghidra path**, so a launch with neither `GhidraInstallDir` nor
+  `GHIDRA_INSTALL_DIR` fails. A `GhidraInstallDir` with no `Ghidra` folder in it fails the launch too.
+- A `LinkageError` from any call reaches the client with its cause, instead of a bare `UNKNOWN`.
+- `open_program` and `list_programs` report `analyzed_under` and `running_under`, and `decompile` and `function` with
+  `detail:"full"` name their `language` and `compiler_spec`. ([D53](docs/mcp/decisions.md)) New on the client:
+  `GhidraServer.Info`, `GhidraServer.Locate`, `GhidraServer.DiesWithHost`, `GhidraServer.CallGivenUp` and
+  `ProgramInfo.CreatedWith`.
+- New: `list_store` lists every binary in the cache, and `--jvm-max-heap-mb` and `--startup-timeout-seconds` reach the
+  launch. An unreadable value for either stops the server from starting.
+- A script's `monitor` now reports its caller's cancel, so a script that checks it ends, and `list_programs` names a
+  call given up on with `call_given_up`. A script that does not check its monitor runs on as before.
+  ([B25](docs/bridge/decisions.md))
+- `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
+
 ### Under the hood
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients.

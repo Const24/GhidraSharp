@@ -987,3 +987,53 @@ to repeat. A cancel in that wait means the same, as D42 has it for a wait on the
 
 Not built: having a kill name every call that was waiting. The reply says the oldest, and which of them mattered is not something this
 server knows.
+
+## D52 — a program_id comes from the binary's content
+
+**Accepted.** D14 made an id survive a suspension, and a per-process counter kept it from surviving more. The first program
+opened in any process was `prog_1`, so an agent holding an id over a server restart read another binary, with no error.
+The id is now `prog_` and sixteen hex digits of the sha, so a kept id means that program or is refused. It is not reopened by
+itself: an open has to choose its writability, and a refusal says to open it. Sixteen digits because an agent carries it on
+every call; a collision takes some four billion binaries in one store and is not guarded against. A close then an open now
+gives the same id back, which is right: it is the same program.
+
+## D53 — what a program was analyzed under is read from the program, and the rest is recorded beside its placement
+
+**Accepted (removes `IdentityStamp`).** That record said it keyed the store and rode on every result, and nothing ever built
+it; only its hash helper was called. Versions on every result would be a constant column within a session, D27's objection,
+and a version in the store key would orphan every entry for no gain, since the journal is keyed on the sha.
+
+`open_program` and `list_programs` carry `analyzed_under` and `running_under`, two plain fields and no note: on a store older
+than the Ghidra in use a note would fire on every program, which D28 warns teaches a reader to skip it. `analyzed_under.ghidra`
+is Ghidra's own "Created With Ghidra Version", reached through `created_with` on `OpenProgram`, so entries made before this
+have it too. Import and analysis run as one call here, so the version that created the database is the one that analyzed it.
+It does not say what format the file is in: a save under a newer Ghidra may upgrade that in place.
+`analyzed_under.server` is written at import as a line of its own in `.import`, outside `ImportSpec`, because that record
+decides whether a reopen is refused. An entry from before, and a source build that knows no version of its own, read null,
+never today's version. `running_under` is the running JVM's answer at its start, and null while the program is suspended.
+
+`decompile` and `function` with `detail:"full"` name the `language` and `compiler_spec`, because the same bytes under another
+variant are another program and the C alone does not show which it was. `list_store` walks the store's folders, because
+`list_programs` knows only what this process opened.
+
+## D54 — server_info answers with no JVM, and the start says which server won
+
+**Accepted.** `server_info` grew from a line into checks, each with a name, a status, a detail and a remedy: the install and
+its version from `application.properties`, the JDK from `<home>/release` against the range the install declares, the native
+decompiler, the server, an argfile's Ghidra against the one named, and the store and journal being writable. Nothing runs a
+process, so a JDK found only on PATH is `unknown`, and that stays apart from `failed` or a working setup is told it is broken.
+The argfile check earns its parser: Ghidra reads its version from the layout and runs the classpath's jars, so a stale argfile
+gives the new version's name to the old version's code. The running Ghidra stays on `open_program`, since this tool's contract
+is that it needs no JVM.
+
+The winner among the servers is printed to stderr at start, with what it passed over, because D30's trap was a
+`GHIDRASHARP_SERVER_DIR` beating the folder beside the dll without a word. `GhidraServer.Locate` is the one place that decides,
+and the launch goes through it, so the report cannot name a server other than the one that runs.
+
+D9 keeps a job assignment best-effort and never fails a spawn for it. It now reports: `GhidraServer.DiesWithHost`, shown here as
+`jvm_lifetime`, and not a line on stderr, since a NuGet library has no business writing to a console. The suspended start that
+would close the window between spawn and assignment is declined: it needs process creation outside `System.Diagnostics.Process`
+for a race with no observed cost.
+
+`--jvm-max-heap-mb` and `--startup-timeout-seconds` refuse a value they cannot read, because a cap that silently falls back
+leaves a host believing it set one. `--max-open` and `--call-limit-seconds` still fall back, and are left for a breaking pass.

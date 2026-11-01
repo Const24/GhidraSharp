@@ -30,7 +30,7 @@ It listens on `127.0.0.1:50080` and runs until you stop it. There is no idle tim
 await using var ghidra = GhidraClient.Connect("http://127.0.0.1:50080");
 ```
 
-`GHIDRASHARP_PORT` overrides the port. Building from source instead of downloading:
+`GHIDRASHARP_PORT` overrides the port, and 0 takes any free one: the line the server prints names it. Building from source instead of downloading:
 `cd server && ./gradlew writeServerArgs`, then `java @build/ghidrasharp-java.args`.
 
 **The port is loopback-only and unauthenticated.** The server exposes `RunScript` — arbitrary
