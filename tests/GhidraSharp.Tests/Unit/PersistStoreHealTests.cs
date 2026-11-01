@@ -78,6 +78,24 @@ public sealed class PersistStoreHealTests : IDisposable
     }
 
     [Fact]
+    public void A_project_holding_a_program_behind_a_missing_gpr_is_moved_aside_too()
+    {
+        // With no .gpr the entry read as never imported, and the import replaced the folder holding what
+        // was saved. A cleaner or a partial copy drops an empty file more readily than anything else here.
+        var dir = MakeProject(healthy: true);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        var store = NewStore();
+        File.Delete(store.GprPathFor(Sha));
+
+        Assert.NotNull(store.Heal(Sha));
+
+        Assert.False(File.Exists(database));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Assert.Single(Directory.GetFiles(_root, "db.1.gbf", SearchOption.AllDirectories))));
+    }
+
+    [Fact]
     public void A_project_missing_its_rep_directory_is_discarded()
     {
         var store = NewStore();

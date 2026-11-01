@@ -41,7 +41,11 @@ public sealed class PersistStore(string baseDir)
         {
             return null;
         }
-        if (!File.Exists(GprPathFor(sha256)) || WhyUnusable(dir) is not { } reason)
+        // The .gpr is what makes an entry count as imported, so with it gone the import would replace the folder.
+        var reason = File.Exists(GprPathFor(sha256))
+            ? WhyUnusable(dir)
+            : Directory.Exists(Path.Combine(dir, ProjectName + ".rep")) ? "its .gpr file is gone, so nothing can open the project folder" : null;
+        if (reason is null)
         {
             return null;
         }

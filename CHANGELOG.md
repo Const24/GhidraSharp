@@ -90,10 +90,10 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   `GhidraException` with `ExitCode`, `LastOutput` and `Server`. One still running that does not answer says that. Code reading
   the old message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
 - **A damaged project is moved to `<store-dir>/quarantine/`, not deleted, when it holds a program.** It may hold what was
-  saved in it, which a re-import cannot give back. `prior_markup` on `open_program` gains `quarantined`, with each folder's
-  `path` and `reason`, for as long as that folder is there, and the journal gains a `quarantine` line. Nothing removes
-  these folders: that is yours to do. A failed import holds no program and is still deleted, without a word.
-  ([D43](docs/mcp/decisions.md))
+  saved in it, which a re-import cannot give back. A project whose `.gpr` file is gone counts as damaged too; the import
+  used to replace it. `prior_markup` on `open_program` gains `quarantined`, with each folder's `path` and `reason`, for as
+  long as that folder is there, and the journal gains a `quarantine` line. Nothing removes these folders: that is yours to
+  do. A failed import holds no program and is still deleted, without a word. ([D43](docs/mcp/decisions.md))
 - **A call to an open program that goes unanswered for 30 minutes now kills its JVM,** and says which call and what went.
   Nothing else could end one. If yours can rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. A script
   has no limit, and a call waiting behind one is not counted. ([D47](docs/mcp/decisions.md))
