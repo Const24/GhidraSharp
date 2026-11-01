@@ -1565,3 +1565,7 @@ Demand for this was thin, one of the consumer's 26 scripts, and the study behind
 - **`matched` means placed as recorded, not that the base is right.** An image imported at a wrong base verifies just as well. The tool's description says this, because the word invites the stronger reading.
 - **The language is not compared.** No RPC reports it after the open, and nothing short of a script can change it.
 
+## D72 — D69's citation of D59 should read D61
+
+**Accepted (corrects D69's "`find_strings` has already had to spell that out (D59)").** D59 is about `xrefs` rows with no containing function. What D69 means is D61's last paragraph, where `absence` carries a search's scope when nothing matched. The reasoning of D69 stands.
+
