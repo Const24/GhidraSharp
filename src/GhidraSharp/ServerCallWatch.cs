@@ -139,10 +139,6 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
             else
             {
                 _limited.Remove(call);
-                if (_limited.Count == 0)
-                {
-                    _ticksSinceAnswer = 0;
-                }
             }
         }
     }

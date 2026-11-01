@@ -69,6 +69,31 @@ public sealed class JvmDeathTests
     }
 
     [Fact]
+    public async Task A_frozen_JVM_is_killed_under_a_host_that_times_out_every_call_before_the_limit_and_the_program_comes_back()
+    {
+        // Each cancel ended a call's count and each retry began its own, so a kill needed a host that waits the
+        // full limit, and any other left the program frozen for good.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "freezes the JVM through ntdll");
+        await using var run = await Program.OpenAsync("ghs_death_host_timeout_", "--call-limit-seconds", "5");
+        await run.FreezeJvmAsync();
+
+        for (var attempt = 0; attempt < 20 && !(await run.ListedRowAsync()).TryGetProperty("last_jvm_death", out _); attempt++)
+        {
+            var call = run.Begin("memory_map", []);
+            await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
+            run.Cancel(call);
+            await Task.Delay(TimeSpan.FromSeconds(0.2), TestContext.Current.CancellationToken);
+        }
+
+        var death = (await run.ListedRowAsync()).GetProperty("last_jvm_death");
+        Assert.Contains("memory", death.GetProperty("killed_for").GetString()!, StringComparison.OrdinalIgnoreCase);
+        // The first may be stopped to hear of the loss, or told a call was still on the way out.
+        await run.CallAsync("memory_map", []);
+        var back = await run.CallAsync("memory_map", []);
+        Assert.False(McpReply.IsError(back), McpReply.Text(back));
+    }
+
+    [Fact]
     public async Task A_caller_who_left_the_edit_its_JVM_died_under_leaves_the_report_for_the_next_call()
     {
         // A write's RPC outlives its caller, so a host that timed out left the tool waiting when the JVM went.

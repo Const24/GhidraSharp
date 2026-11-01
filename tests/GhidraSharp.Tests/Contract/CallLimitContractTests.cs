@@ -25,6 +25,40 @@ public sealed class CallLimitContractTests
     }
 
     [Fact]
+    public async Task A_stuck_engine_is_killed_though_every_caller_gives_up_before_the_limit()
+    {
+        // A cancel ended the count and the retry started from zero, so under a host whose own timeout is
+        // shorter than the limit the JVM stayed frozen for good, whatever the limit said.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true });
+
+        for (var attempt = 0; attempt < 30 && !run.Killed.IsCompleted; attempt++)
+        {
+            using var host = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            host.CancelAfter(TimeSpan.FromMilliseconds(300));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.Client.ListMemoryBlocksAsync(host.Token));
+        }
+
+        Assert.True(run.Killed.IsCompleted);
+    }
+
+    [Fact]
+    public async Task An_engine_nobody_is_asking_is_not_killed()
+    {
+        // The call a caller gave up on may have ended the moment after, and nothing says so. Counting it with
+        // nobody waiting would kill an idle JVM holding hours of unsaved work.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true });
+        using (var host = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+        {
+            host.CancelAfter(TimeSpan.FromMilliseconds(100));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.Client.ListMemoryBlocksAsync(host.Token));
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
+
+        Assert.False(run.Killed.IsCompleted);
+    }
+
+    [Fact]
     public async Task A_reply_off_the_engine_lock_says_nothing_about_the_engine()
     {
         // A save pings first, so with any reply restarting the count, retried saves would hold off the kill for
