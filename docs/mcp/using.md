@@ -150,6 +150,24 @@ content, a decompiled string or a symbol name, can steer an agent into invoking 
 and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on, and
 until it ends other writes to that program wait behind it. `close_program` with force ends one that never does.
 
+## When a call gets no answer
+
+A host timing out, a dropped connection or a restarted server leaves a call with no reply, and that says nothing about
+whether it happened. So look before you repeat it:
+
+- **A read** can simply be repeated.
+- **`rename`, `comment`, `bookmark`, `set_type`.** Read the address back, and check `markup_history`. Once sent, an edit goes
+  on without its caller and its line follows, so a line means it landed. No line means it did not, unless the server itself
+  went in that moment, which is why the address is the thing to read.
+- **`save_program`** can be repeated. A `save` line says the edits above it, back to the last `writable_open`, reached the project.
+- **`run_script`: do not repeat it blind.** The journal holds its source and how it ended for its caller, not what it changed.
+  A `run_script` line with no `script_result` after it has an unknown outcome, and `caller_left` means it may still be running.
+  Look at what it would have changed first.
+
+If the server itself restarted, a `program_id` from before means nothing: the counter starts again, and the same id can name
+another program. Open the binary again by path or sha, and read `prior_markup`, which says how many edits have no save after
+them and how many went with a JVM. If it is only the program's JVM that went, the next call through its id tells you what went.
+
 ---
 
 How the server is built: [`architecture.md`](architecture.md). Why it is built that way:
