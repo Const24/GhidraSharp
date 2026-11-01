@@ -484,7 +484,7 @@ public sealed class JournalIntegrationTests
         // Something to wait behind, and proof it has the lock before anything queues.
         var holding = Path.Combine(root, "holding").Replace('\\', '/');
         var script = ScriptTools.RunScript(
-            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); Thread.sleep(3000);", ct: ct);
+            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); Thread.sleep(4000);", ct: ct);
         while (!File.Exists(holding))
         {
             await Task.Delay(10, ct);
@@ -499,7 +499,8 @@ public sealed class JournalIntegrationTests
             AnnotationTools.Rename(sessions, journal, id, "0x1000", "queued_name", cancel.Token),
             AnnotationTools.SaveProgram(sessions, journal, id, cancel.Token),
         };
-        await Task.Delay(500, ct);
+        // Long enough for each to have been sent: one cancelled sooner is rightly never done.
+        await Task.Delay(1500, ct);
         cancel.Cancel();
 
         await script;

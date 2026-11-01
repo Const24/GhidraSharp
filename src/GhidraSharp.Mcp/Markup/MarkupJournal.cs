@@ -68,8 +68,8 @@ public sealed record MarkupEntry
 
 /// <summary>
 /// Append-only log of what happened to one program through this server: every edit, every script run
-/// and how it ended, each import, each writable open and each save. Kept apart from the persist store, so wiping the
-/// project cache does not touch it. No tool writes to it except by doing the thing it records.
+/// and how it ended, each import, each writable open and each save. Kept apart from the persist store,
+/// so wiping the project cache does not touch it. No tool writes to it except by doing the thing it records.
 /// </summary>
 public sealed partial class MarkupJournal(string baseDir) : IDisposable
 {
