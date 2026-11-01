@@ -27,6 +27,23 @@ public sealed class CallLimitContractTests
     }
 
     [Fact]
+    public async Task A_call_given_up_on_is_named_until_the_engine_answers_again()
+    {
+        // Cancelling looks like the end of a call and is only the end of the wait, so without this the next
+        // call just hangs behind it with nothing to say why.
+        await using var run = await Watched.StartAsync(TimeSpan.FromHours(1), new OneLockEngine { Stuck = true });
+        using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        giveUp.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => run.Client.ListMemoryBlocksAsync(giveUp.Token));
+        Assert.Equal("ListMemoryBlocks", run.Watch.GivenUp);
+
+        run.Engine.Unstick();
+        await run.Client.ListMemoryBlocksAsync(Ct);
+        Assert.Null(run.Watch.GivenUp);
+    }
+
+    [Fact]
     public async Task A_stuck_engine_is_killed_though_every_caller_gives_up_before_the_limit()
     {
         // A cancel ended the count and the retry started from zero, so under a host whose own timeout is
@@ -106,6 +123,8 @@ public sealed class CallLimitContractTests
     private sealed class Watched(OneLockEngine engine, FakeServer server, ServerCallWatch watch, GhidraClient client, Task killed) : IAsyncDisposable
     {
         public OneLockEngine Engine => engine;
+
+        public ServerCallWatch Watch => watch;
 
         public GhidraClient Client => client;
 

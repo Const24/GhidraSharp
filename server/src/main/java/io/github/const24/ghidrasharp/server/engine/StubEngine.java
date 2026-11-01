@@ -99,7 +99,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public ScriptResult runScript(String scriptPath, java.util.List<String> args) {
+    public ScriptResult runScript(String scriptPath, java.util.List<String> args, java.util.function.BooleanSupplier cancelled) {
         return ScriptResult.failure("RunScript not implemented yet (StubEngine)");
     }
 

@@ -54,6 +54,13 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
 
     public void Dispose() => _timer?.Dispose();
 
+    /// <summary>The latest call its caller gave up on, if the engine has answered nothing since.</summary>
+    public string? GivenUp
+    {
+        get => Volatile.Read(ref field);
+        private set => Volatile.Write(ref field, value);
+    }
+
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(
         TRequest request,
         ClientInterceptorContext<TRequest, TResponse> context,
@@ -78,7 +85,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         var call = continuation(request, context);
         var ended = 0;
         return new AsyncServerStreamingCall<TResponse>(
-            new WatchedReader<TResponse>(call.ResponseStream, context.Method.Name, _explain, () => Answered(context.Method.Name)),
+            new WatchedReader<TResponse>(call.ResponseStream, context.Method.Name, _explain, () => Answered(context.Method.Name), () => GaveUp(context.Method.Name)),
             call.ResponseHeadersAsync,
             call.GetStatus,
             call.GetTrailers,
@@ -100,6 +107,11 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
             Answered(method);
             return answer;
         }
+        catch (Exception ex) when (IsCancel(ex))
+        {
+            GaveUp(method);
+            throw;
+        }
         catch (RpcException ex) when (MayMeanItsGone(ex.StatusCode))
         {
             throw await _explain(ex, method).ConfigureAwait(false);
@@ -112,6 +124,12 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
 
     // Unavailable is what a death measured on 2026-11-01 gives, a call in flight or a call after. The others
     // are what the transport has for a connection torn mid-reply, and the process is asked before any is believed.
+    private static bool IsCancel(Exception ex) =>
+        ex is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled };
+
+    // Cancelling ends the wait and not the work: the engine holds its lock until the call is through.
+    private void GaveUp(string method) => GivenUp = method;
+
     private static bool MayMeanItsGone(StatusCode status) =>
         status is StatusCode.Unavailable or StatusCode.Internal or StatusCode.Unknown;
 
@@ -142,6 +160,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
             lock (_gate)
             {
                 _ticksSinceAnswer = 0;
+                GivenUp = null;
             }
         }
     }
@@ -174,7 +193,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         public string Method => method;
     }
 
-    private sealed class WatchedReader<TResponse>(IAsyncStreamReader<TResponse> inner, string method, Func<RpcException, string, Task<Exception>> explain, Action answered)
+    private sealed class WatchedReader<TResponse>(IAsyncStreamReader<TResponse> inner, string method, Func<RpcException, string, Task<Exception>> explain, Action answered, Action gaveUp)
         : IAsyncStreamReader<TResponse>
     {
         public TResponse Current => inner.Current;
@@ -186,6 +205,11 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
                 var more = await inner.MoveNext(cancellationToken).ConfigureAwait(false);
                 answered();
                 return more;
+            }
+            catch (Exception ex) when (IsCancel(ex))
+            {
+                gaveUp();
+                throw;
             }
             catch (RpcException ex) when (MayMeanItsGone(ex.StatusCode))
             {

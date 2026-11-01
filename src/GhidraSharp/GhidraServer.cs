@@ -220,6 +220,12 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     /// </summary>
     public bool DiesWithHost { get; }
 
+    /// <summary>
+    /// The latest call whose caller gave up, if the engine has answered nothing since, or <c>null</c>. Cancelling ends
+    /// the wait and not the work, so the JVM may still be on it, with every later call queued behind it.
+    /// </summary>
+    public string? CallGivenUp => _calls.GivenUp;
+
     /// <summary>The port the server is listening on.</summary>
     public int Port { get; }
 

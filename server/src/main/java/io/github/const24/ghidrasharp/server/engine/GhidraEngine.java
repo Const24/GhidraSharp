@@ -75,7 +75,7 @@ public interface GhidraEngine {
     ApplyDataTypeResult applyDataType(String address, String dataType);
 
     /** Escape hatch: run a GhidraScript against the current program, capturing stdout/stderr. */
-    ScriptResult runScript(String scriptPath, List<String> args);
+    ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled);
 
     /**
      * Import a binary into a new persistent project on disk, analyze, save, and make it current.

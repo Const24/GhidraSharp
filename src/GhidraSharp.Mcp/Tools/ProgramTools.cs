@@ -159,7 +159,9 @@ public sealed class ProgramTools
         "Every program this server knows: program_id, sha, writability, whether it has unsaved markup, " +
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
-        "one whose JVM died, which is listed with what went with it.")]
+        "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
+        "cancelled it with nothing answered since: cancelling ends the wait and not the work, so the JVM may " +
+        "still be on it, with later calls queued behind it. A script keeps running after its caller leaves.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -180,6 +182,8 @@ public sealed class ProgramTools
             // seconds to bring the JVM back from the cache.
             resident = s.IsResident,
             resumes = s.ResumeCount,
+            call_given_up = s.Server?.CallGivenUp,
+            script_running = s.IsRunningAScript ? true : (bool?)null,
             jvm_deaths = NullIfZero(s.JvmDeaths),
             last_jvm_death = s.LastDeath is { } death ? DeathRow(death, lastOutput: null) : null,
         }).ToList();
@@ -210,7 +214,8 @@ public sealed class ProgramTools
     [Description(
         "Forget a program and drop its program_id; unsaved markup blocks this unless force:true discards " +
         "it. Not needed to free memory — idle programs are suspended automatically and a suspended one " +
-        "costs nothing.")]
+        "costs nothing. It is the way out of a call that will not end, such as one list_programs shows under " +
+        "call_given_up, because closing ends the program's JVM.")]
     public static async Task<string> CloseProgram(
         SessionManager sessions,
         [Description("The program_id to close.")] string programId,

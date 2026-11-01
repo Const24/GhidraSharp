@@ -534,7 +534,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void runScript(RunScriptRequest request, StreamObserver<RunScriptReply> responseObserver) {
-        GhidraEngine.ScriptResult r = engine.runScript(request.getScriptPath(), request.getArgsList());
+        ServerCallStreamObserver<RunScriptReply> call = (ServerCallStreamObserver<RunScriptReply>) responseObserver;
+        GhidraEngine.ScriptResult r = engine.runScript(request.getScriptPath(), request.getArgsList(), call::isCancelled);
         responseObserver.onNext(RunScriptReply.newBuilder()
                 .setSuccess(r.success())
                 .setStdout(nullToEmpty(r.stdout()))

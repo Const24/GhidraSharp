@@ -58,7 +58,9 @@ import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolUtilities;
+import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
+import ghidra.util.task.TaskMonitorAdapter;
 
 import java.io.File;
 import java.io.PrintWriter;
@@ -1479,7 +1481,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public ScriptResult runScript(String scriptPath, List<String> args) {
+    public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled) {
         synchronized (lock) {
             if (program == null) {
                 return ScriptResult.failure("no program open; call OpenProgram first");
@@ -1509,13 +1511,36 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 StringWriter out = new StringWriter();
                 StringWriter err = new StringWriter();
                 ScriptControls controls = new ScriptControls(
-                        new PrintWriter(out, true), new PrintWriter(err, true), TaskMonitor.DUMMY);
+                        new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(cancelled));
                 script.execute(state, controls);
                 return new ScriptResult(true, out.toString(), err.toString(), "");
             } catch (Exception e) {
                 return ScriptResult.failure(describe(e));
             } finally {
                 GhidraScriptUtil.releaseBundleHostReference();
+            }
+        }
+    }
+
+    // Only a script that checks its monitor hears of this: nothing can stop one that does not.
+    private static final class CallMonitor extends TaskMonitorAdapter {
+        private final BooleanSupplier cancelled;
+
+        CallMonitor(BooleanSupplier cancelled) {
+            super(true);
+            this.cancelled = cancelled;
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled.getAsBoolean() || super.isCancelled();
+        }
+
+        // The adapter's own check reads its field and not isCancelled().
+        @Override
+        public void checkCancelled() throws CancelledException {
+            if (isCancelled()) {
+                throw new CancelledException();
             }
         }
     }

@@ -141,7 +141,7 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public ScriptResult runScript(String scriptPath, List<String> args) {
+    public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled) {
         return new ScriptResult(true, "hello from script", "", "");
     }
 
