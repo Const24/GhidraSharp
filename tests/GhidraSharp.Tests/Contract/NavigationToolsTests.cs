@@ -77,6 +77,72 @@ public sealed class NavigationToolsTests
         Assert.Contains("16384", notice, StringComparison.Ordinal);
     }
 
+    // The ceiling falls inside a character here: 16,384 is not a multiple of 3. Text cut there decoded to a
+    // replacement character at the end of one reply and two at the start of the next, and neither said so.
+    [Fact]
+    public async Task Reading_on_from_the_ceiling_loses_no_part_of_a_character()
+    {
+        await using var server = await FakeServer.StartAsync<WideTextFake>();
+
+        var first = await NavigationTools.ReadStringOf(server.Client, WideTextFake.AtHex(0), "utf8", int.MaxValue, Ct);
+
+        Assert.Equal(16383, ToolReply.Field(first, "byte_length"));
+        Assert.Equal("scan_limit", ToolReply.Field(first, "stopped_by"));
+        Assert.Contains("read on from 16383 bytes past this address", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
+
+        var joined = new System.Text.StringBuilder((string)ToolReply.Field(first, "text")!);
+        var offset = 16383;
+        while (true)
+        {
+            var next = await NavigationTools.ReadStringOf(server.Client, WideTextFake.AtHex(offset), "utf8", int.MaxValue, Ct);
+            joined.Append((string)ToolReply.Field(next, "text")!);
+            offset += (int)ToolReply.Field(next, "byte_length")!;
+            if ((bool)ToolReply.Field(next, "terminated")!)
+            {
+                break;
+            }
+        }
+
+        Assert.Equal(WideTextFake.Text, joined.ToString());
+    }
+
+    [Fact]
+    public async Task A_smaller_scan_that_stops_inside_a_character_also_gives_only_whole_ones()
+    {
+        await using var server = await FakeServer.StartAsync<WideTextFake>();
+
+        var reply = await NavigationTools.ReadStringOf(server.Client, WideTextFake.AtHex(0), "utf8", 4, Ct);
+
+        Assert.Equal(WideTextFake.Text[..1], ToolReply.Field(reply, "text"));
+        Assert.Equal(3, ToolReply.Field(reply, "byte_length"));
+        Assert.Equal(false, ToolReply.Field(reply, "terminated"));
+    }
+
+    // In UTF-16 the same cut falls between the two halves of a surrogate pair.
+    [Theory]
+    [InlineData("utf16le", TextMemoryFake.SurrogatesLittleEndian)]
+    [InlineData("utf16be", TextMemoryFake.SurrogatesBigEndian)]
+    public async Task A_scan_that_stops_inside_a_surrogate_pair_gives_only_whole_characters(string encoding, string address)
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadStringOf(server.Client, address, encoding, 4, Ct);
+
+        Assert.Equal("A", ToolReply.Field(reply, "text"));
+        Assert.Equal(2, ToolReply.Field(reply, "byte_length"));
+    }
+
+    // Bytes that do not form text are decoded as they are: there is no character to keep whole.
+    [Fact]
+    public async Task A_scan_over_bytes_that_are_not_utf8_keeps_all_of_them()
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadStringOf(server.Client, TextMemoryFake.NotText, "utf8", 4, Ct);
+
+        Assert.Equal(4, ToolReply.Field(reply, "byte_length"));
+    }
+
     [Fact]
     public async Task Memory_that_ends_before_a_terminator_is_not_called_a_scan_limit()
     {
@@ -103,13 +169,42 @@ public sealed class NavigationToolsTests
     }
 }
 
-/// <summary>Four places in memory, each returning what the real server would for a read there.</summary>
+/// <summary>27,000 bytes of three-byte characters and a terminator, readable from any offset, as memory is.</summary>
+internal sealed class WideTextFake : ProtoSvc.GhidraSharpServiceBase
+{
+    private const long Start = 0x10000;
+
+    public static readonly string Text = new('\u3042', 9000);
+
+    private static readonly byte[] Memory = [.. System.Text.Encoding.UTF8.GetBytes(Text), 0];
+
+    public static string AtHex(long offset) =>
+        (Start + offset).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context)
+    {
+        var offset = (int)(Convert.ToInt64(request.Address, 16) - Start);
+        return Task.FromResult(offset >= Memory.Length
+            ? new ReadBytesReply { Success = false, Error = "bad address: " + request.Address }
+            : new ReadBytesReply
+            {
+                Success = true,
+                Address = request.Address,
+                Data = ByteString.CopyFrom(Memory, offset, Math.Min(request.Length, Memory.Length - offset)),
+            });
+    }
+}
+
+/// <summary>Places in memory, each returning what the real server would for a read there.</summary>
 internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
 {
     public const string Terminated = "00001000";
     public const string LongRun = "00002000";
     public const string AtBlockEnd = "00003000";
     public const string OddUtf16 = "00004000";
+    public const string SurrogatesLittleEndian = "00005000";
+    public const string SurrogatesBigEndian = "00006000";
+    public const string NotText = "00007000";
 
     public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context)
     {
@@ -119,6 +214,10 @@ internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
             LongRun => [.. Enumerable.Repeat((byte)'a', request.Length)],
             AtBlockEnd => [(byte)'E', (byte)'D', (byte)'G', (byte)'E'],
             OddUtf16 => [(byte)'A', 0, (byte)'B'],
+            // 'A', then the first half of U+1F600, read 4 bytes at a time.
+            SurrogatesLittleEndian => [(byte)'A', 0, 0x3D, 0xD8],
+            SurrogatesBigEndian => [0, (byte)'A', 0xD8, 0x3D],
+            NotText => [0xFF, 0xFF, 0xFF, 0xFF],
             // Past a block's end the real server fails the read, and the client stops stitching there.
             _ => [],
         };

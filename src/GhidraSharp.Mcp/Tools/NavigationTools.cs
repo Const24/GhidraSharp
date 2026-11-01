@@ -42,6 +42,10 @@ public sealed class NavigationTools
         // terminator among them.
         var terminated = end + unitSize <= bytes.Length;
         var stoppedBy = terminated ? null : bytes.Length < scan ? "end_of_memory" : "scan_limit";
+        if (stoppedBy == "scan_limit")
+        {
+            end = WholeCharacterEnd(bytes, end, text);
+        }
 
         return new
         {
@@ -92,6 +96,34 @@ public sealed class NavigationTools
             }
         }
         return bytes.Length - (bytes.Length % unitSize);
+    }
+
+    // Where the last whole character before end stops. A scan cut inside one decodes to U+FFFD, here and
+    // again at the start of the next read, and neither reply says so. Bytes that are not text stay as they are.
+    private static int WholeCharacterEnd(byte[] bytes, int end, System.Text.Encoding encoding)
+    {
+        if (encoding.CodePage == System.Text.Encoding.UTF8.CodePage)
+        {
+            for (var back = 1; back <= Math.Min(3, end); back++)
+            {
+                var b = bytes[end - back];
+                if (b is >= 0x80 and < 0xC0)
+                {
+                    continue;
+                }
+                var length = b switch { >= 0xC2 and < 0xE0 => 2, >= 0xE0 and < 0xF0 => 3, >= 0xF0 and <= 0xF4 => 4, _ => 1 };
+                return length > back ? end - back : end;
+            }
+            return end;
+        }
+
+        var bigEndian = encoding.CodePage == System.Text.Encoding.BigEndianUnicode.CodePage;
+        if ((bigEndian || encoding.CodePage == System.Text.Encoding.Unicode.CodePage) && end >= 2)
+        {
+            var highByte = bigEndian ? bytes[end - 2] : bytes[end - 1];
+            return highByte is >= 0xD8 and <= 0xDB ? end - 2 : end;
+        }
+        return end;
     }
 
     [McpServerTool(Name = "data_at", ReadOnly = true)]

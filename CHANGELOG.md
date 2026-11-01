@@ -195,7 +195,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   instruction text with bracketed absolute addresses masked. Equal no longer claims the same code, and moved code with
   a branch or call hashes differently, which the old wording hid. ([D34](docs/mcp/decisions.md))
 - `read_string` says why it stopped short, in `stopped_by`, and how to read on. `terminated` is no longer true
-  for a read that ended mid-character with no terminator in it.
+  for a read that ended mid-character with no terminator in it. A scan that stops inside a character gives back only
+  whole ones, so `byte_length` can be up to 3 short of the scan, and reading on from it starts on a character.
 - An empty `list_functions` points at `imports`.
 - `tools/list` now gives `enum` for `detail`, `direction`, `encoding` and `commentType`, and each `limit` states
   its ceiling of 1000.
