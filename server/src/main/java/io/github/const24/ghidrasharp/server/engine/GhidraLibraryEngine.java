@@ -612,7 +612,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 // With no count, walk the containing function's BODY rather than the listing from the
                 // address on: a split-body function's chunks are interleaved with other functions'
                 // instructions in address order, so a listing walk bounded by the body's max address
-                // returns code that is not this function's at all.
+                // returns code that is not this function's at all. All of it, not from the address on:
+                // a chunk can sit below the entry (D37).
                 AddressSetView body = null;
                 int cap;
                 if (maxInstructions > 0) {
@@ -620,7 +621,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 } else {
                     Function fn = program.getFunctionManager().getFunctionContaining(addr);
                     if (fn != null) {
-                        body = fn.getBody().intersectRange(addr, fn.getBody().getMaxAddress());
+                        body = fn.getBody();
                         cap = Integer.MAX_VALUE;
                     } else {
                         cap = DEFAULT_INSTRUCTIONS;

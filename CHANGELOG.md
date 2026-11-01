@@ -184,10 +184,16 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`function_fingerprint` refuses an imported function and says why, and refuses a function with no instructions.**
   The first used to fail on an internal `NullPointerException`; the second returned a normal-looking hash of no
   text with `callee_count` 0.
+- **`code_hash` is now `v2:`, and `instruction_count` counts the whole body.** They used to leave out any part of
+  a function below its entry, so two functions differing only there hashed equal. A function with nothing below its
+  entry keeps its hex under the new prefix, so a recorded `v1:` value can be compared by hex; for one with code below
+  its entry the two differ. ([D37](docs/mcp/decisions.md))
+- **`listing` with no `count` reads the whole function, whichever address names it.** It used to start at the address
+  and drop what lay below it, which is the opposite of what it said. `GetInstructionsAsync(address)` changes the same
+  way. ([D37](docs/mcp/decisions.md))
 - `function_fingerprint` gains `masked_operands`, and its description and note now say what `code_hash` covers:
-  instruction text with bracketed absolute addresses masked. `v1:` hashes are unchanged, but equal no longer
-  claims the same code, and moved code with a branch or call hashes differently, which the old wording hid.
-  ([D34](docs/mcp/decisions.md))
+  instruction text with bracketed absolute addresses masked. Equal no longer claims the same code, and moved code with
+  a branch or call hashes differently, which the old wording hid. ([D34](docs/mcp/decisions.md))
 - `read_string` says why it stopped short, in `stopped_by`, and how to read on. `terminated` is no longer true
   for a read that ended mid-character with no terminator in it.
 - An empty `list_functions` points at `imports`.

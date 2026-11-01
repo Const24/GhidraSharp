@@ -1192,3 +1192,24 @@ holds that on the real binary against a count taken by script. No reply reports 
 
 The list, the counts and the sweep share one iterator. Formats other than ELF were not measured; the test describes a
 shape, not a format.
+
+## D37 — `code_hash` covers the whole body, and that is `v2:`
+
+**Accepted (supersedes D34's "the prefix stays `v1:`").** With no count, the engine read a function's instructions from
+the address up to the body's end. Asked at the entry, that leaves out any part of the body below the entry, so
+`code_hash` and `instruction_count` left it out too, and `listing` left it out while saying it read the whole function.
+Two raw images one byte apart in such a chunk hashed equal while their decompilations differed.
+
+This is not a corner. On Ghidra's own Linux `decompile`, 310 of 9,504 functions have a body starting below their entry;
+on `decompile.exe`, 0 of 6,395. Measured on 2026-11-01 with Ghidra 12.2, by `analyzeHeadless` with a post-script
+comparing `getBody().getMinAddress()` to `getEntryPoint()`. Which is why D34's advice to compare `instruction_count` was
+quietly wrong on a build that splits hot from cold.
+
+With no count the read now covers the whole containing function in address order, whichever address names it, which is
+what its documentation always said and what `bench/pyghidra_extract.py` already read. So a row can come before the
+address asked for. Every row carries its address, and a `count` still means reading from the address on.
+
+The prefix moves, because the const's own rule says to when the hashed text changes, and the prefix exists for this: a
+split function's recorded `v1:` differs from today's value, and without the bump that reads as a code change. The cost is
+small and stated in the changelog: every other function keeps its hex, so a recorded `v1:` can still be compared by hex,
+and D34's rule that unequal means nothing already covers a mismatch.

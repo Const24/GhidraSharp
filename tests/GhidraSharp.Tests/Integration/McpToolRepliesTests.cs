@@ -446,10 +446,63 @@ public sealed class McpToolRepliesTests
         Assert.Equal(CodeHash(await here.FingerprintAsync("00001040")), CodeHash(await moved.FingerprintAsync("00002040")));
     }
 
+    // A function whose cold path sits below its entry, which analysis finds with no help: 310 of the 9,504
+    // functions of Ghidra's own Linux decompile have this shape.
+    private const string SplitEntry = "00401280";
+    private const string SplitBelowEntry = "00401200";
+
+    private static byte[] ColdPathBelowEntry(byte coldConstant)
+    {
+        var image = new byte[0x1000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x000, 0xE8, 0x7B, 0x02, 0, 0);                  // CALL +0x280
+        Put(0x005, 0xC3);                                    // RET
+        Put(0x200, 0xB8, coldConstant, 0, 0, 0);             // MOV EAX,c
+        Put(0x205, 0xE9, 0x83, 0, 0, 0);                     // JMP +0x28D
+        Put(0x280, 0x85, 0xC0);                              // TEST EAX,EAX
+        Put(0x282, 0x0F, 0x84, 0x78, 0xFF, 0xFF, 0xFF);      // JZ +0x200
+        Put(0x288, 0xB8, 1, 0, 0, 0);                        // MOV EAX,1
+        Put(0x28D, 0xC3);                                    // RET
+        return image;
+    }
+
+    [Fact]
+    public async Task Code_hash_covers_code_below_the_functions_entry()
+    {
+        await using var bench = await Bench.OpenAsync(ColdPathBelowEntry(0x11), writable: false);
+        await using var other = await Bench.OpenAsync(ColdPathBelowEntry(0x99), writable: false);
+
+        var fingerprint = await bench.FingerprintAsync(SplitEntry);
+
+        Assert.Equal(SplitEntry, ToolReply.Field(fingerprint, "entry"));
+        Assert.Equal(6, ToolReply.Field(fingerprint, "instruction_count"));
+        // One byte apart, in the part of the body below the entry.
+        Assert.NotEqual(CodeHash(fingerprint), CodeHash(await other.FingerprintAsync(SplitEntry)));
+        // What is hashed, spelled out: the body in address order, so the cold path comes first.
+        Assert.Equal(
+            HashOf("MOV EAX,0x11\nJMP 0x0040128d\nTEST EAX,EAX\nJZ 0x00401200\nMOV EAX,0x1\nRET"),
+            CodeHash(fingerprint));
+    }
+
+    [Theory]
+    [InlineData(SplitEntry)]
+    [InlineData("00401288")]
+    [InlineData(SplitBelowEntry)]
+    public async Task Listing_with_no_count_reads_the_whole_function_whichever_address_names_it(string address)
+    {
+        await using var bench = await Bench.OpenAsync(ColdPathBelowEntry(0x11), writable: false);
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, "0x" + address, ct: Ct);
+
+        Assert.Equal(6, ToolReply.Field(page, "Total"));
+        var first = ((System.Collections.IEnumerable)ToolReply.Field(page, "Items")!).Cast<object>().First();
+        Assert.Equal(SplitBelowEntry, ToolReply.Field(first, "address"));
+    }
+
     private static string CodeHash(object fingerprint) => (string)ToolReply.Field(fingerprint, "code_hash")!;
 
     private static string HashOf(string text) =>
-        "v1:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
+        "v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
 
     private sealed class Bench : IAsyncDisposable
     {

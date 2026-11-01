@@ -68,7 +68,7 @@ public sealed class GraphToolsTests
         Assert.Equal(["helper"], (IEnumerable<string>)ToolReply.Field(print, "named_callees")!);
         // The one bracketed address. The direct call's target prints bare and stays in the hashed text.
         Assert.Equal(1, ToolReply.Field(print, "masked_operands"));
-        Assert.StartsWith("v1:", (string)ToolReply.Field(print, "code_hash")!, StringComparison.Ordinal);
+        Assert.StartsWith("v2:", (string)ToolReply.Field(print, "code_hash")!, StringComparison.Ordinal);
     }
 
     // The lookup by address finds an imported function, which has no code here, and the instruction read

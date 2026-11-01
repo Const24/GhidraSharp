@@ -23,7 +23,7 @@ public sealed partial class GraphTools
     // a rename or a change of masking rules produces different hashes for identical code, and without
     // this the two look like an ordinary mismatch instead of two incomparable measurements.
     // Bump whenever the masking or the hashed text changes.
-    private const string CodeHashVersion = "v1:";
+    private const string CodeHashVersion = "v2:";
 
     private sealed record CallNode(
         [property: JsonPropertyName("name")] string Name,
@@ -104,8 +104,9 @@ public sealed partial class GraphTools
 
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
     [Description(
-        "Two signatures of a function, for different questions. code_hash hashes the instructions as " +
-        "Ghidra prints them by default: mnemonics and operands as numbers, never as names, with only an " +
+        "Two signatures of a function, for different questions. code_hash hashes the instructions of its " +
+        "whole body, in address order, as Ghidra prints them by default: mnemonics and operands as " +
+        "numbers, never as names, with only an " +
         "absolute address in square brackets masked (masked_operands counts those). Equal means that text " +
         "is the same; what a masked operand points at is not compared, so two functions reading different " +
         "globals can hash equal. UNEQUAL MEANS NOTHING about whether it is the same function: a direct " +

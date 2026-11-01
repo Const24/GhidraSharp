@@ -111,11 +111,11 @@ public sealed class CodeTools
     }
 
     [McpServerTool(Name = "listing", ReadOnly = true)]
-    [Description("Disassembly listing at an address; count of 0 or less reads the whole containing function. Paginated.")]
+    [Description("Disassembly listing at an address; count of 0 or less reads the whole containing function, in address order. Paginated.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("Start address (hex).")] string address,
+        [Description("With a count, where to start (hex); with none, any address in the function.")] string address,
         [Description("Maximum instructions to read; 0 or less reads the containing function.")] int count = 0,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 200,

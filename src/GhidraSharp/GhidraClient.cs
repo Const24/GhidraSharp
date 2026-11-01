@@ -564,8 +564,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <paramref name="address"/>. Does not run the disassembler — it returns what
     /// analysis produced.
     /// </summary>
-    /// <param name="address">Start address (hex).</param>
-    /// <param name="maxInstructions">Maximum instructions to return; 0 returns the whole function containing the address (or a default cap when not inside one).</param>
+    /// <param name="address">Where to start (hex); with no maximum, any address in the function.</param>
+    /// <param name="maxInstructions">Maximum instructions to return; 0 returns the whole function containing the address, in address order, even what lies below the address (or a default cap when not inside one).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
     public async Task<IReadOnlyList<GhidraInstruction>> GetInstructionsAsync(
