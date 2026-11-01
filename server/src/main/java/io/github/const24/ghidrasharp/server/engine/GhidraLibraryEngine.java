@@ -38,6 +38,7 @@ import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.util.DefinedDataIterator;
 import ghidra.program.model.listing.Data;
+import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.framework.Application;
 import ghidra.framework.HeadlessGhidraApplicationConfiguration;
@@ -74,6 +75,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.StreamSupport;
 
 /**
  * {@link GhidraEngine} backed by Ghidra running as a library (headless).
@@ -193,7 +195,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
                     bindDecompiler(program);
                     opened = true;
-                    int count = functionsWithBody(program);
+                    int count = definedFunctionCount(program);
                     return new OpenResult(
                             true,
                             program.getName(),
@@ -264,7 +266,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 return;
             }
             if (all) {
-                for (Function fn : program.getFunctionManager().getFunctions(true)) {
+                for (Function fn : definedFunctions(program)) {
                     if (cancelled.getAsBoolean()) {
                         return;
                     }
@@ -334,7 +336,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return ListResult.failure("no program open; call OpenProgram first");
                 }
                 List<FunctionSummary> out = new ArrayList<>(program.getFunctionManager().getFunctionCount());
-                for (Function fn : program.getFunctionManager().getFunctions(true)) {
+                for (Function fn : definedFunctions(program)) {
                     List<String> calls = List.of();
                     if (includeCalls) {
                         calls = new ArrayList<>();
@@ -682,7 +684,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
                         prepareRawImage(imported, raw, baseAddress, entryPoint);
-                        importedFunctionsBeforeAnalysis = functionsWithBody(imported);
+                        importedFunctionsBeforeAnalysis = definedFunctionCount(imported);
                         if (analyze) {
                             analyzeInTransaction(imported);
                         }
@@ -702,7 +704,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getName(),
                             program.getLanguageID().getIdAsString(),
                             program.getImageBase().getOffset(),
-                            functionsWithBody(program),
+                            definedFunctionCount(program),
                             "",
                             analyze,
                             importedFunctionsBeforeAnalysis,
@@ -984,22 +986,42 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try (LoadResults<Program> results = loaderFor(file, languageId).load()) {
             program = results.getPrimaryDomainObject(this);
         }
-        importedFunctionsBeforeAnalysis = functionsWithBody(program);
+        importedFunctionsBeforeAnalysis = definedFunctionCount(program);
         if (analyze) {
             analyzeInTransaction(program);
         }
     }
 
     /**
-     * The functions {@link #listFunctions} returns. Not {@code getFunctionCount()}: that counts every
-     * function record, and analysis makes one for each imported function, in the EXTERNAL space.
+     * What "functions" means in every list, count and sweep (D36). Not {@code getFunctionCount()}, which
+     * also counts each imported function, and not {@code getFunctions(true)} alone, which also walks the
+     * placeholder a loader can make for one.
      */
-    private static int functionsWithBody(Program p) {
+    private static Iterable<Function> definedFunctions(Program p) {
+        return () -> StreamSupport.stream(p.getFunctionManager().getFunctions(true).spliterator(), false)
+                .filter(fn -> !isImportPlaceholder(p, fn))
+                .iterator();
+    }
+
+    private static int definedFunctionCount(Program p) {
         int count = 0;
-        for (Function ignored : p.getFunctionManager().getFunctions(true)) {
+        for (Function ignored : definedFunctions(p)) {
             count++;
         }
         return count;
+    }
+
+    /**
+     * An import over again: an ELF loader gives each one a one-byte thunk in a block holding no bytes.
+     * All three conditions, because a PLT stub is a thunk of an import with code to read, and a function
+     * someone defined at an address the image does not cover is theirs.
+     */
+    private static boolean isImportPlaceholder(Program p, Function fn) {
+        if (!fn.isThunk() || !fn.getThunkedFunction(true).isExternal()) {
+            return false;
+        }
+        MemoryBlock block = p.getMemory().getBlock(fn.getEntryPoint());
+        return block != null && !block.isInitialized();
     }
 
     private static ProgramLoader.Builder loaderFor(File file, String languageId) {

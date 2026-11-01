@@ -84,6 +84,18 @@ public sealed class GraphToolsTests
         Assert.Contains("imported_fn", refused.Message, StringComparison.Ordinal);
         Assert.Contains("no code", refused.Message, StringComparison.Ordinal);
     }
+
+    // A hash of no text is a normal-looking value, and callee_count 0 beside it reads as a leaf.
+    [Fact]
+    public async Task A_fingerprint_of_a_function_with_no_instructions_is_refused_with_the_reason()
+    {
+        await using var server = await FakeServer.StartAsync<UndisassembledFunctionFake>();
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => GraphTools.FingerprintOf(server.Client, "0x1000", Ct));
+
+        Assert.Contains("not_yet_code", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no instructions", refused.Message, StringComparison.Ordinal);
+    }
 }
 
 internal abstract class SurveyFake : ProtoSvc.GhidraSharpServiceBase
@@ -170,6 +182,26 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
         {
             Success = true,
             Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper" } } },
+        });
+}
+
+internal sealed class UndisassembledFunctionFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply
+        {
+            Success = true,
+            Function = new Protocol.FunctionDetail { Name = "not_yet_code", EntryAddress = "00001000", Size = 1 },
+        });
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply { Success = true });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions = { new FunctionInfo { Name = "not_yet_code", EntryAddress = "00001000", Size = 1 } },
         });
 }
 

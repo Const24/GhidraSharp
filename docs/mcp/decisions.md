@@ -1157,3 +1157,38 @@ library against `SymbolTable.getExternalSymbols()`.
 The walk now goes down through namespaces and classes, which leaves flat imports in the order they had. `name` carries
 the namespaces below the library, `std::ostream::put`, because the last word alone is shared as soon as two namespaces
 use it. Every row that gets a namespace is new, so no name a caller recorded changes.
+
+## D36 — `functions` means the functions this program defines; an import's placeholder is not one
+
+**Accepted (supersedes D33's "functions with a body" and "every row has code").** D33 was measured on a PE. An ELF
+loader also makes a placeholder for each import: a one-byte thunk in its `EXTERNAL` block, which holds no bytes.
+`getFunctions(true)` walks those, so on an ELF the count ran high by the number of imports, the error D33 had just
+removed from a PE, and `function_fingerprint` hashed the empty text of one with `callee_count` 0.
+
+Ghidra's own Linux `decompile`, with Ghidra 12.2 on 2026-11-01, by `analyzeHeadless` with a post-script over
+`getFunctions(true)` that reads `isThunk`, `getThunkedFunction(true).isExternal()` and the entry's block:
+
+| | Function records | Placeholders | Imported | PLT stubs |
+|---|---|---|---|---|
+| after analysis | 9,628 | 124 | 124 | 120 |
+| before analysis (`-noanalysis`) | 7,463 | 121 | 121 | 0 |
+
+The rows are left out, rather than kept with narrower wording. Kept, a caller would have to remember that `functions`
+holds each import once more on an ELF and not on a PE, and D13 says what a caller would have to remember belongs in the
+reply. Nothing is lost: each is a second record of something `imports` lists, and `function` still answers at its
+address and by its name, because a lookup is asked about one function and not about what the program has.
+
+The test is narrow on purpose, all three of a thunk, of an imported function, in a block holding no bytes:
+
+- **Not "no instructions".** Before analysis no row has any: all 7,342 on that binary.
+- **Not "in a block holding no bytes".** Someone can define a function at an address the image does not cover, a routine
+  whose bytes they do not have, and that is theirs to see.
+- **Not "a thunk of an import".** A PLT stub has code, and is what the program's calls reach.
+
+So the meaning is the one the word gives: the functions this program defines. "Every row has code" stays unclaimed,
+since a defined function can have nothing disassembled in its body, and `function_fingerprint` refuses that rather than
+hash nothing. Ghidra's record count is the three together, `functions` + `external_functions` + placeholders, and a test
+holds that on the real binary against a count taken by script. No reply reports the placeholders.
+
+The list, the counts and the sweep share one iterator. Formats other than ELF were not measured; the test describes a
+shape, not a format.

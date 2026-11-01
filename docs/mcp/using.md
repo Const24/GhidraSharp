@@ -99,9 +99,10 @@ The reply says what the import did — `functions`, and whether analysis is what
 base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how
 you see that the analyser added nothing.
 
-`functions` means functions with a body in this program, in every reply: it is `function_count` in
+`functions` means the functions this program defines, in every reply: it is `function_count` in
 `survey_program` and `total` in an unfiltered `list_functions`. Imported functions are counted apart, as
-`external_functions` and `external_function_count`, and listed by `imports`.
+`external_functions` and `external_function_count`, and listed by `imports`. A stub with code that jumps to one,
+such as a PLT entry, is a function of this program.
 
 All three placement values are fixed by the import. They are recorded against the cached project,
 reported by `list_programs`, and a later open naming a different one is refused rather than quietly

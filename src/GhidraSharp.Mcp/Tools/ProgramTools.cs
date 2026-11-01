@@ -21,7 +21,7 @@ public sealed class ProgramTools
         "earlier sessions left markup on record, and what became of it, which Ghidra analyzed this " +
         "program and which runs it now. The id comes from the binary's content, so it means the same program " +
         "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
-        "functions counts those with a body here, the set list_functions lists; external_functions counts " +
+        "functions counts those this program defines, the set list_functions lists; external_functions counts " +
         "imported ones, which imports lists.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,

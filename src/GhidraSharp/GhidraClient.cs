@@ -302,7 +302,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         => ToDecompilation(await _client.DecompileFunctionAsync(request, cancellationToken: ct));
 
     /// <summary>
-    /// List the functions in the current program. The result is a plain list,
+    /// List the functions the current program defines: not imported functions, nor the placeholder a
+    /// loader makes for one, which <see cref="ListImportsAsync"/> has. The result is a plain list,
     /// ready to query with LINQ (e.g. <c>funcs.Where(f =&gt; f.Calls.Contains("..."))</c>).
     /// </summary>
     /// <param name="includeCalls">Populate each function's <see cref="GhidraFunction.Calls"/> (its callees); costs an extra pass server-side.</param>
@@ -328,7 +329,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// address. A per-function failure carries the entry address it failed on, so a sweep can be
     /// retried on exactly the functions that failed.</remarks>
     /// <param name="addresses">Entry addresses to decompile (ignored when <paramref name="all"/> is true).</param>
-    /// <param name="all">Decompile every function in the program.</param>
+    /// <param name="all">Decompile every function <see cref="ListFunctionsAsync"/> lists.</param>
     /// <param name="timeoutSeconds">Per-function decompiler timeout (0 = server default).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="ArgumentException">Neither <paramref name="all"/> nor any address was given.</exception>

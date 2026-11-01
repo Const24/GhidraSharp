@@ -9,7 +9,7 @@ namespace Const24.GhidraSharp;
 /// <param name="Path">The source binary path.</param>
 /// <param name="OutputStem">The output-file stem: the binary's file name, plus a short path-hash suffix when two inputs share a name.</param>
 /// <param name="LanguageId">Ghidra language id detected on import (empty on failure).</param>
-/// <param name="FunctionCount">Functions with a body in the program; imported functions are not counted.</param>
+/// <param name="FunctionCount">Functions this program defines; imported functions are not counted.</param>
 /// <param name="DecompiledOk">Functions decompiled successfully.</param>
 /// <param name="DecompiledFailed">Functions whose decompilation failed.</param>
 /// <param name="SymbolCount">Symbols written to <c>&lt;name&gt;.symbols.tsv</c>.</param>

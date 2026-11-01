@@ -241,6 +241,136 @@ public sealed class McpToolRepliesTests
         Assert.Equal(5 + 4, await bench.RecordedFunctionCountAsync());
     }
 
+    // What an ELF loader leaves for an import, beside the shape it must not be taken for: a function someone
+    // defined at an address the image does not cover, which is theirs and stays.
+    private const string AddPlaceholderAndUnbackedFunction = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.address.AddressSet;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class AddPlaceholderAndUnbackedFunction extends GhidraScript {
+            @Override protected void run() throws Exception {
+                var imported = currentProgram.getExternalManager().addExtFunction("LIB.dll", "imported_fn", null, SourceType.USER_DEFINED);
+                currentProgram.getMemory().createUninitializedBlock("EXTERNAL", toAddr(0x500000L), 16, false);
+                var functions = currentProgram.getFunctionManager();
+                var placeholder = toAddr(0x500000L);
+                functions.createThunkFunction("imported_fn", currentProgram.getGlobalNamespace(), placeholder,
+                    new AddressSet(placeholder), imported.getFunction(), SourceType.USER_DEFINED);
+                var unbacked = toAddr(0x500008L);
+                functions.createFunction("in_unmapped_memory", unbacked, new AddressSet(unbacked), SourceType.USER_DEFINED);
+            }
+        }
+        """;
+
+    private const string Placeholder = "00500000";
+    private const string Unbacked = "00500008";
+
+    [Fact]
+    public async Task An_imports_placeholder_is_not_a_function_of_this_program()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddPlaceholderAndUnbackedFunction", AddPlaceholderAndUnbackedFunction);
+
+        var listed = await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct));
+        Assert.DoesNotContain(listed, f => f.EntryPoint == Placeholder);
+        Assert.Contains(listed, f => f.EntryPoint == Unbacked);
+
+        // One set, wherever the program's functions are counted or walked.
+        Assert.Equal(6, listed.Count);
+        var opened = await bench.OpenToolAsync();
+        Assert.Equal(6, ToolReply.Field(opened, "functions"));
+        Assert.Equal(1, ToolReply.Field(opened, "external_functions"));
+        var sweep = await bench.ClientCallAsync(async c =>
+        {
+            var seen = new List<string>();
+            await foreach (var d in c.DecompileManyAsync(all: true, ct: Ct))
+            {
+                seen.Add(d.EntryPoint);
+            }
+            return seen;
+        });
+        Assert.Equal(6, sweep.Count);
+        Assert.DoesNotContain(Placeholder, sweep);
+
+        // Ghidra's own count is those, the import, and its placeholder.
+        Assert.Equal(6 + 1 + 1, await bench.RecordedFunctionCountAsync());
+
+        // Nothing is lost: the address still answers, and says what it is.
+        var function = await CodeTools.Function(bench.Sessions, bench.ProgramId, "0x" + Placeholder, ct: Ct);
+        Assert.Equal("imported_fn", ToolReply.Field(function, "name"));
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.FingerprintAsync(Placeholder));
+        Assert.Contains("imported function", refused.Message, StringComparison.Ordinal);
+    }
+
+    // A hash of no text looks like any other hash, and two such functions look like one.
+    [Fact]
+    public async Task A_fingerprint_of_a_function_with_no_instructions_is_refused()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddPlaceholderAndUnbackedFunction", AddPlaceholderAndUnbackedFunction);
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.FingerprintAsync(Unbacked));
+
+        Assert.Contains("in_unmapped_memory", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no instructions", refused.Message, StringComparison.Ordinal);
+    }
+
+    // Ghidra's own Linux decompile is dynamically linked C++, the shape a fixture written here only imitates.
+    private static string LinuxDecompile()
+    {
+        var path = Path.Combine(
+            Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR") ?? "",
+            "Ghidra", "Features", "Decompiler", "os", "linux_x86_64", "decompile");
+        Prerequisite.Require(File.Exists(path), "needs the Linux decompile a Ghidra release carries");
+        return path;
+    }
+
+    [Fact]
+    public async Task A_dynamically_linked_binary_counts_each_import_once()
+    {
+        var image = await File.ReadAllBytesAsync(LinuxDecompile(), Ct);
+        await using var bench = await Bench.OpenAsync(image, writable: true, baseAddress: null, language: null);
+
+        var opened = await bench.OpenToolAsync();
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var listed = await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct));
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+        var (records, inEmptyBlocks, firstInEmptyBlock) = await bench.FunctionShapesAsync();
+
+        var functions = (int)ToolReply.Field(opened, "functions")!;
+        var externals = (int)ToolReply.Field(opened, "external_functions")!;
+        Assert.Equal(listed.Count, functions);
+        Assert.Equal(listed.Count, ToolReply.Field(survey, "function_count"));
+        Assert.Equal(imports.Count(i => i.IsFunction), externals);
+        Assert.Equal(externals, ToolReply.Field(survey, "external_function_count"));
+
+        // Demangled by analysis into the namespaces D35 reads below.
+        Assert.Contains(imports, i => i.IsFunction && i.Name.StartsWith("std::", StringComparison.Ordinal));
+
+        // One placeholder per import, none of them a row, so Ghidra's own count comes out exact.
+        Assert.Equal(externals, inEmptyBlocks);
+        Assert.Equal(records, functions + externals + inEmptyBlocks);
+        Assert.DoesNotContain(listed, f => f.EntryPoint == firstInEmptyBlock);
+
+        // A stub with code that jumps to an import does stay: it is what the program's calls reach.
+        Assert.Contains(listed, f => f.IsThunk && f.Size > 1);
+    }
+
+    [Fact]
+    public async Task A_loaders_placeholders_are_left_out_before_analysis_too()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: false);
+
+        var info = await bench.ClientCallAsync(c => c.OpenProgramAsync(LinuxDecompile(), analyze: false, ct: Ct));
+        var listed = await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct));
+        var (_, inEmptyBlocks, firstInEmptyBlock) = await bench.FunctionShapesAsync();
+
+        Assert.True(inEmptyBlocks > 0);
+        Assert.DoesNotContain(listed, f => f.EntryPoint == firstInEmptyBlock);
+        Assert.Equal(listed.Count, info.FunctionCount);
+        Assert.Equal(listed.Count, info.FunctionsBeforeAnalysis);
+    }
+
     // Analysis is what turns a PE's imports into functions, and McpSessionTests holds the count against that
     // on a real one. This is the other path to the count, the one that opens a saved project.
     [Fact]
@@ -324,16 +454,18 @@ public sealed class McpToolRepliesTests
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _imagePath;
-        private readonly string _baseAddress;
+        private readonly string? _baseAddress;
+        private readonly string? _language;
         private readonly bool _writable;
         private readonly MarkupJournal _journal;
 
-        private Bench(SessionManager sessions, string work, string imagePath, string baseAddress, bool writable, string programId)
+        private Bench(SessionManager sessions, string work, string imagePath, string? baseAddress, string? language, bool writable, string programId)
         {
             Sessions = sessions;
             Work = work;
             _imagePath = imagePath;
             _baseAddress = baseAddress;
+            _language = language;
             _writable = writable;
             ProgramId = programId;
             _journal = new MarkupJournal(Path.Combine(work, "markup"));
@@ -345,7 +477,7 @@ public sealed class McpToolRepliesTests
 
         public string ProgramId { get; }
 
-        public static async Task<Bench> OpenAsync(byte[] image, bool writable, string baseAddress = Base, string language = Language)
+        public static async Task<Bench> OpenAsync(byte[] image, bool writable, string? baseAddress = Base, string? language = Language)
         {
             var argFile = RepoLayout.ArgFile;
             var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
@@ -367,7 +499,7 @@ public sealed class McpToolRepliesTests
                 new DirectoryProgramResolver(Path.GetTempPath()));
             var session = await sessions.OpenAsync(
                 path, writable, new PersistStore.ImportSpec(language, baseAddress, null), Ct);
-            return new Bench(sessions, work, path, baseAddress, writable, session.ProgramId);
+            return new Bench(sessions, work, path, baseAddress, language, writable, session.ProgramId);
         }
 
         // Each from a folder of its own, named for the class, as Ghidra's script loader requires.
@@ -384,7 +516,7 @@ public sealed class McpToolRepliesTests
             GraphTools.FunctionFingerprint(Sessions, ProgramId, address, Ct);
 
         public Task<object> OpenToolAsync() =>
-            ProgramTools.OpenProgram(Sessions, _journal, _imagePath, _writable, Language, _baseAddress, ct: Ct);
+            ProgramTools.OpenProgram(Sessions, _journal, _imagePath, _writable, _language, _baseAddress, ct: Ct);
 
         public async Task<int> RecordedFunctionCountAsync()
         {
@@ -401,6 +533,39 @@ public sealed class McpToolRepliesTests
                 """, Ct);
             var output = await ClientCallAsync(c => c.RunScriptAsync(path, ct: Ct));
             return int.Parse(output.Stdout.Split(' ', '>')[^1].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        // Counted by a script, so that a mistake in what the engine reports cannot also move the expectation.
+        public async Task<(int Records, int InEmptyBlocks, string FirstInEmptyBlock)> FunctionShapesAsync()
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(Work, "script-shapes")).FullName;
+            var path = Path.Combine(folder, "CountShapes.java");
+            await File.WriteAllTextAsync(path, """
+                import ghidra.app.script.GhidraScript;
+
+                public class CountShapes extends GhidraScript {
+                    @Override protected void run() throws Exception {
+                        var functions = currentProgram.getFunctionManager();
+                        var memory = currentProgram.getMemory();
+                        int inEmptyBlocks = 0;
+                        String first = "none";
+                        for (var f : functions.getFunctions(true)) {
+                            var block = memory.getBlock(f.getEntryPoint());
+                            if (block != null && !block.isInitialized() && inEmptyBlocks++ == 0) {
+                                first = f.getEntryPoint().toString();
+                            }
+                        }
+                        println("shapes " + functions.getFunctionCount() + " " + inEmptyBlocks + " " + first);
+                    }
+                }
+                """, Ct);
+            var output = await ClientCallAsync(c => c.RunScriptAsync(path, ct: Ct));
+            var words = output.Stdout.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var at = Array.LastIndexOf(words, "shapes");
+            return (
+                int.Parse(words[at + 1], System.Globalization.CultureInfo.InvariantCulture),
+                int.Parse(words[at + 2], System.Globalization.CultureInfo.InvariantCulture),
+                words[at + 3]);
         }
 
         public async Task<T> ClientCallAsync<T>(Func<GhidraClient, Task<T>> call)

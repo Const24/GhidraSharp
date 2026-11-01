@@ -127,12 +127,18 @@ public sealed partial class GraphTools
     {
         var detail = await client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
-        // The lookup by address also finds an imported function, and the list does not hold one. Without
-        // this the instruction read dies on its empty body, or callees of 0 read as a leaf.
+        // The lookup by address also finds an imported function or its placeholder, and the list holds
+        // neither. Without this, callees of 0 read as a leaf.
         var self = functions.FirstOrDefault(f => f.EntryPoint == detail.EntryPoint)
             ?? throw new McpException(
                 $"'{detail.Name}' at {detail.EntryPoint} is an imported function: it has no code in this program to fingerprint");
         var instructions = await client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
+        if (instructions.Count == 0)
+        {
+            // A hash of no text looks like any other hash, and every such function would share it.
+            throw new McpException(
+                $"'{detail.Name}' at {detail.EntryPoint} has no instructions: nothing in its body is disassembled, so there is no code to fingerprint");
+        }
 
         // Operands are masked, NOT dropped: on mnemonics alone, two functions differing only in a constant
         // (a key, an S-box pointer) hash the same. A bare target stays because it reads like a constant (D34).

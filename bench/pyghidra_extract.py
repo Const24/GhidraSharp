@@ -86,8 +86,17 @@ def extract(program, out, timings, timed, DecompInterface, TaskMonitor) -> int:
         symtab = program.getSymbolTable()
         mon = TaskMonitor.DUMMY
 
+        # An ELF loader's placeholder for an import is not a function of this program (D36).
+        def is_import_placeholder(f):
+            if not f.isThunk() or not f.getThunkedFunction(True).isExternal():
+                return False
+            block = program.getMemory().getBlock(f.getEntryPoint())
+            return block is not None and not block.isInitialized()
+
         # Functions sorted by entry address string (matches the C# side).
-        funcs = sorted(fm.getFunctions(True), key=lambda f: f.getEntryPoint().toString())
+        funcs = sorted(
+            (f for f in fm.getFunctions(True) if not is_import_placeholder(f)),
+            key=lambda f: f.getEntryPoint().toString())
         print(f"[parity/py] {program.getName()} ({program.getLanguageID()}) functions={len(funcs)}")
 
         def functions():

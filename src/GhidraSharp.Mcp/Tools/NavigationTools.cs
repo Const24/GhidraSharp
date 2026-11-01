@@ -149,9 +149,10 @@ public sealed class NavigationTools
 
     [McpServerTool(Name = "list_functions", ReadOnly = true)]
     [Description(
-        "List the functions with a body in this program, optionally filtered by a case-insensitive name " +
-        "substring; paginated. With no filter, total is the count open_program calls functions and " +
-        "survey_program calls function_count. Imported functions have no body here: imports lists those.")]
+        "List the functions this program defines, optionally filtered by a case-insensitive name substring; " +
+        "paginated. With no filter, total is the count open_program calls functions and survey_program calls " +
+        "function_count. An imported function is defined elsewhere, and imports lists those; a stub with code " +
+        "here that jumps to one, such as a PLT entry, is listed, with thunk true.")]
     public static async Task<object> ListFunctions(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -176,7 +177,7 @@ public sealed class NavigationTools
         // Only on an empty reply, where it prevents the wrong conclusion (D31): an import called from
         // everywhere, looked for here by name, otherwise reads as absent.
         return page.Total == 0
-            ? page with { Notice = "no function matched. Only functions with a body in this program are listed, and an imported one has none: imports lists those." }
+            ? page with { Notice = "no function matched. Only functions this program defines are listed, and an imported one is not: imports lists those." }
             : page;
     }
 

@@ -18,6 +18,10 @@ in [`docs/`](docs/) — this file states, and links.
   count imported functions**, so they equal `ListFunctionsAsync().Count`. The call still compiles and the number
   drops on any analysed binary with imports. To get the old number, add the imports with `IsFunction` set.
   ([D33](docs/mcp/decisions.md))
+- **`ListFunctionsAsync`, those counts and `DecompileManyAsync(all: true)` leave out the placeholder an ELF loader
+  makes for an import**, a one-byte thunk in a block holding no bytes. Each list and sweep shrinks by one row per
+  import on a dynamically linked ELF, and a batch `.c` loses those stubs. `GetFunctionAtAsync` still answers at that
+  address. ([D36](docs/mcp/decisions.md))
 
 ### Publishing the MCP server from source now builds the Java server
 
@@ -160,6 +164,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   they used to run high by the number of imports analysis made functions of. Imported ones are counted apart:
   `external_functions` in `open_program`, `external_function_count` in `survey_program`. `functions` is now
   counted at each open, not remembered from the first. ([D33](docs/mcp/decisions.md))
+- **`list_functions`, `functions` and `function_count` leave out an ELF loader's placeholder for each import**, a
+  row of size 1 with `thunk` true. A PLT stub, which has code, stays. `function` still answers at that address.
+  ([D36](docs/mcp/decisions.md))
 - **`function` with `detail: "full"` drops `decompilation` when the decompiler fails** and carries
   `decompile_error`. It used to return empty text. It also decompiles the function it resolved now, where a
   shared name could put another function's code beside this one's signature. An empty `callers` comes with
@@ -174,8 +181,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`imports` lists an import that sits in a namespace, and `external_functions` and `external_function_count` count
   it.** Demangling puts C++ imports there, so a C++ binary used to lose most of them. Its `name` carries the
   namespaces, `std::ostream::put`. `GhidraClient.ListImportsAsync` changes the same way. ([D35](docs/mcp/decisions.md))
-- **`function_fingerprint` refuses an imported function and says why.** It used to fail on an internal
-  `NullPointerException`.
+- **`function_fingerprint` refuses an imported function and says why, and refuses a function with no instructions.**
+  The first used to fail on an internal `NullPointerException`; the second returned a normal-looking hash of no
+  text with `callee_count` 0.
 - `function_fingerprint` gains `masked_operands`, and its description and note now say what `code_hash` covers:
   instruction text with bracketed absolute addresses masked. `v1:` hashes are unchanged, but equal no longer
   claims the same code, and moved code with a branch or call hashes differently, which the old wording hid.
