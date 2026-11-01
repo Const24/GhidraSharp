@@ -971,3 +971,19 @@ is cancelled, and the next call through the id hears it.
 
 A cancel that arrives after that check and before the reply is written still loses it, since nothing here sees the write. That
 window is the time it takes to serialise one error.
+
+## D51 — the limit holds under a host that gives up first, and a script waits for the engine to answer
+
+**Accepted (supersedes in D47: that a call "gets thirty minutes", and that the default is sized against one call's wait).** B23 moves
+the count from one call to the engine's silence. Here that is what makes D47's promise hold at all: a host whose timeout is shorter than
+the limit used to cancel every call before it got there, and with a retry starting from zero the program stayed frozen for good. D47
+still sets the default, for a different reason. Three times the decompiler's ten minutes was thin against four decompiles queued
+together, and is now measured against one, since each answer starts the count again.
+
+**`run_script` makes an ordinary call first, under the turn and before its line.** A script stops the count, and a call given up on leaves
+no trace, so a script sent after one could stand first with the engine stuck on what was given up on, and nothing would ever fire. The
+call shows the engine answers, or runs into the limit like any other, in which case the script never ran, has no line and costs nothing
+to repeat. A cancel in that wait means the same, as D42 has it for a wait on the turn. The price is one small round trip per script.
+
+Not built: having a kill name every call that was waiting. The reply says the oldest, and which of them mattered is not something this
+server knows.

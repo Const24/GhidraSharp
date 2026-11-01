@@ -10,6 +10,8 @@ namespace Const24.GhidraSharp.Tests.Contract;
 /// </summary>
 public sealed class CallLimitContractTests
 {
+    private static readonly TimeSpan LongerThanTheKillTakes = TimeSpan.FromSeconds(10);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -39,6 +41,29 @@ public sealed class CallLimitContractTests
         }
 
         Assert.True(run.Killed.IsCompleted);
+    }
+
+    [Fact]
+    public async Task A_script_sent_behind_a_stuck_call_does_not_switch_the_count_off()
+    {
+        // Nothing was counted while a script ran, because a call behind one is only waiting for it. This script
+        // is behind the stuck call, can never finish, and the count stood still for good.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true });
+
+        var stuck = run.Client.ListMemoryBlocksAsync(Ct);
+        await Task.Delay(100, Ct);
+        var script = run.Client.RunScriptAsync("behind.java", ct: Ct);
+
+        try
+        {
+            await run.Killed.WaitAsync(LongerThanTheKillTakes, Ct);
+        }
+        finally
+        {
+            run.Engine.Unstick();
+            await stuck;
+            await script;
+        }
     }
 
     [Fact]

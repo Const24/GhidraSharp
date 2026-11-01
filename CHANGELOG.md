@@ -99,11 +99,14 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   long as that folder is there, and the journal gains a `quarantine` line. An open that fails, with no `prior_markup` to
   say it in, says it in its error. Nothing removes these folders: that is yours to do. A failed import holds no program and
   is still deleted, without a word. ([D43](docs/mcp/decisions.md))
-- **A call to an open program that goes unanswered for 30 minutes now kills its JVM,** and says which call and what went.
-  Nothing else could end one. If yours can rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. A script
-  has no limit, and a call waiting behind one is not counted. ([D47](docs/mcp/decisions.md))
+- **A program's JVM that answers nothing for 30 minutes while a call waits on it is now killed,** and the reply says which
+  call was waiting and what went. Nothing else could end such a call. Any answer starts the count again, so a queue of short calls
+  does not add up to it, and a cancel does not, so a host that times out and retries does not hold it off. If a call of yours can
+  rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. A script has no limit, and nothing is counted while
+  one is the oldest call waiting. `run_script` makes an ordinary call first, so a script sent to a stuck JVM ends in the kill and
+  never runs. ([D47, D51](docs/mcp/decisions.md))
 - In the client, `GhidraServerOptions.CallLimit` does the same, off by default, and `GhidraServer.KilledFor` and
-  `GhidraServerDiedException.KilledFor` say which call. ([B22](docs/bridge/decisions.md))
+  `GhidraServerDiedException.KilledFor` say why. ([B22, B23](docs/bridge/decisions.md))
 - The refusal of an unsaved close no longer mentions `force`, and that of a placement mismatch no longer gives a path to
   delete. The first still has `force` in the tool's description, and the second is in `using.md`.
   ([D46](docs/mcp/decisions.md))

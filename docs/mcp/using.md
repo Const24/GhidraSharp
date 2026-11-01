@@ -39,7 +39,7 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 | `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
 | `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
 | `--max-open` | how many programs hold a JVM at once (default 4) |
-| `--call-limit-seconds` | how long one call to an open program may go unanswered before its JVM is killed, default 1800, 0 for never. A kill costs what is unsaved. Scripts have no limit |
+| `--call-limit-seconds` | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. Scripts have no limit |
 | `--dangerously-allow-scripts` | see below |
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with. Past it the
@@ -134,8 +134,9 @@ before any save reached them, and when this project was imported after them, so 
 A program's JVM can die: out of memory, a crash, a kill from outside. What it held since the last save is gone. The next
 call through its id reopens the program from that save and fails once, saying how much went and why; repeat it if it still
 makes sense. `open_program` and `close_program` say the same in their reply, and `list_programs` keeps it under
-`last_jvm_death`. With nothing unsaved, the program just comes back. A call that never returns ends the same way: past
-`--call-limit-seconds` the server kills its JVM and says which call it was over. If a save was on its way when the JVM went,
+`last_jvm_death`. With nothing unsaved, the program just comes back. A call that never returns ends the same way: once the JVM
+has answered nothing for `--call-limit-seconds`, however many callers gave up and retried in that time, the server kills it and
+says which call was waiting. A queue of short calls does not add up to that, because each answer starts the count again. If a save was on its way when the JVM went,
 it may have landed, so the counts come as `edits_unknown` and `scripts_unknown` instead, and the edits are the thing to read.
 
 A project too damaged to open is not deleted if it holds a program. It moves to `quarantine/` in the store, the next open

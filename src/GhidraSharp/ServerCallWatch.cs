@@ -13,7 +13,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
 {
     // How long these run says nothing about their health: a script is arbitrary code, an import is a whole analysis,
     // and the sweep is a stream over a whole program. An open and a language list come before there is anything to lose,
-    // and one of them carries Ghidra's own start-up. A call behind any of these is only waiting on the engine lock.
+    // and one of them carries Ghidra's own start-up.
     private static readonly HashSet<string> NoLimit = new(StringComparer.Ordinal)
     {
         "RunScript", "CreateProject", "DecompileFunctions", "OpenProgram", "ListLanguages",
@@ -25,11 +25,10 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private readonly Action<string> _killFor;
     private readonly Func<RpcException, string, Task<Exception>> _explain;
     private readonly Lock _gate = new();
-    private readonly List<LimitedCall> _limited = [];
+    private readonly List<WaitingCall> _waiting = [];   // oldest first
     private readonly string _limitText = "";
     private readonly int _ticksToLimit;
     private readonly Timer? _timer;
-    private int _noLimitRunning;
     private int _ticksSinceAnswer;
 
     /// <param name="killFor">Ends the server, given why.</param>
@@ -90,7 +89,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
             });
     }
 
-    private async Task<TResponse> ReplyAsync<TResponse>(Task<TResponse> reply, string method, LimitedCall? running)
+    private async Task<TResponse> ReplyAsync<TResponse>(Task<TResponse> reply, string method, WaitingCall running)
     {
         try
         {
@@ -113,33 +112,21 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private static bool MayMeanItsGone(StatusCode status) =>
         status is StatusCode.Unavailable or StatusCode.Internal or StatusCode.Unknown;
 
-    private LimitedCall? Begin(string method)
+    private WaitingCall Begin(string method)
     {
         lock (_gate)
         {
-            if (NoLimit.Contains(method))
-            {
-                _noLimitRunning++;
-                return null;
-            }
-            var call = new LimitedCall(method);
-            _limited.Add(call);
+            var call = new WaitingCall(method);
+            _waiting.Add(call);
             return call;
         }
     }
 
-    private void End(LimitedCall? call)
+    private void End(WaitingCall call)
     {
         lock (_gate)
         {
-            if (call is null)
-            {
-                _noLimitRunning--;
-            }
-            else
-            {
-                _limited.Remove(call);
-            }
+            _waiting.Remove(call);
         }
     }
 
@@ -158,16 +145,18 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
 
     private void OnTick(object? state)
     {
-        LimitedCall? overrun = null;
+        WaitingCall? overrun = null;
         lock (_gate)
         {
-            if (_noLimitRunning > 0 || _limited.Count == 0)
+            // Nobody asking is not silence. A long call first in line is rightly silent, and what is behind it only
+            // waits for it, but a long call behind anything else is waiting too, and stops no count.
+            if (_waiting.Count == 0 || NoLimit.Contains(_waiting[0].Method))
             {
                 return;
             }
             if (++_ticksSinceAnswer >= _ticksToLimit)
             {
-                overrun = _limited[0];
+                overrun = _waiting[0];
             }
         }
         if (overrun is not null)
@@ -177,7 +166,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         }
     }
 
-    private sealed class LimitedCall(string method)
+    private sealed class WaitingCall(string method)
     {
         public string Method => method;
     }

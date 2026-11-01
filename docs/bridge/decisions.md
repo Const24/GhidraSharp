@@ -232,3 +232,37 @@ and only the caller knows what its calls are worth.
 
 Not built: asking the JVM whether it is stuck. `Ping` does not take the engine lock, so it answers the same either way, and
 telling a slow call from a stuck one needs a clock anyway.
+
+## B23 — the limit counts how long the engine has answered nothing, not how long one call has waited
+
+**Accepted (supersedes in B22: that `CallLimit` kills "when one call goes unanswered that long", and that a long call "stops the
+count for the rest").** An attack on 2026-11-01 through the real server found three faults, one way wrong and two the other, all
+from giving each call its own count.
+
+- **A healthy JVM was killed for a queue.** A call's count ran from its send, so its wait behind other typed calls counted, though
+  B22 excuses the same wait behind a script. Six decompiles of half a second under a limit of two seconds took the JVM and its
+  unsaved work.
+- **A cancel started the count again.** Under a host whose own timeout is shorter than the limit, no call ever reached it, and the
+  JVM stayed frozen for good.
+- **A script sent behind a stuck call stopped the count for good.** It could never finish, so the stuck call's count never moved.
+
+So there is one count. It ticks while a call waits and the oldest one waiting is not one that may rightly take hours. Decisions
+inside it:
+
+- **Any reply restarts it, except Ping's.** Every other engine call takes one lock, and an engine error still comes back as a
+  reply from inside that lock, so a reply says the engine got that far. A status that is not OK says nothing either way.
+- **A cancel restarts nothing, and nothing is counted while nobody is asking.** The client cannot see the end of a call it gave up on,
+  which may be the moment after, so counting it then would kill an idle JVM. A JVM stuck with nobody asking costs nobody anything
+  until the next call, which picks up the count where it stood.
+- **A long call stops the count only when it is the oldest waiting.** A call behind it is only waiting for it, and it behind
+  anything else is doing the same.
+- **A call given up on leaves the line, so a long call sent after one can stand first with the engine stuck.** Only its sender can
+  rule that out, by sending an ordinary call first and seeing it answered. `run_script` does (D51), and a consumer with its own
+  limit needs the same. The cost is one small call, and it is not built in here because only the sender knows what must not
+  happen if that call never returns.
+
+Not built: a fair engine lock. "Oldest waiting" is the order of sending, and `synchronized` promises no order, so a read sent in the
+same moment as a script could lose the race and be counted behind it, and a script past the limit would then be killed. That takes
+both the race and hours of script, and a fair lock means rewriting all of the engine's call sites. Nor has a retried call been made
+cheap: one so slow that every attempt is given up on before its answer comes keeps the engine busy and answers nobody, and is
+killed at the limit like a stuck one.

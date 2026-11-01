@@ -66,13 +66,14 @@ public sealed class GhidraServerOptions
     public bool ExitOnOutOfMemory { get; init; } = true;
 
     /// <summary>
-    /// How long one call may go unanswered before the server is killed, or <c>null</c>, the default, for no
-    /// limit. Nothing else gets back a call that never returns: cancelling stops only the wait, and the JVM
-    /// keeps its engine lock with every later call queued behind it. The call then throws
-    /// <see cref="GhidraServerDiedException"/>, and whatever the program held unsaved is gone. A script, an
-    /// import and the whole-program sweep have no limit, because they may rightly take hours, nor do opening a
-    /// program and listing the languages, one of which carries Ghidra's own start-up. Nothing is counted while
-    /// one of these runs, because a call behind it is only waiting for it.
+    /// How long the server may answer nothing, while a call waits on it, before it is killed, or <c>null</c>, the
+    /// default, for no limit. Nothing else gets back a call that never returns: cancelling stops only the wait, and
+    /// the JVM keeps its engine lock with every later call queued behind it. A call waiting then throws
+    /// <see cref="GhidraServerDiedException"/>, and whatever the program held unsaved is gone. Any answer restarts the
+    /// count and a cancel does not. A script, an import and the whole-program sweep may rightly take hours, as may
+    /// opening a program and listing the languages, one of which carries Ghidra's own start-up, so nothing is counted
+    /// while one of these is the oldest call waiting. Nothing can see the end of a call given up on, so a script sent
+    /// after one should follow an ordinary call that has been answered, or the count stops with the engine still stuck.
     /// </summary>
     public TimeSpan? CallLimit { get; init; }
 }

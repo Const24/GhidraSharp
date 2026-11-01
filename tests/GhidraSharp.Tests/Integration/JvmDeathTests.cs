@@ -94,6 +94,27 @@ public sealed class JvmDeathTests
     }
 
     [Fact]
+    public async Task A_script_sent_behind_a_frozen_call_is_not_run_and_the_JVM_is_killed()
+    {
+        // A script stops the count, because it may rightly take hours. This one could never start, and with the
+        // read given up on nothing ever counted again. Nothing short of killing the JVM by hand got the program back.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "freezes the JVM through ntdll");
+        await using var run = await Program.OpenAsync("ghs_death_script_behind_", "--call-limit-seconds", "5");
+        await run.FreezeJvmAsync();
+        var linesBefore = await run.JournalLineCountAsync("run_script");
+
+        var read = run.Begin("memory_map", []);
+        await Task.Delay(TimeSpan.FromSeconds(0.5), TestContext.Current.CancellationToken);
+        var script = run.Begin("run_script", new() { ["inlineText"] = "println(\"never\");" });
+        await Task.Delay(TimeSpan.FromSeconds(0.5), TestContext.Current.CancellationToken);
+        run.Cancel(read);
+
+        Assert.True(McpReply.IsError(await run.ReplyTo(script)));
+        Assert.Contains("memory", (await run.ListedRowAsync()).GetProperty("last_jvm_death").GetProperty("killed_for").GetString()!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(linesBefore, await run.JournalLineCountAsync("run_script"));
+    }
+
+    [Fact]
     public async Task A_caller_who_left_the_edit_its_JVM_died_under_leaves_the_report_for_the_next_call()
     {
         // A write's RPC outlives its caller, so a host that timed out left the tool waiting when the JVM went.
@@ -172,6 +193,13 @@ public sealed class JvmDeathTests
         }
 
         public void Cancel(int call) => server.Cancel(call);
+
+        public async Task<int> JournalLineCountAsync(string kind)
+        {
+            var history = await CallAsync("markup_history", new() { ["limit"] = 1000 });
+            return JsonDocument.Parse(McpReply.Text(history)).RootElement.GetProperty("items").EnumerateArray()
+                .Count(line => line.GetProperty("kind").GetString() == kind);
+        }
 
         public Task<JsonElement> ReplyTo(int call) =>
             server.ReplyTo(call).WaitAsync(LongerThanAnyAnswer, TestContext.Current.CancellationToken);

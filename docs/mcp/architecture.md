@@ -41,8 +41,9 @@ durable handle onto a scarce process.
   exception, and only over writes.
 - A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
   work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
-- A call to an open program that goes unanswered past `--call-limit-seconds` ends in a kill of its JVM, and the path above
-  follows. A script has no limit, and a call waiting behind one is not counted (D47).
+- A JVM that answers nothing for `--call-limit-seconds` while a call waits on it is killed, and the path above follows. Any
+  answer restarts the count and a cancel does not. A script has no limit: nothing is counted while one is the oldest call waiting,
+  and it is sent only once an ordinary call has been answered (D47, D51).
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.

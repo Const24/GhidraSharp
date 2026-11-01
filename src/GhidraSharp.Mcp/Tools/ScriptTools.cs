@@ -66,6 +66,13 @@ public sealed partial class ScriptTools
         try
         {
             turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+            // Once a script is first in line nothing is counted, and a call given up on leaves no trace of the
+            // engine being stuck on it. An ordinary call first shows the engine answers, or goes the way of any
+            // other that does not, and the script never runs (D51).
+            using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, turn.Closing))
+            {
+                await session.Client.ListMemoryBlocksAsync(either.Token).ConfigureAwait(false);
+            }
             // The source and the attempt before running — forensics survive whatever the script does.
             await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
         }

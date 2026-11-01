@@ -32,8 +32,8 @@ public sealed record McpOptions
     public string? GhidraInstallDir { get; init; }
 
     /// <summary>
-    /// How long one call to a program's JVM may go unanswered before that JVM is killed, or <c>null</c> for no
-    /// limit. Well past the decompiler's own ten-minute ceiling, because a kill costs whatever is unsaved.
+    /// How long a program's JVM may answer nothing, while a call waits on it, before it is killed, or <c>null</c> for
+    /// no limit. Well past the decompiler's own ten-minute ceiling, because a kill costs whatever is unsaved.
     /// </summary>
     public TimeSpan? CallLimit { get; init; } = DefaultCallLimit;
 
