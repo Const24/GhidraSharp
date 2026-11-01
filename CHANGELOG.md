@@ -72,6 +72,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   clear first, so the error came with code gone from the listing. A type whose length the bytes decide, such as a string,
   now clears all of that length. It used to fail on the next instruction after clearing one byte.
 
+### When a program's JVM goes, its caller is told
+
+- `run_script` on a read-only program no longer marks it as holding unsaved changes. A read-only JVM cannot save, so the
+  mark could never clear: nothing could evict it, and closing it took force.
+
 ### Under the hood
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients.

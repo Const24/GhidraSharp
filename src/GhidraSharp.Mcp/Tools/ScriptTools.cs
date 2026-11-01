@@ -75,7 +75,12 @@ public sealed partial class ScriptTools
             DeleteScratch(tempDir);
             throw;
         }
-        session.IsDirty = true; // a script may have mutated the program; force a save decision on close
+        // A script may have mutated the program, which forces a save decision. A read-only JVM cannot save, so
+        // there the flag could never clear, and nothing could ever evict it or close it without force.
+        if (session.Writable)
+        {
+            session.IsDirty = true;
+        }
         lease.StopGivingWay();
 
         // Whichever comes first says how the run ended for its caller, and a caller who left hears nothing.
