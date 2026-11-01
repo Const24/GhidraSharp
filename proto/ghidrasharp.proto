@@ -12,7 +12,7 @@ option java_multiple_files = true;
 option java_outer_classname = "GhidraSharpProto";
 
 // The bridged subset of Ghidra. Starts as a vertical slice (open a program,
-// decompile a function) and grows one RPC at a time as RomForge needs it.
+// decompile a function) and grows one RPC at a time as a consumer needs it.
 // Named *Service to avoid colliding with the Const24.GhidraSharp namespace on
 // the generated C# side.
 service GhidraSharpService {
@@ -146,7 +146,7 @@ message OpenProgramRequest {
   // scratch project under its own data dir.
   string project_path = 1;
 
-  // Either a domain-file path inside the project (e.g. "/firmware"), or a path to
+  // Either a domain-file path inside the project (e.g. "/target"), or a path to
   // an importable binary on disk. The server decides based on whether it
   // already exists in the project.
   string program_path = 2;

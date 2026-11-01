@@ -46,9 +46,9 @@ failures are captured rather than thrown, and a crashed server is restarted so t
 ```csharp
 await using var pool = await GhidraServerPool.StartAsync(size: 8, new GhidraServerOptions());
 
-var results = await pool.ForEachAsync(romPaths, async (ghidra, rom, ct) =>
+var results = await pool.ForEachAsync(imagePaths, async (ghidra, image, ct) =>
 {
-    await ghidra.CreateProjectAsync(rom, projectDir, Path.GetFileNameWithoutExtension(rom), ct: ct);
+    await ghidra.CreateProjectAsync(image, projectDir, Path.GetFileNameWithoutExtension(image), ct: ct);
     // ... decompile / extract on this server
 }, progress: new Progress<PoolProgress>(p => Console.WriteLine($"{p.Done}/{p.Total} ({p.Failed} failed)")));
 

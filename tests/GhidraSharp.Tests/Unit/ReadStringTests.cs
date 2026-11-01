@@ -42,7 +42,7 @@ public sealed class ReadStringTests
 
     [Fact]
     public void Utf16be_decodes_big_endian_text() =>
-        Assert.Equal("ROM", Decode(Encoding.BigEndianUnicode.GetBytes("ROM"), "utf16be"));
+        Assert.Equal("KEY", Decode(Encoding.BigEndianUnicode.GetBytes("KEY"), "utf16be"));
 
     // A read cut off at a memory-block boundary can end mid-character; decoding must not run past the end.
     [Fact]

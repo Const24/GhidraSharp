@@ -1197,7 +1197,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             if (raw) {
                 // A raw block arrives without the execute permission, and a non-executable block is
-                // one more reason the analyzer declines to look for code. A firmware image is code.
+                // one more reason the analyzer declines to look for code. A raw image is code.
                 for (ghidra.program.model.mem.MemoryBlock b : p.getMemory().getBlocks()) {
                     b.setExecute(true);
                 }

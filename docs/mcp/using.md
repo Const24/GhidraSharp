@@ -83,7 +83,7 @@ names, and nothing says so at start.
 
 ## Opening a binary with no header
 
-Raw firmware, a decrypted payload, a ROM dump: Ghidra has no container to read the processor from, so
+A raw image, a decrypted payload, a memory dump: Ghidra has no container to read the processor from, so
 you describe the image.
 
 ```

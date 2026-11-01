@@ -32,7 +32,7 @@ Flags: `--quick` (JVM only, fast), `--no-risc` (skip the clang zoo), `--skip-bui
 
 ## No private data needed
 
-The harness never ships or requires a real ROM. It builds its own targets from
+The harness never ships or requires a real device image. It builds its own targets from
 tools you already have, so the comparison is fully reproducible by anyone:
 
 - **JVM** — a tiny `.java` compiled with the JDK's `javac`
@@ -41,7 +41,7 @@ tools you already have, so the comparison is fully reproducible by anyone:
   `clang -c -target <triple>` into relocatable ELF objects (no sysroot, no
   downloads); Ghidra detects the language from the ELF header
 
-(Real SH-2A firmware was used during our own development but is **intentionally not**
+(Real SH-2A images were used during our own development but are **intentionally not**
 in this repo — everyone reproduces with the self-generated targets above.)
 
 ## Why this is a strong test (the oracle)
@@ -69,4 +69,4 @@ reports it as a Ghidra property, not a bridge difference.
 
 Validated across very different ISAs — JVM bytecode, x86-64, ARM64, ARM32,
 RISC-V64, x86-32 in the reproducible harness (32/64-bit, CISC, RISC, a stack
-VM), plus big-endian SuperH SH-2A firmware during development (not in the repo).
+VM), plus big-endian SuperH SH-2A images during development (not in the repo).

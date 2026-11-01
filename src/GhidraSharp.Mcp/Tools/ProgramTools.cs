@@ -30,7 +30,7 @@ public sealed class ProgramTools
         [Description("Open for modification (needed by the write tools); default read-only.")] bool writable = false,
         [Description(
             "Processor to import as, e.g. 'SuperH:BE:32:SH-2' — required for a binary with no container " +
-            "for Ghidra to read it from (raw firmware, a decrypted payload, a ROM dump); list_languages " +
+            "for Ghidra to read it from (a raw image, a decrypted payload, a memory dump); list_languages " +
             "gives the exact spelling.")]
         string? languageId = null,
         [Description(

@@ -577,8 +577,8 @@ public sealed class SessionManager(
         {
             throw new McpException(
                 languageId.Length == 0
-                    ? $"could not import {Path.GetFileName(sourcePath)}: {ex.Message}. If it is headerless — raw " +
-                      "firmware, a decrypted payload, a ROM dump — Ghidra has no container to read the processor " +
+                    ? $"could not import {Path.GetFileName(sourcePath)}: {ex.Message}. If it is headerless — a raw " +
+                      "image, a decrypted payload, a memory dump — Ghidra has no container to read the processor " +
                       "from and needs it named: pass languageId (list_languages finds the spelling, e.g. " +
                       "list_languages('superh') -> SuperH:BE:32:SH-2)."
                     : $"could not import {Path.GetFileName(sourcePath)} as '{languageId}': {ex.Message}",

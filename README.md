@@ -40,7 +40,7 @@ dotnet add package Const24.GhidraSharp
 
 ## Quickstart
 
-From a raw firmware dump to its decompiled functions. No server to start, no project to manage.
+From a raw binary image to its decompiled functions. No server to start, no project to manage.
 
 ```csharp
 using Const24.GhidraSharp;
@@ -50,7 +50,7 @@ await using var server = await GhidraServer.StartAsync();
 var ghidra = server.Client;
 
 // Import and analyse. languageId is the target's processor — here a Renesas SH-2A.
-await ghidra.OpenProgramAsync(@"C:\firmware\ecu.bin", languageId: "SuperH:BE:32:SH-2A");
+await ghidra.OpenProgramAsync(@"C:\images\target.bin", languageId: "SuperH:BE:32:SH-2A");
 
 var functions = await ghidra.ListFunctionsAsync();
 foreach (var fn in functions)
@@ -162,7 +162,7 @@ The rest — flags, headerless images, what each tool is for — is in
 GhidraSharp and pyghidra drive the same Ghidra with the same calls, so for any operation the two must
 agree byte for byte; anything else is a bridge bug.
 [`bench/`](https://github.com/Const24/GhidraSharp/tree/main/bench) is that comparison, over eight
-capabilities and six instruction sets, on targets it builds from tools you already have — no ROMs, no
+capabilities and six instruction sets, on targets it builds from tools you already have — nothing to obtain, no
 private data, one command:
 
 ```sh

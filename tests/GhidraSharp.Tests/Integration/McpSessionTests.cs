@@ -278,9 +278,9 @@ public sealed class McpSessionTests
     [Fact]
     public async Task A_headerless_binary_opens_when_told_its_processor_and_says_so_when_not()
     {
-        // Reported from real use: a raw SH-2 ECU image could not be opened at all. Ghidra has no
+        // Reported from real use: a raw SH-2 image could not be opened at all. Ghidra has no
         // container to read the processor from, and the MCP layer dropped languageId on the floor —
-        // which made every headerless input (firmware, decrypted payloads, ROM dumps) unopenable.
+        // which made every headerless input (raw images, decrypted payloads, memory dumps) unopenable.
         var (ok, reason, argFile, _) = Gate();
         Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
@@ -328,7 +328,7 @@ public sealed class McpSessionTests
 
         var block = Assert.Single(await session.Client.ListMemoryBlocksAsync(ct));
         Assert.Equal("ffff3000", block.Start);
-        Assert.True(block.Execute, "a raw firmware block must be executable or nothing looks for code in it");
+        Assert.True(block.Execute, "a raw image's block must be executable or nothing looks for code in it");
         // Dense instruction words with an entry point produce functions; at base 0 with no entry, none.
         var functions = await session.Client.ListFunctionsAsync(ct: ct);
         Assert.NotEmpty(functions);
