@@ -525,7 +525,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="address">Start address.</param>
     /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, the address is invalid, or the region is unreadable.</exception>
+    /// <exception cref="GhidraException">No program is open, the address is invalid, the region is unreadable, or the read has to go on and the server, being older than this client, does not say where.</exception>
     public async Task<byte[]> ReadBytesAsync(string address, int length, CancellationToken ct = default) =>
         (await ReadMemoryAsync(address, length, ct).ConfigureAwait(false)).Bytes;
 

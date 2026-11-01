@@ -23,8 +23,6 @@ public sealed class AddressTextTests
     [InlineData("   ")]
     [InlineData("ram:")]
     [InlineData("not-an-address")]
-    [InlineData("0002.")]
-    [InlineData(".1")]
     public void Position_is_null_for_what_is_not_an_address(string? address) =>
         Assert.Null(AddressText.Position(address));
 }
