@@ -83,6 +83,7 @@ public sealed class ProgramTools
                 before_last_import = NullIfZero(prior.BeforeLastImport),
                 freshly_imported = prior.FreshlyImported ? true : (bool?)null,
                 damaged_lines = NullIfZero(prior.DamagedLines),
+                quarantined = prior.Quarantined.Count == 0 ? null : prior.Quarantined.Select(q => new { path = q.Path, reason = q.Reason }).ToList(),
                 note = prior.Note,
             },
         };

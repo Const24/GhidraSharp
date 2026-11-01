@@ -820,3 +820,29 @@ seconds, since what it protects is the only record of an edit that has already l
 
 Not built: stopping the script. A kill of one thread in a shared JVM is not on offer, and killing the JVM is what a
 forced close is for. Nor ordering reads against writes: a read reports the engine as it stood, and writes no line.
+
+## D43 — a damaged project is moved aside, because a re-import cannot give back what was saved in it
+
+**Accepted (supersedes in D10: that the store discards an entry too damaged to open, and that the `.gpr` and `.rep`
+are then deleted together, for a project that holds a program).** D10 was written for what a killed import leaves, and
+it applies to any entry that fails the structural check, including one holding months of saved markup with its index
+emptied. The journal says what was done, and only the project holds the result of a script. A cache is regenerable only
+as far as its contents are, and this one stopped being that when the first save reached it.
+
+So `Heal` moves such a project to `<store-dir>/quarantine/<sha>.<utc>/`, and the re-import goes ahead as before. Decisions
+inside it:
+
+- **What tells them apart is a database file.** A blind import of a headerless binary fails every time and leaves
+  project folders and 63-byte indexes, measured on 2026-11-01 through real Ghidra. A project holding a program has
+  `idata/00/~00000000.db/db.N.gbf`. So an entry with no `.gbf` has nothing to lose and is deleted without a word, or
+  every corrected open of a headerless binary would send its caller looking for markup that never existed. A killed
+  import can hold a `.gbf` and no markup, and is moved all the same: it costs disk, and being wrong the other way costs
+  the work.
+- **The report is in the journal and on every open, not in one reply.** A re-import can fail after the move, and the agent
+  that hears first may not be the one who decides. `prior_markup` says `quarantined` for as long as the folder is there,
+  so removing the folder is how its owner closes it.
+- **A live owner's project is left alone.** An empty index is also what a project looks like while another server on the
+  store rewrites it, and D10's test for a live owner guarded only the lock files. The entry was deleted under it.
+- **A move that fails says so and stops.** Going on would re-import over what is left. Nothing is deleted on that path.
+
+Not built: anything that prunes the folder or reopens from it. Getting markup back out is a human's call with Ghidra.

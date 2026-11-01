@@ -45,11 +45,12 @@ durable handle onto a scarce process.
 ## Two stores, and only one of them is disposable
 
 **The persist store** (`--store-dir`) is a content-addressed cache of analysed `.gpr` projects, keyed
-by the binary's sha. It is regenerable by definition: delete it and the next open re-imports. Beside
-each project sit two markers — `.program` for the domain-file name, `.import` for how a headerless
+by the binary's sha. It is regenerable in that the next open re-imports, though only a project holds what was saved in
+it. Beside each project sit two markers — `.program` for the domain-file name, `.import` for how a headerless
 image was placed (language, base, entry point). `Heal` runs under the import lock before the cache is
-trusted, clearing a lock whose owner is gone and discarding a half-written entry a killed import left
-behind, so one crash cannot make a binary permanently unopenable.
+trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
+binary permanently unopenable. An entry holding a program goes to `quarantine/` in the store, reported in the journal
+and on every open while it is there. One holding none, which is what a failed import leaves, is deleted (D43).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
@@ -66,6 +67,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
 | `writable_open` | nothing: a new writable JVM took the project from disk |
 | `save` | `engineVersion` |
+| `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
 
 A null means nothing there, or not known yet. Every address goes through one normaliser (`AddressForm`).
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes

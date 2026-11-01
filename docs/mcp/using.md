@@ -35,7 +35,7 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 | `--server-dir` | the unzipped server folder, or `ghidrasharp-server/` in a copy you published; or `--argfile` for a source build or that copy |
 | `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
 | `--data-dir` | root for everything below; each can be set individually |
-| `--store-dir` | the cache of analysed projects. Regenerable: delete it and the next open re-imports |
+| `--store-dir` | the cache of analysed projects. The next open re-imports what is gone from it, but what was saved in a project is only there |
 | `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
 | `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
 | `--max-open` | how many programs hold a JVM at once (default 4) |
@@ -129,6 +129,11 @@ reverting is a human operation on the file.
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
 before any save reached them, and when this project was imported after them, so that none of that markup is in it.
+
+A project too damaged to open is not deleted if it holds a program. It moves to `quarantine/` in the store, the next open
+re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. Getting anything
+back out of it is a job for Ghidra itself. To re-import a binary with a different processor or base, move its entry out of
+the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you.
 
 ## run_script is off by default and not even listed
 

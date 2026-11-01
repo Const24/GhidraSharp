@@ -1,9 +1,11 @@
+using System.Globalization;
+
 namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>
 /// Content-addressed cache of analyzed Ghidra projects: one <c>.gpr</c> per input sha256,
-/// at <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;/prog.gpr</c>. Treated as a REGENERABLE cache — safe to delete
-/// and rebuild; the irreplaceable analyst markup lives in the journal, never only here.
+/// at <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;/prog.gpr</c>. Regenerable in that deleting it re-imports,
+/// not in that nothing is lost: the journal says what was done, and only a project holds its result.
 /// </summary>
 public sealed class PersistStore(string baseDir)
 {
@@ -19,23 +21,36 @@ public sealed class PersistStore(string baseDir)
     /// <summary>True when this sha has already been imported and analyzed.</summary>
     public bool IsAnalyzed(string sha256) => File.Exists(GprPathFor(sha256));
 
+    /// <summary>A damaged project moved out of the cache, with whatever had been saved in it.</summary>
+    /// <param name="Path">The folder it is in now, which nothing here reads again.</param>
+    /// <param name="Reason">Why it could not be opened where it was.</param>
+    public sealed record QuarantinedEntry(string Path, string Reason);
+
     /// <summary>
-    /// Make a cache entry openable again after a previous run died mid-flight: drop a project lock
-    /// whose owner is gone, and delete an entry too damaged to open so the caller re-imports it.
-    /// Call before deciding whether the sha is analyzed.
+    /// Make a cache entry openable again after a previous run died mid-flight: drop a project lock whose
+    /// owner is gone, and clear an entry too damaged to open so the caller re-imports it. An entry that
+    /// holds a program is moved aside and returned, because saved markup may be in it and a re-import
+    /// cannot give that back. One that holds none, such as a failed import's, is deleted. Call before
+    /// deciding whether the sha is analyzed.
     /// </summary>
-    public void Heal(string sha256)
+    /// <exception cref="IOException">A damaged project could not be moved aside; nothing was deleted.</exception>
+    public QuarantinedEntry? Heal(string sha256)
     {
         var dir = DirectoryFor(sha256);
-        if (!Directory.Exists(dir))
+        if (!Directory.Exists(dir) || HasLiveOwnerAfterClearingAbandonedLock(dir))
         {
-            return;
+            return null;
         }
-        ClearAbandonedLock(dir);
-        if (File.Exists(GprPathFor(sha256)) && !IsProjectUsable(dir))
+        if (!File.Exists(GprPathFor(sha256)) || WhyUnusable(dir) is not { } reason)
+        {
+            return null;
+        }
+        if (!HoldsAProgram(dir))
         {
             DeleteEntry(dir);
+            return null;
         }
+        return MoveAside(sha256, dir, reason);
     }
 
     // A Ghidra project's real lock is an OS byte-range lock on "<name>.lock~", which the kernel
@@ -44,19 +59,19 @@ public sealed class PersistStore(string baseDir)
     // So the one sound liveness test is to take that byte-range lock ourselves: if we get it the
     // owner is gone and both files are litter; if we don't, a live process owns the project and
     // touching either file would break its mutual exclusion.
-    private static void ClearAbandonedLock(string dir)
+    private static bool HasLiveOwnerAfterClearingAbandonedLock(string dir)
     {
-        // No byte-range locks on macOS, so the liveness probe is impossible there — and an
-        // unprovable lock must be treated as live rather than risk breaking a running instance.
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
-        {
-            return;
-        }
         var lockFile = Path.Combine(dir, ProjectName + ".lock");
         var channelLock = lockFile + "~";
         if (!File.Exists(lockFile) && !File.Exists(channelLock))
         {
-            return;
+            return false;
+        }
+        // No byte-range locks on macOS, so the liveness probe is impossible there — and an
+        // unprovable lock must be treated as live rather than risk breaking a running instance.
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+        {
+            return true;
         }
         try
         {
@@ -70,41 +85,82 @@ public sealed class PersistStore(string baseDir)
                 File.Delete(channelLock);
             }
             File.Delete(lockFile);
+            return false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             // Held by a live owner (or unprobeable): leave the project alone.
+            return true;
         }
     }
 
     // Ghidra validates a project by existence, and the .gpr is a 0-byte marker by design — its size
-    // says nothing. These are the structures a killed import leaves missing.
-    private static bool IsProjectUsable(string dir)
+    // says nothing. These are the structures a killed import leaves missing. Null when none is.
+    private static string? WhyUnusable(string dir)
     {
         // The program-name marker is written after the project itself; a crash in between leaves a
         // structurally complete project that can never be opened, because nothing records what the
         // program inside is called. Treat it as damage so the entry re-imports.
         if (!File.Exists(Path.Combine(dir, ".program")))
         {
-            return false;
+            return "nothing records the name of the program inside: its import did not finish, or the .program file went";
         }
         var rep = Path.Combine(dir, ProjectName + ".rep");
         if (!Directory.Exists(rep) || !File.Exists(Path.Combine(rep, "project.prp")))
         {
-            return false;
+            return "its project folder is missing or incomplete";
         }
         var idata = Path.Combine(rep, "idata");
         var data = Path.Combine(rep, "data");
         if (!Directory.Exists(idata))
         {
-            return Directory.Exists(data); // legacy layout, no index to check
+            // Legacy layout, no index to check.
+            return Directory.Exists(data) ? null : "its project folder holds no data folder";
         }
         if (File.Exists(Path.Combine(idata, "~rebuild.err")))
         {
-            return false; // a previous index rebuild already gave up on this project
+            return "a previous rebuild of its index already gave up on it";
         }
         var index = new FileInfo(Path.Combine(idata, "~index.dat"));
-        return index.Exists && index.Length > 0;
+        return index.Exists && index.Length > 0 ? null : "its index is missing or empty";
+    }
+
+    // A program lives in Ghidra's database files. A failed import leaves the project's folders and empty
+    // indexes and none of those, and it is what a headerless binary's first blind open always leaves.
+    private static bool HoldsAProgram(string dir)
+    {
+        var rep = Path.Combine(dir, ProjectName + ".rep");
+        return Directory.Exists(rep) && Directory.EnumerateFiles(rep, "*.gbf", SearchOption.AllDirectories).Any();
+    }
+
+    // Piece by piece, not the entry's folder: the import lock the caller holds is open inside that.
+    private QuarantinedEntry MoveAside(string sha256, string dir, string reason)
+    {
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
+        var aside = Path.Combine(baseDir, QuarantineFolder, $"{sha256}.{stamp}");
+        try
+        {
+            Directory.CreateDirectory(aside);
+            // The project first: what holds a file open refuses this one, and then nothing has moved.
+            var rep = Path.Combine(dir, ProjectName + ".rep");
+            if (Directory.Exists(rep))
+            {
+                Directory.Move(rep, Path.Combine(aside, ProjectName + ".rep"));
+            }
+            foreach (var file in EntryFiles)
+            {
+                var path = Path.Combine(dir, file);
+                if (File.Exists(path))
+                {
+                    File.Move(path, Path.Combine(aside, file));
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"a damaged project under {dir} could not be moved to {aside}, and nothing was deleted: {e.Message}", e);
+        }
+        return new QuarantinedEntry(aside, reason);
     }
 
     // The .gpr and .rep must go together: either left orphaned makes the next import fail with
@@ -112,12 +168,10 @@ public sealed class PersistStore(string baseDir)
     private static void DeleteEntry(string dir)
     {
         TryDelete(() => Directory.Delete(Path.Combine(dir, ProjectName + ".rep"), recursive: true));
-        TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".gpr")));
-        TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock")));
-        TryDelete(() => File.Delete(Path.Combine(dir, ProjectName + ".lock~")));
-        TryDelete(() => File.Delete(Path.Combine(dir, ".program")));
-        TryDelete(() => File.Delete(Path.Combine(dir, ".language")));
-        TryDelete(() => File.Delete(Path.Combine(dir, ImportMarker)));
+        foreach (var file in EntryFiles)
+        {
+            TryDelete(() => File.Delete(Path.Combine(dir, file)));
+        }
     }
 
     private static void TryDelete(Action delete)
@@ -207,6 +261,11 @@ public sealed class PersistStore(string baseDir)
     }
 
     private const string ImportMarker = ".import";
+    private const string QuarantineFolder = "quarantine";
+
+    // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
+    private static readonly string[] EntryFiles =
+        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ".program", ".language", ImportMarker];
 
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two

@@ -531,9 +531,12 @@ public sealed class SessionManager(
     private async Task<(GhidraServer Server, string ProgramName, int Functions, ImportOutcome? Imported)> OpenOrCreateAsync(
         string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
-        // Before trusting the cache: clear a lock whose owner is gone and discard an entry a
+        // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
         // killed import left half-written, so a previous crash can't make this open fail forever.
-        store.Heal(sha);
+        if (store.Heal(sha) is { } quarantined)
+        {
+            await journal.AppendQuarantineAsync(sha, quarantined.Path, quarantined.Reason).ConfigureAwait(false);
+        }
 
         var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
         try

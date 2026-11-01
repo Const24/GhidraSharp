@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -18,6 +19,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="BeforeLastImport">Edits above the last import, which this project cannot hold.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
+/// <param name="Quarantined">Projects set aside as damaged whose folders are still there, each of which may hold saved markup.</param>
 /// <param name="Note">The same, in words, for a reader that has not read this format.</param>
 internal sealed record MarkupSummary(
     int Edits,
@@ -29,9 +31,10 @@ internal sealed record MarkupSummary(
     int BeforeLastImport,
     bool FreshlyImported,
     int DamagedLines,
+    IReadOnlyList<PersistStore.QuarantinedEntry> Quarantined,
     string Note)
 {
-    internal bool HasAnything => Edits > 0 || Scripts > 0 || DamagedLines > 0;
+    internal bool HasAnything => Edits > 0 || Scripts > 0 || DamagedLines > 0 || Quarantined.Count > 0;
 
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
     {
@@ -39,6 +42,7 @@ internal sealed record MarkupSummary(
         int unsaved = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
         var imported = false;
         string? last = null;
+        List<PersistStore.QuarantinedEntry> quarantined = [];
 
         foreach (var entry in entries)
         {
@@ -80,6 +84,14 @@ internal sealed record MarkupSummary(
                 lost += unsaved;
                 unsaved = 0;
             }
+            else if (entry.Kind == MarkupEntry.QuarantineKind)
+            {
+                // Said for as long as the folder is there: taking it away is how its owner says it is dealt with.
+                if (entry.Detail("path") is { } path && Directory.Exists(path))
+                {
+                    quarantined.Add(new PersistStore.QuarantinedEntry(path, entry.Detail("reason") ?? ""));
+                }
+            }
             else if (entry.Kind == MarkupEntry.ImportKind)
             {
                 imported = true;
@@ -93,12 +105,12 @@ internal sealed record MarkupSummary(
 
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
-            edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, fresh, damaged,
-            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, fresh, damaged));
+            edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, fresh, damaged, quarantined,
+            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, fresh, damaged, quarantined.Count));
     }
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, bool fresh, int damaged)
+        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, bool fresh, int damaged, int quarantined)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (edits > format1Edits)
@@ -136,6 +148,10 @@ internal sealed record MarkupSummary(
         if (damaged > 0)
         {
             Count(note, "Lines that could not be read", damaged);
+        }
+        if (quarantined > 0)
+        {
+            Count(note, "Damaged projects set aside under quarantined, which nothing here reads and which may hold saved markup", quarantined);
         }
         return note.ToString();
 

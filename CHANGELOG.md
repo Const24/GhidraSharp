@@ -74,6 +74,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 
 ### When a program's JVM goes, its caller is told
 
+- **A damaged project is moved to `<store-dir>/quarantine/`, not deleted, when it holds a program.** It may hold what was
+  saved in it, which a re-import cannot give back. `prior_markup` on `open_program` gains `quarantined`, with each folder's
+  `path` and `reason`, for as long as that folder is there, and the journal gains a `quarantine` line. Nothing removes
+  these folders: that is yours to do. A failed import holds no program and is still deleted, without a word.
+  ([D43](docs/mcp/decisions.md))
 - `run_script` on a read-only program no longer marks it as holding unsaved changes. A read-only JVM cannot save, so the
   mark could never clear: nothing could evict it, and closing it took force.
 - `list_languages` keeps only an answer. A first fetch that failed, or a first caller that left, used to be the answer

@@ -59,6 +59,25 @@ public sealed class PersistStoreHealTests : IDisposable
     }
 
     [Fact]
+    public void A_damaged_project_holding_a_program_is_moved_aside_whole()
+    {
+        // Deleted, it took everything ever saved in it, which a re-import cannot give back.
+        var dir = MakeProject(healthy: false);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        var store = NewStore();
+
+        store.Heal(Sha);
+
+        Assert.False(store.IsAnalyzed(Sha));
+        Assert.Null(store.ReadProgramName(Sha));
+        var kept = Assert.Single(Directory.GetFiles(_root, "db.1.gbf", SearchOption.AllDirectories));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(kept));
+        Assert.Equal("prog", File.ReadAllText(Path.Combine(Path.GetDirectoryName(kept)!, "..", "..", "..", "..", ".program")));
+    }
+
+    [Fact]
     public void A_project_missing_its_rep_directory_is_discarded()
     {
         var store = NewStore();
@@ -106,6 +125,33 @@ public sealed class PersistStoreHealTests : IDisposable
             NewStore().Heal(Sha);
             Assert.True(File.Exists(channelLock), "a live owner's lock must never be removed");
             Assert.True(File.Exists(lockFile));
+        }
+        finally
+        {
+            held.Unlock(0, long.MaxValue);
+        }
+    }
+
+    // Byte-range locks — what this asserts about — do not exist on macOS.
+    [Fact]
+    [UnsupportedOSPlatform("macos")]
+    public void A_project_that_looks_damaged_under_a_live_owner_is_left_alone()
+    {
+        // Another server on this store can be rewriting the index when this one looks, and an empty
+        // index is what damage looks like. Taking the project away would be the damage.
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "byte-range locks are unavailable on macOS");
+        MakeProject(healthy: false);
+        var store = NewStore();
+        var channelLock = Path.Combine(store.DirectoryFor(Sha), "prog.lock~");
+        File.WriteAllText(channelLock, "");
+
+        using var held = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        held.Lock(0, long.MaxValue);
+        try
+        {
+            store.Heal(Sha);
+            Assert.True(store.IsAnalyzed(Sha));
+            Assert.Equal("prog", store.ReadProgramName(Sha));
         }
         finally
         {

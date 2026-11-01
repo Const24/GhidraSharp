@@ -142,4 +142,62 @@ public sealed class HonestLossTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         Assert.Contains(await second, l => l.Id == Sh2);
     }
+
+    [Fact]
+    public async Task A_damaged_project_with_saved_markup_is_set_aside_and_every_open_says_where()
+    {
+        // A re-import over it reads as a fresh start, and the one copy of what was saved goes unmentioned.
+        // Damaged by removing the marker: a project Ghidra itself can still open, which is what proves
+        // that what was set aside is the saved work.
+        var ct = TestContext.Current.CancellationToken;
+        const string Saved = "saved before the damage";
+        await using var run = await Run.OpenAsync("ghs_loss_quarantine_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", Saved, "Plate", ct);
+        await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
+        await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct);
+        var entry = run.Sessions.Store.DirectoryFor(run.Sha);
+        File.Delete(Path.Combine(entry, ".program"));
+
+        var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+
+        Assert.NotNull(Field(reopened, "import"));
+        var prior = Field(reopened, "prior_markup")!;
+        var aside = (string)Field(Assert.Single((IEnumerable<object>)Field(prior, "quarantined")!), "path")!;
+        var kinds = (await run.Journal.ReadAsync(run.Sha, ct)).Select(l => l.Kind).ToList();
+        Assert.Equal(kinds.IndexOf("quarantine") + 1, kinds.LastIndexOf("import"));
+
+        var options = RequireServer();
+        await using (var server = await GhidraServer.StartAsync(options, ct))
+        {
+            await server.Client.OpenProgramAsync("image.bin", projectPath: Path.Combine(aside, "prog.gpr"), ct: ct);
+            Assert.Equal(Saved, (await server.Client.GetCommentsAsync("1000", ct)).Plate);
+        }
+
+        // It stays said until someone deals with it, because the agent that hears it first may not be the
+        // one who decides. Taking the folder away is how that is done.
+        var again = Field(await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct), "prior_markup")!;
+        Assert.NotNull(Field(again, "quarantined"));
+        Directory.Delete(aside, recursive: true);
+        Assert.Null(Field(Field(await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct), "prior_markup")!, "quarantined"));
+    }
+
+    [Fact]
+    public async Task A_blind_import_that_failed_is_cleared_without_a_word()
+    {
+        // It is how every headerless binary starts. Reported as a damaged project, each corrected open would
+        // tell its caller to go and look for saved markup that was never there.
+        var options = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_loss_blind_").FullName;
+        var image = WriteImage(root, "image.bin");
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = new SessionManager(
+            1, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => ProgramTools.OpenProgram(sessions, journal, image, ct: ct));
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
+
+        Assert.Null(Field(opened, "prior_markup"));
+        Assert.False(Directory.Exists(Path.Combine(root, "store", "quarantine")));
+    }
 }
