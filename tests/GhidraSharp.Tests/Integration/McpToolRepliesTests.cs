@@ -375,7 +375,28 @@ public sealed class McpToolRepliesTests
         Assert.True(inEmptyBlocks > 0);
         Assert.DoesNotContain(listed, f => f.EntryPoint == firstInEmptyBlock);
         Assert.Equal(listed.Count, info.FunctionCount);
-        Assert.Equal(listed.Count, info.FunctionsBeforeAnalysis);
+    }
+
+    // The count taken before analysis, on the path that analyses. Unanalysed, the engine reports its one
+    // count in both fields, so a test there compares it with itself.
+    [Fact]
+    public async Task Functions_before_analysis_leaves_out_what_a_loader_made_for_its_imports()
+    {
+        var (image, _) = ElfWithImports.Build();
+        await using var bench = await Bench.OpenAsync(image, writable: false, baseAddress: null, language: null);
+
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+
+        Assert.True(lease.Session.Imported!.Analyzed);
+        Assert.Equal(ElfWithImports.DefinedFunctions, lease.Session.Imported.FunctionsBeforeAnalysis);
+        // The control: analysis has more to find here, so the two numbers are not one number twice.
+        Assert.True(lease.Session.Imported.FunctionsAfterAnalysis > ElfWithImports.DefinedFunctions);
+
+        // The engine has a second way in, with no project, which a library caller and a batch take.
+        var opened = await lease.Session.Client.OpenProgramAsync(Path.Combine(bench.Work, "image.bin"), analyze: true, ct: Ct);
+
+        Assert.True(opened.Analyzed);
+        Assert.Equal(ElfWithImports.DefinedFunctions, opened.FunctionsBeforeAnalysis);
     }
 
     // BatchExtractor walks symbols, and an import and its stub each have one under the same short name.
