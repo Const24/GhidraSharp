@@ -625,6 +625,60 @@ public sealed class McpToolRepliesTests
         // The control: this one has a stub and nothing calls it.
         var unused = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, use, "path", target: "Foo::unused", ct: Ct);
         Assert.Equal("not_reached", ToolReply.Field(unused, "goal_status"));
+
+        // By a name its stub has too, as a plain import's has on every ELF: nothing here is a choice to refuse.
+        var plain = imports.Single(i => i.Name == "plain_import");
+        var byShared = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, use, "path", target: plain.Name, ct: Ct);
+        Assert.Equal(plain.ExternalAddress, Entries(byShared).Last());
+    }
+
+    // A PE's shape: a call through the import table goes straight to the import, and a stub of it sits unused.
+    // Beside it, a function that merely has the name of another import.
+    private const string ImportsBesideFunctions = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.symbol.RefType;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class ImportsBesideFunctions extends GhidraScript {
+            @Override protected void run() throws Exception {
+                var externals = currentProgram.getExternalManager();
+                var functions = currentProgram.getFunctionManager();
+                var forwarded = externals.addExtFunction("LIB.dll", "forwarded", null, SourceType.USER_DEFINED);
+                functions.getFunctionAt(toAddr(0x401040L)).setThunkedFunction(forwarded.getFunction());
+                currentProgram.getReferenceManager().addExternalReference(
+                    toAddr(0x401020L), 0, forwarded, SourceType.USER_DEFINED, RefType.COMPUTED_CALL);
+
+                externals.addExtFunction("LIB.dll", "clash", null, SourceType.USER_DEFINED);
+                functions.getFunctionAt(toAddr(0x401050L)).setName("clash", SourceType.USER_DEFINED);
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task Call_graph_finds_a_direct_call_to_an_import_by_the_name_its_stub_has()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("ImportsBesideFunctions", ImportsBesideFunctions);
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+        var forwarded = imports.Single(i => i.Name == "forwarded").ExternalAddress;
+
+        var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, LoadsFirstGlobal, "path", target: "forwarded", ct: Ct);
+
+        Assert.Equal("reached", ToolReply.Field(path, "goal_status"));
+        Assert.Equal([LoadsFirstGlobal, forwarded], Entries(path));
+    }
+
+    [Fact]
+    public async Task Call_graph_refuses_a_target_name_a_function_and_an_unrelated_import_have()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("ImportsBesideFunctions", ImportsBesideFunctions);
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+
+        var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
+            () => GraphTools.CallGraph(bench.Sessions, bench.ProgramId, LoadsFirstGlobal, "path", target: "clash", ct: Ct));
+
+        Assert.Equal([imports.Single(i => i.Name == "clash").ExternalAddress, ReturnsTwo], refused.Entries);
     }
 
     [Fact]

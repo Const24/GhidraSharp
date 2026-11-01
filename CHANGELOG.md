@@ -194,7 +194,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   rather than one hop, so a path that used to read as missing is found.
 - **`target` is held to what it names.** A name matches exactly, where any case used to match the first function met. A name
   several functions have is refused with their entries, an unknown one is refused rather than reported as no path, and the name
-  or `xref_address` from `imports` is a target. `target` without `direction: "path"` is refused.
+  or `xref_address` from `imports` is a target. A name a stub of an import has means the import, so a call that goes straight to
+  the import is found, and a name a function and another import share is refused with both. An address means that one function.
+  `target` without `direction: "path"` is refused. ([D58](docs/mcp/decisions.md))
 - **Functions are told apart by entry.** Two functions with one name used to share their edges.
 - **A thunk forwards along an edge marked `thunk`**, so a walk goes on through it. It used to stop there.
 

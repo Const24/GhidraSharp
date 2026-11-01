@@ -1347,3 +1347,34 @@ a function with no masked operand, and nothing below its entry, keeps its hex.
 
 The engine does this, not the client, because the pieces are not on the wire and a new message per operand for one tool is out of
 proportion. It costs one more string per instruction on `GetInstructions`.
+
+## D58 — a search by name asks both lists, and takes a stub as its import
+
+**Accepted (supersedes D56's "`target` resolves as `function` does (B14), and then in `imports`").** Asking functions first and imports
+only on a miss chose without saying so when a name was in both, and the search then answered for the wrong address. On Ghidra's own
+`decompile.exe`, `DeleteCriticalSection` and `GetStringTypeW` each have a thunk of that name. From a function with a recorded direct call
+to the import, a search by name set out for the thunk and said `not_reached`, and `down` from the same function showed the call. That was
+2 of the 76 function imports with a direct caller, and the description promised that a name from `imports` is a target.
+
+So `target` is looked up in both, and what they name is counted: one is the goal, several are refused with every entry.
+
+**A stub counts as its import.** B14 has a thunk and its target as two, for a read, where they are different code. A search is another
+question. A thunk's forward is an edge (D56), so whatever reaches the stub reaches the import, and the calls that go straight to the import
+do too: nothing is lost by searching for it, and there is no choice to put to the caller. Refusing would also take the name of every plain
+import with a stub, 34 of the 124 function imports of the Linux `decompile` and 8 of the 82 of `decompile.exe`. The same goes for a stub whose
+import has a namespace in its name, which is 82 stubs on the Linux binary: `baz` finds `Foo::baz`.
+
+**An address means that one function.** Asked for by entry, a stub is searched for as the stub. That is the way to ask whether a route goes
+through it.
+
+**A name a function and another import share is refused with both.** Neither contains the other, so this is the choice B14 means. Neither
+binary has one, and a program can.
+
+**A refusal lists what a search could set out for.** An import of the name goes in, because a list leaving it out leads to the same
+`not_reached` one turn later, and a stub is replaced by its import, because picking the stub leads there too: `operator.new` on the Linux
+binary gives its two imports. Imports come first, as the message shows 20 of them (B14). Where this changes nothing, the engine's refusal
+goes through as it is, with the qualified names only it has.
+
+Measured on 2026-11-01 with Ghidra 12.2, by giving `call_graph` each name `imports` lists. `decompile.exe`: 82 of 82 names set out for the
+import, and all 76 function imports with a direct caller are reached from it. Linux `decompile`: 113 names, of which 104 set out for the import
+and 9 are refused, each one being 2 or 3 imports with one name. The cost is one more `ListImports` per search, where a miss used to pay it.

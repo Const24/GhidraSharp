@@ -127,7 +127,8 @@ A few are worth knowing about before you need them:
   import's call sites are not reachable from its IAT slot, which is the usual dead end.
 - **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
   and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no".
-  Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve.
+  Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target` named as a stub of
+  an import means the import, and given by address it means that function.
 - **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding

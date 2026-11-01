@@ -18,6 +18,9 @@ public sealed partial class GraphTools
     private const int AnchorTargetCap = 200;
     private const int AnchorRowCap = 1000;
 
+    // One error can otherwise fill a context window (B14).
+    private const int TargetsShown = 20;
+
     // Carried in the value itself so a fingerprint recorded beside a finding stays self-describing:
     // a rename or a change of masking rules produces different hashes for identical code, and without
     // this the two look like an ordinary mismatch instead of two incomparable measurements.
@@ -48,7 +51,8 @@ public sealed partial class GraphTools
         [Description("How many edges to walk, at most 50. Omitted, 1 for 'up' and 'down', and 50 for 'path'.")] int? depth = null,
         [Description(
             "For direction=path only, the function to reach: a name as list_functions or imports give it, or an " +
-            "address. A name several functions have is refused with their entries.")] string? target = null,
+            "address, which means that one function. A name a stub of an import has means the import, reached " +
+            "through the stub or not. A name that still stands for several is refused with their entries.")] string? target = null,
         [Description("Row offset to start the page at, for 'up' and 'down'.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
@@ -199,31 +203,76 @@ public sealed partial class GraphTools
         _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}'. An indirect call analysis did not resolve is no edge, so this does not prove there is no call.",
     };
 
+    // Both lists, because each answers only for itself and a name can be in both: asking one first chooses
+    // silently, and the search then answers for the wrong address (D58).
     private static async Task<CallNode> ResolveTargetAsync(
         GhidraClient client, IReadOnlyList<GhidraFunction> functions, string target, CancellationToken ct)
     {
+        var imports = (await client.ListImportsAsync(null, ct).ConfigureAwait(false)).Where(i => i.IsFunction).ToList();
+        var byEntry = functions.ToDictionary(f => f.EntryPoint, StringComparer.Ordinal);
+        IEnumerable<CallNode> named = [];
+        AmbiguousFunctionNameException? shared = null;
         try
         {
             var detail = await CodeTools.ResolveFunctionAsync(client, target, includeCallers: false, ct).ConfigureAwait(false);
-            return NodeOf(functions, detail);
+            var node = NodeOf(functions, detail);
+            // An address says which one, so only a name stands for what a stub stands for.
+            named = [detail.Name == target ? ImportBehindStub(byEntry, node) : node];
         }
-        catch (GhidraException e) when (e is not AmbiguousFunctionNameException)
+        catch (AmbiguousFunctionNameException e)
+        {
+            shared = e;
+            named = e.Entries.Select(entry => ImportBehindStub(byEntry, new CallNode(target, entry)));
+        }
+        catch (GhidraException)
         {
             // Not a function this program defines, nor an address in one. It can still be the name imports
             // gives, where a namespace is part of the name and no function has it.
-            var named = (await client.ListImportsAsync(null, ct).ConfigureAwait(false))
-                .Where(i => i.IsFunction && i.Name == target)
-                .ToList();
-            return named.Count switch
-            {
-                0 => throw new McpException($"'{target}' names no function or import of this program, and no function holds that address"),
-                1 => new CallNode(named[0].Name, named[0].ExternalAddress),
-                _ => throw new AmbiguousFunctionNameException(
-                    target,
-                    [.. named.Select(i => i.ExternalAddress)],
-                    $"{named.Count} imports are named '{target}': {string.Join(", ", named.Select(i => $"from {i.Library} at {i.ExternalAddress}"))}, so ask for one by its address"),
-            };
         }
+
+        // Imports first, so a list cut short never loses one to the hundreds of methods a name can have.
+        List<CallNode> goals =
+        [
+            .. imports.Where(i => i.Name == target).Select(i => new CallNode(i.Name, i.ExternalAddress))
+                .Concat(named)
+                .DistinctBy(g => g.Entry),
+        ];
+        if (shared is not null && goals.Select(g => g.Entry).SequenceEqual(shared.Entries))
+        {
+            throw shared;
+        }
+        return goals.Count switch
+        {
+            0 => throw new McpException($"'{target}' names no function or import of this program, and no function holds that address"),
+            1 => goals[0],
+            _ => throw new AmbiguousFunctionNameException(target, [.. goals.Select(g => g.Entry)], SeveralGoalsMessage(target, goals, imports)),
+        };
+    }
+
+    // A thunk's forward is an edge, so a search for the import finds all a search for its stub would, and also
+    // the calls that go straight to the import. Anything else comes back as it went in.
+    private static CallNode ImportBehindStub(Dictionary<string, GhidraFunction> byEntry, CallNode node)
+    {
+        var (name, entry) = (node.Name, node.Entry);
+        while (byEntry.TryGetValue(entry, out var function))
+        {
+            if (function.ThunkTargetEntry is not { } forward)
+            {
+                return node;
+            }
+            (name, entry) = (function.ThunkTargetName ?? name, forward);
+        }
+        return new CallNode(name, entry);
+    }
+
+    private static string SeveralGoalsMessage(string target, List<CallNode> goals, List<GhidraImport> imports)
+    {
+        var shown = goals.Take(TargetsShown).Select(goal =>
+            imports.Find(i => i.ExternalAddress == goal.Entry) is { } import
+                ? $"{import.Name} from {import.Library} at {goal.Entry}"
+                : $"{goal.Name} at {goal.Entry}");
+        var more = goals.Count > TargetsShown ? $" and {goals.Count - TargetsShown} more, which list_functions shows" : "";
+        return $"{goals.Count} functions and imports answer to '{target}': {string.Join(", ", shown)}{more}, so ask for one by its address";
     }
 
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
