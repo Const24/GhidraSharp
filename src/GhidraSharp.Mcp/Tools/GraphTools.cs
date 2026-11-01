@@ -348,11 +348,11 @@ public sealed partial class GraphTools
             throw new McpException("direction=path requires a target function name or address");
         }
         var forward = BuildForward(funcs);
-        var normalizedTarget = NormalizeAddress(target);
+        var normalizedTarget = AddressForm.Normalize(target);
 
         bool Matches(string name) =>
             name.Equals(target, StringComparison.OrdinalIgnoreCase)
-            || (entryByName.TryGetValue(name, out var e) && NormalizeAddress(e) == normalizedTarget);
+            || (entryByName.TryGetValue(name, out var e) && AddressForm.Normalize(e) == normalizedTarget);
 
         var parent = new Dictionary<string, string?>(StringComparer.Ordinal) { [rootName] = null };
         var depthOf = new Dictionary<string, int>(StringComparer.Ordinal) { [rootName] = 0 };
@@ -425,15 +425,4 @@ public sealed partial class GraphTools
     private static ulong SumSize(IReadOnlyList<GhidraMemoryBlock> blocks, string name) =>
         blocks.Where(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
               .Aggregate(0UL, (acc, b) => acc + b.Size);
-
-    private static string NormalizeAddress(string value)
-    {
-        var t = value.Trim();
-        if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-        {
-            t = t[2..];
-        }
-        t = t.TrimStart('0');
-        return t.Length == 0 ? "0" : t.ToLowerInvariant();
-    }
 }

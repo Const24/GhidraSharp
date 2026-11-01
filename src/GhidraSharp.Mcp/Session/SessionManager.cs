@@ -407,25 +407,10 @@ public sealed class SessionManager(
         }
         var same = exact
             ? string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(Normalize(imported), Normalize(wanted), StringComparison.Ordinal);
+            : string.Equals(AddressForm.Normalize(imported), AddressForm.Normalize(wanted), StringComparison.Ordinal);
         return same
             ? null
             : $"with {name} {(imported is null ? whenAbsent : $"'{imported}'")}, not '{wanted.Trim()}'";
-
-        static string? Normalize(string? address)
-        {
-            var text = address?.Trim();
-            if (string.IsNullOrEmpty(text))
-            {
-                return null;
-            }
-            if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            {
-                text = text[2..];
-            }
-            var digits = text.TrimStart('0').ToLowerInvariant();
-            return digits.Length == 0 ? "0" : digits;
-        }
     }
 
     // Ghidra has ~600 language ids and they are spelled exactly: "SuperH:BE:32:SH-2", not "sh2".
