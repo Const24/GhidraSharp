@@ -102,7 +102,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         _process = process;
         Port = port;
         _log = log;
-        _calls = new ServerCallWatch(this, callLimit);
+        _calls = new ServerCallWatch(KillFor, ExplainAsync, callLimit);
         Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", _calls);
     }
 

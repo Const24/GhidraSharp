@@ -1,0 +1,117 @@
+using Const24.GhidraSharp.Protocol;
+using Grpc.Core;
+using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
+
+namespace Const24.GhidraSharp.Tests.Contract;
+
+/// <summary>
+/// When a limit on unanswered calls kills a server. A kill costs what is unsaved, so being wrong either way is
+/// expensive, and these name the two ways: a healthy engine killed, and a stuck one that nothing ever kills.
+/// </summary>
+public sealed class CallLimitContractTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_queue_of_short_calls_on_a_healthy_engine_is_not_killed()
+    {
+        // Each call's wait behind the others counted against it, so calls that each took a fraction of the
+        // limit killed the JVM, and its unsaved work, once enough of them arrived together.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(2), new OneLockEngine { CallTakes = TimeSpan.FromMilliseconds(300) });
+
+        await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => run.Client.ListMemoryBlocksAsync(Ct)));
+
+        Assert.False(run.Killed.IsCompleted);
+    }
+
+    [Fact]
+    public async Task A_reply_off_the_engine_lock_says_nothing_about_the_engine()
+    {
+        // A save pings first, so with any reply restarting the count, retried saves would hold off the kill for
+        // good behind a call that had the engine stuck.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true });
+        var stuck = run.Client.ListMemoryBlocksAsync(Ct);
+
+        for (var ping = 0; ping < 200 && !run.Killed.IsCompleted; ping++)
+        {
+            await run.Client.PingAsync(Ct);
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.True(run.Killed.IsCompleted);
+        run.Engine.Unstick();
+        await stuck;
+    }
+
+    /// <summary>A client watched over the wire, with a kill that only records its reason.</summary>
+    private sealed class Watched(OneLockEngine engine, FakeServer server, ServerCallWatch watch, GhidraClient client, Task killed) : IAsyncDisposable
+    {
+        public OneLockEngine Engine => engine;
+
+        public GhidraClient Client => client;
+
+        public Task Killed => killed;
+
+        public static async Task<Watched> StartAsync(TimeSpan limit, OneLockEngine engine)
+        {
+            var killed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var server = await FakeServer.StartAsync(engine);
+            var watch = new ServerCallWatch(reason => killed.TrySetResult(reason), (failure, _) => Task.FromResult<Exception>(failure), limit);
+            return new Watched(engine, server, watch, GhidraClient.ConnectWatched(server.Url, watch), killed.Task);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            engine.Unstick();
+            watch.Dispose();
+            await client.DisposeAsync();
+            await server.DisposeAsync();
+            engine.Dispose();
+        }
+    }
+
+    /// <summary>What matters of the JVM's engine here: one lock for every call but Ping, and no ear for a cancel.</summary>
+    private sealed class OneLockEngine : ProtoSvc.GhidraSharpServiceBase, IDisposable
+    {
+        private readonly SemaphoreSlim _lock = new(1, 1);
+        private readonly TaskCompletionSource _unstuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Dispose() => _lock.Dispose();
+
+        public TimeSpan CallTakes { get; init; }
+
+        public bool Stuck { get; init; }
+
+        public void Unstick() => _unstuck.TrySetResult();
+
+        public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
+            Task.FromResult(new PingReply { Message = "pong" });
+
+        public override async Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context)
+        {
+            await _lock.WaitAsync(CancellationToken.None);
+            try
+            {
+                await (Stuck ? _unstuck.Task : Task.Delay(CallTakes, CancellationToken.None));
+                return new ListMemoryBlocksReply { Success = true };
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public override async Task<RunScriptReply> RunScript(RunScriptRequest request, ServerCallContext context)
+        {
+            await _lock.WaitAsync(CancellationToken.None);
+            try
+            {
+                return new RunScriptReply { Success = true };
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+    }
+}

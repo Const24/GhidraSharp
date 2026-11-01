@@ -22,19 +22,23 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private static readonly long ShortestTick = TimeSpan.FromMilliseconds(100).Ticks;
     private static readonly long LongestTick = TimeSpan.FromSeconds(5).Ticks;
 
-    private readonly GhidraServer _server;
+    private readonly Action<string> _killFor;
+    private readonly Func<RpcException, string, Task<Exception>> _explain;
     private readonly Lock _gate = new();
     private readonly List<LimitedCall> _limited = [];
     private readonly string _limitText = "";
     private readonly int _ticksToLimit;
     private readonly Timer? _timer;
     private int _noLimitRunning;
+    private int _ticksSinceAnswer;
 
-    /// <param name="server">The server behind the channel.</param>
+    /// <param name="killFor">Ends the server, given why.</param>
+    /// <param name="explain">What a failure the transport reports should say, once the process has been asked, given the method.</param>
     /// <param name="callLimit">How long a call may go unanswered before the server is killed, or <c>null</c> for no limit.</param>
-    public ServerCallWatch(GhidraServer server, TimeSpan? callLimit)
+    public ServerCallWatch(Action<string> killFor, Func<RpcException, string, Task<Exception>> explain, TimeSpan? callLimit)
     {
-        _server = server;
+        _killFor = killFor;
+        _explain = explain;
         if (callLimit is { } limit && limit > TimeSpan.Zero)
         {
             // Ticks of a timer rather than a clock read, so a machine asleep mid-call does not wake to a kill:
@@ -72,7 +76,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         var call = continuation(request, context);
         var ended = 0;
         return new AsyncServerStreamingCall<TResponse>(
-            new WatchedReader<TResponse>(call.ResponseStream, context.Method.Name, _server),
+            new WatchedReader<TResponse>(call.ResponseStream, context.Method.Name, _explain, () => Answered(context.Method.Name)),
             call.ResponseHeadersAsync,
             call.GetStatus,
             call.GetTrailers,
@@ -90,11 +94,13 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     {
         try
         {
-            return await reply.ConfigureAwait(false);
+            var answer = await reply.ConfigureAwait(false);
+            Answered(method);
+            return answer;
         }
         catch (RpcException ex) when (MayMeanItsGone(ex.StatusCode))
         {
-            throw await _server.ExplainAsync(ex, method).ConfigureAwait(false);
+            throw await _explain(ex, method).ConfigureAwait(false);
         }
         finally
         {
@@ -133,6 +139,23 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
             else
             {
                 _limited.Remove(call);
+                if (_limited.Count == 0)
+                {
+                    _ticksSinceAnswer = 0;
+                }
+            }
+        }
+    }
+
+    // Every engine call takes one lock, so a reply says the engine got as far as this call, and a call waiting
+    // behind it is waiting on that engine and not on a stuck one. Ping alone is answered off the lock.
+    private void Answered(string method)
+    {
+        if (method != "Ping")
+        {
+            lock (_gate)
+            {
+                _ticksSinceAnswer = 0;
             }
         }
     }
@@ -142,33 +165,28 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         LimitedCall? overrun = null;
         lock (_gate)
         {
-            if (_noLimitRunning > 0)
+            if (_noLimitRunning > 0 || _limited.Count == 0)
             {
                 return;
             }
-            foreach (var call in _limited)
+            if (++_ticksSinceAnswer >= _ticksToLimit)
             {
-                if (++call.Ticks >= _ticksToLimit)
-                {
-                    overrun ??= call;
-                }
+                overrun = _limited[0];
             }
         }
         if (overrun is not null)
         {
             _timer?.Dispose();
-            _server.KillFor($"'{overrun.Method}' did not return within {_limitText} seconds");
+            _killFor($"nothing was answered for {_limitText} seconds, with '{overrun.Method}' waiting");
         }
     }
 
     private sealed class LimitedCall(string method)
     {
         public string Method => method;
-
-        public int Ticks { get; set; }
     }
 
-    private sealed class WatchedReader<TResponse>(IAsyncStreamReader<TResponse> inner, string method, GhidraServer server)
+    private sealed class WatchedReader<TResponse>(IAsyncStreamReader<TResponse> inner, string method, Func<RpcException, string, Task<Exception>> explain, Action answered)
         : IAsyncStreamReader<TResponse>
     {
         public TResponse Current => inner.Current;
@@ -177,11 +195,13 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         {
             try
             {
-                return await inner.MoveNext(cancellationToken).ConfigureAwait(false);
+                var more = await inner.MoveNext(cancellationToken).ConfigureAwait(false);
+                answered();
+                return more;
             }
             catch (RpcException ex) when (MayMeanItsGone(ex.StatusCode))
             {
-                throw await server.ExplainAsync(ex, method).ConfigureAwait(false);
+                throw await explain(ex, method).ConfigureAwait(false);
             }
         }
     }

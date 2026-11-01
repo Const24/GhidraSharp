@@ -28,13 +28,21 @@ internal sealed class FakeServer : IAsyncDisposable
 
     public string Url { get; }
 
-    public static async Task<FakeServer> StartAsync<TService>() where TService : class
+    /// <summary>Start one on <paramref name="instance"/>, for a fake a test needs to hold state in and reach into.</summary>
+    public static Task<FakeServer> StartAsync<TService>(TService instance) where TService : class =>
+        StartAsync<TService>(services => services.AddSingleton(instance));
+
+    public static Task<FakeServer> StartAsync<TService>() where TService : class =>
+        StartAsync<TService>(static _ => { });
+
+    private static async Task<FakeServer> StartAsync<TService>(Action<IServiceCollection> configure) where TService : class
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k =>
             k.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2));
         builder.Services.AddGrpc();
+        configure(builder.Services);
 
         var app = builder.Build();
         app.MapGrpcService<TService>();
