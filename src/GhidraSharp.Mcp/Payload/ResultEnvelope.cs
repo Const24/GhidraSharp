@@ -11,7 +11,16 @@ public sealed record Page<T>(
     [property: JsonPropertyName("total")] int Total,
     [property: JsonPropertyName("has_more")] bool HasMore,
     [property: JsonPropertyName("next_offset")] int? NextOffset,
-    [property: JsonPropertyName("notice")] string? Notice);
+    [property: JsonPropertyName("notice")] string? Notice)
+{
+    /// <summary>Why the read behind this page ended, on a tool whose read can end more than one way.</summary>
+    [JsonPropertyName("stopped_by")]
+    public string? StoppedBy { get; init; }
+
+    /// <summary>What an empty page can and cannot say, on a tool where empty alone misleads.</summary>
+    [JsonPropertyName("absence")]
+    public object? Absence { get; init; }
+}
 
 /// <summary>In-band pagination for list results — MCP has no <c>tools/call</c> pagination of its own.</summary>
 public static class Paginate

@@ -151,6 +151,25 @@ public sealed record GhidraFunction
     public required string? ThunkTargetEntry { get; init; }
 }
 
+/// <summary>What an address is. A null block or function is an answer here, not a failure.</summary>
+public sealed record AddressDescription
+{
+    /// <summary>The address as the server prints it, the way <see cref="FunctionEntry"/> and every list print one.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>
+    /// The name of the memory block holding it, or <c>null</c> if none does: nothing is mapped there, or it is
+    /// the <c>EXTERNAL:</c> address of an import, which is not in memory.
+    /// </summary>
+    public required string? MemoryBlock { get; init; }
+
+    /// <summary>The function whose body holds it, or <c>null</c> if none does.</summary>
+    public required string? FunctionName { get; init; }
+
+    /// <summary>The entry point of <see cref="FunctionName"/>, which is what identifies it.</summary>
+    public required string? FunctionEntry { get; init; }
+}
+
 /// <summary>A run of addresses.</summary>
 public sealed record AddressRange
 {

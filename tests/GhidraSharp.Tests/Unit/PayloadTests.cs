@@ -44,6 +44,18 @@ public sealed class PayloadTests
             FieldsOnTheWire(Truncate.Text("line one\nline two\n", softCap: 10)));
     }
 
+    // Beside rows of another type, and through object: the SDK has to find the shape from the value.
+    [Fact]
+    public void A_stop_reason_and_an_absence_are_spelled_like_the_rest_of_a_reply()
+    {
+        var page = Paginate.Of(new List<int>(), 0, 2) with { StoppedBy = "count", Absence = new { address_in_memory = true } };
+
+        var reply = JsonSerializer.SerializeToElement(page, McpJsonUtilities.DefaultOptions);
+
+        Assert.Equal("count", reply.GetProperty("stopped_by").GetString());
+        Assert.True(reply.GetProperty("absence").GetProperty("address_in_memory").GetBoolean());
+    }
+
     // With the options the SDK serialises a tool's reply with.
     private static List<string> FieldsOnTheWire(object reply) =>
         [.. JsonSerializer.SerializeToElement(reply, McpJsonUtilities.DefaultOptions).EnumerateObject().Select(f => f.Name)];

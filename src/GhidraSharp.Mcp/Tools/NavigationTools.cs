@@ -13,6 +13,9 @@ public sealed class NavigationTools
 {
     private const int MaxStringScan = 16384;
 
+    private const string ReferencesScope =
+        "only references analysis recorded: an indirect call or jump it did not resolve leaves none, so this does not prove nothing does.";
+
     [McpServerTool(Name = "read_string", ReadOnly = true)]
     [Description(
         "Read text at an address and return it DECODED. Use this — not read_bytes — whenever what you " +
@@ -318,7 +321,9 @@ public sealed class NavigationTools
         "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +
         "xref_address from imports — its IAT slot has no incoming references; a call through a stub such " +
         "as a PLT entry comes back with the stub in 'to' — or use anchors, which does the lookup by name " +
-        "and names the calling function.")]
+        "and names the calling function. An empty reply carries absence, saying what the address is: " +
+        "address_in_memory, which is false off the map and also for an import's xref_address, the " +
+        "containing_function with its function_entry, where a reference to a function names that entry, and scope.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -329,12 +334,12 @@ public sealed class NavigationTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
+        var client = lease.Session.Client;
         var refs = direction.ToLowerInvariant() switch
         {
-            "to" => await s.Client.GetReferencesToAsync(address, ct).ConfigureAwait(false),
-            "from" => await s.Client.GetReferencesFromAsync(address, ct).ConfigureAwait(false),
-            "function" => await s.Client.GetFunctionReferencesAsync(address, ct).ConfigureAwait(false),
+            "to" => await client.GetReferencesToAsync(address, ct).ConfigureAwait(false),
+            "from" => await client.GetReferencesFromAsync(address, ct).ConfigureAwait(false),
+            "function" => await client.GetFunctionReferencesAsync(address, ct).ConfigureAwait(false),
             _ => throw new McpException($"unknown direction '{direction}'; use to, from, or function"),
         };
         var rows = refs.Select(r => new
@@ -346,7 +351,25 @@ public sealed class NavigationTools
             is_jump = r.IsJump,
             is_data = r.IsData,
         }).ToList();
-        return Paginate.Of(rows, offset, limit);
+        var page = Paginate.Of(rows, offset, limit);
+        if (rows.Count > 0)
+        {
+            return page;
+        }
+
+        // Only an empty reply pays this call: total 0 is one answer for an address off the map, an address
+        // inside a function where references name the entry, and an address nothing refers to.
+        var at = await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+        return page with
+        {
+            Absence = new
+            {
+                address_in_memory = at.MemoryBlock is not null,
+                containing_function = at.FunctionName,
+                function_entry = at.FunctionEntry,
+                scope = ReferencesScope,
+            },
+        };
     }
 
     [McpServerTool(Name = "read_bytes", ReadOnly = true)]

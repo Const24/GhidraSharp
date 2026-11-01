@@ -93,6 +93,16 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void describeAddress_maps_block_and_function() {
+        DescribeAddressReply r = stub.describeAddress(DescribeAddressRequest.newBuilder().setAddress("0x1008").build());
+        assertTrue(r.getSuccess());
+        assertEquals("00001008", r.getAddress());
+        assertEquals(".text", r.getMemoryBlock());
+        assertEquals("fn1", r.getFunctionName());
+        assertEquals("00001000", r.getFunctionEntry());
+    }
+
+    @Test
     void getReferencesTo_maps_xref() {
         ReferencesReply r = stub.getReferencesTo(ReferencesRequest.newBuilder().setAddress("00001000").build());
         Reference ref = r.getReferences(0);

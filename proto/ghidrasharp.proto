@@ -66,6 +66,10 @@ service GhidraSharpService {
   // Full detail for one function: typed signature, parameters, locals, callers.
   rpc GetFunction(FunctionRequest) returns (FunctionDetailReply);
 
+  // What an address is: the block holding it and the function holding it. Neither is an answer
+  // here, where GetFunction has to fail.
+  rpc DescribeAddress(DescribeAddressRequest) returns (DescribeAddressReply);
+
   // The defined data item at an address (type, length, value).
   rpc GetDataAt(DataAtRequest) returns (DataReply);
 
@@ -378,6 +382,19 @@ message FunctionDetailReply {
   FunctionDetail function = 2;
   string error = 3;
   repeated string ambiguous_entries = 4;  // the name asked for belongs to each of these; none was chosen
+}
+
+message DescribeAddressRequest {
+  string address = 1;  // hex
+}
+
+message DescribeAddressReply {
+  bool success = 1;
+  string error = 2;
+  string address = 3;         // as the server prints it, the way a function's entry is printed
+  string memory_block = 4;    // name of the block holding it; empty if none does
+  string function_name = 5;   // the function whose body holds it; empty if none does
+  string function_entry = 6;
 }
 
 message DataAtRequest {

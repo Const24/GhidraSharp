@@ -106,6 +106,11 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
+    public AddressResult describeAddress(String address) {
+        return new AddressResult(true, "00001008", ".text", "fn1", "00001000", "");
+    }
+
+    @Override
     public BytesResult readBytes(String address, int length) {
         return new BytesResult(true, new byte[] {(byte) 0xDE, (byte) 0xAD}, "00001000", "");
     }

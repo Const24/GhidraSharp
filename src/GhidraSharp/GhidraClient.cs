@@ -599,6 +599,30 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         })];
     }
 
+    /// <summary>
+    /// What <paramref name="address"/> is: the memory block and the function holding it. Having neither is
+    /// an answer here, where <see cref="GetFunctionAtAsync"/> has to throw.
+    /// </summary>
+    /// <param name="address">The address to ask about (hex).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or the text is not an address.</exception>
+    public async Task<AddressDescription> DescribeAddressAsync(string address, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        var reply = await _client.DescribeAddressAsync(new DescribeAddressRequest { Address = address }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"DescribeAddress failed: {reply.Error}");
+        }
+        return new AddressDescription
+        {
+            Address = reply.Address,
+            MemoryBlock = reply.MemoryBlock.Length == 0 ? null : reply.MemoryBlock,
+            FunctionName = reply.FunctionName.Length == 0 ? null : reply.FunctionName,
+            FunctionEntry = reply.FunctionEntry.Length == 0 ? null : reply.FunctionEntry,
+        };
+    }
+
     /// <summary>Full detail for the function whose entry point is <paramref name="address"/> (hex).</summary>
     /// <param name="address">Entry-point address of the function.</param>
     /// <param name="includeCallers">Populate <see cref="FunctionDetail.Callers"/>.</param>

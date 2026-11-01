@@ -45,6 +45,11 @@ in [`docs/`](docs/) — this file states, and links.
 - **`containing_fn` in `.anchors.tsv` and `containing_function` in `anchors` follow the real body.** A call from a split body used to come
   back blank or name another function. Rerun what you kept: on that binary 419 of the 738 rows for `__cxa_throw` change.
 
+### A new call says what an address is
+
+- **`GhidraClient.DescribeAddressAsync` returns the memory block and the function holding an address.** Having neither is an answer, where
+  `GetFunctionAtAsync` throws. It needs a server of this version. ([D60](docs/mcp/decisions.md))
+
 ### A name several functions have is refused
 
 - **Breaking: `DecompileByNameAsync` and `GetFunctionByNameAsync` throw `AmbiguousFunctionNameException`, a
@@ -264,6 +269,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   way. ([D37](docs/mcp/decisions.md))
 - `function_fingerprint` gains `masked_operands`, and its description and note now say what `code_hash` covers. Equal
   no longer claims the same code, and what a masked operand points at is not compared. ([D34](docs/mcp/decisions.md))
+- **`listing` says why its read ended, in `stopped_by`.** Outside any function with no `count` it still reads 64 instructions, and now says
+  `default_window` and that a `count` reads further, where it used to look like all there was. A `count` that runs out of instructions says
+  `end_of_listing`, and one it stopped at says `count`. ([D60](docs/mcp/decisions.md))
+- **`xrefs` with no rows carries `absence`**: `address_in_memory`, `containing_function`, `function_entry` and `scope`, so an address off the map,
+  one inside a function and one nothing refers to are three answers. A reply with rows does not change. ([D60](docs/mcp/decisions.md))
 - `read_string` says why it stopped short, in `stopped_by`, and how to read on. `terminated` is no longer true
   for a read that ended mid-character with no terminator in it. A scan that stops inside a character gives back only
   whole ones, so `byte_length` can be up to 3 short of the scan, and reading on from it starts on a character.

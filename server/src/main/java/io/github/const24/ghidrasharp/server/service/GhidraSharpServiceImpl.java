@@ -2,6 +2,8 @@ package io.github.const24.ghidrasharp.server.service;
 
 import io.github.const24.ghidrasharp.proto.AddressRange;
 import io.github.const24.ghidrasharp.proto.DecompileFunctionsRequest;
+import io.github.const24.ghidrasharp.proto.DescribeAddressReply;
+import io.github.const24.ghidrasharp.proto.DescribeAddressRequest;
 import io.github.const24.ghidrasharp.proto.DecompileReply;
 import io.github.const24.ghidrasharp.proto.DecompileRequest;
 import io.github.const24.ghidrasharp.proto.FunctionInfo;
@@ -301,6 +303,20 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setData(ByteString.copyFrom(r.data()))
                 .setAddress(nullToEmpty(r.address()))
                 .setError(nullToEmpty(r.error()))
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void describeAddress(DescribeAddressRequest request, StreamObserver<DescribeAddressReply> responseObserver) {
+        GhidraEngine.AddressResult r = engine.describeAddress(request.getAddress());
+        responseObserver.onNext(DescribeAddressReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setAddress(nullToEmpty(r.address()))
+                .setMemoryBlock(nullToEmpty(r.memoryBlock()))
+                .setFunctionName(nullToEmpty(r.functionName()))
+                .setFunctionEntry(nullToEmpty(r.functionEntry()))
                 .build());
         responseObserver.onCompleted();
     }

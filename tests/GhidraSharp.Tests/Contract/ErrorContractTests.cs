@@ -14,6 +14,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "CloseProgram", c => c.CloseProgramAsync() },
         { "ListFunctions", c => c.ListFunctionsAsync() },
         { "GetFunction", c => c.GetFunctionAtAsync("0x1000") },
+        { "DescribeAddress", c => c.DescribeAddressAsync("0x1000") },
         { "GetReferencesTo", c => c.GetReferencesToAsync("0x1000") },
         { "GetReferencesFrom", c => c.GetReferencesFromAsync("0x1000") },
         { "GetFunctionReferences", c => c.GetFunctionReferencesAsync("0x1000") },

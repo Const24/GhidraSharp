@@ -11,6 +11,9 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class CodeTools
 {
+    // How far a read with no count goes where no function bounds it. It has to end somewhere, and the reply says so.
+    private const int DefaultWindow = 64;
+
     internal const string CallersScope =
         "no function has a recorded call to this one. An indirect call analysis did not resolve is not " +
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
@@ -109,7 +112,12 @@ public sealed class CodeTools
     }
 
     [McpServerTool(Name = "listing", ReadOnly = true)]
-    [Description("Disassembly listing at an address; count of 0 or less reads the whole containing function, in address order. Paginated.")]
+    [Description(
+        "Disassembly listing at an address, in address order. With no count it reads the whole function holding " +
+        "the address, or, where no function holds it, the 64 instructions from there. With a count it reads that " +
+        "many from the address, on across functions and over whatever lies between them. Paginated. stopped_by " +
+        "says why the read ended: function_end, count, end_of_listing, default_window, or not_disassembled for a " +
+        "function with no instructions.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -120,9 +128,13 @@ public sealed class CodeTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var ins = await s.Client.GetInstructionsAsync(address, count, ct).ConfigureAwait(false);
-        var rows = ins.Select(i => new
+        var client = lease.Session.Client;
+        var holder = count > 0 ? null : (await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).FunctionName;
+        var bound = count > 0 ? count : DefaultWindow;
+        // One past the bound, which is the only way to tell stopping at it from running out exactly there.
+        var asked = holder is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
+        var read = await client.GetInstructionsAsync(address, asked, ct).ConfigureAwait(false);
+        var rows = (holder is not null ? read : read.Take(bound)).Select(i => new
         {
             address = i.Address,
             mnemonic = i.Mnemonic,
@@ -130,9 +142,21 @@ public sealed class CodeTools
             bytes_hex = Convert.ToHexString(i.Bytes),
             length = i.Length,
         }).ToList();
+
+        var stoppedBy = holder is not null
+            ? rows.Count > 0 ? "function_end" : "not_disassembled"
+            : read.Count <= bound ? "end_of_listing" : count > 0 ? "count" : "default_window";
+        var notice = stoppedBy switch
+        {
+            "default_window" => $"no function holds this address, so this read the {DefaultWindow} instructions from it. A count reads further.",
+            "not_disassembled" => $"nothing in the body of '{holder}' is disassembled.",
+            "end_of_listing" when rows.Count == 0 => "nothing is disassembled at or after this address.",
+            _ => null,
+        };
         // count<=0 means "the whole containing function", and the survey tool deliberately points at
         // the biggest ones — so this default is exactly where an unpaged dump would hurt.
-        return Paginate.Of(rows, offset, limit);
+        var page = Paginate.Of(rows, offset, limit);
+        return page with { StoppedBy = stoppedBy, Notice = page.Notice ?? notice };
     }
 
     // Resolve an argument that may be either a name or an address. A name of pure hex characters is

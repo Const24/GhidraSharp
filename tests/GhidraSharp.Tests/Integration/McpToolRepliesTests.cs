@@ -865,6 +865,138 @@ public sealed class McpToolRepliesTests
         Assert.Equal(6, ToolReply.Field(page, "Total"));
         var first = ((System.Collections.IEnumerable)ToolReply.Field(page, "Items")!).Cast<object>().First();
         Assert.Equal(SplitBelowEntry, ToolReply.Field(first, "address"));
+        Assert.Equal("function_end", ToolReply.Field(page, "StoppedBy"));
+    }
+
+    private const string LooseCode = "00401800";
+    private const int LooseCodeInstructions = 101;
+
+    // Instructions no function holds, the shape of code analysis did not reach, up to the end of the listing.
+    private static async Task<Bench> OpenWithLooseCodeAsync()
+    {
+        var image = FiveFunctions();
+        for (var at = 0x800; at < 0x864; at += 2)
+        {
+            image[at] = 0x40;       // INC EAX
+            image[at + 1] = 0x48;   // DEC EAX
+        }
+        image[0x864] = 0xC3;        // RET
+        var bench = await Bench.OpenAsync(image, writable: true);
+        await bench.RunScriptAsync("DisassembleLooseCode", """
+            import ghidra.app.script.GhidraScript;
+
+            public class DisassembleLooseCode extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    disassemble(toAddr(0x401800L));
+                }
+            }
+            """);
+        return bench;
+    }
+
+    // The silent 64: hasMore false and a total of what was read, so it read as all there is.
+    [Fact]
+    public async Task Listing_outside_any_function_says_it_stopped_at_a_window_and_a_count_reads_further()
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var window = await CodeTools.Listing(bench.Sessions, bench.ProgramId, LooseCode, ct: Ct);
+
+        Assert.Equal(64, ToolReply.Field(window, "Total"));
+        Assert.Equal("default_window", ToolReply.Field(window, "StoppedBy"));
+        Assert.NotNull(ToolReply.Field(window, "Notice"));
+
+        var further = await CodeTools.Listing(bench.Sessions, bench.ProgramId, LooseCode, count: 65, ct: Ct);
+        Assert.Equal(65, ToolReply.Field(further, "Total"));
+    }
+
+    [Fact]
+    public async Task Listing_outside_any_function_that_runs_out_first_does_not_blame_the_window()
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        // 80 of the 100 alternating bytes in, so 21 instructions are left.
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, "00401850", ct: Ct);
+
+        Assert.Equal(21, ToolReply.Field(page, "Total"));
+        Assert.Equal("end_of_listing", ToolReply.Field(page, "StoppedBy"));
+    }
+
+    // A count equal to what is left is the case the reply cannot see without looking one past it.
+    [Theory]
+    [InlineData(LooseCodeInstructions - 1, LooseCodeInstructions - 1, "count")]
+    [InlineData(LooseCodeInstructions, LooseCodeInstructions, "end_of_listing")]
+    [InlineData(LooseCodeInstructions + 1, LooseCodeInstructions, "end_of_listing")]
+    [InlineData(int.MaxValue, LooseCodeInstructions, "end_of_listing")]
+    public async Task Listing_with_a_count_tells_stopping_at_it_from_running_out(int count, int rows, string stoppedBy)
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, LooseCode, count: count, limit: 1000, ct: Ct);
+
+        Assert.Equal(rows, ToolReply.Field(page, "Total"));
+        Assert.Equal(stoppedBy, ToolReply.Field(page, "StoppedBy"));
+    }
+
+    // An empty read of a function reads as a function with no code, which is a different thing.
+    [Fact]
+    public async Task Listing_a_function_with_nothing_disassembled_says_so()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddPlaceholderAndUnbackedFunction", AddPlaceholderAndUnbackedFunction);
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, Unbacked, ct: Ct);
+
+        Assert.Equal(0, ToolReply.Field(page, "Total"));
+        Assert.Equal("not_disassembled", ToolReply.Field(page, "StoppedBy"));
+    }
+
+    // total 0 was one answer for an address off the map, one inside a function that nothing names, and one
+    // nothing refers to. address_in_memory and the function tell them apart, and the entry is where to ask next.
+    [Theory]
+    [InlineData("0x900000", false, null, null)]
+    [InlineData(LooseCode, true, null, null)]
+    [InlineData("00401041", true, "FUN_00401040", ReturnsOne)]
+    [InlineData(Entry, true, "FUN_00401000", Entry)]
+    public async Task Xrefs_with_no_rows_says_what_the_address_is(string address, bool inMemory, string? function, string? entry)
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, address, ct: Ct);
+
+        Assert.Equal(0, ToolReply.Field(page, "Total"));
+        var absence = ToolReply.Field(page, "Absence")!;
+        Assert.Equal(inMemory, ToolReply.Field(absence, "address_in_memory"));
+        Assert.Equal(function, ToolReply.Field(absence, "containing_function"));
+        Assert.Equal(entry, ToolReply.Field(absence, "function_entry"));
+        Assert.NotNull(ToolReply.Field(absence, "scope"));
+    }
+
+    // On a reply with rows the same block is noise a reader learns to skip (D31).
+    [Fact]
+    public async Task Xrefs_with_rows_carries_no_absence()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: false);
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, ReturnsOne, ct: Ct);
+
+        Assert.Equal(1, ToolReply.Field(page, "Total"));
+        Assert.Null(ToolReply.Field(page, "Absence"));
+    }
+
+    // What imports gives for one nobody calls: not in memory, which alone would read as a bad address.
+    [Fact]
+    public async Task Xrefs_on_an_import_nothing_calls_names_the_import()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddImport", AddImport);
+        var import = Assert.Single(await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct)));
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, import.ExternalAddress, ct: Ct);
+
+        var absence = ToolReply.Field(page, "Absence")!;
+        Assert.Equal(false, ToolReply.Field(absence, "address_in_memory"));
+        Assert.Equal("imported_fn", ToolReply.Field(absence, "containing_function"));
     }
 
     // Three functions whose cold paths lie apart from their entries, and two calls to one function from those

@@ -1388,3 +1388,32 @@ the 736 calls to `__cxa_throw` on Ghidra's own Linux `decompile` still have no f
 caller most likely to be its error path. An agent told to skip them loses a third of the answer.
 
 So a row says it came from outside every function, and `reference_type` says whether that is a table entry or a call.
+
+## D60 — `listing` says why it stopped, and an empty `xrefs` says what the address is
+
+**Accepted (supersedes D31's row for `DEFAULT_INSTRUCTIONS`).** Both replies had one shape for several answers, D31's rule 1 and rule 2 in
+turn.
+
+`listing` with no count, outside any function, read 64 instructions and returned `has_more: false` with a `total` of 64, under a description
+promising the containing function. With a count, stopping at it and running out read alike. `stopped_by` now says `function_end`, `count`,
+`end_of_listing` or `default_window`, and `not_disassembled`, D56's word for it, when the function holding the address has no instructions.
+Telling `count` from `end_of_listing` takes one row past the bound, which is cheaper than the alternatives and costs nothing a caller sees.
+
+The window stays rather than being refused. Code no function holds is ordinary on a raw image, and there a caller asking "what is here" with no
+count has a good question. It breaks D31 no longer: it says it stopped, and a count reads on. The tool owns the 64 and always asks for its own
+bound, so what the engine does for a library caller with no count cannot change this reply.
+
+`xrefs` with no rows gave `total: 0` for an address off the map, for an address inside a function when references name the entry, and for an
+address nothing refers to. D21 was that failure once. `absence` says which: `address_in_memory`, `containing_function`, `function_entry` and
+`scope`. A reply with rows stays as it was, by D28's reasoning. An import's `xref_address` is not in memory, which alone reads as a bad address,
+so the description says so and `containing_function` names the import.
+
+`DescribeAddress` is new rather than composing `GetFunction` and `ListMemoryBlocks`, which is what the proposal for this assumed:
+
+- **`GetFunction` has to fail where this has to answer**, and its failure is one `GhidraException` for no function, no program and a bad
+  address. `ResolveTargetAsync` already reads that exception as "not a function" and that is a third place it would have to be read.
+- **Only the server can place an address.** A caller writes `0x1000`, `00001000` or `ram:00001000`, and which block that falls in depends on
+  which space is the default. Comparing it against the printed ranges of `ListMemoryBlocks` is the mistake CLAUDE.md records about Harvard
+  targets, made one layer up.
+
+`is_function_entry`, in the same proposal, is left out: `function_entry` says it and also says where to ask next.

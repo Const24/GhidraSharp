@@ -65,6 +65,9 @@ public interface GhidraEngine {
     /** Full detail for one function (by entry address or name): typed signature, params, locals, callers. */
     FunctionDetailResult getFunction(String address, String name, boolean includeCallers);
 
+    /** What an address is, where having no block or no function is an answer and not a failure. */
+    AddressResult describeAddress(String address);
+
     /** The defined data item at {@code address} (or an undefined marker if none). */
     DataResult dataAt(String address);
 
@@ -248,6 +251,15 @@ public interface GhidraEngine {
 
         public static RenameResult failure(String error) {
             return new RenameResult(false, error, "", "", "");
+        }
+    }
+
+    /** What an address is; memoryBlock and the function are empty where nothing holds it. */
+    record AddressResult(boolean success, String address, String memoryBlock, String functionName,
+                         String functionEntry, String error) {
+
+        public static AddressResult failure(String error) {
+            return new AddressResult(false, "", "", "", "", error);
         }
     }
 

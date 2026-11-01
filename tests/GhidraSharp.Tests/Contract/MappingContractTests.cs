@@ -99,6 +99,17 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task DescribeAddress_maps_the_block_and_the_function()
+    {
+        var at = await Client.DescribeAddressAsync("0x1008", TestContext.Current.CancellationToken);
+
+        Assert.Equal("00001008", at.Address);
+        Assert.Equal(".text", at.MemoryBlock);
+        Assert.Equal("fn1", at.FunctionName);
+        Assert.Equal("00001000", at.FunctionEntry);
+    }
+
+    [Fact]
     public async Task DecompileByName_maps_result()
     {
         var d = await Client.DecompileByNameAsync("fn", ct: TestContext.Current.CancellationToken);

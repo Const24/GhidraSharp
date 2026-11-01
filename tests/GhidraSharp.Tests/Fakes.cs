@@ -76,6 +76,16 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         return Task.FromResult(reply);
     }
 
+    public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+        Task.FromResult(new DescribeAddressReply
+        {
+            Success = true,
+            Address = "00001008",
+            MemoryBlock = ".text",
+            FunctionName = "fn1",
+            FunctionEntry = "00001000",
+        });
+
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply
         {
@@ -534,6 +544,9 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context) =>
         Task.FromResult(new ListMemoryBlocksReply { Success = false, Error = Boom });
+
+    public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+        Task.FromResult(new DescribeAddressReply { Success = false, Error = Boom });
 
     public override Task<ListLanguagesReply> ListLanguages(ListLanguagesRequest request, ServerCallContext context) =>
         Task.FromResult(new ListLanguagesReply { Success = false, Error = Boom });

@@ -634,6 +634,32 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
+    public AddressResult describeAddress(String address) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return AddressResult.failure("no program open; call OpenProgram first");
+                }
+                Address addr = parseAddress(address);
+                if (addr == null) {
+                    return AddressResult.failure("bad address: " + address);
+                }
+                MemoryBlock block = program.getMemory().getBlock(addr);
+                Function fn = program.getFunctionManager().getFunctionContaining(addr);
+                return new AddressResult(
+                        true,
+                        addr.toString(),
+                        block == null ? "" : block.getName(),
+                        fn == null ? "" : fn.getName(),
+                        fn == null ? "" : fn.getEntryPoint().toString(),
+                        "");
+            }
+        } catch (Exception e) {
+            return AddressResult.failure(describe(e));
+        }
+    }
+
+    @Override
     public InstructionsResult instructionsAt(String address, int maxInstructions) {
         try {
             synchronized (lock) {
