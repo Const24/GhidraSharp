@@ -1,65 +1,292 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
-/// <summary>One recorded mutation the agent made through the server.</summary>
-/// <param name="Timestamp">UTC ISO-8601 instant.</param>
-/// <param name="Sha256">Content sha of the program the edit was made on.</param>
-/// <param name="Actor">Who made it — always <c>agent</c> for edits through this server.</param>
-/// <param name="Tool">The tool that made it (rename, comment, set_type, run_script, ...).</param>
-/// <param name="Action">A short verb for the change.</param>
-/// <param name="Address">The address it applies to (empty for whole-program actions like run_script).</param>
-/// <param name="Old">
-/// What the edit replaced, as the mutation itself reported it — <c>null</c> when there was nothing
-/// there. Often the only record of it: a value the agent did not write itself, such as an analyzer's
-/// applied type, appears in no earlier entry.
-/// </param>
-/// <param name="New">New value / payload (for run_script, the full script text).</param>
-public sealed record MarkupEntry(
-    [property: JsonPropertyName("ts")] string Timestamp,
-    [property: JsonPropertyName("sha256")] string Sha256,
-    [property: JsonPropertyName("actor")] string Actor,
-    [property: JsonPropertyName("tool")] string Tool,
-    [property: JsonPropertyName("action")] string Action,
-    [property: JsonPropertyName("address")] string Address,
-    [property: JsonPropertyName("old")] string? Old,
-    [property: JsonPropertyName("new")] string? New);
+/// <summary>
+/// One line of a program's journal as a reader sees it, in either format. Lines with no <c>v</c> are
+/// format 1 and stay as they were written; here their <c>tool</c> reads as <c>kind</c> and their address
+/// in the one spelling. A <c>null</c> means nothing there, or not known yet.
+/// </summary>
+public sealed record MarkupEntry
+{
+    internal const string Agent = "agent";
+    internal const string ImportKind = "import";
+    internal const string SaveKind = "save";
+    internal const string RunScriptKind = "run_script";
+    internal const string DamagedKind = "damaged_line";
+    internal const string DamagedActor = "unreadable";
+
+    /// <summary>The format the line was written in; 1 for a line that does not say.</summary>
+    [JsonPropertyName("v")] public int Version { get; init; } = 1;
+
+    /// <summary>UTC ISO-8601 instant.</summary>
+    [JsonPropertyName("ts")] public string? Timestamp { get; init; }
+
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, save.</summary>
+    [JsonPropertyName("kind")] public string? Kind { get; init; }
+
+    /// <summary><c>agent</c> for what happened through this server; anything else records an old fact.</summary>
+    [JsonPropertyName("actor")] public string? Actor { get; init; }
+
+    /// <summary>The address an edit applies to, in the one spelling.</summary>
+    [JsonPropertyName("address")] public string? Address { get; init; }
+
+    /// <summary>What an edit replaced, as the mutation itself reported it.</summary>
+    [JsonPropertyName("old")] public string? Old { get; init; }
+
+    /// <summary>What an edit wrote. On a format 1 script line, the script's text or its path.</summary>
+    [JsonPropertyName("new")] public string? New { get; init; }
+
+    /// <summary>
+    /// <c>false</c> on a format 1 edit whose <see cref="Old"/> is null: there that means not captured, not
+    /// that nothing was there. Absent everywhere else.
+    /// </summary>
+    [JsonPropertyName("old_captured")] public bool? OldCaptured => Version == 1 && Old is null && IsEdit ? false : null;
+
+    /// <summary>A script's text beside its row, only when the caller asks for it.</summary>
+    [JsonPropertyName("script_source")] public string? ScriptSource { get; init; }
+
+    /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
+
+    internal bool IsEdit => Kind is "rename" or "comment" or "bookmark" or "set_type";
+
+    /// <summary>A kind-specific field as text, or <c>null</c> when the line has none.</summary>
+    public string? Detail(string name) =>
+        Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+}
 
 /// <summary>
-/// Append-only journal of every mutation the agent makes — the irreplaceable analyst labour that
-/// must NOT live only inside the regenerable <c>.gpr</c>. Kept in its own content-addressed root,
-/// physically separate from the persist store, so deleting/rebuilding the project cache never
-/// touches it. Read-only from the agent's side; reverting is a human CLI operation, not a tool, so
-/// a hijacked agent can't rewrite history.
+/// Append-only log of what happened to one program through this server: every edit, every script run
+/// and how it ended, each import and each save. Kept apart from the persist store, so wiping the
+/// project cache does not touch it. No tool writes to it except by doing the thing it records.
 /// </summary>
-public sealed class MarkupJournal(string baseDir) : IDisposable
+public sealed partial class MarkupJournal(string baseDir) : IDisposable
 {
-    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
+    private const int FormatVersion = 2;
+    private const string ScriptsFolder = "scripts";
+
+    // Relaxed because this file is read by greps and parsers and is never embedded in a page: the
+    // default encoder turns ' < > & + into \uXXXX, and a search for what an edit said then misses it.
+    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     /// <inheritdoc/>
     public void Dispose() => _writeLock.Dispose();
 
-    /// <summary>The journal file for a program (<c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;.jsonl</c>).</summary>
-    public string PathFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256 + ".jsonl");
+    /// <summary>The journal file for a program (<c>&lt;base&gt;/&lt;sha&gt;.jsonl</c>).</summary>
+    public string PathFor(string sha256) => Path.Combine(baseDir, sha256 + ".jsonl");
 
-    /// <summary>Append one entry, stamping the current UTC time. Serialized within the process.</summary>
-    public async Task AppendAsync(string sha256, string actor, string tool, string action, string address, string? old, string? @new, CancellationToken ct)
+    // An earlier layout, read and never written: nothing moves a consumer's files, and not finding them
+    // would read as a program nobody ever marked up.
+    private string FannedOutPathFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256 + ".jsonl");
+
+    /// <summary>Record a rename, after it landed.</summary>
+    public Task AppendRenameAsync(string sha256, string address, string? old, string @new) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "rename",
+            actor = MarkupEntry.Agent,
+            address = AddressForm.Normalize(address),
+            old,
+            @new,
+        });
+
+    /// <summary>Record a comment, after it landed; <paramref name="slot"/> is its comment type.</summary>
+    public Task AppendCommentAsync(string sha256, string address, string slot, string? old, string @new) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "comment",
+            actor = MarkupEntry.Agent,
+            address = AddressForm.Normalize(address),
+            slot,
+            old,
+            @new,
+        });
+
+    /// <summary>Record a bookmark, after it landed; the engine finds one by its type and category.</summary>
+    public Task AppendBookmarkAsync(string sha256, string address, string type, string category, string? old, string? @new) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "bookmark",
+            actor = MarkupEntry.Agent,
+            address = AddressForm.Normalize(address),
+            type,
+            category,
+            old,
+            @new,
+        });
+
+    /// <summary>Record a type applied, after it landed: <paramref name="resolved"/> is its full path,
+    /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.</summary>
+    public Task AppendSetTypeAsync(string sha256, string address, string resolved, string displaced, string? old, string @new) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "set_type",
+            actor = MarkupEntry.Agent,
+            address = AddressForm.Normalize(address),
+            resolved,
+            displaced,
+            old,
+            @new,
+        });
+
+    /// <summary>Record a save: edits above it reached the project, and edits below it have not, whatever ends the session.</summary>
+    public Task AppendSaveAsync(string sha256, string engineVersion) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.SaveKind,
+            actor = MarkupEntry.Agent,
+            engineVersion = NullIfEmpty(engineVersion),
+        });
+
+    /// <summary>Record an import. It starts a new project, and its placement outlives a wiped store here and nowhere else.</summary>
+    public Task AppendImportAsync(string sha256, ImportOutcome imported)
     {
-        var entry = new MarkupEntry(
-            DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
-            sha256, actor, tool, action, address, old, @new);
-        var line = JsonSerializer.Serialize(entry, Json) + "\n";
+        ArgumentNullException.ThrowIfNull(imported);
+        return AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.ImportKind,
+            actor = MarkupEntry.Agent,
+            engineVersion = NullIfEmpty(imported.EngineVersion),
+            sha256,
+            program = imported.Program,
+            processor = imported.Processor,
+            compiler = imported.Compiler,
+            @base = AddressForm.Normalize(imported.Base),
+            entry = AddressForm.Normalize(imported.Entry),
+            functions = imported.FunctionsAfterAnalysis,
+        });
+    }
+
+    /// <summary>
+    /// Record a script about to run. <paramref name="source"/> is where its text is kept, from
+    /// <see cref="StoreScriptSourceAsync"/>, or null when it could not be read; <paramref name="scriptPath"/>
+    /// is where it came from, for one that was not inline.
+    /// </summary>
+    public Task AppendRunScriptAsync(string sha256, string? source, string? scriptPath, IReadOnlyList<string>? args) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.RunScriptKind,
+            actor = MarkupEntry.Agent,
+            source,
+            scriptPath,
+            args = args ?? [],
+        });
+
+    /// <summary>
+    /// Record how a script run ended: <c>ok</c>, <c>error</c> or <c>cancelled</c>. A run with no such line
+    /// has an unknown outcome. <c>changed</c> is reserved for what a script changed, which nothing measures yet.
+    /// </summary>
+    public Task AppendScriptResultAsync(string sha256, string? source, string outcome, int? stdoutBytes, string? stderr, string? error) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "script_result",
+            actor = MarkupEntry.Agent,
+            source,
+            outcome,
+            changed = (bool?)null,
+            stdoutBytes,
+            stderr,
+            error,
+        });
+
+    /// <summary>
+    /// Keep a script's bytes beside the journal under their own hash, and return the path a line refers
+    /// to them by: <c>scripts/&lt;sha256&gt;&lt;extension&gt;</c>.
+    /// </summary>
+    public async Task<string> StoreScriptSourceAsync(byte[] source, string extension, CancellationToken ct)
+    {
+        var name = Convert.ToHexStringLower(SHA256.HashData(source)) + extension;
+        var path = Path.Combine(baseDir, ScriptsFolder, name);
+        if (!File.Exists(path))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // Through a temp file: a kill mid-write must not leave a torn file under the hash of the
+            // whole, where the check above would trust it from then on.
+            var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+            await File.WriteAllBytesAsync(temp, source, ct).ConfigureAwait(false);
+            try
+            {
+                File.Move(temp, path);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                File.Delete(temp);   // another run stored the same bytes first
+            }
+        }
+        return $"{ScriptsFolder}/{name}";
+    }
+
+    /// <summary>
+    /// A stored script's text, or <c>null</c> when <paramref name="source"/> names none. That value comes
+    /// from a file on disk and the text goes to the agent, so it has to be a stored source's own shape.
+    /// </summary>
+    public async Task<string?> ReadScriptSourceAsync(string source, CancellationToken ct)
+    {
+        if (!StoredSource().IsMatch(source))
+        {
+            return null;
+        }
+        var path = Path.Combine(baseDir, ScriptsFolder, source[(ScriptsFolder.Length + 1)..]);
+        return File.Exists(path) ? await File.ReadAllTextAsync(path, ct).ConfigureAwait(false) : null;
+    }
+
+    /// <summary>The extension a script keeps from its path, or none when that is not a plain one.</summary>
+    internal static string ScriptExtension(string scriptPath)
+    {
+        var extension = Path.GetExtension(scriptPath);
+        return PlainExtension().IsMatch(extension) ? extension : "";
+    }
+
+    [GeneratedRegex(@"^scripts/[0-9a-f]{64}(\.[A-Za-z0-9]+)?$")]
+    private static partial Regex StoredSource();
+
+    [GeneratedRegex(@"^\.[A-Za-z0-9]+$")]
+    private static partial Regex PlainExtension();
+
+    private static string Now() => DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
+
+    // Takes no cancellation: a line records what has already happened, so a caller going away must not
+    // cost the record of it. Serialized within the process only.
+    private async Task AppendLineAsync<T>(string sha256, T line)
+    {
+        var text = JsonSerializer.Serialize(line, Json) + "\n";
         var path = PathFor(sha256);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        await _writeLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            await File.AppendAllTextAsync(path, line, Encoding.UTF8, ct).ConfigureAwait(false);
+            await File.AppendAllTextAsync(path, text, Utf8NoBom, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -67,38 +294,59 @@ public sealed class MarkupJournal(string baseDir) : IDisposable
         }
     }
 
-    /// <summary>Read a program's journal, newest entries not reordered (append order = chronological).</summary>
+    /// <summary>Read a program's journal in the order it was written, earlier-layout lines first.</summary>
     public async Task<IReadOnlyList<MarkupEntry>> ReadAsync(string sha256, CancellationToken ct)
     {
-        var path = PathFor(sha256);
-        if (!File.Exists(path))
+        var entries = new List<MarkupEntry>();
+        foreach (var path in new[] { FannedOutPathFor(sha256), PathFor(sha256) })
         {
-            return [];
-        }
-        var lines = await File.ReadAllLinesAsync(path, Encoding.UTF8, ct).ConfigureAwait(false);
-        var entries = new List<MarkupEntry>(lines.Length);
-        foreach (var line in lines)
-        {
-            if (string.IsNullOrWhiteSpace(line))
+            if (!File.Exists(path))
             {
                 continue;
             }
-            // One torn line — a kill mid-append, or two server instances interleaving writes — must
-            // not make the whole history unreadable. Surfaced rather than dropped: this is the store
-            // the project cache cannot regenerate, so a reader has to see that something was lost.
-            try
+            // The encoding here also skips a byte order mark at the start of the file, which is how
+            // format 1 began every file.
+            foreach (var line in await File.ReadAllLinesAsync(path, Encoding.UTF8, ct).ConfigureAwait(false))
             {
-                var entry = JsonSerializer.Deserialize<MarkupEntry>(line, Json);
-                if (entry is not null)
+                if (!string.IsNullOrWhiteSpace(line))
                 {
-                    entries.Add(entry);
+                    entries.Add(Parse(line));
                 }
-            }
-            catch (JsonException)
-            {
-                entries.Add(new MarkupEntry("", "", "unreadable", "", "damaged-journal-line", "", null, line));
             }
         }
         return entries;
+    }
+
+    private static MarkupEntry Parse(string rawLine)
+    {
+        // Past the start of a file, a mark means files were concatenated, and it would cost its line.
+        var line = rawLine.TrimStart('\uFEFF');
+        MarkupEntry? entry;
+        try
+        {
+            entry = JsonSerializer.Deserialize<MarkupEntry>(line, Json);
+        }
+        catch (JsonException)
+        {
+            entry = null;
+        }
+
+        var kind = entry?.Kind ?? entry?.Detail("tool");
+        if (entry is null || string.IsNullOrEmpty(kind))
+        {
+            // A kill mid-append, or two server instances interleaving writes, must not make the whole
+            // history unreadable. Surfaced rather than dropped: this log cannot be regenerated, so a
+            // reader has to see that something was lost.
+            return new MarkupEntry { Version = 0, Kind = MarkupEntry.DamagedKind, Actor = MarkupEntry.DamagedActor, New = line };
+        }
+
+        if (entry.Version == 1)
+        {
+            // action repeats tool, and sha256 repeats the file name.
+            entry.Details?.Remove("tool");
+            entry.Details?.Remove("action");
+            entry.Details?.Remove("sha256");
+        }
+        return entry with { Kind = kind, Address = AddressForm.Normalize(entry.Address) };
     }
 }

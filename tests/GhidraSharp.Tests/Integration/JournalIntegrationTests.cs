@@ -1,0 +1,319 @@
+using System.Security.Cryptography;
+using System.Text;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>
+/// The journal as the tools really write it against real Ghidra. The unit tests pin the format; these
+/// pin that each line says what actually happened, which only the engine can answer.
+/// </summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class JournalIntegrationTests
+{
+    private const string Sh2 = "SuperH:BE:32:SH-2";
+    private const string Base = "0x1000";
+
+    // At 0x1000: code that flows to a return. Past it the zeros stay undefined, because nothing reaches
+    // them, which is what a type applied there has to find.
+    private const int CodeEnd = 0x14;
+
+    private static string WriteRawImage(string dir)
+    {
+        var bytes = new byte[0x400];
+        for (var i = 0; i < 0x10; i += 2)
+        {
+            bytes[i + 1] = 0x09;   // nop
+        }
+        bytes[0x11] = 0x0B;        // rts
+        bytes[0x13] = 0x09;        // nop, in its delay slot
+        Assert.Equal(0, bytes[CodeEnd]);
+        var path = Path.Combine(dir, "image.bin");
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    private static (string ArgFile, GhidraServerOptions Options) RequireServer()
+    {
+        var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
+        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
+        var argFile = RepoLayout.ArgFile;
+        Prerequisite.Require(
+            !string.IsNullOrEmpty(javaHome) && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
+            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+        return (argFile!, new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra });
+    }
+
+    private static SessionManager Sessions(string root, string storeName, GhidraServerOptions options) =>
+        new(2, options, new PersistStore(Path.Combine(root, storeName)), new DirectoryProgramResolver(Path.GetTempPath()));
+
+    private static object? Field(object value, string name) =>
+        value.GetType().GetProperty(name)?.GetValue(value);
+
+    [Fact]
+    public async Task Each_edit_records_what_a_later_reader_needs_to_place_it()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_edits_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        // The first open of a binary reports the import, and has no earlier markup to report.
+        Assert.NotNull(Field(opened, "import"));
+        Assert.Null(Field(opened, "prior_markup"));
+
+        var import = Assert.Single(await journal.ReadAsync(sha, ct));
+        Assert.Equal("import", import.Kind);
+        Assert.Equal(2, import.Version);
+        Assert.Equal("agent", import.Actor);
+        Assert.Equal(sha, import.Detail("sha256"));
+        Assert.Equal("image.bin", import.Detail("program"));
+        Assert.Equal(Sh2, import.Detail("processor"));
+        Assert.Equal("default", import.Detail("compiler"));
+        Assert.Equal("1000", import.Detail("base"));
+        Assert.Null(import.Detail("entry"));
+        Assert.False(string.IsNullOrEmpty(import.Detail("engineVersion")));
+        Assert.True(import.Details!["functions"].GetInt32() >= 1);
+
+        // Opening it again is not another import: one line, and the reply does not claim one.
+        var again = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct);
+        Assert.Null(Field(again, "import"));
+        Assert.Single(await journal.ReadAsync(sha, ct));
+
+        // A comment names its slot, and reaches the journal in one spelling whichever reached the tool.
+        await AnnotationTools.Comment(sessions, journal, id, "0x00001000", "first reading", "plate", ct);
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "second reading", "Plate", ct);
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "another slot", "Eol", ct);
+
+        // A bookmark's type and category are the key the engine finds it by.
+        await AnnotationTools.Bookmark(sessions, journal, id, "0x1002", "a note", "crypto", ct);
+        await AnnotationTools.Bookmark(sessions, journal, id, "1002", "the note replaced", "crypto", ct);
+        await AnnotationTools.Bookmark(sessions, journal, id, "1002", "no category", null, ct);
+
+        // A type displaces different things, and the reply only ever named a displaced data type.
+        await AnnotationTools.SetType(sessions, journal, id, "0x1004", "int", ct);
+        await AnnotationTools.SetType(sessions, journal, id, "1004", "float", ct);
+        await AnnotationTools.SetType(sessions, journal, id, "0x1100", "int", ct);
+
+        await AnnotationTools.Rename(sessions, journal, id, "0x00001000", "named_entry", ct);
+
+        var lines = (await journal.ReadAsync(sha, ct)).Skip(1).ToList();
+        Assert.All(lines, l => Assert.Equal(2, l.Version));
+        Assert.All(lines, l => Assert.Equal("agent", l.Actor));
+        Assert.All(lines, l => Assert.False(string.IsNullOrEmpty(l.Timestamp)));
+
+        var comments = lines.Where(l => l.Kind == "comment").ToList();
+        Assert.Equal(["1000", "1000", "1000"], comments.Select(c => c.Address));
+        Assert.Equal(["Plate", "Plate", "Eol"], comments.Select(c => c.Detail("slot")));
+        Assert.Null(comments[0].Old);
+        Assert.Equal("first reading", comments[1].Old);
+        Assert.Null(comments[2].Old);
+
+        var bookmarks = lines.Where(l => l.Kind == "bookmark").ToList();
+        Assert.Equal(["1002", "1002", "1002"], bookmarks.Select(b => b.Address));
+        Assert.All(bookmarks, b => Assert.Equal("Note", b.Detail("type")));
+        Assert.Equal(["crypto", "crypto", ""], bookmarks.Select(b => b.Detail("category")));
+        Assert.Null(bookmarks[0].Old);
+        Assert.Equal("a note", bookmarks[1].Old);
+
+        var types = lines.Where(l => l.Kind == "set_type").ToList();
+        Assert.Equal(["1004", "1004", "1100"], types.Select(t => t.Address));
+        Assert.Equal(["int", "float", "int"], types.Select(t => t.New));
+        Assert.Equal(["/int", "/float", "/int"], types.Select(t => t.Detail("resolved")));
+        Assert.Equal(["instruction", "data", "none"], types.Select(t => t.Detail("displaced")));
+        Assert.Null(types[0].Old);
+        Assert.Equal("int", types[1].Old);
+        Assert.Null(types[2].Old);    // undefined bytes held no type, whatever the listing calls them
+
+        var rename = Assert.Single(lines, l => l.Kind == "rename");
+        Assert.Equal("1000", rename.Address);
+        Assert.Equal("named_entry", rename.New);
+        Assert.False(string.IsNullOrEmpty(rename.Old));
+
+        await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+        var save = (await journal.ReadAsync(sha, ct))[^1];
+        Assert.Equal("save", save.Kind);
+        Assert.Equal(import.Detail("engineVersion"), save.Detail("engineVersion"));
+
+        Assert.Equal((byte)'{', File.ReadAllBytes(journal.PathFor(sha))[0]);
+        Assert.Equal(root, Path.GetDirectoryName(Path.GetDirectoryName(journal.PathFor(sha))));
+    }
+
+    [Fact]
+    public async Task A_type_over_more_than_it_starts_on_reports_the_instruction_it_ran_over()
+    {
+        // The clear takes everything the type's length covers. Started at the return, disassembly leaves
+        // the nops before it undefined, so an int at the last of them starts on nothing and ends on code.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_span_").FullName;
+        var image = WriteRawImage(root);
+        await using var sessions = Sessions(root, "store", options);
+
+        var session = await sessions.OpenAsync(
+            image, writable: true, new PersistStore.ImportSpec(Sh2, Base, "0x1010"), ct);
+
+        var applied = await session.Client.ApplyDataTypeAsync("0x100e", "int", ct);
+
+        Assert.Equal("instruction", applied.Displaced);
+        Assert.Equal("/int", applied.ResolvedPath);
+        Assert.Null(applied.Replaced);
+    }
+
+    [Fact]
+    public async Task An_open_says_what_became_of_earlier_edits()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_prior_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        string sha;
+
+        await using (var sessions = Sessions(root, "store", options))
+        {
+            var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+            var id = (string)Field(opened, "program_id")!;
+            sha = (string)Field(opened, "sha")!;
+
+            await AnnotationTools.Comment(sessions, journal, id, "1000", "saved reading", "Plate", ct);
+            await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+            await AnnotationTools.Comment(sessions, journal, id, "1002", "never saved", "Plate", ct);
+            await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct);
+
+            // The same store: a reopen of the saved project, with one edit gone and the journal saying so.
+            var reopened = await ProgramTools.OpenProgram(sessions, journal, sha, ct: ct);
+            Assert.Null(Field(reopened, "import"));
+            var prior = Field(reopened, "prior_markup");
+            Assert.NotNull(prior);
+            Assert.Equal(2, Field(prior, "edits"));
+            Assert.Equal(1, Field(prior, "unsaved"));
+            Assert.Null(Field(prior, "freshly_imported"));
+            Assert.Contains("Edits with no save after them", (string)Field(prior, "note")!, StringComparison.Ordinal);
+
+            using var lease = await sessions.LeaseAsync((string)Field(reopened, "program_id")!, ct);
+            var held = lease.Session.Client;
+            Assert.Equal("saved reading", (await held.GetCommentsAsync("1000", ct)).Plate);
+            Assert.True(string.IsNullOrEmpty((await held.GetCommentsAsync("1002", ct)).Plate));
+        }
+
+        // The store wiped: the same binary imports again, into a project that holds nothing of this.
+        await using (var sessions = Sessions(root, "another-store", options))
+        {
+            var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
+            Assert.NotNull(Field(opened, "import"));
+
+            var prior = Field(opened, "prior_markup");
+            Assert.NotNull(prior);
+            Assert.Equal(2, Field(prior, "edits"));
+            Assert.Equal(true, Field(prior, "freshly_imported"));
+            Assert.Equal(2, Field(prior, "before_last_import"));
+            Assert.Null(Field(prior, "unsaved"));
+            Assert.Contains("none of that markup is in it", (string)Field(prior, "note")!, StringComparison.Ordinal);
+
+            using var lease = await sessions.LeaseAsync((string)Field(opened, "program_id")!, ct);
+            Assert.True(string.IsNullOrEmpty((await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate));
+        }
+
+        Assert.Equal(2, (await journal.ReadAsync(sha, ct)).Count(l => l.Kind == "import"));
+    }
+
+    [Fact]
+    public async Task A_script_run_keeps_its_source_beside_the_journal_and_then_its_outcome()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_script_").FullName;
+        var image = WriteRawImage(root);
+        var journalDir = Path.Combine(root, "journal");
+        using var journal = new MarkupJournal(journalDir);
+        await using var sessions = Sessions(root, "store", options);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        const string Snippet = "println(\"args: \" + getScriptArgs().length);";
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Snippet)));
+
+        var reply = await ScriptTools.RunScript(sessions, journal, id, inlineText: Snippet, args: ["one", "two"], ct: ct);
+        Assert.Contains("args: 2", (string)Field(reply, "stdout")!, StringComparison.Ordinal);
+
+        var lines = await journal.ReadAsync(sha, ct);
+        var run = lines[^2];
+        Assert.Equal("run_script", run.Kind);
+        Assert.Equal($"scripts/{hash}.java", run.Detail("source"));
+        Assert.Equal(["one", "two"], run.Details!["args"].EnumerateArray().Select(a => a.GetString()));
+        Assert.Null(run.New);
+        Assert.Equal(Snippet, await File.ReadAllTextAsync(Path.Combine(journalDir, "scripts", hash + ".java"), ct));
+
+        var outcome = lines[^1];
+        Assert.Equal("script_result", outcome.Kind);
+        Assert.Equal(run.Detail("source"), outcome.Detail("source"));
+        Assert.Equal("ok", outcome.Detail("outcome"));
+        Assert.True(outcome.Details!["stdoutBytes"].GetInt32() > 0);
+
+        // A failed run is exactly what the log is for: both lines, and why.
+        const string Throwing = "throw new RuntimeException(\"deliberate failure\");";
+        await Assert.ThrowsAsync<GhidraException>(
+            () => ScriptTools.RunScript(sessions, journal, id, inlineText: Throwing, ct: ct));
+        lines = await journal.ReadAsync(sha, ct);
+        Assert.Equal("run_script", lines[^2].Kind);
+        Assert.Equal("error", lines[^1].Detail("outcome"));
+        Assert.Contains("deliberate failure", lines[^1].Detail("error"), StringComparison.Ordinal);
+
+        // From a file, the bytes are kept too: this was the one way a source got lost outright.
+        var scriptFile = Path.Combine(root, "FromAFile.java");
+        const string FileSource =
+            "import ghidra.app.script.GhidraScript;\n" +
+            "public class FromAFile extends GhidraScript {\n" +
+            "    @Override public void run() { println(\"from a file\"); }\n" +
+            "}\n";
+        await File.WriteAllTextAsync(scriptFile, FileSource, ct);
+        await ScriptTools.RunScript(sessions, journal, id, scriptPath: scriptFile, ct: ct);
+        lines = await journal.ReadAsync(sha, ct);
+        Assert.Equal(scriptFile, lines[^2].Detail("scriptPath"));
+        Assert.EndsWith(".java", lines[^2].Detail("source"), StringComparison.Ordinal);
+        Assert.Equal(FileSource, await journal.ReadScriptSourceAsync(lines[^2].Detail("source")!, ct));
+        File.Delete(scriptFile);
+
+        // A path that holds nothing is still an attempt worth recording, and the engine says why it failed.
+        var missing = Path.Combine(root, "Missing.java");
+        await Assert.ThrowsAsync<GhidraException>(
+            () => ScriptTools.RunScript(sessions, journal, id, scriptPath: missing, ct: ct));
+        lines = await journal.ReadAsync(sha, ct);
+        Assert.Null(lines[^2].Detail("source"));
+        Assert.Equal(missing, lines[^2].Detail("scriptPath"));
+        Assert.Equal("error", lines[^1].Detail("outcome"));
+
+        // A caller going away is an outcome too, and the record of it must not go with the caller.
+        using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            var running = ScriptTools.RunScript(
+                sessions, journal, id, inlineText: "Thread.sleep(4000);", ct: cancel.Token);
+            cancel.CancelAfter(TimeSpan.FromMilliseconds(500));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        }
+        lines = await journal.ReadAsync(sha, ct);
+        Assert.Equal("run_script", lines[^2].Kind);
+        Assert.Equal("cancelled", lines[^1].Detail("outcome"));
+
+        // The source stays reachable through the tool for a client with no way to the file.
+        var plain = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(sessions, journal, id, ct: ct);
+        Assert.All(plain.Items, row => Assert.Null(row.ScriptSource));
+
+        var withSource = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(sessions, journal, id, includeScriptSource: true, ct: ct);
+        Assert.Equal(Snippet, withSource.Items.First(r => r.Kind == "run_script").ScriptSource);
+        Assert.All(withSource.Items.Where(r => r.Kind != "run_script"), row => Assert.Null(row.ScriptSource));
+    }
+}

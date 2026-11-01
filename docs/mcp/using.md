@@ -36,7 +36,7 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 | `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
 | `--data-dir` | root for everything below; each can be set individually |
 | `--store-dir` | the cache of analysed projects. Regenerable: delete it and the next open re-imports |
-| `--journal-dir` | the markup journal. **Not** regenerable — keep it |
+| `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
 | `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
 | `--max-open` | how many programs hold a JVM at once (default 4) |
 | `--dangerously-allow-scripts` | see below |
@@ -120,18 +120,21 @@ A few are worth knowing about before you need them:
 ## Your markup is kept outside the cache
 
 Every rename, comment, type and bookmark is appended to a journal in its own directory, separate from
-the regenerable project cache, with the value it replaced. `markup_history` reads it. The agent cannot
-rewrite it; reverting is a human operation on the file.
+the regenerable project cache, with the value it replaced. So is each script run and how it ended, each
+import with where the image was placed, and each save, which is what separates edits that reached the project
+from edits that did not. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool
+rewrites it; reverting is a human operation on the file.
 
-`open_program` tells you when a program already carries markup from an earlier session, so resuming
-one does not depend on remembering to ask.
+`open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
+depend on remembering to ask. It also says how many of those edits have no save after them, and when this
+project was imported after them, so that none of that markup is in it.
 
 ## run_script is off by default and not even listed
 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own
 content, a decompiled string or a symbol name, can steer an agent into invoking it. Enable it with
-`--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its full
-text.
+`--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its source
+and how it ended.
 
 ---
 

@@ -17,7 +17,7 @@ the agent. Where that ends is `run_script`.
 So `run_script` is off by default and is not advertised in `tools/list` when off: a gated capability
 should be invisible, not merely refused. Turning it on with `--dangerously-allow-scripts` is a
 decision about the binaries you are analysing, not about convenience. Every invocation is journaled
-with its full text.
+with its source and how it ended.
 
 ## Reporting a vulnerability
 

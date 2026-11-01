@@ -13,7 +13,7 @@ the whole conversation, and never sees a JVM, a project directory or a port.
                               ├── Tools/         the agent-facing verbs
                               ├── SessionManager one program_id ↔ one server JVM
                               ├── PersistStore   content-addressed .gpr cache
-                              └── MarkupJournal  append-only record of every edit
+                              └── MarkupJournal  append-only log of what happened to a program
                                     │
                                     └── GhidraServer + GhidraClient (the bridge)
 
@@ -47,16 +47,39 @@ image was placed (language, base, entry point). `Heal` runs under the import loc
 trusted, clearing a lock whose owner is gone and discarding a half-written entry a killed import left
 behind, so one crash cannot make a binary permanently unopenable.
 
-**The markup journal** (`--journal-dir`) is append-only JSONL, one file per program sha, in its own
-root — physically separate, so wiping the cache cannot lose it (D6). Every mutation appends an entry
-with the tool, the address, the new value and the value it replaced. The agent can read it
-(`markup_history`) and cannot write or rewrite it; reverting is a human CLI operation, so a hijacked
-agent cannot erase its own tracks. A torn line is surfaced as a damaged-line entry rather than
-silently dropped or made fatal — this is the store that cannot be regenerated.
+**The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
+own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
+happened to the program through this server, and opens with `v`, `ts`, `kind` and `actor`:
 
-Mutations journal **after** a successful write, deliberately: an entry for an edit that never happened
-actively lies, while a missing entry merely omits (D22). `run_script` is the one exception and
-journals before, because there the record is forensic and a failed run is exactly what must be kept.
+| `kind` | adds |
+|---|---|
+| `rename` | `address`, `old`, `new` |
+| `comment` | `address`, `slot`, `old`, `new` |
+| `bookmark` | `address`, `type`, `category`, `old`, `new` |
+| `set_type` | `address`, `resolved`, `displaced`, `old`, `new` |
+| `run_script` | `source`, `scriptPath`, `args` |
+| `script_result` | `source`, `outcome`, `changed`, `stdoutBytes`, `stderr`, `error` |
+| `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
+| `save` | `engineVersion` |
+
+A null means nothing there, or not known yet. Every address goes through one normaliser (`AddressForm`).
+An import starts a new project, so an edit above it cannot be in the current one. A save vouches for the
+edits above it, and the ones below it are unsaved or lost, whatever ended the session. That is what
+`prior_markup` on `open_program` reports, counted by `MarkupSummary`. A script's source sits out of line
+under `scripts/<sha256>.<ext>` beside the journal.
+
+Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
+means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
+read, before the flat one, and never written. A new file has no byte order mark, and the reader tolerates one.
+
+No tool writes here except by doing what it records. That is not a security boundary: an agent with a shell or
+`run_script` can edit these files, and reverting is a human operation on them. A torn line is surfaced as a
+damaged-line entry rather than silently dropped or made fatal — this is the store that cannot be regenerated.
+
+Mutations, imports and saves journal **after** they succeed, deliberately: an entry for an edit that never
+happened actively lies, while a missing entry merely omits (D22). `run_script` journals its source and the
+attempt before, because there the record is forensic and a failed run is exactly what must be kept, and its
+outcome after.
 
 ## The tools
 

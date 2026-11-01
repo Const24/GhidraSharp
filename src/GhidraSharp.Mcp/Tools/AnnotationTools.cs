@@ -9,7 +9,8 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>
 /// Markup that records findings back onto the program. Every mutation marks the session dirty and is
-/// journaled with what it replaced; all require a program opened with writable:true.
+/// journaled with what it replaced; all require a program opened with writable:true. A save is
+/// journaled too: without that line the log cannot say which of its edits reached the project.
 /// </summary>
 /// <remarks>
 /// Journaled AFTER the write succeeds, not before. An entry for an edit that never happened actively
@@ -45,8 +46,7 @@ public sealed class AnnotationTools
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        await journal.AppendAsync(s.Sha256, "agent", "rename", "rename", address, replaced, name, ct)
-            .ConfigureAwait(false);
+        await journal.AppendRenameAsync(s.Sha256, address, replaced, name).ConfigureAwait(false);
         return $"renamed (was {replaced ?? "unnamed"})";
     }
 
@@ -118,7 +118,7 @@ public sealed class AnnotationTools
         var type = ParseCommentType(commentType);
         var replaced = await s.Client.SetCommentAsync(address, type, text, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        await journal.AppendAsync(s.Sha256, "agent", "comment", "comment", address, replaced, text, ct).ConfigureAwait(false);
+        await journal.AppendCommentAsync(s.Sha256, address, type.ToString(), replaced, text).ConfigureAwait(false);
         return replaced is null ? "comment set" : "comment replaced";
     }
 
@@ -139,7 +139,8 @@ public sealed class AnnotationTools
         var replaced = await s.Client
             .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        await journal.AppendAsync(s.Sha256, "agent", "bookmark", "bookmark", address, replaced, note, ct).ConfigureAwait(false);
+        await journal.AppendBookmarkAsync(s.Sha256, address, nameof(BookmarkType.Note), category ?? "", replaced, note)
+            .ConfigureAwait(false);
         return replaced is null ? "bookmarked" : "bookmark replaced";
     }
 
@@ -158,32 +159,42 @@ public sealed class AnnotationTools
         RequireWritable(s);
         var applied = await s.Client.ApplyDataTypeAsync(address, type, ct).ConfigureAwait(false);
         s.IsDirty = true;
-        await journal.AppendAsync(s.Sha256, "agent", "set_type", "set_type", address, applied.Replaced, type, ct)
+        await journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type)
             .ConfigureAwait(false);
         return applied.Replaced is null ? "type applied" : $"type applied (was {applied.Replaced})";
     }
 
     [McpServerTool(Name = "save_program")]
-    [Description("Persist the program's markup to its project on disk; needs a writable program.")]
+    [Description(
+        "Persist the program's markup to its project on disk; needs a writable program. Journaled: that line " +
+        "is what separates edits that reached the project from edits that did not.")]
     public static async Task<string> SaveProgram(
         SessionManager sessions,
+        MarkupJournal journal,
         [Description("The program_id to save.")] string programId,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
+        var engine = await s.Client.PingAsync(ct).ConfigureAwait(false);
         await s.Client.SaveProgramAsync(ct).ConfigureAwait(false);
         s.IsDirty = false;
+        await journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion).ConfigureAwait(false);
         return "saved";
     }
 
     [McpServerTool(Name = "markup_history", ReadOnly = true)]
-    [Description("The append-only journal of every mutation made to this program through the server; paginated.")]
+    [Description(
+        "The append-only journal of this program, oldest first and paginated: each edit with what it replaced, " +
+        "each script run and its outcome, each import and save. An edit above the last import is not in this " +
+        "project, and one below the last save may be lost. A row with v:1 comes from an earlier format: " +
+        "old_captured:false there means the replaced value was not recorded, not that nothing was there.")]
     public static async Task<object> MarkupHistory(
         SessionManager sessions,
         MarkupJournal journal,
         [Description("The program_id to query.")] string programId,
+        [Description("Also return each stored script's text on its run_script row.")] bool includeScriptSource = false,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description("Maximum rows to return.")] int limit = 100,
         CancellationToken ct = default)
@@ -191,7 +202,20 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         var all = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
-        return Paginate.Of(all, offset, limit);
+        var page = Paginate.Of(all, offset, limit);
+        if (!includeScriptSource)
+        {
+            return page;
+        }
+        // Only for the page in hand, and only on request: this is the text kept out of the rows.
+        var rows = new List<MarkupEntry>(page.Items.Count);
+        foreach (var row in page.Items)
+        {
+            rows.Add(row.Kind == MarkupEntry.RunScriptKind && row.Detail("source") is { } source
+                ? row with { ScriptSource = await journal.ReadScriptSourceAsync(source, ct).ConfigureAwait(false) }
+                : row);
+        }
+        return page with { Items = rows };
     }
 
     private static void RequireWritable(ProgramSession s)

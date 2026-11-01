@@ -1,0 +1,132 @@
+using System.Globalization;
+using System.Text;
+
+namespace Const24.GhidraSharp.Mcp.Markup;
+
+/// <summary>
+/// What a program's journal says about the markup its project may hold. An import line starts a new
+/// project, so what came before it cannot be in this one; a save line vouches for the edits above it.
+/// A line another actor wrote records an old fact, and is neither.
+/// </summary>
+/// <param name="Edits">Typed edits on record, across every import.</param>
+/// <param name="Scripts">Script runs on record. Apart from the edits: what a script changed is not recorded.</param>
+/// <param name="Last">When the newest edit or script run happened.</param>
+/// <param name="Unsaved">Edits since the last import with no save after them.</param>
+/// <param name="SaveUnknown">Format 1 edits since the last import: that format recorded no saves.</param>
+/// <param name="BeforeLastImport">Edits above the last import, which this project cannot hold.</param>
+/// <param name="FreshlyImported">The project was imported after everything on record.</param>
+/// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
+/// <param name="Note">The same, in words, for a reader that has not read this format.</param>
+internal sealed record MarkupSummary(
+    int Edits,
+    int Scripts,
+    string? Last,
+    int Unsaved,
+    int SaveUnknown,
+    int BeforeLastImport,
+    bool FreshlyImported,
+    int DamagedLines,
+    string Note)
+{
+    internal bool HasAnything => Edits > 0 || Scripts > 0 || DamagedLines > 0;
+
+    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
+    {
+        int edits = 0, scripts = 0, damaged = 0, format1Edits = 0;
+        int unsaved = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
+        var imported = false;
+        string? last = null;
+
+        foreach (var entry in entries)
+        {
+            if (entry.Kind == MarkupEntry.DamagedKind)
+            {
+                damaged++;
+            }
+            else if (entry.Actor != MarkupEntry.Agent)
+            {
+                continue;
+            }
+            else if (entry.IsEdit)
+            {
+                edits++;
+                sinceImport++;
+                last = entry.Timestamp;
+                if (entry.Version == 1)
+                {
+                    format1Edits++;
+                    saveUnknown++;
+                }
+                else
+                {
+                    unsaved++;
+                }
+            }
+            else if (entry.Kind == MarkupEntry.RunScriptKind)
+            {
+                scripts++;
+                sinceImport++;
+                last = entry.Timestamp;
+            }
+            else if (entry.Kind == MarkupEntry.SaveKind)
+            {
+                unsaved = 0;
+            }
+            else if (entry.Kind == MarkupEntry.ImportKind)
+            {
+                imported = true;
+                beforeImport = edits;
+                sinceImport = 0;
+                unsaved = 0;
+                saveUnknown = 0;
+            }
+        }
+
+        var fresh = imported && sinceImport == 0;
+        return new MarkupSummary(
+            edits, scripts, last, unsaved, saveUnknown, beforeImport, fresh, damaged,
+            Describe(edits, format1Edits, scripts, unsaved, saveUnknown, beforeImport, fresh, damaged));
+    }
+
+    private static string Describe(
+        int edits, int format1Edits, int scripts, int unsaved, int saveUnknown, int beforeImport, bool fresh, int damaged)
+    {
+        var note = new StringBuilder("markup_history lists what is on record for this binary.");
+        if (edits > format1Edits)
+        {
+            note.Append(format1Edits > 0 ? " Each v:2 edit says what it replaced." : " Each edit says what it replaced.");
+        }
+        if (format1Edits > 0)
+        {
+            note.Append(" On a v:1 row, old_captured:false means the replaced value was not recorded, not that nothing was there.");
+        }
+        if (fresh)
+        {
+            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left.");
+        }
+        else if (beforeImport > 0)
+        {
+            Count(note, "Edits from before the last import, which are not in this project", beforeImport);
+        }
+        if (unsaved > 0)
+        {
+            Count(note, "Edits with no save after them, lost unless the session that made them is still open", unsaved);
+        }
+        if (saveUnknown > 0)
+        {
+            Count(note, "Edits in format 1, which recorded no saves, so whether they reached this project is unknown", saveUnknown);
+        }
+        if (scripts > 0)
+        {
+            note.Append(" A script's effects are not recorded, only its source and outcome.");
+        }
+        if (damaged > 0)
+        {
+            Count(note, "Lines that could not be read", damaged);
+        }
+        return note.ToString();
+
+        static void Count(StringBuilder text, string what, int count) =>
+            text.Append(' ').Append(what).Append(": ").Append(count.ToString(CultureInfo.InvariantCulture)).Append('.');
+    }
+}

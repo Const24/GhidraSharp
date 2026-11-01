@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -99,8 +100,7 @@ public sealed class McpSessionTests
     public async Task An_overwritten_comment_is_recoverable_from_the_journal()
     {
         // The property that matters is not "the field is populated" but "a value that was overwritten
-        // can be got back". D6 promises revert as a human CLI operation; for the whole life of the
-        // feature the prior value was never recorded, so that promise had no mechanism behind it.
+        // can be got back". The prior value was once never recorded, so nothing could give it back.
         var (ok, reason, argFile, binary) = Gate();
         Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;
@@ -162,7 +162,7 @@ public sealed class McpSessionTests
 
         var prior = Field(await ProgramTools.OpenProgram(sessions, journal, binary, ct: ct), "prior_markup");
         Assert.NotNull(prior);
-        Assert.Equal(1, Field(prior, "entries"));
+        Assert.Equal(1, Field(prior, "edits"));
         // The reader has to be told where to go, not merely that something happened.
         Assert.Contains("markup_history", (string)Field(prior, "note")!, StringComparison.Ordinal);
     }
@@ -205,7 +205,7 @@ public sealed class McpSessionTests
         // history keyed on a name cannot be replayed against the program.
         var history = await journal.ReadAsync(session.Sha256, ct);
         var renamed = Assert.Single(history, e => e.New == "renamed_by_address");
-        Assert.Equal(entry, renamed.Address);
+        Assert.Equal(AddressForm.Normalize(entry), renamed.Address);
 
         // A name still works, and resolves to the same symbol.
         await AnnotationTools.Rename(sessions, journal, session.ProgramId, "renamed_by_address", "renamed_by_name", ct);

@@ -676,3 +676,71 @@ already names the dll by absolute path.
 The chain stays. Reordering it for one caller would make the variable mean different things to the client and
 to the MCP server, and one flag rules the failure out. The folder beside the dll remains the no-flag default,
 with this one exception written where a host author reads it.
+
+## D40 — one journal format: what happened to the project, not only what was typed
+
+**Accepted (supersedes D6's "one line per mutation, plus the full text of every run_script", its
+"content-addressed root" and its "so a hijacked agent cannot rewrite history"; D22 on what `old: null` means on
+a line written before this; D28's count).** Format 1 recorded edits and nothing about the project they landed in,
+and the consumer's journal shows what that costs. Measured on 2026-10-31, 53 lines in 17 files: 14 renames, 13
+comments, 26 script runs, no save, no import, no non-null `old`.
+
+- Its one reader for a real purpose wanted where an earlier session had placed an image. `json.loads` refused the
+  byte order mark, and past that no line held a placement.
+- The 13 comments cannot be placed again, because the slot was parsed and dropped. A bookmark's category is part
+  of the key the engine finds it by, and went the same way. `set_type` kept the name as spelled and could not
+  report an instruction it cleared.
+- Seven script runs came after the last write to the project's database, and the log could not say so.
+  `prior_markup` told a fresh re-import "this program was marked up before" and promised "the value it replaced",
+  which no line held.
+- Addresses came in two spellings, because comment and bookmark echoed the caller. Scripts were 77% of the bytes,
+  and the default encoder's `\uXXXX` hid a mutator from a search.
+
+Every new line opens with `v`, `ts`, `kind`, `actor`; which fields each kind adds is in
+[`architecture.md`](architecture.md). A null means nothing there, or not known yet. Decisions inside it:
+
+- **Format 1 is never rewritten.** A reader takes `kind ?? tool`, and a line with no `v` is format 1, where
+  `old: null` means not captured. `markup_history` says so on the row (`old_captured: false`) rather than leaving
+  it to be remembered, and tolerates the old byte order mark and fields. A file under the old `<aa>/` folder is
+  still read, before the flat one, and never written: not finding it would read as a program nobody marked up.
+- **Flat, with no engine key.** The fan-out held 17 files in 17 folders. A consumer keeping logs from more than
+  one tool gives each its own `--journal-dir`, so the path already says which, and this writer has no business
+  knowing what else exists.
+- **An import starts a new project, a save vouches for what is above it.** Edits after the last save are unsaved
+  or lost whatever ended the session, so no separate line for a dirty crash or a forced close is needed. Format 1
+  edits stay save-unknown: a save now says nothing about a session that ended then. An import written by an actor
+  other than the agent records an old fact in an existing log and starts nothing.
+- **`prior_markup` reports edits, and what became of them.** `edits` replaces `entries`, which counted lines.
+  Script runs count apart, because what a script changed is not recorded, and a journal of only scripts still
+  answers: one may have rebased the program. `freshly_imported` comes from the log rather than from this call, so
+  a project imported and left untouched cannot claim old markup a week later either. The null rule of D28 stays.
+- **The import line is written once per import.** Later opens return the same session and concurrent ones collapse
+  onto it, so the session hands the outcome to one caller. The `import` object on the reply had the same defect:
+  D24 says it means this call did the import, and a second open in one process repeated it.
+- **Script sources sit out of line, under the hash of what the agent wrote.** The wrapping carries a class name
+  unique to the run, so hashing that would never match twice. A script from a file now has its bytes kept as well,
+  which format 1 lost when the file went away, and `scriptPath` says where it came from, which the hash cannot. The
+  source and the attempt are written before the run, as D22 keeps them for forensics, and `script_result` after, so
+  a missing second line means an unknown outcome. A client with no way to the files asks `markup_history` with
+  `includeScriptSource`. A line's `source` is checked against the stored shape before it is read, because the
+  value comes from a file on disk and the text goes to the agent.
+- **A line takes no cancellation.** It records what already happened, and a caller going away must not cost that.
+- **One address normaliser.** Lowercase, no `0x`, no leading zeros, and the space kept with its case, because
+  Ghidra looks a space up by its exact name. It merges the copies in `SessionManager` and `GraphTools`, neither of
+  which trimmed the digits after a space. `ram:401000` and `401000` stay different: only the program knows its
+  default space.
+
+D6's claim about hijacking goes. It said the agent cannot rewrite history because reverting is a human CLI
+operation. No such CLI exists, and an agent with a shell or `run_script` can edit the file. What is true is smaller:
+no tool writes here except by doing what it records. A consumer who wants more keeps the directory under version
+control. `using.md` already said "a human operation on the file".
+
+The bridge carries three new fields, measured through real Ghidra: `compiler_spec` on an open, which the `.import`
+marker never held, and `resolved` and `displaced` on `ApplyDataType`. `displaced` walks everything the clear takes,
+from the unit straddling the start through the type's length, because an `int` starting on undefined bytes can run
+over an instruction. `replaced` stopped naming `undefined` for undefined bytes: `Listing.getDataAt` answers for
+those too, and the record's own doc already said null. The engine version comes from `Ping`.
+
+Not built: `changed` on `script_result`, which stays null until a server-side signal is measured; the kind of a
+rename's target; replay, whose reader of these lines is its own decision; reading the placement back from an import
+line when a store is gone.

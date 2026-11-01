@@ -17,8 +17,8 @@ public sealed class ProgramTools
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
         "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
         "The reply says how many functions the program has, on a first import whether analysis is what " +
-        "found them — for a headerless image that is how a wrong base shows itself — and whether the " +
-        "program already carries markup from earlier sessions.")]
+        "found them — for a headerless image that is how a wrong base shows itself — and whether " +
+        "earlier sessions left markup on record, and what became of it.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -47,11 +47,17 @@ public sealed class ProgramTools
         // and naming a different one than the binary was imported with is refused rather than ignored.
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint);
         var s = await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+        // Before the read below: an import starts a new project, and that decides what the summary says.
+        var imported = s.ClaimImport();
+        if (imported is not null)
+        {
+            await journal.AppendImportAsync(s.Sha256, imported).ConfigureAwait(false);
+        }
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
-        var history = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
+        var prior = MarkupSummary.Of(await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false));
         return new
         {
             program_id = s.ProgramId,
@@ -63,23 +69,31 @@ public sealed class ProgramTools
             functions = s.Functions,
             // Only when this call did the import. A cached reopen runs no analyzer, and saying so
             // would read as "never analysed" about a program analysed on some earlier open.
-            import = s.Imported is not { } i ? null : new
+            import = imported is null ? null : new
             {
-                analyzed = i.Analyzed,
-                functions_before_analysis = i.FunctionsBeforeAnalysis,
-                functions_after_analysis = i.FunctionsAfterAnalysis,
+                analyzed = imported.Analyzed,
+                functions_before_analysis = imported.FunctionsBeforeAnalysis,
+                functions_after_analysis = imported.FunctionsAfterAnalysis,
             },
             // Null — which the transport drops — when there is none: a first open has nothing to say,
-            // and an "entries: 0" on every open trains a reader to skip the field on the open that matters.
-            prior_markup = history.Count == 0 ? null : new
+            // and an "edits: 0" on every open trains a reader to skip the field on the open that matters.
+            prior_markup = !prior.HasAnything ? null : new
             {
-                entries = history.Count,
-                last = history[^1].Timestamp,
-                note = "this program was marked up before — markup_history has each edit and the value "
-                     + "it replaced, including the reasoning left in comments",
+                edits = prior.Edits,
+                scripts = NullIfZero(prior.Scripts),
+                last = prior.Last,
+                unsaved = NullIfZero(prior.Unsaved),
+                save_unknown = NullIfZero(prior.SaveUnknown),
+                before_last_import = NullIfZero(prior.BeforeLastImport),
+                freshly_imported = prior.FreshlyImported ? true : (bool?)null,
+                damaged_lines = NullIfZero(prior.DamagedLines),
+                note = prior.Note,
             },
         };
     }
+
+    // The transport drops a null, and these counts are worth reading only where they are not zero.
+    private static int? NullIfZero(int count) => count == 0 ? null : count;
 
     [McpServerTool(Name = "list_languages", ReadOnly = true)]
     [Description(

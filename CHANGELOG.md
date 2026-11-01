@@ -24,6 +24,35 @@ in [`docs/`](docs/) — this file states, and links.
 - A `GhidraServerOptions.ArgFile` naming a file that does not exist now says where each kind comes from:
   `writeServerArgs` for a source build, `dotnet publish` for a published copy.
 
+### The markup journal has a new format: you may have to adjust what reads it
+
+Nothing of yours moves or is rewritten, and old lines stay readable. This matters if something reads the
+journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
+
+- **New lines go to `<journal-dir>/<sha>.jsonl`**, with no `<aa>/` folder and no byte order mark. A file under
+  the old folder is still read, before the flat one, and nothing is written there any more.
+- **Every new line opens with `v`, `ts`, `kind`, `actor`.** `tool`, `action` and the `sha256` on each edit are
+  gone. Read `kind ?? tool`. A line with no `v` is format 1, where `old: null` means not captured.
+- **`comment` records its `slot`, `bookmark` its `type` and `category`, `set_type` what it `resolved` and what it
+  `displaced`, and addresses have one spelling.**
+- **`import` and `save` lines are new**, and `script_result` follows `run_script` with how the run ended.
+- **A new script's source is no longer in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal,
+  and the line carries `source` and `args`. `markup_history` with `includeScriptSource` returns the text.
+- **`markup_history` rows have `kind`, not `tool` and `action`.** A kind's own fields sit beside the common ones,
+  and a format 1 edit with no recorded prior value says `old_captured: false`.
+- **`prior_markup` on `open_program`: `entries` is now `edits`, and counts edits only.** Script runs count apart
+  as `scripts`, and it adds `unsaved`, `save_unknown`, `before_last_import`, `freshly_imported` and
+  `damaged_lines`, each absent at zero. Its note no longer promises a replaced value format 1 did not record.
+- **`import` on `open_program` appears once per import.** A second open of the same program in one process used to
+  repeat it.
+
+### The client reports more about a program and an applied type
+
+- `ProgramInfo.CompilerSpec` is new, and `AppliedDataType` gains `ResolvedPath` and `Displaced` (`instruction`,
+  `data` or `none`). All three are `required`, which breaks only code that constructs these records.
+- **`AppliedDataType.Replaced` is `null` over undefined bytes**, as its doc always said. It used to say
+  `undefined`. Client and server have to move together for this and the fields above.
+
 ### Under the hood
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients.

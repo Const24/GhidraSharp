@@ -19,7 +19,7 @@ public sealed partial class ScriptTools
         "(e.g. println(currentProgram.getName());) or a complete 'class X extends GhidraScript'. A bare " +
         "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
         "class) and declare helpers as local classes or lambdas, not as methods. " +
-        "DANGER: this executes code with your privileges; the full script text is journaled. Prefer a " +
+        "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
         "typed tool where one exists.")]
     public static async Task<object> RunScript(
         SessionManager sessions,
@@ -35,6 +35,7 @@ public sealed partial class ScriptTools
 
         string path;
         string? tempDir = null;
+        string? source;
         if (!string.IsNullOrWhiteSpace(inlineText))
         {
             // Ghidra compiles a script as a Java source file, so the class MUST be named after the
@@ -42,28 +43,42 @@ public sealed partial class ScriptTools
             // The generated name is unique per call: each run registers its scratch directory as a
             // source bundle in the JVM and they are never removed, so a fixed name would leave several
             // live bundles all exporting the same default-package class.
-            var (fileName, source) = PrepareInline(inlineText, $"GhsInline_{Guid.NewGuid():N}"[..24]);
+            var (fileName, wrapped) = PrepareInline(inlineText, $"GhsInline_{Guid.NewGuid():N}"[..24]);
             tempDir = Directory.CreateTempSubdirectory("ghs_script_").FullName;
             path = Path.Combine(tempDir, fileName);
-            await File.WriteAllTextAsync(path, source, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(path, wrapped, ct).ConfigureAwait(false);
+            // What the agent wrote, not the wrapping: that carries a class name unique to this run, so
+            // the same script would never hash the same twice.
+            source = await journal.StoreScriptSourceAsync(Encoding.UTF8.GetBytes(inlineText), ".java", ct).ConfigureAwait(false);
         }
         else
         {
             path = !string.IsNullOrWhiteSpace(scriptPath)
                 ? scriptPath
                 : throw new McpException("run_script needs either inlineText or scriptPath");
+            source = await StoreFileAsync(journal, path, ct).ConfigureAwait(false);
         }
 
-        // Journal the FULL script text before running — forensics survive whatever the script does.
-        await journal.AppendAsync(
-            session.Sha256, "agent", "run_script", "run", "", null, inlineText ?? $"file:{scriptPath}", ct)
-            .ConfigureAwait(false);
+        // The source and the attempt before running — forensics survive whatever the script does.
+        await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
         session.IsDirty = true; // a script may have mutated the program; force a save decision on close
 
         try
         {
             var output = await session.Client.RunScriptAsync(path, args, ct).ConfigureAwait(false);
+            await RecordOutcomeAsync(journal, session, source, "ok", Encoding.UTF8.GetByteCount(output.Stdout), output.Stderr, null)
+                .ConfigureAwait(false);
             return new { stdout = output.Stdout, stderr = output.Stderr };
+        }
+        catch (OperationCanceledException)
+        {
+            await RecordOutcomeAsync(journal, session, source, "cancelled", null, null, null).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception e)
+        {
+            await RecordOutcomeAsync(journal, session, source, "error", null, null, e.Message).ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -72,6 +87,37 @@ public sealed partial class ScriptTools
                 // Best effort means best effort: a cleanup failure must not replace a good result.
                 try { Directory.Delete(tempDir, recursive: true); } catch (Exception) { /* best effort */ }
             }
+        }
+    }
+
+    // A script's own failure is the engine's to report, and one that cannot be read gets that report
+    // too. The attempt is still worth a line, with a null source to say the text is not on record.
+    private static async Task<string?> StoreFileAsync(MarkupJournal journal, string path, CancellationToken ct)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+        return await journal.StoreScriptSourceAsync(bytes, MarkupJournal.ScriptExtension(path), ct).ConfigureAwait(false);
+    }
+
+    // The script has run by now. A journal that cannot take this line must not replace its result with
+    // an I/O error, and the format reads a missing line as an unknown outcome, which is then the truth.
+    private static async Task RecordOutcomeAsync(
+        MarkupJournal journal, ProgramSession session, string? source, string outcome, int? stdoutBytes, string? stderr, string? error)
+    {
+        try
+        {
+            await journal.AppendScriptResultAsync(session.Sha256, source, outcome, stdoutBytes, stderr, error).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // See above.
         }
     }
 

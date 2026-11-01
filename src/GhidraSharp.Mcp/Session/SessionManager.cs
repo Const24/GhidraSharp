@@ -510,7 +510,17 @@ public sealed class SessionManager(
                     .ConfigureAwait(false);
                 store.SaveProgramName(sha, created.Name);
                 store.SaveImport(sha, spec);
-                imported = new ImportOutcome(created.Analyzed, created.FunctionsBeforeAnalysis, created.FunctionCount);
+                var engine = await server.Client.PingAsync(ct).ConfigureAwait(false);
+                imported = new ImportOutcome(
+                    created.Analyzed,
+                    created.FunctionsBeforeAnalysis,
+                    created.FunctionCount,
+                    created.Name,
+                    created.LanguageId,
+                    created.CompilerSpec,
+                    created.ImageBase,
+                    spec.EntryPoint,
+                    engine.GhidraVersion);
             }
 
             var name = store.ReadProgramName(sha)
