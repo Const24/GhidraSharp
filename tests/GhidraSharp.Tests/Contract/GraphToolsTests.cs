@@ -17,6 +17,100 @@ public sealed class GraphToolsTests
     private static object? Memory(object survey, string field) =>
         ToolReply.Field(ToolReply.Field(survey, "memory")!, field);
 
+    private static List<object> Ledger(object reply) => [.. (IEnumerable<object>)ToolReply.Field(reply, "targets")!];
+
+    private static List<object> Matches(object reply) => [.. (IEnumerable<object>)ToolReply.Field(reply, "matches")!];
+
+    // A target with no references used to leave no trace, so "nothing calls this" read like "this was not looked at".
+    [Fact]
+    public async Task A_target_with_no_references_is_accounted_for()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var reply = await GraphTools.AnchorsOf(server.Client, ["quiet"], 0, Ct);
+
+        Assert.Equal(1, ToolReply.Field(reply, "matched_targets"));
+        var target = Assert.Single(Ledger(reply));
+        Assert.Equal("quiet", ToolReply.Field(target, "symbol"));
+        Assert.Equal(AnchorsFake.Quiet, ToolReply.Field(target, "xref_address"));
+        Assert.Equal(0, ToolReply.Field(target, "references"));
+        Assert.Equal(0, ToolReply.Field(target, "references_returned"));
+        Assert.Empty(Matches(reply));
+    }
+
+    // The cap used to end the answer: matched_targets said 200 of an unknown number, and the rest could only be
+    // found by guessing narrower fragments.
+    [Fact]
+    public async Task Every_target_past_the_cap_is_reached_by_paging_and_the_total_is_known_at_once()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var seen = new List<string>();
+        int? next = 0;
+        while (next is { } offset)
+        {
+            var reply = await GraphTools.AnchorsOf(server.Client, ["many_"], offset, Ct);
+            Assert.Equal(AnchorsFake.Many, ToolReply.Field(reply, "matched_targets"));
+            seen.AddRange(Ledger(reply).Select(t => (string)ToolReply.Field(t, "symbol")!));
+            next = (int?)ToolReply.Field(reply, "next_target_offset");
+        }
+
+        Assert.Equal(Enumerable.Range(0, AnchorsFake.Many).Select(AnchorsFake.ManyName), seen);
+    }
+
+    // The row cap used to cut one target mid-list without naming it, and to lose the targets after it.
+    [Fact]
+    public async Task A_target_the_row_cap_cuts_says_how_many_it_has_and_the_next_target_is_still_reachable()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var first = await GraphTools.AnchorsOf(server.Client, ["big", "one"], 0, Ct);
+
+        var big = Assert.Single(Ledger(first));
+        Assert.Equal(AnchorsFake.BigReferences, ToolReply.Field(big, "references"));
+        Assert.Equal(1000, ToolReply.Field(big, "references_returned"));
+        Assert.Equal(AnchorsFake.Big, ToolReply.Field(big, "xref_address"));
+        Assert.Equal(1000, Matches(first).Count);
+        Assert.NotNull(ToolReply.Field(first, "notice"));
+
+        var second = await GraphTools.AnchorsOf(server.Client, ["big", "one"], (int)ToolReply.Field(first, "next_target_offset")!, Ct);
+
+        var one = Assert.Single(Ledger(second));
+        Assert.Equal("one", ToolReply.Field(one, "symbol"));
+        Assert.Equal(1, ToolReply.Field(one, "references_returned"));
+        Assert.Null(ToolReply.Field(second, "next_target_offset"));
+    }
+
+    // An import and its stub's symbol find one reference, and it is one row. Without the count, a target short
+    // of its references would read as cut off, and send the caller paging for rows it already has.
+    [Fact]
+    public async Task A_reference_listed_under_an_earlier_target_is_counted_and_not_called_cut()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var reply = await GraphTools.AnchorsOf(server.Client, ["dup"], 0, Ct);
+
+        Assert.Equal(2, Matches(reply).Count);
+        var targets = Ledger(reply);
+        Assert.Equal(2, ToolReply.Field(targets[0], "references_returned"));
+        Assert.Null(ToolReply.Field(targets[0], "references_listed_earlier"));
+        Assert.Equal(2, ToolReply.Field(targets[1], "references"));
+        Assert.Equal(0, ToolReply.Field(targets[1], "references_returned"));
+        Assert.Equal(2, ToolReply.Field(targets[1], "references_listed_earlier"));
+        Assert.Null(ToolReply.Field(reply, "notice"));
+    }
+
+    // A table entry and a call both come with no function when no function covers the call.
+    [Fact]
+    public async Task An_anchor_row_says_whether_it_is_a_call()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var row = Assert.Single(Matches(await GraphTools.AnchorsOf(server.Client, ["one"], 0, Ct)));
+
+        Assert.Equal(true, ToolReply.Field(row, "is_call"));
+    }
+
     [Fact]
     public async Task A_program_with_no_block_of_that_name_has_no_text_bytes_rather_than_zero_of_them()
     {
@@ -611,4 +705,63 @@ internal sealed class ImportedFunctionFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             Functions = { new FunctionInfo { Name = "another", EntryAddress = "00001000" } },
         });
+}
+
+/// <summary>Imports with known numbers of references, and one stub symbol that finds the same references as its import.</summary>
+internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const int Many = 250;
+    public const int BigReferences = 1500;
+    public const string Quiet = "EXTERNAL:00000001";
+    public const string Big = "EXTERNAL:00000002";
+    public const string One = "EXTERNAL:00000003";
+    private const string Dup = "EXTERNAL:00000004";
+    private const string DupStub = "00009000";
+
+    public static string ManyName(int i) => "many_" + i.ToString("d3", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string ManyAddress(int i) => "EXTERNAL:" + (0x100 + i).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context)
+    {
+        var reply = new ListImportsReply { Success = true };
+        reply.Imports.Add(new ImportInfo { Name = "quiet", ExternalAddress = Quiet, IsFunction = true });
+        reply.Imports.Add(new ImportInfo { Name = "big", ExternalAddress = Big, IsFunction = true });
+        reply.Imports.Add(new ImportInfo { Name = "one", ExternalAddress = One, IsFunction = true });
+        reply.Imports.Add(new ImportInfo { Name = "dup", ExternalAddress = Dup, IsFunction = true });
+        reply.Imports.Add(Enumerable.Range(0, Many).Select(i => new ImportInfo { Name = ManyName(i), ExternalAddress = ManyAddress(i), IsFunction = true }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<ListSymbolsReply> ListSymbols(ListSymbolsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListSymbolsReply { Success = true, Symbols = { new Protocol.GhidraSymbol { Name = "dup_stub", Address = DupStub } } });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions = { new FunctionInfo { Name = "caller", EntryAddress = "00001000", Body = { new Protocol.AddressRange { Start = "00001000", End = "0000ffff" } } } },
+        });
+
+    public override Task<ReferencesReply> GetReferencesTo(ReferencesRequest request, ServerCallContext context)
+    {
+        var from = request.Address switch
+        {
+            Big => BigReferences,
+            One => 1,
+            Dup or DupStub => 2,
+            _ => 0,
+        };
+        // A stub is what an import's references point at, so both targets name one address.
+        var to = request.Address == Dup ? DupStub : request.Address;
+        var reply = new ReferencesReply { Success = true };
+        reply.References.Add(Enumerable.Range(0, from).Select(i => new Reference
+        {
+            FromAddress = (0x1000 + i).ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
+            ToAddress = to,
+            ReferenceType = "UNCONDITIONAL_CALL",
+            IsCall = true,
+        }));
+        return Task.FromResult(reply);
+    }
 }

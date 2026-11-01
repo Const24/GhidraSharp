@@ -124,7 +124,9 @@ A few are worth knowing about before you need them:
 - **`survey_program`** — one-call triage. Call it first instead of chaining `list_functions` and
   `imports`.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
-  import's call sites are not reachable from its IAT slot, which is the usual dead end.
+  import's call sites are not reachable from its IAT slot, which is the usual dead end. `targets` accounts for each name
+  it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
+  code no function covers.
 - **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
   and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no".
   Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target` named as a stub of

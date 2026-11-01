@@ -283,6 +283,10 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **Breaking: `find_strings` pages, and says `has_more` where it said `truncated`.** It takes `offset` and gives `next_offset`, so anything past
   the first 1,000 strings can be reached, as it could not before. An empty reply carries `absence`, with what was and was not searched.
   ([D61](docs/mcp/decisions.md))
+- **`anchors` accounts for every target.** `targets` has a row per name with `references` and `references_returned`, and `references_listed_earlier`
+  where an earlier name in the reply gave them. `matched_targets` is now how many matched, where it used to stop at 200. `targetOffset` and
+  `next_target_offset` go past 200 targets, a target short of its references is paged with `xrefs` on its `xref_address`, and a row gains `is_call`.
+  Narrowing the fragments is no longer the only way on. ([D62](docs/mcp/decisions.md))
 - `read_string` says why it stopped short, in `stopped_by`, and how to read on. `terminated` is no longer true
   for a read that ended mid-character with no terminator in it. A scan that stops inside a character gives back only
   whole ones, so `byte_length` can be up to 3 short of the scan, and reading on from it starts on a character.

@@ -1438,3 +1438,30 @@ can in any list here.
 
 Per D31's second rule, `absence` carries the scope only when nothing matched, because that is where "not found" reads as "not in the program". An offset
 past matches that do exist says that instead, and not the scope, which would be false there.
+
+## D62 — `anchors` accounts for every target, and none is out of reach
+
+**Accepted (supersedes D31's row for `AnchorTargetCap` and `AnchorRowCap`).** Three things read wrongly. `matched_targets` counted what was queried, so past
+200 the real number was unknown. A target with no references left no row, so "nothing calls it" looked like "nobody looked". The row cap cut one
+target mid-list without naming it, lost every target after it, and offered only "narrow the fragments".
+
+`targets` has a row for each name a reply looked at, `targetOffset` and `next_target_offset` reach past 200 of them, and a target short of its references
+says how many it has and is paged with `xrefs`. The caps stay as how much one reply holds. Measured on Ghidra's own Linux `decompile` on 2026-11-01 with
+Ghidra 12.2, walking `next_target_offset` through the tool: the fragment `operator` matches 109 targets with 24,581 references. It takes 5 replies at
+under 500 ms each and returns 4,861 rows, and the 4 targets the row cap cut account for the rest.
+
+Where this departs from the proposal:
+
+- **`matched_targets` is the total, with no `targets_total` beside it.** Left as a page count it would keep reading as how many matched, which is the
+  defect, and D31's third rule says a count must not read wider than it is. Where nothing was capped it is the number it always was.
+- **The ledger says `xref_address`, not `symbol_address`.** In a row, `symbol_address` is where that reference points, which can be a stub. In the ledger
+  the address is the one to feed `xrefs`, and D21 already named that.
+- **`references_listed_earlier` is new.** An import's references include its stub's, and each row appears once. On that binary 4 of the 6 targets for
+  `__cxa_throw` give all their references under an earlier name, 738 of them, and with no count each would read as cut off and send a caller paging
+  for rows it has.
+
+The way on from a cut target is `xrefs`, whose rows do not name the calling function. That costs a caller more than a row offset per target would, and a
+target of that size is usually read for a sample first, so it is left there until someone needs the rest with names.
+
+The row cap's size is still an estimate. At 1,000 rows a reply runs to about 200,000 characters, five times `SoftCapChars`, and nothing has measured whether
+the consumer's host takes that. Lowering it loses nothing now that the reply says what lies past it, and it should follow that measurement.

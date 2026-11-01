@@ -493,7 +493,7 @@ public sealed class McpToolRepliesTests
                 .ToList();
 
             var rows = ((IEnumerable<object>)ToolReply.Field(
-                await GraphTools.Anchors(bench.Sessions, bench.ProgramId, [import.Name], Ct), "matches")!).ToList();
+                await GraphTools.Anchors(bench.Sessions, bench.ProgramId, [import.Name], ct: Ct), "matches")!).ToList();
             var callers = rows
                 .Where(row => (string)ToolReply.Field(row, "reference_type")! == DirectCall)
                 .Select(row => (Function: (string)ToolReply.Field(row, "containing_function")!, CallSite: (string)ToolReply.Field(row, "call_site")!))
