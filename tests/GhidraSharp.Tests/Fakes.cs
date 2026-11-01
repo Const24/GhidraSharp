@@ -314,6 +314,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             SearchedBytes = 16,
             SkippedUninitialized = { new BlockExtent { Name = ".bss", Start = "00004000", Size = 32 } },
             SkippedNotLoaded = { new BlockExtent { Name = ".comment", Start = "OTHER:00000000", Size = 8 } },
+            SkippedMapped = { new BlockExtent { Name = "view", Start = "view:00000000", Size = 4096 } },
         });
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context)

@@ -306,6 +306,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(".text", Assert.Single(found.SearchedBlocks).Name);
         Assert.Equal(".bss", Assert.Single(found.SkippedUninitialized).Name);
         Assert.Equal(".comment", Assert.Single(found.SkippedNotLoaded).Name);
+        Assert.Equal("view", Assert.Single(found.SkippedMapped).Name);
     }
 
     [Fact]

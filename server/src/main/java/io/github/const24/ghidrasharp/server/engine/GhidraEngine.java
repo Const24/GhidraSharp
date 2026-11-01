@@ -296,10 +296,11 @@ public interface GhidraEngine {
             List<BlockExtent> searchedBlocks,
             long searchedBytes,
             List<BlockExtent> skippedUninitialized,
-            List<BlockExtent> skippedNotLoaded) {
+            List<BlockExtent> skippedNotLoaded,
+            List<BlockExtent> skippedMapped) {
 
         public static FindBytesResult failure(String error) {
-            return new FindBytesResult(false, error, List.of(), "", List.of(), 0L, List.of(), List.of());
+            return new FindBytesResult(false, error, List.of(), "", List.of(), 0L, List.of(), List.of(), List.of());
         }
     }
 

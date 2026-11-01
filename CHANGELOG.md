@@ -329,7 +329,7 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`DefineFunctionAsync` and the `define_function` tool** decode at an address and make a function there, with no
   re-analysis. A refusal comes back as a code rather than an exception, and leaves the program as it was. The tool
   journals the edit. ([D68](docs/mcp/decisions.md))
-- **`FindBytesAsync` and the `find_bytes` tool** search initialized, loaded memory for a pattern with wildcards, and say
+- **`FindBytesAsync` and the `find_bytes` tool** search initialized, loaded, unmapped memory for a pattern with wildcards, and say
   which blocks and how many bytes they covered and which blocks they could not. ([D69](docs/mcp/decisions.md))
 - **The `verify_image` tool** checks that a raw import still holds its image where it was recorded going: base, bytes
   and entry, with the exact range of a patched byte. ([D71](docs/mcp/decisions.md))

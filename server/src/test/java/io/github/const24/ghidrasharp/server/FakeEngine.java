@@ -116,7 +116,8 @@ final class FakeEngine implements GhidraEngine {
                 List.of(new BlockExtent(".text", "00001000", 4096L)),
                 16L,
                 List.of(new BlockExtent(".bss", "00004000", 32L)),
-                List.of(new BlockExtent(".comment", "OTHER:00000000", 8L)));
+                List.of(new BlockExtent(".comment", "OTHER:00000000", 8L)),
+                List.of(new BlockExtent("view", "view:00000000", 4096L)));
     }
 
     @Override

@@ -306,6 +306,25 @@ public sealed class Sh2ImageTests
         Assert.Equal(0x7A, (await lease.Session.Client.ReadBytesAsync("OTHER:00000100", 4, Ct))[0]);
     }
 
+    // AVR8's definition adds a view of the image under another name. Its bytes are the image's: one patched byte is one match.
+    [Fact]
+    public async Task A_view_of_the_image_is_named_and_its_bytes_count_once()
+    {
+        await using var bench = Bench.Create();
+        var image = new byte[0x100];
+        image[0x85] = 0x55;
+        await bench.OpenAsync(image, entry: null, "avr8:LE:16:default", "0x100");
+
+        var reply = await bench.FindAsync("55");
+
+        Assert.Equal(["code"], Rows(ToolReply.Field(reply, "matches")!, "block"));
+        var searched = ToolReply.Field(reply, "searched")!;
+        Assert.Equal((ulong)image.Length, ToolReply.Field(searched, "bytes"));
+        Assert.Equal(["code"], Names(ToolReply.Field(searched, "blocks")!));
+        Assert.Equal(["codebyte"], Names(ToolReply.Field(searched, "skipped_mapped")!));
+        Assert.DoesNotContain("codebyte", Names(ToolReply.Field(searched, "skipped_uninitialized")!));
+    }
+
     [Fact]
     public async Task A_pattern_of_nothing_but_wildcards_is_refused()
     {

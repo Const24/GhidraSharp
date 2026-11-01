@@ -981,4 +981,7 @@ public sealed record ByteSearchResult
 
     /// <summary>Blocks in bounds that hold bytes outside the running program's address space.</summary>
     public required IReadOnlyList<MemoryBlockExtent> SkippedNotLoaded { get; init; }
+
+    /// <summary>Blocks in bounds that are views of bytes another block holds, which would otherwise count twice.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SkippedMapped { get; init; }
 }

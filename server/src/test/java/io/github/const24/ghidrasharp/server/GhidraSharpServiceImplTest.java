@@ -240,6 +240,7 @@ class GhidraSharpServiceImplTest {
         assertEquals(".text", r.getSearchedBlocks(0).getName());
         assertEquals(".bss", r.getSkippedUninitialized(0).getName());
         assertEquals(".comment", r.getSkippedNotLoaded(0).getName());
+        assertEquals("view", r.getSkippedMapped(0).getName());
     }
 
     @Test

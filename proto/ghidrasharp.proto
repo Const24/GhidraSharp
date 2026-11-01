@@ -777,6 +777,9 @@ message FindBytesReply {
   uint64 searched_bytes = 6;
   repeated BlockExtent skipped_uninitialized = 7;
   repeated BlockExtent skipped_not_loaded = 8;
+
+  // Views of bytes another block holds, so walking them would report each of those bytes twice.
+  repeated BlockExtent skipped_mapped = 9;
 }
 
 message DefineFunctionRequest {

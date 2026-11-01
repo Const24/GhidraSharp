@@ -716,7 +716,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 Address stoppedAt = null;
                 // In address order, so a pattern can run across two adjacent blocks: the set merges them into one range.
                 search:
-                for (AddressRange range : memory.getLoadedAndInitializedAddressSet().getAddressRanges(true)) {
+                for (AddressRange range : walkedByFindBytes(memory).getAddressRanges(true)) {
                     Address low = from != null && from.compareTo(range.getMinAddress()) > 0 ? from : range.getMinAddress();
                     Address high = to != null && to.compareTo(range.getMaxAddress()) < 0 ? to : range.getMaxAddress();
                     if (low.compareTo(high) > 0) {
@@ -742,6 +742,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 List<BlockExtent> searched = new ArrayList<>();
                 List<BlockExtent> uninitialized = new ArrayList<>();
                 List<BlockExtent> notLoaded = new ArrayList<>();
+                List<BlockExtent> mapped = new ArrayList<>();
                 for (MemoryBlock block : memory.getBlocks()) {
                     boolean inBounds = (from == null || block.getEnd().compareTo(from) >= 0)
                             && (to == null || block.getStart().compareTo(to) <= 0);
@@ -749,7 +750,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         continue;
                     }
                     BlockExtent extent = new BlockExtent(block.getName(), block.getStart().toString(), block.getSize());
-                    if (!block.isInitialized()) {
+                    if (block.isMapped()) {
+                        mapped.add(extent);
+                    } else if (!block.isInitialized()) {
                         uninitialized.add(extent);
                     } else if (!block.isLoaded()) {
                         notLoaded.add(extent);
@@ -759,11 +762,23 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
                 return new FindBytesResult(
                         true, "", matches, stoppedAt == null ? "" : stoppedAt.toString(),
-                        searched, searchedBytes, uninitialized, notLoaded);
+                        searched, searchedBytes, uninitialized, notLoaded, mapped);
             }
         } catch (Exception e) {
             return FindBytesResult.failure(describe(e));
         }
+    }
+
+    // The set counts a mapped block as initialized when what it maps is, though the block itself says it is not.
+    // Its bytes are that other block's, so walking it would report each of them twice.
+    private static AddressSetView walkedByFindBytes(Memory memory) {
+        AddressSet walked = new AddressSet(memory.getLoadedAndInitializedAddressSet());
+        for (MemoryBlock block : memory.getBlocks()) {
+            if (block.isMapped()) {
+                walked.deleteRange(block.getStart(), block.getEnd());
+            }
+        }
+        return walked;
     }
 
     private static byte[] allBitsCompared(int length) {

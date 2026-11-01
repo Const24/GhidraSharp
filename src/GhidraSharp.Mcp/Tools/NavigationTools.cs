@@ -346,8 +346,9 @@ public sealed class NavigationTools
     [Description(
         "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
         "'DE AD ?? 4?'. Each match says its block and the function holding it, in address order. searched says " +
-        "which blocks were walked and how many bytes, and which could not be: an uninitialized block holds no " +
-        "bytes, and a block that is not loaded lies outside the running program's address space. Finding nothing " +
+        "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
+        "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
+        "of bytes another block holds, so an address in one is never a match. Finding nothing " +
         "means only that the pattern is not in what searched covers. A match can run across two adjacent blocks. " +
         "Paginated by next_start: pass it as start, and it is null when no match is left.")]
     public static async Task<object> FindBytes(
@@ -380,6 +381,7 @@ public sealed class NavigationTools
                 blocks = found.SearchedBlocks.Select(Extent).ToList(),
                 skipped_uninitialized = found.SkippedUninitialized.Select(Extent).ToList(),
                 skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
+                skipped_mapped = found.SkippedMapped.Select(Extent).ToList(),
             },
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };

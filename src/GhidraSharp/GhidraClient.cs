@@ -604,6 +604,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             SearchedBytes = reply.SearchedBytes,
             SkippedUninitialized = Extents(reply.SkippedUninitialized),
             SkippedNotLoaded = Extents(reply.SkippedNotLoaded),
+            SkippedMapped = Extents(reply.SkippedMapped),
         };
 
         static List<MemoryBlockExtent> Extents(IEnumerable<BlockExtent> blocks) =>

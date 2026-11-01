@@ -325,6 +325,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
         r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));
         r.skippedNotLoaded().forEach(b -> reply.addSkippedNotLoaded(toExtent(b)));
+        r.skippedMapped().forEach(b -> reply.addSkippedMapped(toExtent(b)));
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
     }

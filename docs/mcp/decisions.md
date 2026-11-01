@@ -1569,3 +1569,9 @@ Demand for this was thin, one of the consumer's 26 scripts, and the study behind
 
 **Accepted (corrects D69's "`find_strings` has already had to spell that out (D59)").** D59 is about `xrefs` rows with no containing function. What D69 means is D61's last paragraph, where `absence` carries a search's scope when nothing matched. The reasoning of D69 stands.
 
+## D73 — `find_bytes` walks no mapped block, and names each one
+
+**Accepted (adds to D69).** D69 walks the loaded, initialized set, and that set holds a mapped block when what it maps is initialized, though `MemoryBlock.isInitialized()` says false for the block itself. On a raw AVR8 import the processor's definition adds such a block, `codebyte`, over the image. So one patched byte came back as two matches, a 256-byte image as `searched.bytes` 512, and `codebyte` was filed under `skipped_uninitialized` while being searched.
+
+- **A mapped block is not walked.** Its bytes are another block's, so a match there says nothing a match in that block does not, and the count of bytes looked at would stop meaning anything.
+- **It is named in `skipped_mapped`**, not left out, because `absence.scope` says the blocks under `searched` are all that was covered, and the name is what stops a stranger from taking the view for a block that was forgotten.
