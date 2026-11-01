@@ -450,12 +450,42 @@ public sealed class Sh2ImageTests
     public async Task A_language_stated_for_a_container_leaves_it_a_container()
     {
         await using var bench = Bench.Create();
-        var (elf, _) = ElfWithImports.Build();
 
-        var opened = await bench.OpenAsync(elf, entry: null, "x86:LE:64:default", baseAddress: null);
+        var opened = await bench.OpenAsync(WholeFileElf(), entry: null, "x86:LE:64:default", baseAddress: null);
 
         Assert.Null(ToolReply.Field(ToolReply.Field(opened, "import")!, "entry"));
         Assert.Equal("not_applicable", ToolReply.Field(await bench.VerifyAsync(), "verdict"));
+    }
+
+    // One PT_LOAD over the whole file, so no gap between pieces can be what makes a verdict not_applicable.
+    private static byte[] WholeFileElf()
+    {
+        using var stream = new MemoryStream(new byte[0x100]);
+        using var w = new BinaryWriter(stream);
+        w.Write([0x7F, (byte)'E', (byte)'L', (byte)'F', 2, 1, 1]);  // 64-bit, little-endian, version 1
+        stream.Position = 16;
+        w.Write((ushort)2);     // ET_EXEC
+        w.Write((ushort)62);    // x86-64
+        w.Write(1);             // e_version
+        w.Write(0x400078UL);    // e_entry
+        w.Write(64UL);          // e_phoff
+        w.Write(0UL);           // e_shoff
+        w.Write(0);             // e_flags
+        w.Write((ushort)64);    // e_ehsize
+        w.Write((ushort)56);    // e_phentsize
+        w.Write((ushort)1);     // e_phnum
+        w.Write((ushort)64);    // e_shentsize
+        w.Write(0);             // e_shnum, e_shstrndx
+        w.Write(1);             // PT_LOAD
+        w.Write(5);             // read, execute
+        w.Write(0UL);           // p_offset
+        w.Write(0x400000UL);    // p_vaddr
+        w.Write(0x400000UL);    // p_paddr
+        w.Write(0x100UL);       // p_filesz
+        w.Write(0x100UL);       // p_memsz
+        w.Write(0x1000UL);      // p_align
+        w.Write((byte)0xC3);    // ret, at e_entry
+        return stream.ToArray();
     }
 
     // The program names its loader, so a project needs nothing recorded at its import to be told from a container.
