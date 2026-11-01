@@ -120,21 +120,22 @@ A few are worth knowing about before you need them:
 ## Your markup is kept outside the cache
 
 Every rename, comment, type and bookmark is appended to a journal in its own directory, separate from
-the regenerable project cache, with the value it replaced. So is each script run and how it ended, each
-import with where the image was placed, and each save, which is what separates edits that reached the project
-from edits that did not. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool
-rewrites it; reverting is a human operation on the file.
+the regenerable project cache, with the value it replaced. So is each script run and how it ended for its
+caller, each import with where the image was placed, each writable JVM taking the project from disk, and each save,
+which speaks for the edits since that last line. Together they separate edits that reached the project from edits
+that did not. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
+reverting is a human operation on the file.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
-depend on remembering to ask. It also says how many of those edits have no save after them, and when this
-project was imported after them, so that none of that markup is in it.
+depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
+before any save reached them, and when this project was imported after them, so that none of that markup is in it.
 
 ## run_script is off by default and not even listed
 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own
 content, a decompiled string or a symbol name, can steer an agent into invoking it. Enable it with
 `--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its source
-and how it ended.
+and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on.
 
 ---
 

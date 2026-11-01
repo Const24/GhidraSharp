@@ -60,13 +60,16 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `run_script` | `source`, `scriptPath`, `args` |
 | `script_result` | `source`, `outcome`, `changed`, `stdoutBytes`, `stderr`, `error` |
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
+| `writable_open` | nothing: a new writable JVM took the project from disk |
 | `save` | `engineVersion` |
 
 A null means nothing there, or not known yet. Every address goes through one normaliser (`AddressForm`).
-An import starts a new project, so an edit above it cannot be in the current one. A save vouches for the
-edits above it, and the ones below it are unsaved or lost, whatever ended the session. That is what
-`prior_markup` on `open_program` reports, counted by `MarkupSummary`. A script's source sits out of line
-under `scripts/<sha256>.<ext>` beside the journal.
+An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
+`writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
+between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
+JVM, and one below the last save may still be held by a running JVM. That is what `prior_markup` on `open_program`
+reports, counted by `MarkupSummary`. A script's source sits out of line under `scripts/<sha256>.<ext>` beside the
+journal.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
 means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
@@ -79,7 +82,13 @@ damaged-line entry rather than silently dropped or made fatal — this is the st
 Mutations, imports and saves journal **after** they succeed, deliberately: an entry for an edit that never
 happened actively lies, while a missing entry merely omits (D22). `run_script` journals its source and the
 attempt before, because there the record is forensic and a failed run is exactly what must be kept, and its
-outcome after.
+outcome after. That outcome is `ok`, `error`, or `caller_left`, which says only that the caller stopped waiting:
+nothing stops the script.
+
+`SessionManager` writes the import line, before the marker that makes the project count, and `writable_open`; the
+tools write the rest. The RPC that writes is not given the caller's token, so a caller going away cannot cost the line
+of an edit the engine does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and
+an append waits out a moment's refusal from another server on the directory or a tool reading the file (D41).
 
 ## The tools
 

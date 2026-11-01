@@ -35,23 +35,35 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   gone. Read `kind ?? tool`. A line with no `v` is format 1, where `old: null` means not captured.
 - **`comment` records its `slot`, `bookmark` its `type` and `category`, `set_type` what it `resolved` and what it
   `displaced`, and addresses have one spelling.**
-- **`import` and `save` lines are new**, and `script_result` follows `run_script` with how the run ended.
+- **`import`, `writable_open` and `save` lines are new.** A save speaks only for the edits since the last
+  `writable_open`, which a writable JVM writes when it takes the project from disk, on a first open or a resume.
+- **`script_result` follows `run_script`** with how the run ended for its caller: `ok`, `error`, or `caller_left`, which
+  means the caller stopped waiting and the script may have run on. ([D41](docs/mcp/decisions.md))
 - **A new script's source is no longer in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal,
   and the line carries `source` and `args`. `markup_history` with `includeScriptSource` returns the text.
 - **`markup_history` rows have `kind`, not `tool` and `action`.** A kind's own fields sit beside the common ones,
   and a format 1 edit with no recorded prior value says `old_captured: false`.
 - **`prior_markup` on `open_program`: `entries` is now `edits`, and counts edits only.** Script runs count apart
-  as `scripts`, and it adds `unsaved`, `save_unknown`, `before_last_import`, `freshly_imported` and
-  `damaged_lines`, each absent at zero. Its note no longer promises a replaced value format 1 did not record.
+  as `scripts`, and it adds `unsaved`, `lost`, `save_unknown`, `before_last_import`, `freshly_imported` and
+  `damaged_lines`, each absent at zero. `lost` is edits no save reached before their JVM went away. Its note no longer
+  promises a replaced value format 1 did not record.
 - **`import` on `open_program` appears once per import.** A second open of the same program in one process used to
   repeat it.
+- **Cancelling `rename`, `comment`, `bookmark`, `set_type` or `save_program` no longer returns early.** The engine does an
+  edit it was sent whether or not anyone waits, so the tool waits for it and writes the line. A cancel can still stop
+  what has not been sent. A journal read beside an edit no longer refuses it. ([D41](docs/mcp/decisions.md))
 
 ### The client reports more about a program and an applied type
 
 - `ProgramInfo.CompilerSpec` is new, and `AppliedDataType` gains `ResolvedPath` and `Displaced` (`instruction`,
   `data` or `none`). All three are `required`, which breaks only code that constructs these records.
-- **`AppliedDataType.Replaced` is `null` over undefined bytes**, as its doc always said. It used to say
-  `undefined`. Client and server have to move together for this and the fields above.
+- **`AppliedDataType.Replaced` names all the defined data the apply took, wherever it started**: `int`, `int at 1100`,
+  or several, comma-separated, and `and N more` past the first eight. Code reading it as one type name has to handle the
+  longer text. It is `null` when it took none, including over undefined bytes, where it used to say `undefined`. Client
+  and server have to move together for this and the fields above. ([B20](docs/bridge/decisions.md))
+- **`ApplyDataType` refuses a type that runs past the memory or has no length before it clears anything.** It used to
+  clear first, so the error came with code gone from the listing. A type whose length the bytes decide, such as a string,
+  now clears all of that length. It used to fail on the next instruction after clearing one byte.
 
 ### Under the hood
 

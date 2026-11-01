@@ -174,3 +174,21 @@ Two things are fixed, and the second is the one worth generalising:
 Cost of the gap: the README's parity claim was unverified from the day the fallback was removed until
 this run, and the report on disk described an older build. The release checklist now names re-running
 the harness as a step, rather than trusting the file that is already there.
+
+## B20 — ApplyDataType asks before it clears, and names everything the clear took
+
+**Accepted (supersedes B1's "for `applyDataType` that can mean cleared but untyped" for every failure known).** Run
+on 2026-11-01. `set_type` of `char[4096]` on a 0x400-byte block replied with an error, took the listing from 10
+instructions to 0, and left the session reading as clean with no line in the journal. The loss stayed through any
+later save, and went away if the session was evicted. `void` did the same to one instruction.
+
+`createData` refuses a range past the memory and a type with no length only after the clear has run, and B1 means a
+failed edit keeps what it did. So both are asked first, and the type is sized as `createData` sizes it: a string's
+length is in the bytes it lands on, and sized from the type alone the clear took one byte, took an instruction with
+it, and the create then failed on the next instruction. That one now succeeds and reports what it displaced. Nothing
+known fails past those checks. What did would leave the whole range cleared, and B1 still says why that is accepted.
+
+`replaced` read only data starting at the address, so an `int` straddling it or overrun by the type's length came back
+empty, which reads as nothing there, beside a `displaced` of `data`. Its name was gone from then on. It now names all
+the defined data the clear takes, with the address of any that did not start here, because a bare name would say it
+sat here, and stops naming past eight, because a byte array laid over a table can take thousands.

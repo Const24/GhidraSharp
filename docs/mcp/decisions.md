@@ -744,3 +744,38 @@ those too, and the record's own doc already said null. The engine version comes 
 Not built: `changed` on `script_result`, which stays null until a server-side signal is measured; the kind of a
 rename's target; replay, whose reader of these lines is its own decision; reading the placement back from an import
 line when a store is gone.
+
+## D41 — a save speaks for its own JVM, an edit outlasts its caller, and a script's caller leaving is only that
+
+**Accepted (supersedes in D40: "a save vouches for what is above it" and that no separate line is needed for a
+dirty crash or a forced close; "a line takes no cancellation", which held for the append and not for the edit;
+where the import line is written; `cancelled`, and "how the run ended", on `script_result`).** An attack on D40 on
+2026-11-01, through the real server, found each of these. The tests in `JournalIntegrationTests` and
+`MarkupJournalTests` reproduce them.
+
+- **A save vouches only for edits since a JVM took the project from disk.** Comment, `close_program` with force,
+  reopen, `save_program` with nothing to do, reopen: `prior_markup` reported nothing lost while a script read the
+  comment back as null. The same after a killed JVM and a killed server. D40 applied this reasoning to format 1 ("a
+  save now says nothing about a session that ended then") and not to its own lines. Each writable JVM now writes
+  `writable_open` before any caller can reach it, on a first open or a resume. An edit above one with no save in
+  between is gone for certain, so `prior_markup` counts it apart as `lost`, and `unsaved` is left with edits a running
+  JVM may still hold. A read-only JVM writes no line, because it cannot save.
+- **The import line goes before the marker that makes the project count.** The tool wrote it after the whole open,
+  so a cancel once the project had landed left one with no line. Later opens are cached and write nothing, which
+  defeated `freshly_imported` and `before_last_import`. A kill between the line and the marker leaves a spare line
+  beside the re-import `Heal` then forces, and that still reads correctly: everything above the second line is
+  out of the project. `SessionManager` writes both of these lines, so it takes the journal.
+- **The RPC that writes is not given the caller's token.** It took the token, so a cancel while an edit waited on
+  the engine lock skipped the line and the dirty flag, and the JVM did the edit anyway, leaving an evictable session
+  holding edits nothing knew about. The tool now waits for the edit and writes the line. Cancelling can still stop
+  what has not been sent. The cost is a call that outlives its cancel for as long as the engine is busy.
+- **`caller_left` replaces `cancelled`.** The line was on disk while the script ran on and its effects landed. Nothing
+  stops a script, so the line can say only that the caller stopped waiting. Stopping one is its own decision.
+- **A read takes the journal's lock and shares the file.** It took no lock and shared only reads, which refuses an
+  appender: on a journal of 3000 lines, 233 of 240 edits sent beside reads came back as `IOException` with their
+  text in the program and no line. The lock keeps half of this process's own line out of a read. Sharing keeps a read
+  from refusing anybody. An append also waits out a moment's refusal from another server on the directory or a tool
+  reading the file, which is why the "serialized within the process" note is gone.
+
+`old` on a `set_type` line changes with `replaced` on the bridge, and a type that cannot be placed no longer reaches
+the clear: [B20](../bridge/decisions.md).
