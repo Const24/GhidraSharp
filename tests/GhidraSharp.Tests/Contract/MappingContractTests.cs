@@ -86,6 +86,16 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(20UL, fn.Size);
         Assert.Equal(2, fn.ParameterCount);
         Assert.Equal(["callee_a", "callee_b"], fn.Calls);
+        Assert.Equal(["00002000", "EXTERNAL:00000001"], fn.CallEntries);
+        Assert.Null(fn.ThunkTargetEntry);
+    }
+
+    [Fact]
+    public async Task Not_asking_for_calls_leaves_their_entries_null_too()
+    {
+        var fn = Assert.Single(await Client.ListFunctionsAsync(ct: TestContext.Current.CancellationToken));
+
+        Assert.Null(fn.CallEntries);
     }
 
     [Fact]

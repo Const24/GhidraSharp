@@ -477,6 +477,60 @@ public sealed class McpToolRepliesTests
         }
     }
 
+    // A call reaches the stub, the stub reaches the loader's placeholder, and no list has that placeholder.
+    // So the edge has to name the import, or a walk from the address imports gives finds nothing.
+    [Fact]
+    public async Task A_stubs_target_is_the_import_at_the_address_imports_gives_for_it()
+    {
+        var (image, _) = ElfWithImports.Build();
+        await using var bench = await Bench.OpenAsync(image, writable: false, baseAddress: null, language: null);
+
+        var import = (await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct))).Single(i => i.Name == "plain_import");
+        var functions = await bench.ClientCallAsync(c => c.ListFunctionsAsync(includeCalls: true, Ct));
+        var stub = functions.Single(f => f.IsThunk && f.Name == "plain_import");
+
+        Assert.Equal(import.ExternalAddress, stub.ThunkTargetEntry);
+        Assert.Equal(import.Name, stub.ThunkTargetName);
+        Assert.Contains(stub.EntryPoint, functions.Single(f => f.Name == "use").CallEntries!);
+
+        // The lookup still answers at the placeholder, and says what it stands for.
+        var (_, _, placeholder) = await bench.FunctionShapesAsync();
+        var detail = await bench.ClientCallAsync(c => c.GetFunctionAtAsync(placeholder, includeCallers: false, Ct));
+        Assert.StartsWith("EXTERNAL:", detail.ThunkTargetEntry, StringComparison.Ordinal);
+    }
+
+    // A jump is not a call, so Ghidra's own list of callees has nothing for this: 35 of the 36 thunks of
+    // decompile.exe, measured on 2026-11-01. Only the thunk's target says where the chain goes on.
+    private const string ThunkAt = "00401020";
+    private const string ThunkTarget = "00401040";
+
+    private static byte[] CallThroughAThunk()
+    {
+        var image = new byte[0x1000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0xE8, 0x1B, 0, 0, 0);       // CALL +0x20
+        Put(0x05, 0xC3);                      // RET
+        Put(0x20, 0xE9, 0x1B, 0, 0, 0);       // JMP +0x40
+        Put(0x40, 0xB8, 7, 0, 0, 0, 0xC3);    // MOV EAX,7; RET
+        return image;
+    }
+
+    [Fact]
+    public async Task A_thunk_with_no_recorded_call_still_says_where_it_forwards()
+    {
+        await using var bench = await Bench.OpenAsync(CallThroughAThunk(), writable: false);
+
+        var functions = await bench.ClientCallAsync(c => c.ListFunctionsAsync(includeCalls: true, Ct));
+        var thunk = functions.Single(f => f.EntryPoint == ThunkAt);
+
+        Assert.True(thunk.IsThunk);
+        Assert.Empty(thunk.CallEntries!);
+        Assert.Equal(ThunkTarget, thunk.ThunkTargetEntry);
+        Assert.Equal(
+            ThunkTarget,
+            (await bench.ClientCallAsync(c => c.GetFunctionAtAsync(ThunkAt, includeCallers: false, Ct))).ThunkTargetEntry);
+    }
+
     private const string DirectCall = "UNCONDITIONAL_CALL";
 
     private static string AddressPlus(string address, int offset) =>

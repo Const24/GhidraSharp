@@ -197,6 +197,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setParameterCount(fn.parameterCount())
                     .setIsThunk(fn.thunk())
                     .addAllCalls(fn.calls())
+                    .addAllCallEntries(fn.callEntries())
+                    .setThunkTargetName(nullToEmpty(fn.thunkTargetName()))
+                    .setThunkTargetEntry(nullToEmpty(fn.thunkTargetEntry()))
                     .build());
         }
 
@@ -340,7 +343,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setVarargs(f.varargs())
                     .setInline(f.inline())
                     .setSize(f.size())
-                    .addAllCallers(f.callers());
+                    .addAllCallers(f.callers())
+                    .setThunkTargetEntry(nullToEmpty(f.thunkTargetEntry()));
             for (GhidraEngine.VariableInfo v : f.parameters()) {
                 detail.addParameters(toVariable(v));
             }

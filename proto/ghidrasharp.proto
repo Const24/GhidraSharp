@@ -227,6 +227,9 @@ message FunctionInfo {
   int32 parameter_count = 4;
   bool is_thunk = 5;
   repeated string calls = 6;  // names of called functions (when include_calls)
+  repeated string call_entries = 7;  // entry of each function in calls, at the same index
+  string thunk_target_name = 8;      // what a thunk forwards to (when include_calls); empty if not a thunk
+  string thunk_target_entry = 9;
 }
 
 message ListFunctionsReply {
@@ -356,6 +359,7 @@ message FunctionDetail {
   repeated Variable parameters = 10;
   repeated Variable local_variables = 11;
   repeated string callers = 12;    // names of calling functions (when include_callers)
+  string thunk_target_entry = 13;  // what a thunk forwards to; empty if not a thunk
 }
 
 message FunctionDetailReply {

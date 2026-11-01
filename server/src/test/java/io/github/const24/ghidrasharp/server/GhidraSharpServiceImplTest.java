@@ -73,6 +73,9 @@ class GhidraSharpServiceImplTest {
         assertEquals(20L, fn.getSize());
         assertEquals(2, fn.getParameterCount());
         assertEquals(List.of("callee_a", "callee_b"), fn.getCallsList());
+        assertEquals(List.of("00002000", "EXTERNAL:00000001"), fn.getCallEntriesList());
+        assertEquals("callee_a", fn.getThunkTargetName());
+        assertEquals("00002000", fn.getThunkTargetEntry());
     }
 
     @Test

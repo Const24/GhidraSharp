@@ -14,4 +14,24 @@ public sealed class VersionSkewTests
 
         Assert.Contains("does not implement", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    // Without the check every function of the graph would have callees and no way to tell them apart.
+    [Fact]
+    public async Task Callees_with_no_entries_from_an_older_server_are_refused()
+    {
+        await using var fake = await FakeServer.StartAsync<CalleesWithoutEntriesFake>();
+
+        await Assert.ThrowsAsync<GhidraException>(
+            () => fake.Client.ListFunctionsAsync(includeCalls: true, ct: TestContext.Current.CancellationToken));
+    }
+
+    private sealed class CalleesWithoutEntriesFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+    {
+        public override Task<Protocol.ListFunctionsReply> ListFunctions(Protocol.ListFunctionsRequest request, Grpc.Core.ServerCallContext context) =>
+            Task.FromResult(new Protocol.ListFunctionsReply
+            {
+                Success = true,
+                Functions = { new Protocol.FunctionInfo { Name = "old", EntryAddress = "00001000", Calls = { "callee" } } },
+            });
+    }
 }

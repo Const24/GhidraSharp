@@ -176,7 +176,10 @@ public interface GhidraEngine {
             long size,
             int parameterCount,
             boolean thunk,
-            List<String> calls) {
+            List<String> calls,
+            List<String> callEntries,
+            String thunkTargetName,
+            String thunkTargetEntry) {
     }
 
     /** Result of listing functions. */
@@ -275,7 +278,8 @@ public interface GhidraEngine {
             long size,
             List<VariableInfo> parameters,
             List<VariableInfo> localVariables,
-            List<String> callers) {
+            List<String> callers,
+            String thunkTargetEntry) {
     }
 
     /** Result of a function-detail query. */

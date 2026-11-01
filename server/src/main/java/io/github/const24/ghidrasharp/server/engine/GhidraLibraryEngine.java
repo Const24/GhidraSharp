@@ -338,11 +338,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 List<FunctionSummary> out = new ArrayList<>(program.getFunctionManager().getFunctionCount());
                 for (Function fn : definedFunctions(program)) {
                     List<String> calls = List.of();
+                    List<String> callEntries = List.of();
+                    Function thunkTarget = null;
                     if (includeCalls) {
                         calls = new ArrayList<>();
+                        callEntries = new ArrayList<>();
                         for (Function callee : fn.getCalledFunctions(TaskMonitor.DUMMY)) {
                             calls.add(callee.getName());
+                            callEntries.add(edgeEnd(program, callee).getEntryPoint().toString());
                         }
+                        thunkTarget = thunkTarget(program, fn);
                     }
                     out.add(new FunctionSummary(
                             fn.getName(),
@@ -350,7 +355,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             fn.getBody().getNumAddresses(),
                             fn.getParameterCount(),
                             fn.isThunk(),
-                            calls));
+                            calls,
+                            callEntries,
+                            thunkTarget == null ? "" : thunkTarget.getName(),
+                            thunkTarget == null ? "" : thunkTarget.getEntryPoint().toString()));
                 }
                 return new ListResult(true, out, "");
             }
@@ -1045,6 +1053,19 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return block != null && !block.isInitialized();
     }
 
+    /**
+     * The function an edge names: the import itself rather than its placeholder, which no list has, so
+     * that a walk can start from the address imports gives for it.
+     */
+    private static Function edgeEnd(Program p, Function fn) {
+        return isImportPlaceholder(p, fn) ? fn.getThunkedFunction(true) : fn;
+    }
+
+    /** What a thunk forwards to, one hop on; null if it is not a thunk. */
+    private static Function thunkTarget(Program p, Function fn) {
+        return fn.isThunk() ? edgeEnd(p, fn.getThunkedFunction(false)) : null;
+    }
+
     private static ProgramLoader.Builder loaderFor(File file, String languageId) {
         ProgramLoader.Builder builder = ProgramLoader.builder().source(file);
         if (languageId != null && !languageId.isBlank()) {
@@ -1209,7 +1230,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         fn.getBody().getNumAddresses(),
                         parameters,
                         locals,
-                        callers);
+                        callers,
+                        fn.isThunk() ? thunkTarget(program, fn).getEntryPoint().toString() : "");
                 return new FunctionDetailResult(true, info, "");
             }
         } catch (Exception e) {

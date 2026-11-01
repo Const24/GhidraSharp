@@ -181,7 +181,7 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
         Task.FromResult(new ListFunctionsReply
         {
             Success = true,
-            Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper" } } },
+            Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper" }, CallEntries = { "00003000", "00004000" } } },
         });
 }
 

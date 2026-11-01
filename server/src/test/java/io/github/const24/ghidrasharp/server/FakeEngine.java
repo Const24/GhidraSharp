@@ -57,7 +57,8 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public ListResult listFunctions(boolean includeCalls) {
         return new ListResult(true,
-                List.of(new FunctionSummary("fn1", "00001000", 20L, 2, false, List.of("callee_a", "callee_b"))), "");
+                List.of(new FunctionSummary("fn1", "00001000", 20L, 2, true, List.of("callee_a", "callee_b"),
+                        List.of("00002000", "EXTERNAL:00000001"), "callee_a", "00002000")), "");
     }
 
     @Override
@@ -117,7 +118,8 @@ final class FakeEngine implements GhidraEngine {
                 new FunctionDetailInfo("fn1", "00001000", "int fn1(int p)", "int", "__stdcall", false, false, false, 20L,
                         List.of(new VariableInfo("p", "int", "r4:4")),
                         List.of(new VariableInfo("x", "int", "Stack[-0x8]:4")),
-                        List.of("caller_a")),
+                        List.of("caller_a"),
+                        "00002000"),
                 "");
     }
 

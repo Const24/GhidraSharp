@@ -23,6 +23,14 @@ in [`docs/`](docs/) — this file states, and links.
   import on a dynamically linked ELF, and a batch `.c` loses those stubs. `GetFunctionAtAsync` still answers at that
   address. ([D36](docs/mcp/decisions.md))
 
+### A callee has an address now
+
+- **`GhidraFunction` gains `CallEntries`, `ThunkTargetName` and `ThunkTargetEntry`, and `FunctionDetail` gains
+  `ThunkTargetEntry`.** A name does not identify a callee, and a thunk's forward is not in `Calls`. Breaking only for code
+  that constructs these records, because the members are `required`. ([B13](docs/bridge/decisions.md))
+- **`ListFunctionsAsync(includeCalls: true)` refuses a server older than the client**, which names callees and gives no
+  entries. Update the server with the client.
+
 ### Publishing the MCP server from source now builds the Java server
 
 - **`dotnet publish src/GhidraSharp.Mcp` needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`, and fails without

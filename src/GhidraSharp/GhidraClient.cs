@@ -635,6 +635,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Locals = [.. f.LocalVariables.Select(ToVariable)],
             // Null when they were not asked for, so "no callers" stays distinguishable from "not requested".
             Callers = request.IncludeCallers ? [.. f.Callers] : null,
+            ThunkTargetEntry = f.ThunkTargetEntry.Length == 0 ? null : f.ThunkTargetEntry,
         };
     }
 
@@ -982,16 +983,29 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         })];
     }
 
-    private static GhidraFunction ToFunction(FunctionInfo f, bool includeCalls) => new()
+    private static GhidraFunction ToFunction(FunctionInfo f, bool includeCalls)
     {
-        Name = f.Name,
-        EntryPoint = f.EntryAddress,
-        Size = f.Size,
-        ParameterCount = f.ParameterCount,
-        IsThunk = f.IsThunk,
-        // Null when they were not asked for, so a caller cannot mistake "not requested" for "a leaf".
-        Calls = includeCalls ? [.. f.Calls] : null,
-    };
+        // An older server names callees and gives no entries, and a reader of the second list would
+        // find every function a leaf.
+        if (f.Calls.Count != f.CallEntries.Count)
+        {
+            throw new GhidraException(
+                $"the server gave '{f.Name}' {f.Calls.Count} callees and {f.CallEntries.Count} entries for them: it is older than this client; update your server");
+        }
+        return new()
+        {
+            Name = f.Name,
+            EntryPoint = f.EntryAddress,
+            Size = f.Size,
+            ParameterCount = f.ParameterCount,
+            IsThunk = f.IsThunk,
+            // Null when they were not asked for, so a caller cannot mistake "not requested" for "a leaf".
+            Calls = includeCalls ? [.. f.Calls] : null,
+            CallEntries = includeCalls ? [.. f.CallEntries] : null,
+            ThunkTargetName = f.ThunkTargetName.Length == 0 ? null : f.ThunkTargetName,
+            ThunkTargetEntry = f.ThunkTargetEntry.Length == 0 ? null : f.ThunkTargetEntry,
+        };
+    }
 
     private static Decompilation ToDecompilation(DecompileReply r) => new()
     {

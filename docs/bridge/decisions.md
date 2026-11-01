@@ -294,3 +294,23 @@ On the MCP side D41 stands: a caller leaving `run_script` does not cancel the ca
 close. `GhidraServer.CallGivenUp` names the latest call given up on until the engine next answers, and `list_programs` shows it. It
 says the JVM may still be on that call, not that it is, since nothing can see the end of a call given up on. The way out of one
 that never ends stays B22's limit, or a close.
+## B13 — a callee is an address, and a thunk says what it forwards to
+
+**Accepted.** `FunctionInfo.calls` held names, and everything above it, `call_graph` first, had to key on them. A name does
+not identify a function. On Ghidra's own Linux `decompile` 1,202 names are shared by 4,481 of 9,380 defined functions, and
+on `decompile.exe` 16 by 44 of 6,395, measured on 2026-11-01 with Ghidra 12.2 by `analyzeHeadless` with a post-script
+grouping `getFunctions(true)` by `getName()`. So `call_entries` runs beside `calls`, at the same index. `calls` keeps its
+names and its meaning, which `bench/` compares against pyghidra.
+
+The two facts behind the shape, from the same script:
+
+- **An edge to a loader's placeholder has to name the import.** A PLT stub's one recorded callee is the placeholder D36
+  leaves out of every list, whose address nothing hands out. `call_entries` gives the import's `EXTERNAL:` address, the one
+  `ListImports` gives, so a walk can start there and arrive there.
+- **A thunk's forward is not in `calls`.** All 121 thunks of the Linux binary have their target among their callees, and
+  35 of the 36 of `decompile.exe` have no callee at all, because a `JMP` is not a call. Read as a leaf, each ends a walk that
+  should go through it. `thunk_target_*` says it for every thunk, with `calls` left as Ghidra has it.
+
+Parallel lists rather than a message per callee, because a new message would leave an older client reading an empty `calls`
+and a newer one reading an empty list from an older server, and either reads as every function being a leaf. With parallel
+lists an older server shows as a count that disagrees, and the client refuses it.

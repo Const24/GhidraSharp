@@ -71,6 +71,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             ParameterCount = 2,
             IsThunk = false,
             Calls = { "callee_a", "callee_b" },
+            CallEntries = { "00002000", "EXTERNAL:00000001" },
         });
         return Task.FromResult(reply);
     }

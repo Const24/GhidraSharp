@@ -122,6 +122,23 @@ public sealed record GhidraFunction
     /// a leaf on the default call.
     /// </summary>
     public required IReadOnlyList<string>? Calls { get; init; }
+
+    /// <summary>
+    /// The entry point of each function in <see cref="Calls"/>, at the same index, and <c>null</c> when
+    /// <see cref="Calls"/> is. A name does not identify a callee: on a C++ binary about half the functions
+    /// share one. An imported callee has the <c>EXTERNAL:</c> address <see cref="GhidraClient.ListImportsAsync"/>
+    /// gives it, even when a call reaches it through the placeholder a loader made.
+    /// </summary>
+    public required IReadOnlyList<string>? CallEntries { get; init; }
+
+    /// <summary>
+    /// The name of what this thunk forwards to, which <see cref="Calls"/> need not hold, since a jump is not a
+    /// call. <c>null</c> when this is not a thunk or calls were not asked for.
+    /// </summary>
+    public required string? ThunkTargetName { get; init; }
+
+    /// <summary>The entry point of <see cref="ThunkTargetName"/>, addressed as in <see cref="CallEntries"/>.</summary>
+    public required string? ThunkTargetEntry { get; init; }
 }
 
 /// <summary>
@@ -289,6 +306,12 @@ public sealed record FunctionDetail
     /// see <see cref="GhidraFunction.Calls"/> for why null and empty are kept apart.
     /// </summary>
     public required IReadOnlyList<string>? Callers { get; init; }
+
+    /// <summary>
+    /// What this thunk forwards to, addressed as in <see cref="GhidraFunction.CallEntries"/>;
+    /// <c>null</c> when this is not a thunk.
+    /// </summary>
+    public required string? ThunkTargetEntry { get; init; }
 }
 
 /// <summary>A defined data item in the program (a value Ghidra has typed at an address).</summary>

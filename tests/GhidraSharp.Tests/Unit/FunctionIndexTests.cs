@@ -17,6 +17,9 @@ public sealed class FunctionIndexTests
         ParameterCount = 0,
         IsThunk = false,
         Calls = null,
+        CallEntries = null,
+        ThunkTargetName = null,
+        ThunkTargetEntry = null,
     };
 
     private static readonly FunctionIndex Index = FunctionIndex.Of(
