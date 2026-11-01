@@ -158,8 +158,8 @@ public sealed class McpSessionTests
         Assert.Null(Field(first, "prior_markup"));
 
         var entry = (await sessions.OpenSessions()[0].Client.ListFunctionsAsync(ct: ct))[0].EntryPoint;
-        await AnnotationTools.Comment(sessions, journal, "prog_1", entry, "an earlier session's reading", "Plate", ct);
-        await ProgramTools.CloseProgram(sessions, "prog_1", force: true, ct: ct);
+        await AnnotationTools.Comment(sessions, journal, (string)Field(first, "program_id")!, entry, "an earlier session's reading", "Plate", ct);
+        await ProgramTools.CloseProgram(sessions, (string)Field(first, "program_id")!, force: true, ct: ct);
 
         var prior = Field(await ProgramTools.OpenProgram(sessions, journal, binary, ct: ct), "prior_markup");
         Assert.NotNull(prior);

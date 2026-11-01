@@ -1,7 +1,5 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Markup;
-using Const24.GhidraSharp.Mcp.Provenance;
 using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Session;
@@ -88,7 +86,6 @@ public sealed class SessionManager(
     private readonly Lock _languagesGate = new();
     private readonly CancellationTokenSource _stopping = new();
     private Task<IReadOnlyList<GhidraLanguage>>? _languages;
-    private int _counter;
     private bool _disposed;
 
     // Sessions currently holding a JVM. maxOpen bounds THIS, not how many programs are known:
@@ -109,7 +106,7 @@ public sealed class SessionManager(
         }
     }
 
-    /// <summary>The persist store backing this manager (for provenance/paths).</summary>
+    /// <summary>The persist store backing this manager.</summary>
     public PersistStore Store => store;
 
     /// <summary>
@@ -421,7 +418,7 @@ public sealed class SessionManager(
             using var importLock = await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false);
             // Another opener may have imported it while we waited for the lock, with its own placement.
             RefuseImportChange(sha, spec);
-            var (server, name, functions, imported) = await OpenOrCreateAsync(sha, sourcePath, writable, spec, ct).ConfigureAwait(false);
+            var (server, name, opened, imported) = await OpenOrCreateAsync(sha, sourcePath, writable, spec, ct).ConfigureAwait(false);
 
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
@@ -433,7 +430,7 @@ public sealed class SessionManager(
                 }
                 var session = new ProgramSession
                 {
-                    ProgramId = "prog_" + (++_counter).ToString(CultureInfo.InvariantCulture),
+                    ProgramId = ProgramSession.IdFor(sha),
                     Sha256 = sha,
                     SourcePath = sourcePath,
                     GprPath = store.GprPathFor(sha),
@@ -441,7 +438,11 @@ public sealed class SessionManager(
                     // Read back from the store, not from the argument: for a cached open the argument
                     // is empty and the store holds what the binary was actually imported as.
                     Import = store.ReadImport(sha),
-                    Functions = functions,
+                    Functions = opened.FunctionCount,
+                    Language = opened.LanguageId,
+                    CompilerSpec = opened.CompilerSpec,
+                    CreatedWith = opened.CreatedWith,
+                    AnalyzedByServer = store.ReadAnalyzedByServer(sha),
                     Imported = imported,
                     Server = server,
                     Writable = writable,
@@ -590,7 +591,7 @@ public sealed class SessionManager(
         if (File.Exists(shaOrPath))
         {
             var full = Path.GetFullPath(shaOrPath);
-            return (IdentityStamp.Sha256OfFile(full), full);
+            return (PersistStore.Sha256OfFile(full), full);
         }
         // Anything not an existing file is treated as a content sha, and it lands in filesystem
         // paths (store directory, journal file) — so it must be a sha and nothing else. A model can
@@ -605,7 +606,7 @@ public sealed class SessionManager(
         return (sha, resolver.ResolveSource(sha) ?? "");
     }
 
-    private async Task<(GhidraServer Server, string ProgramName, int Functions, ImportOutcome? Imported)> OpenOrCreateAsync(
+    private async Task<(GhidraServer Server, string ProgramName, ProgramInfo Opened, ImportOutcome? Imported)> OpenOrCreateAsync(
         string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
@@ -635,9 +636,6 @@ public sealed class SessionManager(
                 }
                 var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, ct)
                     .ConfigureAwait(false);
-                // Not the caller's to call off from here: the minutes are spent, and keeping them is
-                // what the rest of this block does.
-                var engine = await server.Client.PingAsync(CancellationToken.None).ConfigureAwait(false);
                 imported = new ImportOutcome(
                     created.Analyzed,
                     created.FunctionsBeforeAnalysis,
@@ -647,13 +645,13 @@ public sealed class SessionManager(
                     created.CompilerSpec,
                     created.ImageBase,
                     spec.EntryPoint,
-                    engine.GhidraVersion);
+                    server.Info.GhidraVersion);
                 // Before the marker, which is what makes the project count: later opens are cached and
                 // write nothing, so a project with no line would read as if old edits could be in it. A
                 // kill in between leaves a spare line, beside the re-import Heal then forces.
                 await journal.AppendImportAsync(sha, imported).ConfigureAwait(false);
                 store.SaveProgramName(sha, created.Name);
-                store.SaveImport(sha, spec);
+                store.SaveImport(sha, spec, server.Info.ServerVersion);
             }
 
             var name = store.ReadProgramName(sha)
@@ -662,7 +660,7 @@ public sealed class SessionManager(
                 .OpenProgramAsync(name, projectPath: store.GprPathFor(sha), writable: writable, ct: ct)
                 .ConfigureAwait(false);
             await RecordOpenAsync(sha, writable).ConfigureAwait(false);
-            return (server, name, opened.FunctionCount, imported);
+            return (server, name, opened, imported);
         }
         catch
         {

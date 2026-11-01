@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed class CodeTools
 {
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. The reply names the language and compiler spec it was decompiled under.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -30,6 +30,8 @@ public sealed class CodeTools
             entry = d.EntryPoint,
             is_success = d.IsSuccess,
             error = d.Error,
+            language = s.Language,
+            compiler_spec = s.CompilerSpec,
             code = Truncate.Text(d.CCode, offset),
         };
     }
@@ -67,6 +69,8 @@ public sealed class CodeTools
         var dc = await s.Client.DecompileByNameAsync(fd.Name, ct: ct).ConfigureAwait(false);
         return new
         {
+            language = s.Language,
+            compiler_spec = s.CompilerSpec,
             name = fd.Name,
             entry = fd.EntryPoint,
             signature = fd.Signature,

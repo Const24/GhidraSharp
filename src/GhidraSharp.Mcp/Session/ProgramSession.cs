@@ -13,8 +13,23 @@ namespace Const24.GhidraSharp.Mcp.Session;
     "Its write turn and closing token hold no timer and no wait handle, and disposing them would race the end of a script its caller left, which can outlive the session.")]
 public sealed class ProgramSession
 {
-    /// <summary>Opaque, stable handle the agent passes on every call.</summary>
+    /// <summary>The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that program or nothing.</summary>
     public required string ProgramId { get; init; }
+
+    /// <summary>The id of the program with this content. Sixteen hex digits: an agent carries it on every call, and a collision needs some four billion binaries.</summary>
+    internal static string IdFor(string sha256) => "prog_" + sha256[..16];
+
+    /// <summary>The language the program carries, whoever chose it. <see cref="Import"/> holds only what the caller named.</summary>
+    public string? Language { get; init; }
+
+    /// <summary>The compiler spec the program carries: the other half of what a decompile depends on.</summary>
+    public string? CompilerSpec { get; init; }
+
+    /// <summary>The Ghidra that created the program's database, as the program itself records it, or <c>null</c> if it does not say.</summary>
+    public string? CreatedWith { get; init; }
+
+    /// <summary>The server version that imported it, or <c>null</c> if the store did not record one.</summary>
+    public string? AnalyzedByServer { get; init; }
 
     /// <summary>The content sha256 this program was imported from.</summary>
     public required string Sha256 { get; init; }

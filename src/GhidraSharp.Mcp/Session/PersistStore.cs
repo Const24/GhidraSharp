@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 
 namespace Const24.GhidraSharp.Mcp.Session;
 
@@ -9,6 +10,13 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// </summary>
 public sealed class PersistStore(string baseDir)
 {
+    /// <summary>SHA-256 of a file's bytes, lowercase hex: the content address a program is keyed by.</summary>
+    public static string Sha256OfFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+
     /// <summary>The directory a program's project lives in (<c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;</c>).</summary>
     public string DirectoryFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256);
 
@@ -230,7 +238,10 @@ public sealed class PersistStore(string baseDir)
     }
 
     /// <summary>Record how this sha was imported, next to the project it produced.</summary>
-    public void SaveImport(string sha256, ImportSpec spec)
+    /// <param name="sha256">The binary.</param>
+    /// <param name="spec">How it was placed.</param>
+    /// <param name="analyzedByServer">The server version doing the import; <c>null</c> or empty if it does not know its own.</param>
+    public void SaveImport(string sha256, ImportSpec spec, string? analyzedByServer = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         // key=value lines rather than JSON: this is read by a human looking at a cache directory as
@@ -239,6 +250,7 @@ public sealed class PersistStore(string baseDir)
         Append("language", spec.LanguageId);
         Append("base", spec.BaseAddress);
         Append("entry", spec.EntryPoint);
+        Append(AnalyzedByServerKey, analyzedByServer);
         File.WriteAllLines(Path.Combine(DirectoryFor(sha256), ImportMarker), lines);
 
         void Append(string key, string? value)
@@ -284,7 +296,51 @@ public sealed class PersistStore(string baseDir)
         static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
+    /// <summary>A binary in the cache, open or not: what <c>open_program(sha)</c> would open.</summary>
+    /// <param name="Sha256">Its content address.</param>
+    /// <param name="ProgramName">Its name in the project, or <c>null</c> if its import did not get that far.</param>
+    /// <param name="Import">How it was placed, every field null if its container said.</param>
+    /// <param name="AnalyzedByServer">The GhidraSharp server version that imported it, or <c>null</c> if that was not recorded.</param>
+    public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer);
+
+    /// <summary>Every binary in the cache. Nothing else can say: a session only knows what it opened.</summary>
+    public IReadOnlyList<StoreEntry> Entries()
+    {
+        if (!Directory.Exists(baseDir))
+        {
+            return [];
+        }
+        var entries = new List<StoreEntry>();
+        // Only the two-letter folders hold entries: the quarantine beside them holds what is not to be opened.
+        foreach (var fan in Directory.EnumerateDirectories(baseDir).Where(d => Path.GetFileName(d).Length == 2))
+        {
+            foreach (var sha in Directory.EnumerateDirectories(fan).Select(Path.GetFileName).OfType<string>())
+            {
+                if (sha.Length == 64 && IsAnalyzed(sha))
+                {
+                    entries.Add(new StoreEntry(sha, ReadProgramName(sha), ReadImport(sha), ReadAnalyzedByServer(sha)));
+                }
+            }
+        }
+        entries.Sort((a, b) => string.CompareOrdinal(a.Sha256, b.Sha256));
+        return entries;
+    }
+
+    /// <summary>The server version that imported this sha, or <c>null</c> if that was not recorded.</summary>
+    public string? ReadAnalyzedByServer(string sha256)
+    {
+        var path = Path.Combine(DirectoryFor(sha256), ImportMarker);
+        return !File.Exists(path)
+            ? null
+            : File.ReadLines(path)
+                .Where(l => l.StartsWith(AnalyzedByServerKey + "=", StringComparison.Ordinal))
+                .Select(l => l[(AnalyzedByServerKey.Length + 1)..].Trim())
+                .FirstOrDefault(v => v.Length > 0);
+    }
+
     private const string ImportMarker = ".import";
+    // Beside the placement and no part of it: ReadImport decides whether a reopen is refused, and skips this key.
+    private const string AnalyzedByServerKey = "analyzed_server";
     private const string QuarantineFolder = "quarantine";
     private static readonly TimeSpan LockSettleTime = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LockProbeInterval = TimeSpan.FromMilliseconds(100);

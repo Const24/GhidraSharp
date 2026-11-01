@@ -17,8 +17,10 @@ public sealed class ProgramTools
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
         "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
         "The reply says how many functions the program has, on a first import whether analysis is what " +
-        "found them — for a headerless image that is how a wrong base shows itself — and whether " +
-        "earlier sessions left markup on record, and what became of it.")]
+        "found them — for a headerless image that is how a wrong base shows itself — whether " +
+        "earlier sessions left markup on record, and what became of it, which Ghidra analyzed this " +
+        "program and which runs it now. The id comes from the binary's content, so it means the same program " +
+        "after a restart; a kept id this server has not opened yet is refused until it is opened again.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -62,6 +64,8 @@ public sealed class ProgramTools
             base_address = s.Import?.BaseAddress,
             entry_point = s.Import?.EntryPoint,
             functions = s.Functions,
+            analyzed_under = AnalyzedUnder(s),
+            running_under = RunningUnder(s),
             // Only when this call did the import. A cached reopen runs no analyzer, and saying so
             // would read as "never analysed" about a program analysed on some earlier open.
             import = imported is null ? null : new
@@ -90,6 +94,15 @@ public sealed class ProgramTools
             jvm_death = s.ClaimUntoldDeath() is { } death ? DeathRow(death, death.LastOutput) : null,
         };
     }
+
+    // Two plain fields and no note: on a store older than the Ghidra in use a note would fire on every program, and
+    // be read past on the one that matters. The server half reads null on an entry that never recorded it, never today's.
+    private static object AnalyzedUnder(ProgramSession s) => new { ghidra = s.CreatedWith, server = s.AnalyzedByServer };
+
+    private static object? RunningUnder(ProgramSession s) =>
+        s.Server is { HasExited: false } server
+            ? new { ghidra = server.Info.GhidraVersion, server = server.Info.ServerVersion.Length == 0 ? null : server.Info.ServerVersion }
+            : null;
 
     // The transport drops a null, and these counts are worth reading only where they are not zero.
     private static int? NullIfZero(int count) => count == 0 ? null : count;
@@ -161,6 +174,8 @@ public sealed class ProgramTools
             language = s.Import?.LanguageId,
             base_address = s.Import?.BaseAddress,
             entry_point = s.Import?.EntryPoint,
+            analyzed_under = AnalyzedUnder(s),
+            running_under = RunningUnder(s),
             // Suspended is not closed: the id still works, the next call through it just pays a few
             // seconds to bring the JVM back from the cache.
             resident = s.IsResident,
@@ -168,6 +183,28 @@ public sealed class ProgramTools
             jvm_deaths = NullIfZero(s.JvmDeaths),
             last_jvm_death = s.LastDeath is { } death ? DeathRow(death, lastOutput: null) : null,
         }).ToList();
+
+    [McpServerTool(Name = "list_store", ReadOnly = true)]
+    [Description(
+        "Every binary already imported into the store, open or not: the sha open_program takes, its program " +
+        "name, how it was placed, and the server version that imported it. list_programs knows only what this " +
+        "process opened. Starts no JVM.")]
+    public static object ListStore(
+        SessionManager sessions,
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description("Maximum rows to return.")] int limit = 50) =>
+        Paginate.Of(
+            [.. sessions.Store.Entries().Select(e => new
+            {
+                sha = e.Sha256,
+                program = e.ProgramName,
+                language = e.Import.LanguageId,
+                base_address = e.Import.BaseAddress,
+                entry_point = e.Import.EntryPoint,
+                analyzed_by_server = e.AnalyzedByServer,
+            })],
+            offset,
+            limit);
 
     [McpServerTool(Name = "close_program", Destructive = true)]
     [Description(

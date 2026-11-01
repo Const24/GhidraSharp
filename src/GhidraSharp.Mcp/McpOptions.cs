@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>Launch configuration, parsed from process arguments.</summary>
@@ -39,14 +41,40 @@ public sealed record McpOptions
 
     private static readonly TimeSpan DefaultCallLimit = TimeSpan.FromMinutes(30);
 
+    /// <summary>Max heap of each program's JVM in MB, or <c>null</c> for the library's default.</summary>
+    public int? JvmMaxHeapMb { get; init; }
+
+    /// <summary>How long a JVM may take to come up, Ghidra's own start-up included, or <c>null</c> for the library's default.</summary>
+    public TimeSpan? StartupTimeout { get; init; }
+
     /// <summary>Server-launch options derived from this config.</summary>
-    public GhidraServerOptions ToServerOptions() => new()
+    public GhidraServerOptions ToServerOptions()
     {
-        ServerDirectory = ServerDir,
-        ArgFile = ArgFile,
-        GhidraInstallDir = GhidraInstallDir,
-        CallLimit = CallLimit,
-    };
+        var defaults = new GhidraServerOptions();
+        return new()
+        {
+            ServerDirectory = ServerDir,
+            ArgFile = ArgFile,
+            GhidraInstallDir = GhidraInstallDir,
+            CallLimit = CallLimit,
+            JvmMaxHeapMb = JvmMaxHeapMb ?? defaults.JvmMaxHeapMb,
+            StartupTimeout = StartupTimeout ?? defaults.StartupTimeout,
+        };
+    }
+
+    // A cap that silently falls back to the default leaves a host believing it set one, so these refuse what they cannot read.
+    private static int? PositiveNumber(string flag, HashSet<string> flags, Dictionary<string, string> values)
+    {
+        if (flags.Contains(flag))
+        {
+            throw new ArgumentException($"{flag} needs a value");
+        }
+        return !values.TryGetValue(flag, out var text)
+            ? null
+            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0
+                ? n
+                : throw new ArgumentException($"{flag} takes a positive whole number, not '{text}'");
+    }
 
     /// <summary>Parse <paramref name="args"/> into options, applying defaults for unset paths.</summary>
     public static McpOptions Parse(string[] args)
@@ -74,8 +102,11 @@ public sealed record McpOptions
         var dataRoot = values.GetValueOrDefault("--data-dir")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ghidrasharp-mcp");
 
+        var startupSeconds = PositiveNumber("--startup-timeout-seconds", flags, values);
         return new McpOptions
         {
+            JvmMaxHeapMb = PositiveNumber("--jvm-max-heap-mb", flags, values),
+            StartupTimeout = startupSeconds is { } seconds2 ? TimeSpan.FromSeconds(seconds2) : null,
             AllowScripts = flags.Contains("--dangerously-allow-scripts"),
             StoreDir = values.GetValueOrDefault("--store-dir") ?? Path.Combine(dataRoot, "store"),
             JournalDir = values.GetValueOrDefault("--journal-dir") ?? Path.Combine(dataRoot, "markup"),
