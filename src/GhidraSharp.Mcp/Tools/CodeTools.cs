@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
@@ -9,6 +10,10 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class CodeTools
 {
+    private const string CallersScope =
+        "no function has a recorded call to this one. An indirect call analysis did not resolve is not " +
+        "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
+
     [McpServerTool(Name = "decompile", ReadOnly = true)]
     [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. The reply names the language and compiler spec it was decompiled under.")]
     public static async Task<object> Decompile(
@@ -37,7 +42,10 @@ public sealed class CodeTools
     }
 
     [McpServerTool(Name = "function", ReadOnly = true)]
-    [Description("Function detail by name or address: 'summary' for the prototype, 'full' to also include parameters, locals, callers and decompiled C.")]
+    [Description(
+        "Function detail by name or address: 'summary' for the prototype, 'full' to also include parameters, " +
+        "locals, callers and decompiled C. When the decompiler fails, 'full' still returns the rest, with " +
+        "decompile_error in place of decompilation.")]
     public static async Task<object> Function(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -46,13 +54,27 @@ public sealed class CodeTools
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         CancellationToken ct = default)
     {
+        var full = ParseDetail(detail);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var full = detail.Equals("full", StringComparison.OrdinalIgnoreCase);
+        return await FunctionOf(lease.Session.Client, nameOrAddress, full, offset, ct).ConfigureAwait(false);
+    }
+
+    // Refused before the lease, so a typo does not pay to bring a suspended program back.
+    internal static bool ParseDetail(string detail) =>
+        detail?.ToLowerInvariant() switch
+        {
+            "full" => true,
+            "summary" => false,
+            _ => throw new McpException($"unknown detail '{detail}'; use summary or full"),
+        };
+
+    internal static async Task<object> FunctionOf(
+        GhidraClient client, string nameOrAddress, bool full, int offset, CancellationToken ct)
+    {
         var fd = await ByNameOrAddressAsync(
             nameOrAddress,
-            name => s.Client.GetFunctionByNameAsync(name, full, ct),
-            addr => s.Client.GetFunctionAtAsync(addr, full, ct)).ConfigureAwait(false);
+            name => client.GetFunctionByNameAsync(name, full, ct),
+            addr => client.GetFunctionAtAsync(addr, full, ct)).ConfigureAwait(false);
 
         if (!full)
         {
@@ -66,7 +88,9 @@ public sealed class CodeTools
             };
         }
 
-        var dc = await s.Client.DecompileByNameAsync(fd.Name, ct: ct).ConfigureAwait(false);
+        // By entry, not by name: two functions can share a name, and the engine answers a name with the
+        // first it meets, which put one function's code beside another's signature.
+        var dc = await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false);
         return new
         {
             language = s.Language,
@@ -79,7 +103,9 @@ public sealed class CodeTools
             parameters = fd.Parameters.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             locals = fd.Locals.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             callers = fd.Callers,
-            decompilation = Truncate.Text(dc.CCode, offset),
+            callers_scope = fd.Callers is { Count: 0 } ? CallersScope : null,
+            decompilation = dc.IsSuccess ? Truncate.Text(dc.CCode, offset) : null,
+            decompile_error = dc.IsSuccess ? null : dc.Error,
         };
     }
 

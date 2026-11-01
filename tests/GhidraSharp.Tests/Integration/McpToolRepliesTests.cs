@@ -1,0 +1,146 @@
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>
+/// What the tools answer on a real engine, over a raw x86 image written here: its function set and
+/// their exact instructions are known, it imports and analyses in seconds, and a script can give it the
+/// shapes a tool has to tell apart, such as two functions sharing a name and an imported function.
+/// </summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class McpToolRepliesTests
+{
+    private const string Language = "x86:LE:32:default";
+    private const string Base = "0x401000";
+
+    private const string ReturnsTwo = "00401050";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // An entry that calls four leaves, so analysis finds exactly five functions. Each leaf is a load and a
+    // RET: the first two differ only in which global they read, the last two only in a constant.
+    private static byte[] FiveFunctions()
+    {
+        var image = new byte[0x1000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0xE8, 0x1B, 0, 0, 0);                  // CALL +0x20
+        Put(0x05, 0xE8, 0x26, 0, 0, 0);                  // CALL +0x30
+        Put(0x0A, 0xE8, 0x31, 0, 0, 0);                  // CALL +0x40
+        Put(0x0F, 0xE8, 0x3C, 0, 0, 0);                  // CALL +0x50
+        Put(0x14, 0xC3);                                 // RET
+        Put(0x20, 0xA1, 0x00, 0x40, 0x40, 0x00, 0xC3);   // MOV EAX,[0x00404000]; RET
+        Put(0x30, 0xA1, 0x44, 0x44, 0x40, 0x00, 0xC3);   // MOV EAX,[0x00404444]; RET
+        Put(0x40, 0xB8, 1, 0, 0, 0, 0xC3);               // MOV EAX,1; RET
+        Put(0x50, 0xB8, 2, 0, 0, 0, 0xC3);               // MOV EAX,2; RET
+        return image;
+    }
+
+    // In one namespace Ghidra refuses a duplicate, so the second moves into its own, which is also how a
+    // real program gets one: C++ methods and thunks.
+    private const string ShareAName = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class ShareAName extends GhidraScript {
+            @Override protected void run() throws Exception {
+                var functions = currentProgram.getFunctionManager();
+                var first = functions.getFunctionAt(toAddr(0x401040L));
+                var second = functions.getFunctionAt(toAddr(0x401050L));
+                second.setParentNamespace(currentProgram.getSymbolTable().createNameSpace(null, "second", SourceType.USER_DEFINED));
+                first.setName("same_name", SourceType.USER_DEFINED);
+                second.setName("same_name", SourceType.USER_DEFINED);
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task Full_detail_shows_the_code_of_the_function_it_resolved_when_a_name_is_shared()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("ShareAName", ShareAName);
+
+        var reply = await CodeTools.Function(bench.Sessions, bench.ProgramId, "0x" + ReturnsTwo, "full", ct: Ct);
+
+        Assert.Equal("same_name", ToolReply.Field(reply, "name"));
+        Assert.Equal(ReturnsTwo, ToolReply.Field(reply, "entry"));
+        var code = Assert.IsType<TextBlock>(ToolReply.Field(reply, "decompilation"));
+        Assert.Contains("return 2", code.Text, StringComparison.Ordinal);
+
+        // The control: asked by that name, the engine does answer with the other function.
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var byName = await lease.Session.Client.DecompileByNameAsync("same_name", ct: Ct);
+        Assert.Contains("return 1", byName.CCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Full_detail_says_why_when_the_real_decompiler_gives_up()
+    {
+        // Past the engine's cap of 50,000 instructions the decompiler returns a failure, not code.
+        var tooLong = new byte[60_001];
+        Array.Fill(tooLong, (byte)0x90);   // NOP
+        tooLong[^1] = 0xC3;                // RET
+        await using var bench = await Bench.OpenAsync(tooLong, writable: false);
+
+        var reply = await CodeTools.Function(bench.Sessions, bench.ProgramId, Base, "full", ct: Ct);
+
+        Assert.Equal("FUN_00401000", ToolReply.Field(reply, "name"));
+        Assert.False(string.IsNullOrWhiteSpace((string?)ToolReply.Field(reply, "decompile_error")));
+        Assert.Null(ToolReply.Field(reply, "decompilation"));
+    }
+
+    private sealed class Bench : IAsyncDisposable
+    {
+        private Bench(SessionManager sessions, string work, string programId)
+        {
+            Sessions = sessions;
+            Work = work;
+            ProgramId = programId;
+        }
+
+        public SessionManager Sessions { get; }
+
+        public string Work { get; }
+
+        public string ProgramId { get; }
+
+        public static async Task<Bench> OpenAsync(byte[] image, bool writable, string baseAddress = Base)
+        {
+            var argFile = RepoLayout.ArgFile;
+            var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
+            Prerequisite.Require(
+                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
+                    && !string.IsNullOrEmpty(ghidra)
+                    && argFile is not null
+                    && File.Exists(argFile),
+                "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+
+            var work = Directory.CreateTempSubdirectory("ghs_replies_").FullName;
+            var path = Path.Combine(work, "image.bin");
+            await File.WriteAllBytesAsync(path, image, Ct);
+
+            var sessions = new SessionManager(
+                2,
+                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra },
+                new PersistStore(Path.Combine(work, "store")),
+                new DirectoryProgramResolver(Path.GetTempPath()));
+            var session = await sessions.OpenAsync(
+                path, writable, new PersistStore.ImportSpec(Language, baseAddress, null), Ct);
+            return new Bench(sessions, work, session.ProgramId);
+        }
+
+        // Each from a folder of its own, named for the class, as Ghidra's script loader requires.
+        public async Task RunScriptAsync(string className, string source)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(Work, "script-" + className)).FullName;
+            var path = Path.Combine(folder, className + ".java");
+            await File.WriteAllTextAsync(path, source, Ct);
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            await lease.Session.Client.RunScriptAsync(path, ct: Ct);
+        }
+
+        public ValueTask DisposeAsync() => Sessions.DisposeAsync();
+    }
+}

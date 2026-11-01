@@ -146,6 +146,13 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   call given up on with `call_given_up`. A script that does not check its monitor runs on as before.
   ([B25](docs/bridge/decisions.md))
 - `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
+### MCP replies that changed: you may have to adjust what reads them
+
+- **`function` with `detail: "full"` drops `decompilation` when the decompiler fails** and carries
+  `decompile_error`. It used to return empty text. It also decompiles the function it resolved now, where a
+  shared name could put another function's code beside this one's signature. An empty `callers` comes with
+  `callers_scope`, saying what it did not count. ([D31](docs/mcp/decisions.md))
+- **`function` refuses a `detail` other than `summary` or `full`.** Any other value used to mean summary.
 
 ### Under the hood
 

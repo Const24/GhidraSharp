@@ -1037,3 +1037,48 @@ for a race with no observed cost.
 
 `--jvm-max-heap-mb` and `--startup-timeout-seconds` refuse a value they cannot read, because a cap that silently falls back
 leaves a host believing it set one. `--max-open` and `--call-limit-seconds` still fall back, and are left for a breaking pass.
+## D31 — a cap never costs data, and a reply says what it did not see
+
+**Accepted.** An agent's context may set a page size. It may not lose data. So every cap either has a
+continuation or names what it left out and how to fetch it. "One call can't dump the program" and "this is what
+lands in the context window" are reasons for a page size, and neither is a reason to drop a row.
+
+The caps as of 2026-11-01:
+
+| Cap | Tool | Against the rule |
+|---|---|---|
+| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset |
+| `MaxDepth` 50 | `call_graph` | keeps it: clamped and echoed |
+| 16,384 bytes | `read_string`, `read_bytes` | keeps it: a read further on recovers the rest |
+| `NodeCap` 500 | `call_graph` | breaks it: no continuation |
+| `AnchorTargetCap` 200, `AnchorRowCap` 1000 | `anchors` | breaks it: says to narrow the fragments, not what was left out |
+| 1000 strings | `find_strings` | breaks it: `truncated` and no offset |
+| `DEFAULT_INSTRUCTIONS` 64 | `listing` outside a function | breaks it, silently |
+
+The four that break it change with their tools' replies, each of which also has a shape to fix. The sizes
+themselves are estimates. Nobody has measured the ceiling of the consumer's host, and the comment that called
+`SoftCapChars` instrumented was false; nothing instruments it. That number waits for a measurement big enough to
+reach the ceiling.
+
+How a reply says it, three rules, and no shared coverage block. A block on every reply would be skipped for the
+reason D28 gives against `entries: 0`.
+
+1. **A reply that stopped early says why, in `stopped_by`.** `read_string` is the first: `scan_limit` or
+   `end_of_memory`, and the notice says how to read on, which differs at the ceiling, where asking for more
+   cannot help.
+2. **A scope caveat appears only on an empty reply**, where it prevents the wrong conclusion. An empty
+   `list_functions` points at `imports`, and an empty `callers` says what it did not count. On a reply with rows
+   the same text is noise.
+3. **`examined` never means rows on a page.** It reads as how much was searched, so a reader takes 100 rows
+   examined out of 5,000 for a search that stopped.
+
+The same reasoning covers a value nobody observed, which D24 stated for one field: 0 and empty are real answers,
+so they cannot also stand for "could not tell". `function` with `detail: "full"` drops `decompilation` and carries
+`decompile_error` when the decompiler fails, where it used to return empty text. `survey_program` drops
+`text_bytes` and `data_bytes` for a program with no block of that name, where it used to say 0. Only spots like
+these change, because a map of facets with an availability per facet would be a large shape for three fields.
+
+`function` also stopped decompiling by name after resolving by address. D26 fixed this for writes; reads kept it,
+and it is not a corner. Ghidra's own `decompile.exe` has 16 names shared by 44 of its 6,395 functions, measured on
+2026-11-01 with Ghidra 12.2 by grouping `ListFunctionsAsync` by name, and the engine answers a name with the first
+function it meets.
