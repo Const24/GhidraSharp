@@ -289,7 +289,7 @@ Written down because each was invisible from the call site and expensive to find
   `BatchExtractor` blanks the attribution instead of naming the wrong function.
 - **Where addresses count words, the printed number is not a byte offset.** AVR8's code space prints
   byte 5 as `code:0002.1`, and every function body ends in that form. The text does not say how wide a word
-  is, so the client can order these and only the server can add to one (B16).
+  is, so the client can order these and only the server can add to one (B16, B17).
 
 ## Proving a test bites
 

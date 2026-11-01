@@ -302,6 +302,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setSuccess(r.success())
                 .setData(ByteString.copyFrom(r.data()))
                 .setAddress(nullToEmpty(r.address()))
+                .setNextAddress(nullToEmpty(r.nextAddress()))
                 .setError(nullToEmpty(r.error()))
                 .build());
         responseObserver.onCompleted();

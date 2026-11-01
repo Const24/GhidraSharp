@@ -16,6 +16,7 @@ import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.base.project.GhidraProject;
 import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.address.AddressOverflowException;
 import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
@@ -626,10 +627,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 byte[] buf = new byte[capped];
                 int read = program.getMemory().getBytes(addr, buf);
                 byte[] data = (read == capped) ? buf : java.util.Arrays.copyOf(buf, Math.max(0, read));
-                return new BytesResult(true, data, addr.toString(), "");
+                return new BytesResult(true, data, addr.toString(), addressPast(addr, data.length), "");
             }
         } catch (Exception e) {
             return BytesResult.failure(describe(e));
+        }
+    }
+
+    private static String addressPast(Address start, int bytes) {
+        try {
+            return start.addNoWrap(bytes).toString();
+        } catch (AddressOverflowException e) {
+            return "";
         }
     }
 

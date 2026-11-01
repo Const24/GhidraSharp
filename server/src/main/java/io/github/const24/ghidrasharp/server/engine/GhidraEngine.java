@@ -263,11 +263,11 @@ public interface GhidraEngine {
         }
     }
 
-    /** Result of a raw-bytes read. */
-    record BytesResult(boolean success, byte[] data, String address, String error) {
+    /** Result of a raw-bytes read; nextAddress is just past data, and empty at the top of the space. */
+    record BytesResult(boolean success, byte[] data, String address, String nextAddress, String error) {
 
         public static BytesResult failure(String error) {
-            return new BytesResult(false, new byte[0], "", error);
+            return new BytesResult(false, new byte[0], "", "", error);
         }
     }
 

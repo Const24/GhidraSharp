@@ -170,6 +170,19 @@ public sealed record AddressDescription
     public required string? FunctionEntry { get; init; }
 }
 
+/// <summary>Bytes read from program memory, and where to go on from.</summary>
+public sealed record MemoryRead
+{
+    /// <summary>The bytes, fewer than asked for only where readable memory ends.</summary>
+    public required byte[] Bytes { get; init; }
+
+    /// <summary>
+    /// The address just past <see cref="Bytes"/>, or <c>null</c> when the read came back short, reached the top of
+    /// its address space, or came from a server older than this client, which cannot say.
+    /// </summary>
+    public required string? NextAddress { get; init; }
+}
+
 /// <summary>
 /// A run of addresses, each as the server prints it. Where addresses count words that is not plain hex:
 /// <c>code:0002.1</c> is byte 1 of word 2, and a run usually ends in a form like it.

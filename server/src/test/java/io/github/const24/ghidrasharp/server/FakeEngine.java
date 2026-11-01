@@ -112,7 +112,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public BytesResult readBytes(String address, int length) {
-        return new BytesResult(true, new byte[] {(byte) 0xDE, (byte) 0xAD}, "00001000", "");
+        return new BytesResult(true, new byte[] {(byte) 0xDE, (byte) 0xAD}, "00001000", "00001002", "");
     }
 
     @Override

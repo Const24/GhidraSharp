@@ -118,10 +118,8 @@ public sealed class NavigationToolsTests
 
         Assert.Equal(16384, ToolReply.Field(reply, "byte_length"));
         Assert.Equal("scan_limit", ToolReply.Field(reply, "stopped_by"));
-        var notice = (string)ToolReply.Field(reply, "notice")!;
-        Assert.DoesNotContain("maxBytes", notice, StringComparison.Ordinal);
-        // The whole phrase: the number alone also appears in "within 16384 bytes", whatever the offset says.
-        Assert.Contains("read on from 16384 bytes past this address", notice, StringComparison.Ordinal);
+        Assert.DoesNotContain("maxBytes", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+        Assert.Equal("00006000", ToolReply.Field(reply, "next_address"));
     }
 
     // The ceiling falls inside a character here: 16,384 is not a multiple of 3. Text cut there decoded to a
@@ -135,19 +133,14 @@ public sealed class NavigationToolsTests
 
         Assert.Equal(16383, ToolReply.Field(first, "byte_length"));
         Assert.Equal("scan_limit", ToolReply.Field(first, "stopped_by"));
-        Assert.Contains("read on from 16383 bytes past this address", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
 
         var joined = new System.Text.StringBuilder((string)ToolReply.Field(first, "text")!);
-        var offset = 16383;
-        while (true)
+        var address = (string?)ToolReply.Field(first, "next_address");
+        while (address is not null)
         {
-            var next = await NavigationTools.ReadStringOf(server.Client, WideTextFake.AtHex(offset), "utf8", int.MaxValue, Ct);
+            var next = await NavigationTools.ReadStringOf(server.Client, address, "utf8", int.MaxValue, Ct);
             joined.Append((string)ToolReply.Field(next, "text")!);
-            offset += (int)ToolReply.Field(next, "byte_length")!;
-            if ((bool)ToolReply.Field(next, "terminated")!)
-            {
-                break;
-            }
+            address = (string?)ToolReply.Field(next, "next_address");
         }
 
         Assert.Equal(WideTextFake.Text, joined.ToString());
@@ -256,13 +249,15 @@ internal sealed class WideTextFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context)
     {
         var offset = (int)(Convert.ToInt64(request.Address, 16) - Start);
+        var count = Math.Min(request.Length, Memory.Length - offset);
         return Task.FromResult(offset >= Memory.Length
             ? new ReadBytesReply { Success = false, Error = "bad address: " + request.Address }
             : new ReadBytesReply
             {
                 Success = true,
                 Address = request.Address,
-                Data = ByteString.CopyFrom(Memory, offset, Math.Min(request.Length, Memory.Length - offset)),
+                NextAddress = AtHex(offset + count),
+                Data = ByteString.CopyFrom(Memory, offset, count),
             });
     }
 }
@@ -299,13 +294,15 @@ internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
             // Past a block's end the real server fails the read, and the client stops stitching there.
             _ => [],
         };
+        var count = Math.Min(bytes.Length, request.Length);
         return Task.FromResult(bytes.Length == 0
             ? new ReadBytesReply { Success = false, Error = "bad address: " + request.Address }
             : new ReadBytesReply
             {
                 Success = true,
                 Address = request.Address,
-                Data = ByteString.CopyFrom(bytes, 0, Math.Min(bytes.Length, request.Length)),
+                NextAddress = (Convert.ToInt64(request.Address, 16) + count).ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
+                Data = ByteString.CopyFrom(bytes, 0, count),
             });
     }
 }

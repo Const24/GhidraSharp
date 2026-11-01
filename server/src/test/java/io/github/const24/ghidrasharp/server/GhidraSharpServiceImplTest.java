@@ -179,6 +179,7 @@ class GhidraSharpServiceImplTest {
     void readBytes_maps_bytes() {
         ReadBytesReply r = stub.readBytes(ReadBytesRequest.newBuilder().setAddress("0x1000").setLength(2).build());
         assertArrayEquals(new byte[] {(byte) 0xDE, (byte) 0xAD}, r.getData().toByteArray());
+        assertEquals("00001002", r.getNextAddress());
     }
 
     @Test

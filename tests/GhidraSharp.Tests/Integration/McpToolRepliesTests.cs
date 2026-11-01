@@ -1210,6 +1210,76 @@ public sealed class McpToolRepliesTests
                 .OrderBy(row => row.Item1, StringComparer.Ordinal));
     }
 
+    // 128 bytes on from word 0 is word 0x40, which is the gap. A client adding 128 to the word's number landed on
+    // the block at word 0x80, spliced it on and called the two contiguous.
+    [Fact]
+    public async Task A_read_where_addresses_count_words_ends_at_a_gap()
+    {
+        var image = new byte[128];
+        Array.Fill(image, (byte)0x11);
+        await using var bench = await Bench.OpenAsync(image, writable: true, "0x0", WordAddressed);
+        await bench.RunScriptAsync("AddBlockPastAGap", """
+            import ghidra.app.script.GhidraScript;
+
+            public class AddBlockPastAGap extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    currentProgram.getMemory().createInitializedBlock("past_the_gap", toAddr("code:0080"), 64, (byte) 0xAA, monitor, false);
+                }
+            }
+            """);
+
+        var reply = await NavigationTools.ReadBytes(bench.Sessions, bench.ProgramId, "code:0000", 200, Ct);
+
+        Assert.Equal(NavigationTools.HexDump(image), ToolReply.Field(reply, "dump"));
+        Assert.Equal("end_of_memory", ToolReply.Field(reply, "stopped_by"));
+    }
+
+    // 16,384 bytes on is word 0x2000. A caller told to add that count to the word's number lands past this image.
+    [Fact]
+    public async Task Next_address_is_where_the_bytes_go_on_where_addresses_count_words()
+    {
+        var image = new byte[0x8000];
+        for (var at = 0; at < image.Length; at++)
+        {
+            image[at] = (byte)((at % 251) + 1);   // no terminator, so a string read stops at its ceiling too
+        }
+        await using var bench = await Bench.OpenAsync(image, writable: false, "0x0", WordAddressed);
+
+        var first = await NavigationTools.ReadBytes(bench.Sessions, bench.ProgramId, "code:0000", 20000, Ct);
+
+        Assert.Equal("length_ceiling", ToolReply.Field(first, "stopped_by"));
+        var next = (string)ToolReply.Field(first, "next_address")!;
+        var second = await NavigationTools.ReadBytes(bench.Sessions, bench.ProgramId, next, 16, Ct);
+        Assert.Equal(NavigationTools.HexDump(image[16384..16400]), ToolReply.Field(second, "dump"));
+
+        var text = await NavigationTools.ReadString(bench.Sessions, bench.ProgramId, "code:0000", maxBytes: 16384, ct: Ct);
+        Assert.Equal("scan_limit", ToolReply.Field(text, "stopped_by"));
+        Assert.Equal(next, ToolReply.Field(text, "next_address"));
+    }
+
+    // Nothing lies past the top of a space: a read reaching it keeps its bytes, and does not wrap to the block at 0.
+    [Fact]
+    public async Task A_read_reaching_the_top_of_the_address_space_keeps_its_bytes_and_goes_no_further()
+    {
+        var image = new byte[0x100];
+        Array.Fill(image, (byte)0xC3);
+        await using var bench = await Bench.OpenAsync(image, writable: true, "0xffffffffffffff00", "x86:LE:64:default");
+        await bench.RunScriptAsync("AddBlockAtZero", """
+            import ghidra.app.script.GhidraScript;
+
+            public class AddBlockAtZero extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    currentProgram.getMemory().createInitializedBlock("at_zero", toAddr(0L), 64, (byte) 0xAA, monitor, false);
+                }
+            }
+            """);
+
+        var reply = await NavigationTools.ReadBytes(bench.Sessions, bench.ProgramId, "ffffffffffffff00", 0x200, Ct);
+
+        Assert.Equal(NavigationTools.HexDump(image), ToolReply.Field(reply, "dump"));
+        Assert.Equal("end_of_memory", ToolReply.Field(reply, "stopped_by"));
+    }
+
     private static string CodeHash(object fingerprint) => (string)ToolReply.Field(fingerprint, "code_hash")!;
 
     private static string HashOf(string text) =>

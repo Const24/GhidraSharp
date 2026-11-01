@@ -378,3 +378,21 @@ gives the same false answer one run at a time.
 
 Measured on 2026-11-01 with Ghidra 12.2, through `anchors` on a written fixture (`Anchors_names_the_caller_where_addresses_count_words`). `.anchors.tsv` goes
 through the same index and was not run on such a target, as `BatchExtractor` takes no language and it would need an ELF for that processor.
+
+## B17 — the server says where a read goes on
+
+**Accepted (changes how B6 stitches).** The client went on from the address the server echoed plus the bytes it got. Where addresses count words that adds a
+byte count to a word number. A read of 200 bytes from `code:0000`, with 128 bytes there, a gap, and a block at word 0x80, asked next at word 0x80 rather
+than 0x40, found that block, spliced it on as if contiguous, and reported `end_of_memory` after the total, measured on 2026-11-01 with Ghidra 12.2 on `avr8:LE:16:default`
+(`A_read_where_addresses_count_words_ends_at_a_gap`). Nothing in the address text says how wide a word is, so no parsing could fix this.
+
+So `ReadBytesReply.next_address` carries the address just past the data, worked out by the engine with `addNoWrap`, and the client goes on from that. Decisions inside it:
+
+- **`optional` in the proto, set on every success, so its absence means an older server.** The top of an address space also has nothing past it, and is ordinary
+  for a target with its vectors there, so an empty string alone would not tell those apart. A read that has to go on and cannot is refused rather than cut short,
+  which would read as memory ending. A read the first reply satisfied still works against an older server.
+- **`ReadMemoryAsync` is new, returning `MemoryRead`, and `ReadBytesAsync` stays.** Its bytes are what most callers want, and the tools need the address.
+- **`next_address` in `read_bytes` is on every read that came back whole**, not only at `length_ceiling`. A caller paging its own reads has the same trap below the
+  ceiling, and it costs about 30 characters in a reply of thousands. `read_string` has it at its ceiling, the one place it says to read on from an address.
+- **`AddressText.Advance` is gone**, and with it the check for a 64-bit wrap, which `addNoWrap` now does in the one place that knows the space
+  (`A_read_reaching_the_top_of_the_address_space_keeps_its_bytes_and_goes_no_further`).

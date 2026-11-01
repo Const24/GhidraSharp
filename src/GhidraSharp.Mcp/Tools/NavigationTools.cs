@@ -58,6 +58,12 @@ public sealed class NavigationTools
             end = WholeCharacterEnd(bytes, end, text);
         }
 
+        // Asked again for just what it keeps, which can be short of what it read. Only at the ceiling, as below it
+        // a larger maxBytes is the way on.
+        var nextAddress = stoppedBy == "scan_limit" && scan == MaxStringScan
+            ? (await client.ReadMemoryAsync(address, end, ct).ConfigureAwait(false)).NextAddress
+            : null;
+
         return new
         {
             address,
@@ -66,13 +72,14 @@ public sealed class NavigationTools
             byte_length = end,
             terminated,
             stopped_by = stoppedBy,
+            next_address = nextAddress,
             notice = stoppedBy switch
             {
                 null => null,
                 "end_of_memory" => $"readable memory ended after {bytes.Length} bytes with no terminator",
                 _ when scan < MaxStringScan =>
                     $"no terminator within {scan} bytes; the value may go on, so re-read with a larger maxBytes, up to {MaxStringScan}",
-                _ => $"no terminator within {scan} bytes, the most one read scans; the value may go on, so read on from {end} bytes past this address",
+                _ => $"no terminator within {scan} bytes, the most one read scans; the value may go on, so read on from next_address",
             },
         };
     }
@@ -399,7 +406,8 @@ public sealed class NavigationTools
         "Read text out of the text column — never transcribe it from the hex yourself. hex gives the same " +
         "bytes as one unbroken string, for copying them exactly, and is left out above 4096 bytes, with " +
         "hex_omitted true. A read gives at most 16384 bytes, and stopped_by says why it came back short of " +
-        "requested_length: length_ceiling, or end_of_memory at a block boundary.")]
+        "requested_length: length_ceiling, or end_of_memory at a block boundary. next_address is where the bytes " +
+        "after these start: read on from there, as adding length to address is wrong where addresses count words.")]
     public static async Task<object> ReadBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -414,13 +422,14 @@ public sealed class NavigationTools
     internal static async Task<object> ReadBytesOf(GhidraClient client, string address, int length, CancellationToken ct)
     {
         var asked = Math.Clamp(length, 1, MaxReadBytes);
-        var bytes = await client.ReadBytesAsync(address, asked, ct).ConfigureAwait(false);
+        var read = await client.ReadMemoryAsync(address, asked, ct).ConfigureAwait(false);
+        var bytes = read.Bytes;
         var stoppedBy = bytes.Length < asked ? "end_of_memory" : asked < length ? "length_ceiling" : null;
         var hexFits = bytes.Length <= MaxHexBytes;
         var stopNotice = stoppedBy switch
         {
             "end_of_memory" => $"readable memory ended after {bytes.Length} bytes.",
-            "length_ceiling" => $"one read gives at most {MaxReadBytes} bytes; read on from {bytes.Length} bytes past this address.",
+            "length_ceiling" => $"one read gives at most {MaxReadBytes} bytes; read on from next_address.",
             _ => null,
         };
         var hexNotice = hexFits
@@ -432,6 +441,7 @@ public sealed class NavigationTools
             length = bytes.Length,
             requested_length = length,
             stopped_by = stoppedBy,
+            next_address = read.NextAddress,
             dump = HexDump(bytes),
             hex = hexFits ? Convert.ToHexString(bytes) : null,
             hex_omitted = hexFits ? (bool?)null : true,

@@ -526,7 +526,18 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, the address is invalid, or the region is unreadable.</exception>
-    public async Task<byte[]> ReadBytesAsync(string address, int length, CancellationToken ct = default)
+    public async Task<byte[]> ReadBytesAsync(string address, int length, CancellationToken ct = default) =>
+        (await ReadMemoryAsync(address, length, ct).ConfigureAwait(false)).Bytes;
+
+    /// <summary>
+    /// <see cref="ReadBytesAsync"/>, and the address to go on from. Use that rather than adding a byte count to
+    /// an address, which is wrong where addresses count words.
+    /// </summary>
+    /// <param name="address">Start address.</param>
+    /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, the address is invalid, the region is unreadable, or the read has to go on and the server, being older than this client, does not say where.</exception>
+    public async Task<MemoryRead> ReadMemoryAsync(string address, int length, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
@@ -535,11 +546,11 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         // here about how much one request yields: encoding the server's chunk size in the client
         // makes the loop silently truncate the day that size changes.
         var collected = new List<byte>(Math.Min(length, InitialReadBuffer));
-        var cursor = address;
-        while (collected.Count < length)
+        var next = address;
+        while (collected.Count < length && next is not null)
         {
             var reply = await _client.ReadBytesAsync(
-                new ReadBytesRequest { Address = cursor, Length = length - collected.Count }, cancellationToken: ct);
+                new ReadBytesRequest { Address = next, Length = length - collected.Count }, cancellationToken: ct);
             if (!reply.Success)
             {
                 // Only the first request's failure belongs to the caller. A later one means readable
@@ -557,16 +568,14 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
                 break;
             }
             collected.AddRange(chunk);
-            // Advance from the normalized start the server echoed back, by what THIS request returned,
-            // so a space-qualified address ("ram:00001000") keeps its space and nothing is skipped.
-            var next = AddressText.Advance(reply.Address, chunk.Length);
-            if (next is null)
+            // Stopping here would read as memory ending, on a read this server may have capped.
+            if (!reply.HasNextAddress && collected.Count < length)
             {
-                break;
+                throw new GhidraException("the server did not say where this read goes on: it is older than this client; update your server");
             }
-            cursor = next;
+            next = reply.NextAddress.Length > 0 ? reply.NextAddress : null;
         }
-        return [.. collected];
+        return new MemoryRead { Bytes = [.. collected], NextAddress = collected.Count == length ? next : null };
     }
 
     /// <summary>

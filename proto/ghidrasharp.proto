@@ -325,6 +325,11 @@ message ReadBytesReply {
   bytes data = 2;      // the bytes actually read (may be shorter at a block boundary)
   string address = 3;
   string error = 4;
+
+  // The address just past data, empty at the top of the space. Only the server can say: where addresses
+  // count words, adding a byte count to a printed address lands somewhere else. Always set on a success,
+  // so its absence means a server older than this field.
+  optional string next_address = 5;
 }
 
 message InstructionsRequest {

@@ -432,9 +432,17 @@ internal sealed class BoundedMemoryFake : ProtoSvc.GhidraSharpServiceBase
         {
             Success = true,
             Address = start.ToString("x8", CultureInfo.InvariantCulture),
+            NextAddress = (start + (ulong)count).ToString("x8", CultureInfo.InvariantCulture),
             Data = Google.Protobuf.ByteString.CopyFrom(data),
         });
     }
+}
+
+/// <summary>A server older than the next-address field, whose chunk stops short of what was asked.</summary>
+internal sealed class NoNextAddressFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context) =>
+        Task.FromResult(new ReadBytesReply { Success = true, Address = request.Address, Data = Google.Protobuf.ByteString.CopyFrom(new byte[4]) });
 }
 
 /// <summary>Returns a ListFunctions reply well over the default 4 MB gRPC receive cap.</summary>

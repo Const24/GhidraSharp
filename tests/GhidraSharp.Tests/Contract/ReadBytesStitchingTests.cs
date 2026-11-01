@@ -41,4 +41,15 @@ public sealed class ReadBytesStitchingTests
             () => fake.Client.ReadBytesAsync("0x9000", 4, TestContext.Current.CancellationToken));
         Assert.Contains("bad address", ex.Message, StringComparison.Ordinal);
     }
+
+    // Going on would take adding a byte count to an address, and stopping reads as memory ending: a caller of a
+    // read past that server's chunk would get a short result and be told that is all there is.
+    [Fact]
+    public async Task A_read_a_server_does_not_say_how_to_go_on_with_is_refused()
+    {
+        await using var fake = await FakeServer.StartAsync<NoNextAddressFake>();
+
+        await Assert.ThrowsAsync<GhidraException>(
+            () => fake.Client.ReadBytesAsync("0x1000", 8, TestContext.Current.CancellationToken));
+    }
 }
