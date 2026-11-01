@@ -30,6 +30,7 @@ import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
+import ghidra.program.model.lang.Register;
 import ghidra.program.util.DefaultLanguageService;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
@@ -40,6 +41,7 @@ import ghidra.program.util.DefinedDataIterator;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.PcodeOp;
+import ghidra.program.model.scalar.Scalar;
 import ghidra.framework.Application;
 import ghidra.framework.HeadlessGhidraApplicationConfiguration;
 import ghidra.framework.model.DomainFile;
@@ -94,6 +96,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private static final String PROGRAM_CONTENT_TYPE = "Program";
     private static final int MAX_READ_BYTES = 1 << 20;       // 1 MiB cap per ReadBytes
     private static final int AMBIGUOUS_NAMES_SHOWN = 20;
+    private static final String ADDRESS_MASK = "ADDR";          // part of every recorded code_hash: changing it changes them
     private static final int DEFAULT_INSTRUCTIONS = 64;       // when no count and not inside a function
     // Recycle the native decompiler process every N functions during a whole-program decompile. A single
     // DecompInterface owns one decompile.exe whose resident memory only GROWS across a run (it does not shrink
@@ -688,7 +691,51 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ins.getMnemonicString(),
                 ins.toString(),
                 bytes,
-                ins.getLength());
+                ins.getLength(),
+                maskedRepresentation(ins));
+    }
+
+    /**
+     * The text of an instruction with what moves with the code masked, built the way its toString() builds
+     * it so that everything else prints as it does there (D57). The pieces say what the text cannot: a
+     * bare 0x1028 is an address on one operand and a constant on the next.
+     */
+    private static String maskedRepresentation(Instruction ins) {
+        StringBuilder text = new StringBuilder(ins.getMnemonicString());
+        int operands = ins.getNumOperands();
+        String separator = ins.getSeparator(0);
+        if (separator != null || operands != 0) {
+            text.append(' ');
+        }
+        if (separator != null) {
+            text.append(separator);
+        }
+        for (int i = 0; i < operands; i++) {
+            text.append(maskedOperand(ins, i));
+            separator = ins.getSeparator(i + 1);
+            if (separator != null) {
+                text.append(separator);
+            }
+        }
+        return text.toString();
+    }
+
+    private static String maskedOperand(Instruction ins, int operand) {
+        List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
+        if (pieces == null) {
+            return ins.getDefaultOperandRepresentation(operand);
+        }
+        // SH-2 prints a literal load as @(0x1028,pc), where the number is the address it resolves to.
+        boolean relativeToPc = pieces.stream().anyMatch(p -> p instanceof Register r && r.isProgramCounter());
+        StringBuilder text = new StringBuilder();
+        for (Object piece : pieces) {
+            if (piece instanceof Address || (relativeToPc && piece instanceof Scalar)) {
+                text.append(ADDRESS_MASK);
+            } else {
+                text.append(piece == null ? "<null>" : piece.toString());
+            }
+        }
+        return text.toString();
     }
 
     @Override

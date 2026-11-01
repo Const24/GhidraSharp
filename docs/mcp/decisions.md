@@ -1311,3 +1311,39 @@ Decisions inside it:
 On the Linux `decompile`, measured on 2026-11-01 with Ghidra 12.2 through the tool: 24,026 recorded call edges; `up` on the function
 4,447 others call gives 105 characters a row, so 10,509 for the default page of 100 and 103,372 for the ceiling of 1,000; each call
 takes about 500 ms, nearly all of it the one `ListFunctions`; and `up` at `xref_address` has rows for 124 of the 124 imported functions.
+
+## D57 — `code_hash` masks what moves with the code, in the same `v2:`
+
+**Accepted (supersedes D34's "masking bare targets too was rejected" and D37's "every other function keeps its hex").** D34 rejected
+this because nothing asked for it and a bare number in text cannot be told from a constant. Both have changed. The consumer measured it
+on SH-2 on 2026-11-01: the mask as it stood gave equal hashes on 26 of 1,205 moved functions, against 1,611 of 1,611 at the same address,
+because SH-2 prints a literal load as `mov.l @(0x1028,pc),r1`, with the resolved address outside any brackets. A text masking
+program-counter-relative operands and flow targets was equal on 1,201 of the 1,205, with 0 unique hashes pointing elsewhere. So on that
+processor `code_hash` could not say that moved code was the same code, the claim D17 kept for it.
+
+Text cannot do it and Ghidra's operand pieces can. `getDefaultOperandRepresentationList` gives each operand as a list of objects, and
+an `Address` there is an address, whichever way it prints. So the engine builds a second text, `masked_representation`, the way
+`toString()` builds the first, with `ADDR` for two kinds of piece. With no mask applied the two texts are equal on all 971,695 instructions
+of Ghidra's own Linux `decompile` and `decompile.exe`, and the mask touches about one in five. Measured on 2026-11-01 with Ghidra 12.2, by
+`analyzeHeadless`, as is this probe of small images written by hand for eight processors:
+
+- **An `Address`.** That takes in every flow target on x86, x86-64, ARM, AArch64, PowerPC, MIPS, 68000 and SH-2, and absolute data operands
+  such as `(0x00002000).l`, which the bracket pattern missed.
+- **A `Scalar` in an operand holding the program counter**, `Register.isProgramCounter()`. SH-2 and the 68000 print those.
+
+Constants stay. `mov #0x2,r0`, `MOV EAX,0x1` and `PUSH 0x404000` are `Scalar` pieces with no program counter beside them, and a fixture
+holds one constant apart. D17's reason stands.
+
+What it does not reach, and the description says so: ARM's `adr r0,0x101c` and `ldr r0,[0x1018]`, AArch64's `adr`, `adrp` and
+`ldr x0,0x101c`, and x86-64's `LEA RAX,[0x102a]` print a program-counter-relative value as a bare `Scalar`, with nothing in the operand to
+mark it. The bracket pattern still catches those of 5 digits or more. Telling the rest apart would mean disassembling each instruction
+a second time at another address and seeing what changes, which nothing here asks for. Unequal still means nothing.
+
+Equal gets weaker in the way D34 said it would: two functions identical but for where they branch hash alike, and a literal load's value
+was never in the text at all. It stays what the note says, the same text after the mask.
+
+The prefix stays `v2:`, because no `v2:` value has been published. D37's offer to compare a recorded `v1:` by hex is gone with it: only
+a function with no masked operand, and nothing below its entry, keeps its hex.
+
+The engine does this, not the client, because the pieces are not on the wire and a new message per operand for one tool is out of
+proportion. It costs one more string per instruction on `GetInstructions`.

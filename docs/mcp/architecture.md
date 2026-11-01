@@ -132,6 +132,11 @@ observed is absent rather than 0 or empty (D31).
 A function count has one meaning in every reply (D36): the functions this program defines, the set
 `list_functions` lists. Imported functions are always counted apart.
 
+A function is identified by its entry address, and a name is for reading. `call_graph` walks entries, and a read given a
+name several functions have refuses it with their entries (B14). The walk is `CallEdges`, built from one `ListFunctions`
+and tested without Ghidra: breadth-first, each function expanded once, every edge reached in a paged row. A row and the reply
+say what the walk left out and why, so an empty answer is never just empty (D56).
+
 `run_script` is off by default and **not advertised** in `tools/list` when off — a gated capability
 should be invisible, not merely refused (D1). Enabling it prints a one-time banner to stderr: a
 binary's own content can steer an agent into executing code.

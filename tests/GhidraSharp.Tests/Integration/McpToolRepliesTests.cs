@@ -674,7 +674,7 @@ public sealed class McpToolRepliesTests
     }
 
     [Fact]
-    public async Task Code_hash_compares_instruction_text_with_only_bracketed_addresses_masked()
+    public async Task Code_hash_compares_instruction_text_with_what_moves_masked()
     {
         await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: false);
 
@@ -695,39 +695,69 @@ public sealed class McpToolRepliesTests
     }
 
     [Fact]
-    public async Task Code_hash_changes_when_a_direct_call_moves_because_its_target_prints_bare()
+    public async Task Code_hash_stays_the_same_when_the_code_moves()
     {
         await using var here = await Bench.OpenAsync(FiveFunctions(), writable: false);
         await using var moved = await Bench.OpenAsync(FiveFunctions(), writable: false, "0x501000");
 
-        Assert.NotEqual(CodeHash(await here.FingerprintAsync(Entry)), CodeHash(await moved.FingerprintAsync("00501000")));
-        // Identical shape, which is what the hash's own note says to compare across releases.
-        Assert.Equal(
-            ToolReply.Field(await here.FingerprintAsync(Entry), "instruction_count"),
-            ToolReply.Field(await moved.FingerprintAsync("00501000"), "instruction_count"));
-        // The control: a leaf with no address in its text does not move.
-        Assert.Equal(CodeHash(await here.FingerprintAsync(ReturnsOne)), CodeHash(await moved.FingerprintAsync("00501040")));
+        Assert.Equal(CodeHash(await here.FingerprintAsync(Entry)), CodeHash(await moved.FingerprintAsync("00501000")));
+    }
+
+    // SH-2 prints a literal load with the pool's resolved address, outside any brackets, and a branch with its
+    // target. So before the operands were masked, equal hashes survived on 26 of 1,205 moved functions of a
+    // real pair of images. One function three times over in one image: at two places, and at a third with one
+    // constant changed. Each copy has its own pool and a different distance to the helper they all call.
+    private const string Sh2Original = "00001100";
+    private const string Sh2Moved = "00001300";
+    private const string Sh2OtherConstant = "00001500";
+
+    private static byte[] OneSh2FunctionMoved()
+    {
+        var image = new byte[0x1000];
+        void Words(int at, params ushort[] words)
+        {
+            foreach (var word in words)
+            {
+                image[at++] = (byte)(word >> 8);
+                image[at++] = (byte)word;
+            }
+        }
+
+        void Copy(int at, ushort loadConstant, ushort callHelper) => Words(
+            at,
+            0x4F22,         // sts.l pr,@-r15
+            0xD105,         // mov.l @(pool,pc),r1
+            0x6012,         // mov.l @r1,r0
+            0x8801,         // cmp/eq #1,r0
+            0x8B01,         // bf .+6
+            loadConstant,   // mov #c,r0
+            callHelper,     // bsr helper
+            0x0009,         // nop
+            0x4F26,         // lds.l @r15+,pr
+            0x000B,         // rts
+            0x0009,         // nop
+            0x0009,         // nop, padding up to the pool
+            0x0000, 0x4000);
+
+        Words(0x000, 0xB07E, 0x0009, 0xB17C, 0x0009, 0xB27A, 0x0009, 0x000B, 0x0009);  // bsr each copy; rts
+        Copy(0x100, 0xE002, 0xB2F8);
+        Copy(0x300, 0xE002, 0xB1F8);
+        Copy(0x500, 0xE003, 0xB0F8);
+        Words(0x700, 0x000B, 0x0009);                                                  // helper: rts
+        return image;
     }
 
     [Fact]
-    public async Task Code_hash_masks_nothing_on_a_processor_that_prints_no_brackets()
+    public async Task Code_hash_of_an_sh2_function_survives_a_move_and_still_tells_a_constant_apart()
     {
-        // SH-2, big-endian: an entry calling two leaves. The first leaf loads a literal from a pool, which
-        // this language prints with the pool's absolute address.
-        var image = new byte[0x1000];
-        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
-        Put(0x00, 0xB0, 0x0E, 0x00, 0x09, 0xB0, 0x1C, 0x00, 0x09, 0x00, 0x0B, 0x00, 0x09);   // bsr; nop; bsr; nop; rts; nop
-        Put(0x20, 0xD1, 0x01, 0x60, 0x12, 0x00, 0x0B, 0x00, 0x09, 0x00, 0x00, 0x40, 0x00);   // mov.l @(pool,pc),r1; mov.l @r1,r0; rts; nop; pool
-        Put(0x40, 0xE0, 0x02, 0x00, 0x0B, 0x00, 0x09);                                       // mov #2,r0; rts; nop
-        const string Sh2 = "SuperH:BE:32:SH-2";
+        await using var bench = await Bench.OpenAsync(OneSh2FunctionMoved(), writable: false, "0x1000", "SuperH:BE:32:SH-2");
 
-        await using var here = await Bench.OpenAsync(image, writable: false, "0x1000", Sh2);
-        await using var moved = await Bench.OpenAsync(image, writable: false, "0x2000", Sh2);
+        var original = await bench.FingerprintAsync(Sh2Original);
 
-        var loads = await here.FingerprintAsync("00001020");
-        Assert.Equal(0, ToolReply.Field(loads, "masked_operands"));
-        Assert.NotEqual(CodeHash(loads), CodeHash(await moved.FingerprintAsync("00002020")));
-        Assert.Equal(CodeHash(await here.FingerprintAsync("00001040")), CodeHash(await moved.FingerprintAsync("00002040")));
+        Assert.Equal(CodeHash(original), CodeHash(await bench.FingerprintAsync(Sh2Moved)));
+        Assert.NotEqual(CodeHash(original), CodeHash(await bench.FingerprintAsync(Sh2OtherConstant)));
+        // The literal load, the branch and the call.
+        Assert.Equal(3, ToolReply.Field(original, "masked_operands"));
     }
 
     // A function whose cold path sits below its entry, which analysis finds with no help: 310 of the 9,504
@@ -764,7 +794,7 @@ public sealed class McpToolRepliesTests
         Assert.NotEqual(CodeHash(fingerprint), CodeHash(await other.FingerprintAsync(SplitEntry)));
         // What is hashed, spelled out: the body in address order, so the cold path comes first.
         Assert.Equal(
-            HashOf("MOV EAX,0x11\nJMP 0x0040128d\nTEST EAX,EAX\nJZ 0x00401200\nMOV EAX,0x1\nRET"),
+            HashOf("MOV EAX,0x11\nJMP ADDR\nTEST EAX,EAX\nJZ ADDR\nMOV EAX,0x1\nRET"),
             CodeHash(fingerprint));
     }
 

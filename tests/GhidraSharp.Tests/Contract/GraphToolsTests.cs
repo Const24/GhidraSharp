@@ -245,9 +245,18 @@ public sealed class GraphToolsTests
         Assert.Equal(4, ToolReply.Field(print, "instruction_count"));
         Assert.Equal(2, ToolReply.Field(print, "callee_count"));
         Assert.Equal(["helper"], (IEnumerable<string>)ToolReply.Field(print, "named_callees")!);
-        // The one bracketed address. The direct call's target prints bare and stays in the hashed text.
-        Assert.Equal(1, ToolReply.Field(print, "masked_operands"));
+        // What the engine masked, and the bracketed plain number it leaves to this side.
+        Assert.Equal(3, ToolReply.Field(print, "masked_operands"));
         Assert.StartsWith("v2:", (string)ToolReply.Field(print, "code_hash")!, StringComparison.Ordinal);
+    }
+
+    // With no masked text every function of one length would hash alike, and equal reads as the same code.
+    [Fact]
+    public async Task A_fingerprint_from_a_server_older_than_the_client_is_refused()
+    {
+        await using var server = await FakeServer.StartAsync<UnmaskedInstructionsFake>();
+
+        await Assert.ThrowsAsync<McpException>(() => GraphTools.FingerprintOf(server.Client, "0x1000", Ct));
     }
 
     // The lookup by address finds an imported function, which has no code here, and the instruction read
@@ -458,10 +467,10 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             Instructions =
             {
-                new Protocol.Instruction { Representation = "PUSH EBP" },
-                new Protocol.Instruction { Representation = "CALL 0x00402000" },
-                new Protocol.Instruction { Representation = "MOV EAX,dword ptr [0x00404000]" },
-                new Protocol.Instruction { Representation = "RET" },
+                new Protocol.Instruction { Representation = "PUSH EBP", MaskedRepresentation = "PUSH EBP" },
+                new Protocol.Instruction { Representation = "CALL 0x00402000", MaskedRepresentation = "CALL ADDR" },
+                new Protocol.Instruction { Representation = "MOV EAX,dword ptr [0x00404000]", MaskedRepresentation = "MOV EAX,dword ptr [ADDR]" },
+                new Protocol.Instruction { Representation = "LEA EAX,[0x404000]", MaskedRepresentation = "LEA EAX,[0x404000]" },
             },
         });
 
@@ -471,6 +480,22 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper" }, CallEntries = { "00003000", "00004000" } } },
         });
+}
+
+internal sealed class UnmaskedInstructionsFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply
+        {
+            Success = true,
+            Function = new Protocol.FunctionDetail { Name = "fn", EntryAddress = "00001000", Size = 1 },
+        });
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply { Success = true, Instructions = { new Protocol.Instruction { Representation = "RET" } } });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply { Success = true, Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000" } } });
 }
 
 internal sealed class UndisassembledFunctionFake : ProtoSvc.GhidraSharpServiceBase

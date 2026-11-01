@@ -260,7 +260,8 @@ public interface GhidraEngine {
             String mnemonic,
             String representation,
             byte[] rawBytes,
-            int length) {
+            int length,
+            String maskedRepresentation) {
     }
 
     /** Result of a disassembly-listing query. */

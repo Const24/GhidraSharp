@@ -327,6 +327,9 @@ message Instruction {
   string representation = 3;  // full instruction text, e.g. "mov.l @r4,r1"
   bytes raw_bytes = 4;        // the instruction's encoded bytes
   int32 length = 5;           // instruction length in bytes
+  // representation with what moves with the code replaced by ADDR: whatever Ghidra prints as an
+  // address, and a value read relative to the program counter
+  string masked_representation = 6;
 }
 
 message InstructionsReply {

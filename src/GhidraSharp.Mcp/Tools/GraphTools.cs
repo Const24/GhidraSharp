@@ -53,35 +53,35 @@ public sealed partial class GraphTools
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
-        var walk = ParseWalk(direction, target);
+        var normalized = ParseDirection(direction, target);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await CallGraphOf(lease.Session.Client, address, walk, depth, target, offset, limit, ct).ConfigureAwait(false);
+        return await CallGraphOf(lease.Session.Client, address, normalized, depth, target, offset, limit, ct).ConfigureAwait(false);
     }
 
     // Refused before the lease, so a typo does not pay to bring a suspended program back. A target on a walk
     // would be dropped, and the rows read as an answer to the question it asked.
-    internal static string ParseWalk(string direction, string? target)
+    internal static string ParseDirection(string direction, string? target)
     {
-        var walk = direction?.ToLowerInvariant();
-        if (walk is not ("up" or "down" or "path"))
+        var normalized = direction?.ToLowerInvariant();
+        if (normalized is not ("up" or "down" or "path"))
         {
             throw new McpException($"unknown direction '{direction}'; use up, down, or path");
         }
-        if (walk == "path" && string.IsNullOrWhiteSpace(target))
+        if (normalized == "path" && string.IsNullOrWhiteSpace(target))
         {
             throw new McpException("direction=path requires a target function name or address");
         }
-        if (walk != "path" && target is not null)
+        if (normalized != "path" && target is not null)
         {
-            throw new McpException($"target only applies to direction=path, and this asked for direction={walk}");
+            throw new McpException($"target only applies to direction=path, and this asked for direction={normalized}");
         }
-        return walk;
+        return normalized;
     }
 
     internal static async Task<object> CallGraphOf(
-        GhidraClient client, string address, string walk, int? depth, string? target, int offset, int limit, CancellationToken ct)
+        GhidraClient client, string address, string direction, int? depth, string? target, int offset, int limit, CancellationToken ct)
     {
-        var limitDepth = Math.Clamp(depth ?? (walk == "path" ? MaxDepth : 1), 0, MaxDepth);
+        var limitDepth = Math.Clamp(depth ?? (direction == "path" ? MaxDepth : 1), 0, MaxDepth);
         var detail = await client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
 
         // One RPC gives every call edge, so the walk costs one ListFunctions whichever way it goes.
@@ -90,24 +90,24 @@ public sealed partial class GraphTools
         var defined = IsDefined(functions, detail);
         var root = NodeOf(functions, detail);
 
-        if (walk == "path")
+        if (direction == "path")
         {
             var goal = await ResolveTargetAsync(client, functions, target!, ct).ConfigureAwait(false);
             var search = edges.PathTo(root, goal, limitDepth);
-            var stoppedBy = await WhyTheWalkEndedAsync(client, search, root, defined, ct).ConfigureAwait(false);
+            var why = await WhyTheWalkEndedAsync(client, search, root, defined, ct).ConfigureAwait(false);
             return new
             {
-                direction = walk,
+                direction,
                 depth = limitDepth,
                 root = Row(root),
                 target = Row(goal),
-                goal_status = stoppedBy switch
+                goal_status = why switch
                 {
                     "target" => "reached",
                     "exhausted" => "not_reached",
                     _ => "unknown",
                 },
-                stopped_by = stoppedBy,
+                stopped_by = why,
                 path = (search.Route ?? []).Select(Row).ToList(),
                 explored = new
                 {
@@ -116,18 +116,18 @@ public sealed partial class GraphTools
                     depth_reached = search.DepthReached,
                 },
                 unexpanded_at_depth = search.UnexpandedAtDepth > 0 ? search.UnexpandedAtDepth : (int?)null,
-                notice = PathNotice(root, goal, stoppedBy, limitDepth, search),
+                notice = PathNotice(root, goal, why, limitDepth, search),
             };
         }
 
-        var result = walk == "down" ? edges.Callees(root, limitDepth) : edges.Callers(root, limitDepth);
-        var ended = walk == "down"
-            ? await WhyTheWalkEndedAsync(client, result, root, defined, ct).ConfigureAwait(false)
-            : result.StoppedBy;
-        var page = Paginate.Of(result.Edges.Select(EdgeRow).ToList(), offset, limit);
+        var walk = direction == "down" ? edges.Callees(root, limitDepth) : edges.Callers(root, limitDepth);
+        var stoppedBy = direction == "down"
+            ? await WhyTheWalkEndedAsync(client, walk, root, defined, ct).ConfigureAwait(false)
+            : walk.StoppedBy;
+        var page = Paginate.Of(walk.Edges.Select(EdgeRow).ToList(), offset, limit);
         return new
         {
-            direction = walk,
+            direction,
             depth = limitDepth,
             root = Row(root),
             items = page.Items,
@@ -136,9 +136,9 @@ public sealed partial class GraphTools
             total = page.Total,
             has_more = page.HasMore,
             next_offset = page.NextOffset,
-            stopped_by = ended,
-            unexpanded_at_depth = result.UnexpandedAtDepth > 0 ? result.UnexpandedAtDepth : (int?)null,
-            notice = page.Notice ?? (page.Total == 0 ? EmptyWalkNotice(walk, root, ended) : null),
+            stopped_by = stoppedBy,
+            unexpanded_at_depth = walk.UnexpandedAtDepth > 0 ? walk.UnexpandedAtDepth : (int?)null,
+            notice = page.Notice ?? (page.Total == 0 ? EmptyWalkNotice(direction, root, stoppedBy) : null),
         };
     }
 
@@ -165,8 +165,8 @@ public sealed partial class GraphTools
             ? new CallNode(detail.Name, import)
             : new CallNode(detail.Name, detail.EntryPoint);
 
-    // Reading the far side of an empty walk costs one call, and only an empty walk pays it: without this a
-    // start with no code to follow reads as a function that calls nothing.
+    // Only an empty walk pays this one call: without it, a start with no code to follow reads as a function
+    // that calls nothing.
     private static async Task<string> WhyTheWalkEndedAsync(
         GhidraClient client, CallWalk walk, CallNode root, bool defined, CancellationToken ct)
     {
@@ -182,12 +182,12 @@ public sealed partial class GraphTools
         return instructions.Count == 0 ? "not_disassembled" : walk.StoppedBy;
     }
 
-    private static string? EmptyWalkNotice(string walk, CallNode root, string stoppedBy) => stoppedBy switch
+    private static string? EmptyWalkNotice(string direction, CallNode root, string stoppedBy) => stoppedBy switch
     {
         "depth" => "depth 0 walks nothing, and this function has edges to walk.",
         "imported" => $"'{root.Name}' is imported: its code is not in this program, so nothing is recorded out of it. direction 'up' walks its callers.",
         "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so no call out of it can be recorded. It is not a leaf.",
-        _ => walk == "up" ? CodeTools.CallersScope : CalleesScope,
+        _ => direction == "up" ? CodeTools.CallersScope : CalleesScope,
     };
 
     private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search) => stoppedBy switch
@@ -230,13 +230,14 @@ public sealed partial class GraphTools
     [Description(
         "Two signatures of a function, for different questions. code_hash hashes the instructions of its " +
         "whole body, in address order, as Ghidra prints them by default: mnemonics and operands as " +
-        "numbers, never as names, with only an " +
-        "absolute address in square brackets masked (masked_operands counts those). Equal means that text " +
-        "is the same; what a masked operand points at is not compared, so two functions reading different " +
-        "globals can hash equal. UNEQUAL MEANS NOTHING about whether it is the same function: a direct " +
-        "branch or call prints its target as a bare address, which is not masked, so the same code at " +
-        "another address hashes differently, and a compiler can fold an address into an immediate. To " +
-        "carry an analysis to the same function in another release, compare the shape instead: " +
+        "numbers, never as names, with what moves with the code masked: an operand Ghidra prints as an " +
+        "address, which takes in branch and call targets, a value read relative to the program counter, " +
+        "and an absolute address in square brackets (masked_operands counts those). So the same code at " +
+        "another address hashes equal. Equal means that text is the same; where a masked operand points " +
+        "is not compared, so two functions reading different globals or branching differently can hash " +
+        "equal. UNEQUAL MEANS NOTHING about whether it is the same function: a compiler can fold an address " +
+        "into an immediate, and a processor can print a relative value as a plain number, which is not " +
+        "masked. To carry an analysis to the same function in another release, compare the shape too: " +
         "instruction_count, callee_count, named_callees and size. Record both beside a finding.")]
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
@@ -265,11 +266,18 @@ public sealed partial class GraphTools
                 $"'{detail.Name}' at {detail.EntryPoint} has no instructions: nothing in its body is disassembled, so there is no code to fingerprint");
         }
 
+        // An older server sends no masked text, and every function of one length would hash alike.
+        if (instructions.Any(i => string.IsNullOrEmpty(i.MaskedRepresentation)))
+        {
+            throw new McpException("the server gave instructions with no masked text: it is older than this client; update your server");
+        }
+
         // Operands are masked, NOT dropped: on mnemonics alone, two functions differing only in a constant
-        // (a key, an S-box pointer) hash the same. A bare target stays because it reads like a constant (D34).
-        var normalized = string.Join('\n', instructions.Select(i => AbsoluteReferencePattern().Replace(i.Representation, "[ADDR]")));
+        // (a key, an S-box pointer) hash the same. The engine masks what its operand pieces call an address
+        // (D57), and this pattern the rest: LEA prints a bracketed plain number.
+        var texts = instructions.Select(i => AbsoluteReferencePattern().Replace(i.MaskedRepresentation, "[ADDR]")).ToList();
         var hash = CodeHashVersion + Convert.ToHexStringLower(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', texts))))[..16];
 
         // Only real names survive across versions: an auto-generated one embeds an address.
         var callees = self.Calls ?? [];
@@ -285,14 +293,15 @@ public sealed partial class GraphTools
             size = detail.Size,
             instruction_count = instructions.Count,
             code_hash = hash,
-            masked_operands = instructions.Sum(i => AbsoluteReferencePattern().Count(i.Representation)),
+            masked_operands = texts.Sum(t => AddressMaskPattern().Count(t)),
             callee_count = callees.Count,
             named_callees = namedCallees,
-            note = "equal code_hash = the same instruction text, after masking bracketed absolute addresses; "
-                 + "what a masked operand points at is not compared. UNEQUAL code_hash does not mean a different "
-                 + "function: branch and call targets print as bare addresses and are not masked, so code that "
-                 + "moved hashes differently, and a compiler can fold an address into an immediate. Across "
-                 + "releases compare instruction_count + callee_count + named_callees. The hash's version prefix "
+            note = "equal code_hash = the same instruction text, after masking what moves with the code: branch "
+                 + "and call targets, other operands printed as addresses, and values relative to the program "
+                 + "counter. Where a masked operand points is not compared. UNEQUAL code_hash does not mean a "
+                 + "different function: a compiler can fold an address into an immediate, and a relative value "
+                 + "a processor prints as a plain number is not masked. Across releases compare "
+                 + "instruction_count + callee_count + named_callees too. The hash's version prefix "
                  + "marks how it was computed — prefixes that differ were produced by different algorithms and "
                  + "are not comparable at all.",
         };
@@ -300,6 +309,9 @@ public sealed partial class GraphTools
 
     [GeneratedRegex(@"\[\s*(?:0x)?[0-9a-fA-F]{5,}\s*\]")]
     private static partial Regex AbsoluteReferencePattern();
+
+    [GeneratedRegex(@"\bADDR\b")]
+    private static partial Regex AddressMaskPattern();
 
     private static bool IsRealName(string name) =>
         !name.StartsWith("FUN_", StringComparison.Ordinal)

@@ -316,6 +316,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setRepresentation(nullToEmpty(i.representation()))
                     .setRawBytes(ByteString.copyFrom(i.rawBytes()))
                     .setLength(i.length())
+                    .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
                     .build());
         }
 

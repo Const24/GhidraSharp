@@ -125,10 +125,13 @@ A few are worth knowing about before you need them:
   `imports`.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
   import's call sites are not reachable from its IAT slot, which is the usual dead end.
-- **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with bracketed absolute
-  addresses masked, so equal means that text matches and not that a masked operand points at the same thing. The
-  shape it returns alongside (instruction and callee counts, named callees) is for finding the same
-  function in another release, where the hash differs as soon as the code moves and holds a branch or a call.
+- **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
+  and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no".
+  Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve.
+- **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
+  masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
+  points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
+  the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
 
 ## Your markup is kept outside the cache

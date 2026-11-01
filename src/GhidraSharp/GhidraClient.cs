@@ -595,6 +595,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Representation = i.Representation,
             Bytes = i.RawBytes.ToByteArray(),
             Length = i.Length,
+            MaskedRepresentation = i.MaskedRepresentation,
         })];
     }
 

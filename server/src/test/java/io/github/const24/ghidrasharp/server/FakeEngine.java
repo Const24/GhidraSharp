@@ -112,7 +112,7 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public InstructionsResult instructionsAt(String address, int maxInstructions) {
         return new InstructionsResult(true,
-                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2)), "");
+                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR")), "");
     }
 
     @Override

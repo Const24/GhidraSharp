@@ -247,6 +247,13 @@ public sealed record GhidraInstruction
 
     /// <summary>The instruction length in bytes.</summary>
     public required int Length { get; init; }
+
+    /// <summary>
+    /// <see cref="Representation"/> with what moves with the code replaced by <c>ADDR</c>: whatever Ghidra
+    /// prints as an address, and a value read relative to the program counter. <c>bsr 0x00001020</c> becomes
+    /// <c>bsr ADDR</c> and <c>mov.l @(0x1028,pc),r1</c> becomes <c>mov.l @(ADDR,pc),r1</c>.
+    /// </summary>
+    public required string MaskedRepresentation { get; init; }
 }
 
 /// <summary>A function parameter or local variable.</summary>
