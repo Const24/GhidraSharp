@@ -63,7 +63,10 @@ public sealed record ProgramInfo
     /// </summary>
     public required string ImageBase { get; init; }
 
-    /// <summary>Number of functions Ghidra has defined in the program.</summary>
+    /// <summary>
+    /// Functions with a body in the program, the ones <see cref="GhidraClient.ListFunctionsAsync"/> returns.
+    /// Imported functions are not counted: <see cref="GhidraClient.ListImportsAsync"/> has those.
+    /// </summary>
     public required int FunctionCount { get; init; }
 
     /// <summary>
@@ -82,7 +85,7 @@ public sealed record ProgramInfo
     public required bool Analyzed { get; init; }
 
     /// <summary>
-    /// Functions the loader defined on its own, before any analyzer ran — equal to
+    /// Functions with a body that the loader defined on its own, before any analyzer ran — equal to
     /// <see cref="FunctionCount"/> when <see cref="Analyzed"/> is false. The two together say
     /// whether analysis is what found the functions, which for a raw image is the whole question.
     /// </summary>

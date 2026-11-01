@@ -193,7 +193,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
                     bindDecompiler(program);
                     opened = true;
-                    int count = program.getFunctionManager().getFunctionCount();
+                    int count = functionsWithBody(program);
                     return new OpenResult(
                             true,
                             program.getName(),
@@ -682,7 +682,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
                         prepareRawImage(imported, raw, baseAddress, entryPoint);
-                        importedFunctionsBeforeAnalysis = imported.getFunctionManager().getFunctionCount();
+                        importedFunctionsBeforeAnalysis = functionsWithBody(imported);
                         if (analyze) {
                             analyzeInTransaction(imported);
                         }
@@ -702,7 +702,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getName(),
                             program.getLanguageID().getIdAsString(),
                             program.getImageBase().getOffset(),
-                            program.getFunctionManager().getFunctionCount(),
+                            functionsWithBody(program),
                             "",
                             analyze,
                             importedFunctionsBeforeAnalysis,
@@ -984,10 +984,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try (LoadResults<Program> results = loaderFor(file, languageId).load()) {
             program = results.getPrimaryDomainObject(this);
         }
-        importedFunctionsBeforeAnalysis = program.getFunctionManager().getFunctionCount();
+        importedFunctionsBeforeAnalysis = functionsWithBody(program);
         if (analyze) {
             analyzeInTransaction(program);
         }
+    }
+
+    /**
+     * The functions {@link #listFunctions} returns. Not {@code getFunctionCount()}: that counts every
+     * function record, and analysis makes one for each imported function, in the EXTERNAL space.
+     */
+    private static int functionsWithBody(Program p) {
+        int count = 0;
+        for (Function ignored : p.getFunctionManager().getFunctions(true)) {
+            count++;
+        }
+        return count;
     }
 
     private static ProgramLoader.Builder loaderFor(File file, String languageId) {

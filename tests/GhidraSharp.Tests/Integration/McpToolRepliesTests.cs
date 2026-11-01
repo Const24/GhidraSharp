@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -129,13 +130,78 @@ public sealed class McpToolRepliesTests
         Assert.Null(ToolReply.Field(memory, "data_bytes"));
     }
 
+    private const string AddImportAndFunction = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class AddImportAndFunction extends GhidraScript {
+            @Override protected void run() throws Exception {
+                currentProgram.getExternalManager().addExtFunction("LIB.dll", "imported_fn", null, SourceType.USER_DEFINED);
+                createFunction(toAddr(0x401100L), "added_by_script");
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task Open_survey_and_list_give_one_count_and_keep_it_as_the_program_changes()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+
+        var first = await bench.OpenToolAsync();
+        Assert.Equal(5, ToolReply.Field(first, "functions"));
+        Assert.Equal(0, ToolReply.Field(first, "external_functions"));
+
+        await bench.RunScriptAsync("AddImportAndFunction", AddImportAndFunction);
+
+        // The open again, which hands back the session it already has: it must not answer from the first.
+        var again = await bench.OpenToolAsync();
+        Assert.Equal(6, ToolReply.Field(again, "functions"));
+        Assert.Equal(1, ToolReply.Field(again, "external_functions"));
+
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal(6, ToolReply.Field(survey, "function_count"));
+        Assert.Equal(1, ToolReply.Field(survey, "external_function_count"));
+
+        Assert.Equal(6, ToolReply.Field(await NavigationTools.ListFunctions(bench.Sessions, bench.ProgramId, ct: Ct), "Total"));
+
+        // Ghidra's own count is the two together, so nothing falls between them.
+        Assert.Equal(7, await bench.RecordedFunctionCountAsync());
+    }
+
+    // Analysis is what turns a PE's imports into functions, and McpSessionTests holds the count against that
+    // on a real one. This is the other path to the count, the one that opens a saved project.
+    [Fact]
+    public async Task The_engine_leaves_imported_functions_out_of_the_count_a_reopen_reports()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddImport", AddImport);
+
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var client = lease.Session.Client;
+        await client.SaveProgramAsync(Ct);
+        var reopened = await client.OpenProgramAsync(lease.Session.ProgramName, lease.Session.GprPath, writable: true, ct: Ct);
+
+        Assert.Equal(1, (await client.ListImportsAsync(null, Ct)).Count(i => i.IsFunction));
+        Assert.Equal(5, reopened.FunctionCount);
+        Assert.Equal(5, reopened.FunctionsBeforeAnalysis);
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
-        private Bench(SessionManager sessions, string work, string programId)
+        private readonly string _imagePath;
+        private readonly string _baseAddress;
+        private readonly bool _writable;
+        private readonly MarkupJournal _journal;
+
+        private Bench(SessionManager sessions, string work, string imagePath, string baseAddress, bool writable, string programId)
         {
             Sessions = sessions;
             Work = work;
+            _imagePath = imagePath;
+            _baseAddress = baseAddress;
+            _writable = writable;
             ProgramId = programId;
+            _journal = new MarkupJournal(Path.Combine(work, "markup"));
         }
 
         public SessionManager Sessions { get; }
@@ -166,7 +232,7 @@ public sealed class McpToolRepliesTests
                 new DirectoryProgramResolver(Path.GetTempPath()));
             var session = await sessions.OpenAsync(
                 path, writable, new PersistStore.ImportSpec(Language, baseAddress, null), Ct);
-            return new Bench(sessions, work, session.ProgramId);
+            return new Bench(sessions, work, path, baseAddress, writable, session.ProgramId);
         }
 
         // Each from a folder of its own, named for the class, as Ghidra's script loader requires.
@@ -177,6 +243,26 @@ public sealed class McpToolRepliesTests
             await File.WriteAllTextAsync(path, source, Ct);
             using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
             await lease.Session.Client.RunScriptAsync(path, ct: Ct);
+        }
+
+        public Task<object> OpenToolAsync() =>
+            ProgramTools.OpenProgram(Sessions, _journal, _imagePath, _writable, Language, _baseAddress, ct: Ct);
+
+        public async Task<int> RecordedFunctionCountAsync()
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(Work, "script-count")).FullName;
+            var path = Path.Combine(folder, "CountRecords.java");
+            await File.WriteAllTextAsync(path, """
+                import ghidra.app.script.GhidraScript;
+
+                public class CountRecords extends GhidraScript {
+                    @Override protected void run() throws Exception {
+                        println("" + currentProgram.getFunctionManager().getFunctionCount());
+                    }
+                }
+                """, Ct);
+            var output = await ClientCallAsync(c => c.RunScriptAsync(path, ct: Ct));
+            return int.Parse(output.Stdout.Split(' ', '>')[^1].Trim(), System.Globalization.CultureInfo.InvariantCulture);
         }
 
         public async Task<T> ClientCallAsync<T>(Func<GhidraClient, Task<T>> call)

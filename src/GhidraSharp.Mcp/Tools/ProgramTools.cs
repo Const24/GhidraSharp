@@ -20,7 +20,9 @@ public sealed class ProgramTools
         "found them — for a headerless image that is how a wrong base shows itself — whether " +
         "earlier sessions left markup on record, and what became of it, which Ghidra analyzed this " +
         "program and which runs it now. The id comes from the binary's content, so it means the same program " +
-        "after a restart; a kept id this server has not opened yet is refused until it is opened again.")]
+        "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
+        "functions counts those with a body here, the set list_functions lists; external_functions counts " +
+        "imported ones, which imports lists.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -55,6 +57,11 @@ public sealed class ProgramTools
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
         var prior = MarkupSummary.Of(await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false));
+        // Asked of the program rather than taken from the session: an open of a known program hands back
+        // the session it has, and a script may have defined functions since (D33).
+        using var lease = await sessions.LeaseAsync(s.ProgramId, ct).ConfigureAwait(false);
+        var functions = await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        var imports = await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
         return new
         {
             program_id = s.ProgramId,
@@ -63,7 +70,8 @@ public sealed class ProgramTools
             language = s.Import?.LanguageId,
             base_address = s.Import?.BaseAddress,
             entry_point = s.Import?.EntryPoint,
-            functions = s.Functions,
+            functions = functions.Count,
+            external_functions = imports.Count(i => i.IsFunction),
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
             // Only when this call did the import. A cached reopen runs no analyzer, and saying so

@@ -309,6 +309,7 @@ public sealed partial class GraphTools
                 data_bytes = SizeOfNamed(blocks, ".data"),
             },
             function_count = funcs.Count,
+            external_function_count = imports.Count(i => i.IsFunction),
             symbol_count = symbols.Count,
             import_libraries = imports
                 .Select(i => i.Library)

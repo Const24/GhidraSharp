@@ -12,6 +12,13 @@ in [`docs/`](docs/) — this file states, and links.
 - **Ghidra 12.2 needs JDK 25.** The server jar still runs on both; the requirements now name the JDK
   per Ghidra version.
 
+### Function counts mean one thing
+
+- **`ProgramInfo.FunctionCount` and `FunctionsBeforeAnalysis`, and `BinaryExtractSummary.FunctionCount`, no longer
+  count imported functions**, so they equal `ListFunctionsAsync().Count`. The call still compiles and the number
+  drops on any analysed binary with imports. To get the old number, add the imports with `IsFunction` set.
+  ([D33](docs/mcp/decisions.md))
+
 ### Publishing the MCP server from source now builds the Java server
 
 - **`dotnet publish src/GhidraSharp.Mcp` needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`, and fails without
@@ -148,6 +155,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
 ### MCP replies that changed: you may have to adjust what reads them
 
+- **`functions` in `open_program`, and the two `import.functions_*` beside it, no longer count imported
+  functions**, so they agree with `function_count` in `survey_program` and `total` in `list_functions`. On a PE
+  they used to run high by the number of imports analysis made functions of. Imported ones are counted apart:
+  `external_functions` in `open_program`, `external_function_count` in `survey_program`. `functions` is now
+  counted at each open, not remembered from the first. ([D33](docs/mcp/decisions.md))
 - **`function` with `detail: "full"` drops `decompilation` when the decompiler fails** and carries
   `decompile_error`. It used to return empty text. It also decompiles the function it resolved now, where a
   shared name could put another function's code beside this one's signature. An empty `callers` comes with

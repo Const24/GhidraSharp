@@ -85,10 +85,10 @@ def extract(program, out, timings, timed, DecompInterface, TaskMonitor) -> int:
         refmgr = program.getReferenceManager()
         symtab = program.getSymbolTable()
         mon = TaskMonitor.DUMMY
-        print(f"[parity/py] {program.getName()} ({program.getLanguageID()}) functions={fm.getFunctionCount()}")
 
         # Functions sorted by entry address string (matches the C# side).
         funcs = sorted(fm.getFunctions(True), key=lambda f: f.getEntryPoint().toString())
+        print(f"[parity/py] {program.getName()} ({program.getLanguageID()}) functions={len(funcs)}")
 
         def functions():
             lines = []

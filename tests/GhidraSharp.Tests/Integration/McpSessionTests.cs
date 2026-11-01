@@ -53,6 +53,13 @@ public sealed class McpSessionTests
             Assert.False(string.IsNullOrEmpty(i.ExternalAddress));
         });
 
+        // Analysis made functions of those imports, and they have no body here. A count holding them
+        // disagreed with the list by exactly their number (D33).
+        Assert.Contains(imports, i => i.IsFunction);
+        var listed = (await session.Client.ListFunctionsAsync(ct: ct)).Count;
+        Assert.Equal(listed, session.Functions);
+        Assert.Equal(listed, session.Imported?.FunctionsAfterAnalysis);
+
         // An import's call sites are reachable from the address the import reports for that purpose —
         // and NOT from its IAT slot, which is what a reader naturally tries first. Reported as a gap
         // ("no path from an import to its callers") when the wrong one of the two was fed to xrefs.

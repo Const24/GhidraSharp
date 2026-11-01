@@ -1094,3 +1094,26 @@ All five refuse now, and `[AllowedValues]` on each puts `enum` in `tools/list`. 
 `tools/list` from a real server process, because an attribute the SDK ignored would still compile. Each `limit`
 states its ceiling in the same place. Matching at run time stays case-insensitive; `enum` advertises the one
 spelling.
+
+## D33 — `functions` means functions with a body, and imports are counted apart
+
+**Accepted.** Three replies gave a number for one question and two different answers. `list_functions` and
+`survey_program` iterate `getFunctions(true)`, which walks the program's memory. `open_program` reported
+`getFunctionCount()`, which counts every function record, and analysis makes a record for each imported function,
+in the EXTERNAL space. On Ghidra's own `decompile.exe`, with Ghidra 12.2 on 2026-11-01: `functions` 6,477,
+`total` 6,395, and the 82 between them are exactly the imports with `is_function` set.
+
+The list's meaning wins, because it is the one a caller can act on: every row has code, and `imports` already
+lists the rest. So the engine counts with the iterator the list uses, at all four places it reports a count. That
+changes `ProgramInfo` for a library caller too, and leaves the wire format alone. Imported functions get their own
+name, `external_functions` and `external_function_count`, taken from the imports flagged as functions. A test holds
+the two together against Ghidra's record count, so nothing can fall between them.
+
+Loading a PE without analysis gives no external functions at all; its imports have `is_function` false until
+analysis runs. So `functions_before_analysis` was never inflated on a PE, and the difference appears only in the
+counts after analysis.
+
+`open_program` now asks the program rather than quoting the session. Opening a known program hands back the session
+it has, so the count it returned was the one from the first open, and scripted analysis is routine for this
+consumer: after one, the open and the list disagreed for the rest of the process. It costs one `ListFunctions` and
+one `ListImports` per open. `list_functions` took 189 ms on those 6,395 functions, beside an open that takes seconds.

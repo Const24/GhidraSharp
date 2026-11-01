@@ -148,7 +148,10 @@ public sealed class NavigationTools
     }
 
     [McpServerTool(Name = "list_functions", ReadOnly = true)]
-    [Description("List the program's functions, optionally filtered by a case-insensitive name substring; paginated.")]
+    [Description(
+        "List the functions with a body in this program, optionally filtered by a case-insensitive name " +
+        "substring; paginated. With no filter, total is the count open_program calls functions and " +
+        "survey_program calls function_count. Imported functions have no body here: imports lists those.")]
     public static async Task<object> ListFunctions(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

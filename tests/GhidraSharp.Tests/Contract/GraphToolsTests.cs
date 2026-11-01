@@ -46,6 +46,17 @@ public sealed class GraphToolsTests
     }
 
     [Fact]
+    public async Task A_survey_counts_imported_functions_apart_and_leaves_imported_data_out()
+    {
+        await using var server = await FakeServer.StartAsync<SectionedSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+
+        Assert.Equal(2, ToolReply.Field(survey, "function_count"));
+        Assert.Equal(2, ToolReply.Field(survey, "external_function_count"));
+    }
+
+    [Fact]
     public async Task A_fingerprint_reports_the_callees()
     {
         await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
