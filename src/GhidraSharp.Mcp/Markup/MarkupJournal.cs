@@ -74,6 +74,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
 {
     private const int FormatVersion = 2;
     private const string ScriptsFolder = "scripts";
+    private const int AppendOpenAttempts = 20;
+    private static readonly TimeSpan AppendOpenRetryDelay = TimeSpan.FromMilliseconds(50);
 
     // Relaxed because this file is read by greps and parsers and is never embedded in a page: the
     // default encoder turns ' < > & + into \uXXXX, and a search for what an edit said then misses it.
@@ -276,17 +278,21 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     // Takes no cancellation: a line records what has already happened, so a caller going away must not
-    // cost the record of it. Serialized within the process only.
+    // cost the record of it.
     private async Task AppendLineAsync<T>(string sha256, T line)
     {
-        var text = JsonSerializer.Serialize(line, Json) + "\n";
+        var bytes = Utf8NoBom.GetBytes(JsonSerializer.Serialize(line, Json) + "\n");
         var path = PathFor(sha256);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         await _writeLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            await File.AppendAllTextAsync(path, text, Utf8NoBom, CancellationToken.None).ConfigureAwait(false);
+            var file = await OpenForAppendAsync(path).ConfigureAwait(false);
+            await using (file.ConfigureAwait(false))
+            {
+                await file.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -294,27 +300,60 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         }
     }
 
+    // The lock is per instance, so another server on this directory, or any tool reading the file, can
+    // refuse the open for a moment. Nothing is written until it succeeds, which is why only this retries.
+    private static async Task<FileStream> OpenForAppendAsync(string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            }
+            catch (IOException) when (attempt < AppendOpenAttempts)
+            {
+                await Task.Delay(AppendOpenRetryDelay).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>Read a program's journal in the order it was written, earlier-layout lines first.</summary>
     public async Task<IReadOnlyList<MarkupEntry>> ReadAsync(string sha256, CancellationToken ct)
     {
-        var entries = new List<MarkupEntry>();
-        foreach (var path in new[] { FannedOutPathFor(sha256), PathFor(sha256) })
+        // The lock keeps half of this process's own line out of what is read. Sharing the file keeps the
+        // read from refusing an append by anyone, and an append is what cannot be retried by its caller.
+        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            if (!File.Exists(path))
+            var entries = new List<MarkupEntry>();
+            foreach (var path in new[] { FannedOutPathFor(sha256), PathFor(sha256) })
             {
-                continue;
-            }
-            // The encoding here also skips a byte order mark at the start of the file, which is how
-            // format 1 began every file.
-            foreach (var line in await File.ReadAllLinesAsync(path, Encoding.UTF8, ct).ConfigureAwait(false))
-            {
-                if (!string.IsNullOrWhiteSpace(line))
+                if (File.Exists(path))
                 {
-                    entries.Add(Parse(line));
+                    await ReadLinesAsync(path, entries, ct).ConfigureAwait(false);
                 }
             }
+            return entries;
         }
-        return entries;
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private static async Task ReadLinesAsync(string path, List<MarkupEntry> entries, CancellationToken ct)
+    {
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        // The encoding here also skips a byte order mark at the start of the file, which is how format 1
+        // began every file.
+        using var reader = new StreamReader(file, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (!string.IsNullOrWhiteSpace(line))
+            {
+                entries.Add(Parse(line));
+            }
+        }
     }
 
     private static MarkupEntry Parse(string rawLine)

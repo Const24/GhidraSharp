@@ -346,6 +346,95 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task An_append_is_not_refused_by_a_read_running_beside_it()
+    {
+        // An edit is journaled after it landed, so a refused append is an edit with no line. The size
+        // matters: a read holds the file for as long as it takes, and the file only grows.
+        var ct = TestContext.Current.CancellationToken;
+        const int Prefilled = 3000, Rounds = 10, PerRound = 6;
+        await File.WriteAllLinesAsync(FlatFile, Enumerable.Repeat(Format1Comment, Prefilled), ct);
+        using var journal = NewJournal();
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var work = new List<Task>();
+            for (var i = 0; i < PerRound; i++)
+            {
+                work.Add(Task.Run(() => journal.AppendCommentAsync(Sha, "2000", "Plate", null, "edit"), ct));
+                work.Add(Task.Run(
+                    async () =>
+                    {
+                        // Half a line of this process's own is not a damaged line.
+                        var read = await journal.ReadAsync(Sha, ct);
+                        Assert.DoesNotContain(read, e => e.Kind == MarkupEntry.DamagedKind);
+                    },
+                    ct));
+            }
+            await Task.WhenAll(work);
+        }
+
+        Assert.Equal(Prefilled + (Rounds * PerRound), (await journal.ReadAsync(Sha, ct)).Count);
+    }
+
+    [Fact]
+    public async Task An_append_waits_out_another_process_reading_the_file()
+    {
+        // Sharing nothing but reads is how .NET's own File.ReadAllLines opens a file, so any other tool
+        // reading a journal can hold this up for a moment. The edit has landed by then.
+        var ct = TestContext.Current.CancellationToken;
+        using var journal = NewJournal();
+        await journal.AppendCommentAsync(Sha, "1000", "Plate", null, "first");
+
+        Task appended;
+        await using (new FileStream(FlatFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            appended = journal.AppendCommentAsync(Sha, "2000", "Plate", null, "second");
+            await Task.Delay(150, ct);
+        }
+        await appended;
+
+        Assert.Equal(["first", "second"], (await journal.ReadAsync(Sha, ct)).Select(e => e.New));
+    }
+
+    [Fact]
+    public async Task A_read_is_not_refused_by_another_server_appending_to_the_file()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var journal = NewJournal();
+        await journal.AppendCommentAsync(Sha, "1000", "Plate", null, "first");
+
+        await using var otherServer = new FileStream(FlatFile, FileMode.Append, FileAccess.Write, FileShare.Read);
+
+        Assert.Single(await journal.ReadAsync(Sha, ct));
+    }
+
+    [Fact]
+    public async Task Two_servers_on_one_directory_lose_no_line_to_each_other()
+    {
+        // The lock is per instance, so the file itself is what serializes them.
+        var ct = TestContext.Current.CancellationToken;
+        const int Each = 200;
+        using var one = NewJournal();
+        using var other = NewJournal();
+
+        await Task.WhenAll(
+            Task.Run(() => AppendMany(one), ct),
+            Task.Run(() => AppendMany(other), ct));
+
+        var lines = await one.ReadAsync(Sha, ct);
+        Assert.Equal(Each * 2, lines.Count);
+        Assert.DoesNotContain(lines, e => e.Kind == MarkupEntry.DamagedKind);
+
+        static async Task AppendMany(MarkupJournal journal)
+        {
+            for (var i = 0; i < Each; i++)
+            {
+                await journal.AppendCommentAsync(Sha, "1000", "Plate", null, "edit");
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_script_source_is_kept_once_under_the_hash_of_its_bytes()
     {
         var ct = TestContext.Current.CancellationToken;
