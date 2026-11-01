@@ -43,6 +43,10 @@ static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
         {
             return await next(context, ct);
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new McpException("this call was ended because its program was closed or the server is stopping");
+        }
         catch (Exception ex) when (ex is not (McpException or OperationCanceledException))
         {
             throw new McpException(
@@ -72,4 +76,13 @@ if (options.AllowScripts)
         $"injection). Only for binaries you trust. Every invocation is journaled under {options.JournalDir}.");
 }
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+
+// When its client goes the SDK waits for the handlers still running and does not tell them, so one call
+// that never ends would keep this process, its JVMs and their project locks for good. Stopping the host
+// is what cancels them.
+var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+_ = host.Services.GetRequiredService<ITransport>().MessageReader.Completion
+    .ContinueWith(_ => lifetime.StopApplication(), TaskScheduler.Default);
+
+await host.RunAsync();
