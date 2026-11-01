@@ -21,6 +21,7 @@ import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
+import ghidra.program.model.data.DataTypeInstance;
 import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.Union;
 import ghidra.program.model.symbol.ExternalLocation;
@@ -48,6 +49,7 @@ import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.mem.MemoryBufferImpl;
 import ghidra.program.model.listing.Variable;
 import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.ReferenceManager;
@@ -1432,16 +1434,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return ApplyDataTypeResult.failure("unknown data type: " + dataType);
                 }
 
+                // Everything createData refuses that the clear below does not cure, asked first: refused
+                // after the clear, the caller gets an error while the code is gone from the listing.
+                // Sized as createData sizes it, because a string's length is in the bytes it lands on.
+                DataTypeInstance placed = DataTypeInstance.getDataTypeInstance(
+                        dt.clone(program.getDataTypeManager()),
+                        new MemoryBufferImpl(program.getMemory(), addr),
+                        false);
+                if (placed == null || placed.getLength() <= 0) {
+                    return ApplyDataTypeResult.failure(dataType + " has no length of its own at " + address);
+                }
+                Address last = addr.addNoWrap(placed.getLength() - 1);
+                if (!program.getMemory().contains(addr, last)) {
+                    return ApplyDataTypeResult.failure(
+                            placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
+                }
+
                 // The type being displaced is almost always the analyzer's, never the agent's — so
                 // unlike a rename it is in no journal entry anywhere, and this is its last moment.
                 // getDataAt also answers for undefined bytes, and those held no type to displace.
                 Data existing = program.getListing().getDataAt(addr);
                 String previous = existing == null || !existing.isDefined() ? "" : nz(existing.getDataType().getName());
-                Address last = addr.add(Math.max(1, dt.getLength()) - 1);
                 String displaced = displacedBetween(addr, last);
 
-                // The only multi-step mutation here: a failure after the clear leaves the address
-                // cleared but untyped. That is the accepted cost of never aborting — see mutate().
+                // The only multi-step mutation here, and nothing known fails past the checks above. What
+                // did would leave the whole range cleared and untyped, the cost of never aborting: see mutate().
                 Data data = mutate("ApplyDataType", () -> {
                     program.getListing().clearCodeUnits(addr, last, false);
                     return program.getListing().createData(addr, dt);

@@ -173,6 +173,57 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
+    public async Task A_type_that_cannot_be_placed_is_refused_before_anything_is_cleared()
+    {
+        // createData refuses these only after the clear has run, and a failed edit keeps what it did. That
+        // read as an error on a clean session, with code gone from the listing and no line anywhere.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_refused_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        var tooLong = await Assert.ThrowsAsync<GhidraException>(
+            () => AnnotationTools.SetType(sessions, journal, id, "1000", "char[4096]", ct));
+        Assert.Contains("past", tooLong.Message, StringComparison.Ordinal);
+        var noLength = await Assert.ThrowsAsync<GhidraException>(
+            () => AnnotationTools.SetType(sessions, journal, id, "1006", "void", ct));
+        Assert.Contains("no length", noLength.Message, StringComparison.Ordinal);
+
+        using var lease = await sessions.LeaseAsync(id, ct);
+        Assert.NotNull(await lease.Session.Client.GetInstructionDetailAsync("1000", ct));
+        Assert.NotNull(await lease.Session.Client.GetInstructionDetailAsync("1006", ct));
+        Assert.False(lease.Session.IsDirty);
+        Assert.DoesNotContain(await journal.ReadAsync(sha, ct), l => l.Kind == "set_type");
+    }
+
+    [Fact]
+    public async Task A_type_whose_length_the_bytes_decide_clears_all_of_it()
+    {
+        // At 1001 the image holds 09 00, a two-byte string that runs into the instruction at 1002. Sized
+        // from the type alone the clear took one byte, took the instruction at 1000 with it, and the
+        // create then failed on the one at 1002.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_dynamic_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var session = await sessions.OpenAsync(image, writable: true, new PersistStore.ImportSpec(Sh2, Base, null), ct);
+
+        var applied = await session.Client.ApplyDataTypeAsync("1001", "string", ct);
+
+        Assert.Equal(2, applied.Data.Length);
+        Assert.Equal("instruction", applied.Displaced);
+    }
+
+    [Fact]
     public async Task An_open_says_what_became_of_earlier_edits()
     {
         var (_, options) = RequireServer();
