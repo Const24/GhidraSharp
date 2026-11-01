@@ -29,11 +29,14 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private readonly string _limitText = "";
     private readonly int _ticksToLimit;
     private readonly Timer? _timer;
+
+    // One count for the engine and not one per call: a wait in a queue is no fault of the engine, and a retry is no
+    // fresh start for it (B23).
     private int _ticksSinceAnswer;
 
     /// <param name="killFor">Ends the server, given why.</param>
     /// <param name="explain">What a failure the transport reports should say, once the process has been asked, given the method.</param>
-    /// <param name="callLimit">How long a call may go unanswered before the server is killed, or <c>null</c> for no limit.</param>
+    /// <param name="callLimit">How long the server may answer nothing while a call waits on it before it is killed, or <c>null</c> for no limit.</param>
     public ServerCallWatch(Action<string> killFor, Func<RpcException, string, Task<Exception>> explain, TimeSpan? callLimit)
     {
         _killFor = killFor;
