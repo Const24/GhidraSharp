@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
@@ -116,7 +117,7 @@ public sealed class AnnotationTools
         [Description("The program_id to edit.")] string programId,
         [Description("The address (hex).")] string address,
         [Description("The comment text; empty clears it.")] string text,
-        [Description("Comment type: Eol (default), Pre, Post, Plate, or Repeatable.")] string commentType = "Eol",
+        [Description("Comment type: Eol (default), Pre, Post, Plate, or Repeatable."), AllowedValues("Eol", "Pre", "Post", "Plate", "Repeatable")] string commentType = "Eol",
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -223,7 +224,7 @@ public sealed class AnnotationTools
         [Description("The program_id to query.")] string programId,
         [Description("Also return each stored script's text on its run_script row.")] bool includeScriptSource = false,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 100,
+        [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -253,14 +254,15 @@ public sealed class AnnotationTools
         }
     }
 
-    private static CommentType ParseCommentType(string? value)
+    internal static CommentType ParseCommentType(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             return CommentType.Eol;
         }
-        return Enum.TryParse<CommentType>(value, ignoreCase: true, out var type)
-            ? type
+        // The names first: Enum.Parse alone also takes "1" and "Eol,Pre", and lands them on a real member.
+        return Enum.GetNames<CommentType>().Contains(value, StringComparer.OrdinalIgnoreCase)
+            ? Enum.Parse<CommentType>(value, ignoreCase: true)
             : throw new McpException($"unknown commentType '{value}'; use Eol, Pre, Post, Plate, or Repeatable");
     }
 }

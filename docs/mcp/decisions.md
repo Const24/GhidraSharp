@@ -1082,3 +1082,15 @@ these change, because a map of facets with an availability per facet would be a 
 and it is not a corner. Ghidra's own `decompile.exe` has 16 names shared by 44 of its 6,395 functions, measured on
 2026-11-01 with Ghidra 12.2 by grouping `ListFunctionsAsync` by name, and the engine answers a name with the first
 function it meets.
+
+## D32 — an unknown option value is refused, and the schema names the known ones
+
+**Accepted.** D7 calls `xrefs` an enum, and no advertised schema carried the word. Three options refused a bad
+value in prose. `function.detail` took anything but `full` to mean summary, so `detail: "fulll"` looked like a
+success and answered a question nobody asked. `commentType` went through `Enum.TryParse`, which also takes `1`
+and `Eol,Pre` and lands both on real members, so a comment could go into a slot nobody named.
+
+All five refuse now, and `[AllowedValues]` on each puts `enum` in `tools/list`. That is checked by reading
+`tools/list` from a real server process, because an attribute the SDK ignored would still compile. Each `limit`
+states its ceiling in the same place. Matching at run time stays case-insensitive; `enum` advertises the one
+spelling.

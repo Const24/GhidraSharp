@@ -128,7 +128,7 @@ public sealed class ProgramTools
         SessionManager sessions,
         [Description("Case-insensitive substring of the id, processor or description; omit for all.")] string? filter = null,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 50,
+        [Description(Paginate.LimitDescription)] int limit = 50,
         CancellationToken ct = default)
     {
         var all = await sessions.LanguagesAsync(ct).ConfigureAwait(false);

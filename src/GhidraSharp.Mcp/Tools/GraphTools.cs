@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Session;
@@ -34,7 +35,7 @@ public sealed partial class GraphTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("A function entry address, or any address inside it.")] string address,
-        [Description("'up' for callers, 'down' for callees, or 'path' to search for target.")] string direction = "up",
+        [Description("'up' for callers, 'down' for callees, or 'path' to search for target."), AllowedValues("up", "down", "path")] string direction = "up",
         [Description("How many call edges to traverse.")] int depth = 1,
         [Description("For direction=path, the function name (or entry address) to reach.")] string? target = null,
         CancellationToken ct = default)

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -50,7 +51,7 @@ public sealed class CodeTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("A function name or entry address.")] string nameOrAddress,
-        [Description("'summary' (default) or 'full'.")] string detail = "summary",
+        [Description("'summary' (default) or 'full'."), AllowedValues("summary", "full")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         CancellationToken ct = default)
     {
@@ -117,7 +118,7 @@ public sealed class CodeTools
         [Description("Start address (hex).")] string address,
         [Description("Maximum instructions to read; 0 or less reads the containing function.")] int count = 0,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 200,
+        [Description(Paginate.LimitDescription)] int limit = 200,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -19,7 +20,7 @@ public sealed class NavigationTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Address of the first byte (hex).")] string address,
-        [Description("Text encoding: ascii, utf8, utf16le (or utf16), utf16be.")] string encoding = "ascii",
+        [Description("Text encoding: ascii, utf8, utf16le (or utf16), utf16be."), AllowedValues("ascii", "utf8", "utf16", "utf16le", "utf16be")] string encoding = "ascii",
         [Description("How many bytes to scan for a terminator.")] int maxBytes = 1024,
         CancellationToken ct = default)
     {
@@ -136,7 +137,7 @@ public sealed class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring the function name must contain; null lists all.")] string? nameFilter = null,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 100,
+        [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -156,7 +157,7 @@ public sealed class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring the symbol name must contain; null lists all.")] string? nameFilter = null,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 100,
+        [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -180,7 +181,7 @@ public sealed class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring of the library/module name; null lists all.")] string? library = null,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 100,
+        [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -208,7 +209,7 @@ public sealed class NavigationTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 100,
+        [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -224,7 +225,7 @@ public sealed class NavigationTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring of the decoded text; null returns all.")] string? substring = null,
-        [Description("Maximum strings to return (clamped; a null substring on a large binary is the whole string table).")] int limit = 100,
+        [Description("Maximum strings to return, at most 1000; a null substring on a large binary is the whole string table.")] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -258,9 +259,9 @@ public sealed class NavigationTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("The address (hex) to look up references for.")] string address,
-        [Description("'to', 'from', or 'function'.")] string direction = "to",
+        [Description("'to', 'from', or 'function'."), AllowedValues("to", "from", "function")] string direction = "to",
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 100,
+        [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);

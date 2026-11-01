@@ -153,6 +153,10 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   shared name could put another function's code beside this one's signature. An empty `callers` comes with
   `callers_scope`, saying what it did not count. ([D31](docs/mcp/decisions.md))
 - **`function` refuses a `detail` other than `summary` or `full`.** Any other value used to mean summary.
+- **`comment` refuses a `commentType` that is not one of its five names.** A number, or a comma-separated
+  list, used to land on some real comment slot. ([D32](docs/mcp/decisions.md))
+- `tools/list` now gives `enum` for `detail`, `direction`, `encoding` and `commentType`, and each `limit` states
+  its ceiling of 1000.
 
 ### Under the hood
 

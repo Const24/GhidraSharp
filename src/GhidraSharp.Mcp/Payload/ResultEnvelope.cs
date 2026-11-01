@@ -17,8 +17,12 @@ public static class Paginate
     /// <summary>Default page size when the caller gives none.</summary>
     public const int DefaultLimit = 100;
 
-    /// <summary>Hard ceiling on page size, so one call can't dump a 98k-function program.</summary>
+    /// <summary>Ceiling on one page. It loses nothing: a shorter page carries the offset of the next (D31).</summary>
     public const int MaxLimit = 1000;
+
+    /// <summary>What a <c>limit</c> parameter tells the caller. A const, because an attribute carries it.</summary>
+    public const string LimitDescription =
+        "Maximum rows to return, at most 1000; a page cut short says where the next one starts.";
 
     /// <summary>Slice <paramref name="all"/> at <paramref name="offset"/>/<paramref name="limit"/> (both clamped).</summary>
     public static Page<T> Of<T>(IReadOnlyList<T> all, int offset, int limit)
@@ -59,7 +63,7 @@ public sealed record TextBlock(
 /// </summary>
 public static class Truncate
 {
-    /// <summary>Soft budget per text result (~10k tokens). Instrumented; revise once real costs are known.</summary>
+    /// <summary>Soft budget per text result, about 10k tokens: an estimate, never measured (D31).</summary>
     public const int SoftCapChars = 40_000;
 
     /// <summary>Return the text from <paramref name="offset"/>, capped at <paramref name="softCap"/> chars, cut at the last newline.</summary>
