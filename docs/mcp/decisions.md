@@ -1117,3 +1117,27 @@ counts after analysis.
 it has, so the count it returned was the one from the first open, and scripted analysis is routine for this
 consumer: after one, the open and the list disagreed for the rest of the process. It costs one `ListFunctions` and
 one `ListImports` per open. `list_functions` took 189 ms on those 6,395 functions, beside an open that takes seconds.
+
+## D34 — `code_hash` compares instruction text; D17's "the same code" claimed more
+
+**Accepted (supersedes D17's "equal means the same code").** D17 separated "the same code" from "the same function",
+and that separation stands. The claim it kept was still too strong, and the tool's description added another: that
+addresses and auto-generated names are masked. Read in Ghidra's source and measured on 2026-11-01 with Ghidra 12.2:
+
+- **Names never reach the hash.** It runs over `Instruction.toString()`, which prints each operand with
+  `getDefaultOperandRepresentation`, as numbers. Across 116,365 instructions of 1,500 functions in `decompile.exe`
+  the auto-name pattern matched nothing, so it is gone. No hash changes, and the prefix stays `v1:`.
+- **Only a bracketed absolute address is masked**, 4,299 of those instructions. `CALL 0x140071430` and
+  `JBE 0x140001081` print their targets bare, and those stay in the text. So the same code at another address hashes
+  differently as soon as it branches or calls. On SH-2, which prints no brackets, nothing is masked at all:
+  `bsr 0x00001020`, and a literal load as `mov.l @(0x1028,pc),r1`. Tests pin both by importing one image at two bases.
+- **The mask erases what it covers.** `MOV EAX,[0x00404000]` and `MOV EAX,[0x00404444]` hash equal, so two accessors
+  of different globals look like one function.
+
+So equal means the same instruction text after that mask, and unequal still means nothing. `masked_operands` puts the
+difference in the reply: at 0, the text was compared literally. On SH-2 that makes equal stronger and unequal much
+more common, because even a leaf that loads a literal changes when it moves.
+
+Masking bare targets too was rejected. In text a bare `0x140071430` cannot be told from a constant, and the constants
+are what D17 keeps. Doing it from operand types would be a new algorithm and a `v2:`, which nothing asks for yet: the
+advice to compare `instruction_count`, `callee_count` and `named_callees` across releases already holds.

@@ -57,7 +57,7 @@ public sealed class GraphToolsTests
     }
 
     [Fact]
-    public async Task A_fingerprint_reports_the_callees()
+    public async Task A_fingerprint_reports_the_callees_and_what_was_masked()
     {
         await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
 
@@ -66,6 +66,8 @@ public sealed class GraphToolsTests
         Assert.Equal(4, ToolReply.Field(print, "instruction_count"));
         Assert.Equal(2, ToolReply.Field(print, "callee_count"));
         Assert.Equal(["helper"], (IEnumerable<string>)ToolReply.Field(print, "named_callees")!);
+        // The one bracketed address. The direct call's target prints bare and stays in the hashed text.
+        Assert.Equal(1, ToolReply.Field(print, "masked_operands"));
         Assert.StartsWith("v1:", (string)ToolReply.Field(print, "code_hash")!, StringComparison.Ordinal);
     }
 

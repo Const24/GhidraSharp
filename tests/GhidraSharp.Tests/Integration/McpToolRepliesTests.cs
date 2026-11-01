@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
@@ -18,6 +20,10 @@ public sealed class McpToolRepliesTests
     private const string Language = "x86:LE:32:default";
     private const string Base = "0x401000";
 
+    private const string Entry = "00401000";
+    private const string LoadsFirstGlobal = "00401020";
+    private const string LoadsSecondGlobal = "00401030";
+    private const string ReturnsOne = "00401040";
     private const string ReturnsTwo = "00401050";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -186,6 +192,68 @@ public sealed class McpToolRepliesTests
         Assert.Equal(5, reopened.FunctionsBeforeAnalysis);
     }
 
+    [Fact]
+    public async Task Code_hash_compares_instruction_text_with_only_bracketed_addresses_masked()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: false);
+
+        var firstGlobal = await bench.FingerprintAsync(LoadsFirstGlobal);
+        var secondGlobal = await bench.FingerprintAsync(LoadsSecondGlobal);
+        var one = await bench.FingerprintAsync(ReturnsOne);
+        var two = await bench.FingerprintAsync(ReturnsTwo);
+
+        // Different globals, one text after the mask: equal does not mean the same object.
+        Assert.Equal(CodeHash(firstGlobal), CodeHash(secondGlobal));
+        Assert.Equal(1, ToolReply.Field(firstGlobal, "masked_operands"));
+        // Constants stay in, which is the point of hashing operands at all.
+        Assert.NotEqual(CodeHash(one), CodeHash(two));
+        Assert.Equal(0, ToolReply.Field(one, "masked_operands"));
+        // What is hashed, spelled out: a recorded hash has to stay comparable, so this may not move.
+        Assert.Equal(HashOf("MOV EAX,0x1\nRET"), CodeHash(one));
+        Assert.Equal(HashOf("MOV EAX,[ADDR]\nRET"), CodeHash(firstGlobal));
+    }
+
+    [Fact]
+    public async Task Code_hash_changes_when_a_direct_call_moves_because_its_target_prints_bare()
+    {
+        await using var here = await Bench.OpenAsync(FiveFunctions(), writable: false);
+        await using var moved = await Bench.OpenAsync(FiveFunctions(), writable: false, "0x501000");
+
+        Assert.NotEqual(CodeHash(await here.FingerprintAsync(Entry)), CodeHash(await moved.FingerprintAsync("00501000")));
+        // Identical shape, which is what the hash's own note says to compare across releases.
+        Assert.Equal(
+            ToolReply.Field(await here.FingerprintAsync(Entry), "instruction_count"),
+            ToolReply.Field(await moved.FingerprintAsync("00501000"), "instruction_count"));
+        // The control: a leaf with no address in its text does not move.
+        Assert.Equal(CodeHash(await here.FingerprintAsync(ReturnsOne)), CodeHash(await moved.FingerprintAsync("00501040")));
+    }
+
+    [Fact]
+    public async Task Code_hash_masks_nothing_on_a_processor_that_prints_no_brackets()
+    {
+        // SH-2, big-endian: an entry calling two leaves. The first leaf loads a literal from a pool, which
+        // this language prints with the pool's absolute address.
+        var image = new byte[0x1000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0xB0, 0x0E, 0x00, 0x09, 0xB0, 0x1C, 0x00, 0x09, 0x00, 0x0B, 0x00, 0x09);   // bsr; nop; bsr; nop; rts; nop
+        Put(0x20, 0xD1, 0x01, 0x60, 0x12, 0x00, 0x0B, 0x00, 0x09, 0x00, 0x00, 0x40, 0x00);   // mov.l @(pool,pc),r1; mov.l @r1,r0; rts; nop; pool
+        Put(0x40, 0xE0, 0x02, 0x00, 0x0B, 0x00, 0x09);                                       // mov #2,r0; rts; nop
+        const string Sh2 = "SuperH:BE:32:SH-2";
+
+        await using var here = await Bench.OpenAsync(image, writable: false, "0x1000", Sh2);
+        await using var moved = await Bench.OpenAsync(image, writable: false, "0x2000", Sh2);
+
+        var loads = await here.FingerprintAsync("00001020");
+        Assert.Equal(0, ToolReply.Field(loads, "masked_operands"));
+        Assert.NotEqual(CodeHash(loads), CodeHash(await moved.FingerprintAsync("00002020")));
+        Assert.Equal(CodeHash(await here.FingerprintAsync("00001040")), CodeHash(await moved.FingerprintAsync("00002040")));
+    }
+
+    private static string CodeHash(object fingerprint) => (string)ToolReply.Field(fingerprint, "code_hash")!;
+
+    private static string HashOf(string text) =>
+        "v1:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _imagePath;
@@ -210,7 +278,7 @@ public sealed class McpToolRepliesTests
 
         public string ProgramId { get; }
 
-        public static async Task<Bench> OpenAsync(byte[] image, bool writable, string baseAddress = Base)
+        public static async Task<Bench> OpenAsync(byte[] image, bool writable, string baseAddress = Base, string language = Language)
         {
             var argFile = RepoLayout.ArgFile;
             var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
@@ -231,7 +299,7 @@ public sealed class McpToolRepliesTests
                 new PersistStore(Path.Combine(work, "store")),
                 new DirectoryProgramResolver(Path.GetTempPath()));
             var session = await sessions.OpenAsync(
-                path, writable, new PersistStore.ImportSpec(Language, baseAddress, null), Ct);
+                path, writable, new PersistStore.ImportSpec(language, baseAddress, null), Ct);
             return new Bench(sessions, work, path, baseAddress, writable, session.ProgramId);
         }
 
@@ -244,6 +312,9 @@ public sealed class McpToolRepliesTests
             using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
             await lease.Session.Client.RunScriptAsync(path, ct: Ct);
         }
+
+        public Task<object> FingerprintAsync(string address) =>
+            GraphTools.FunctionFingerprint(Sessions, ProgramId, address, Ct);
 
         public Task<object> OpenToolAsync() =>
             ProgramTools.OpenProgram(Sessions, _journal, _imagePath, _writable, Language, _baseAddress, ct: Ct);

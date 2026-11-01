@@ -22,7 +22,7 @@ public sealed partial class GraphTools
     // Carried in the value itself so a fingerprint recorded beside a finding stays self-describing:
     // a rename or a change of masking rules produces different hashes for identical code, and without
     // this the two look like an ordinary mismatch instead of two incomparable measurements.
-    // Bump whenever NormalizeOperands or the hashed text changes.
+    // Bump whenever the masking or the hashed text changes.
     private const string CodeHashVersion = "v1:";
 
     private sealed record CallNode(
@@ -104,13 +104,15 @@ public sealed partial class GraphTools
 
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
     [Description(
-        "Two signatures of a function, for different questions. code_hash answers 'is this the very " +
-        "same code': it covers the instruction shape AND every literal constant, with addresses and " +
-        "auto-generated names masked. Equal means the same code; UNEQUAL MEANS NOTHING about whether " +
-        "it is the same function — a compiler can fold an address into an immediate, so a moved string " +
-        "shows up as a changed constant. To carry an analysis to the same function in another release, " +
-        "compare the shape instead: instruction_count, callee_count, named_callees and size. Record " +
-        "both beside a finding.")]
+        "Two signatures of a function, for different questions. code_hash hashes the instructions as " +
+        "Ghidra prints them by default: mnemonics and operands as numbers, never as names, with only an " +
+        "absolute address in square brackets masked (masked_operands counts those). Equal means that text " +
+        "is the same; what a masked operand points at is not compared, so two functions reading different " +
+        "globals can hash equal. UNEQUAL MEANS NOTHING about whether it is the same function: a direct " +
+        "branch or call prints its target as a bare address, which is not masked, so the same code at " +
+        "another address hashes differently, and a compiler can fold an address into an immediate. To " +
+        "carry an analysis to the same function in another release, compare the shape instead: " +
+        "instruction_count, callee_count, named_callees and size. Record both beside a finding.")]
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -132,10 +134,9 @@ public sealed partial class GraphTools
                 $"'{detail.Name}' at {detail.EntryPoint} is an imported function: it has no code in this program to fingerprint");
         var instructions = await client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
 
-        // Operands are normalized, NOT dropped. On mnemonics alone, two functions differing only in a
-        // constant — a key, an S-box pointer — hash the same, and this hash is what carries an
-        // analysis into another build. Masking only address-shaped parts keeps the constants in.
-        var normalized = string.Join('\n', instructions.Select(i => NormalizeOperands(i.Representation)));
+        // Operands are masked, NOT dropped: on mnemonics alone, two functions differing only in a constant
+        // (a key, an S-box pointer) hash the same. A bare target stays because it reads like a constant (D34).
+        var normalized = string.Join('\n', instructions.Select(i => AbsoluteReferencePattern().Replace(i.Representation, "[ADDR]")));
         var hash = CodeHashVersion + Convert.ToHexStringLower(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
 
@@ -153,27 +154,18 @@ public sealed partial class GraphTools
             size = detail.Size,
             instruction_count = instructions.Count,
             code_hash = hash,
+            masked_operands = instructions.Sum(i => AbsoluteReferencePattern().Count(i.Representation)),
             callee_count = callees.Count,
             named_callees = namedCallees,
-            note = "equal code_hash = the same code. UNEQUAL code_hash does not mean a different function: a "
-                 + "compiler can fold an address into an immediate, so a moved constant changes the hash while "
-                 + "the logic is identical. Across releases compare instruction_count + callee_count + "
-                 + "named_callees. The hash's version prefix marks how it was computed — prefixes that differ "
-                 + "were produced by different algorithms and are not comparable at all.",
+            note = "equal code_hash = the same instruction text, after masking bracketed absolute addresses; "
+                 + "what a masked operand points at is not compared. UNEQUAL code_hash does not mean a different "
+                 + "function: branch and call targets print as bare addresses and are not masked, so code that "
+                 + "moved hashes differently, and a compiler can fold an address into an immediate. Across "
+                 + "releases compare instruction_count + callee_count + named_callees. The hash's version prefix "
+                 + "marks how it was computed — prefixes that differ were produced by different algorithms and "
+                 + "are not comparable at all.",
         };
     }
-
-    // Mask what a rebase changes, keep what carries meaning. Auto-generated names (FUN_/LAB_/DAT_)
-    // embed an address by construction, and a bracketed absolute address is a load site, not a value —
-    // both differ between builds for the same code. Bare immediates stay: they are the constants.
-    private static string NormalizeOperands(string representation)
-    {
-        var masked = AutoNamePattern().Replace(representation, "SYM");
-        return AbsoluteReferencePattern().Replace(masked, "[ADDR]");
-    }
-
-    [GeneratedRegex(@"\b(FUN|LAB|DAT|SUB|EXT|UNK)_[0-9a-fA-F]+\b")]
-    private static partial Regex AutoNamePattern();
 
     [GeneratedRegex(@"\[\s*(?:0x)?[0-9a-fA-F]{5,}\s*\]")]
     private static partial Regex AbsoluteReferencePattern();

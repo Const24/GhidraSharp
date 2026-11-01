@@ -124,9 +124,10 @@ A few are worth knowing about before you need them:
   `imports`.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
   import's call sites are not reachable from its IAT slot, which is the usual dead end.
-- **`function_fingerprint`** — `code_hash` answers "the very same code"; the shape it returns
-  alongside (instruction and callee counts, named callees) is for finding the same function in another
-  release, where the hash will differ.
+- **`function_fingerprint`** — `code_hash` compares instruction text with bracketed absolute addresses
+  masked, so equal means that text matches and not that a masked operand points at the same thing. The
+  shape it returns alongside (instruction and callee counts, named callees) is for finding the same
+  function in another release, where the hash differs as soon as the code moves and holds a branch or a call.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
 
 ## Your markup is kept outside the cache
