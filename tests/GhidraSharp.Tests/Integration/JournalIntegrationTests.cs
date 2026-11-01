@@ -48,8 +48,8 @@ public sealed class JournalIntegrationTests
         return (argFile!, new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra });
     }
 
-    private static SessionManager Sessions(string root, string storeName, GhidraServerOptions options) =>
-        new(2, options, new PersistStore(Path.Combine(root, storeName)), new DirectoryProgramResolver(Path.GetTempPath()));
+    private static SessionManager Sessions(string root, string storeName, GhidraServerOptions options, MarkupJournal journal) =>
+        new(2, options, new PersistStore(Path.Combine(root, storeName)), new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
     private static object? Field(object value, string name) =>
         value.GetType().GetProperty(name)?.GetValue(value);
@@ -62,7 +62,7 @@ public sealed class JournalIntegrationTests
         var root = Directory.CreateTempSubdirectory("ghs_journal_edits_").FullName;
         var image = WriteRawImage(root);
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = Sessions(root, "store", options);
+        await using var sessions = Sessions(root, "store", options, journal);
 
         var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
         var id = (string)Field(opened, "program_id")!;
@@ -158,7 +158,8 @@ public sealed class JournalIntegrationTests
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_span_").FullName;
         var image = WriteRawImage(root);
-        await using var sessions = Sessions(root, "store", options);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
 
         var session = await sessions.OpenAsync(
             image, writable: true, new PersistStore.ImportSpec(Sh2, Base, "0x1010"), ct);
@@ -180,7 +181,7 @@ public sealed class JournalIntegrationTests
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
         string sha;
 
-        await using (var sessions = Sessions(root, "store", options))
+        await using (var sessions = Sessions(root, "store", options, journal))
         {
             var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
             var id = (string)Field(opened, "program_id")!;
@@ -208,7 +209,7 @@ public sealed class JournalIntegrationTests
         }
 
         // The store wiped: the same binary imports again, into a project that holds nothing of this.
-        await using (var sessions = Sessions(root, "another-store", options))
+        await using (var sessions = Sessions(root, "another-store", options, journal))
         {
             var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
             Assert.NotNull(Field(opened, "import"));
@@ -229,6 +230,52 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
+    public async Task A_project_that_counts_as_imported_already_has_its_import_line()
+    {
+        // The marker is what makes a project count, and a caller can leave any time after it appears.
+        // Later opens are cached and write nothing, so a line owed by this one would never come, and the
+        // journal would go on describing old edits as if they could be in this project.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_import_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        string sha;
+
+        await using (var sessions = Sessions(root, "store", options, journal))
+        {
+            var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+            var id = (string)Field(opened, "program_id")!;
+            sha = (string)Field(opened, "sha")!;
+            await AnnotationTools.Comment(sessions, journal, id, "1000", "from the wiped store", "Plate", ct);
+            await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+            await ProgramTools.CloseProgram(sessions, id, ct: ct);
+        }
+
+        await using (var sessions = Sessions(root, "wiped", options, journal))
+        {
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var marker = Path.Combine(new PersistStore(Path.Combine(root, "wiped")).DirectoryFor(sha), ".program");
+            var opening = ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: cancel.Token);
+            while (!File.Exists(marker))
+            {
+                Assert.False(opening.IsCompleted, "the open ended before the project landed");
+                await Task.Delay(5, ct);
+            }
+
+            Assert.Equal(2, (await journal.ReadAsync(sha, ct)).Count(l => l.Kind == "import"));
+
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+
+            var prior = Field(await ProgramTools.OpenProgram(sessions, journal, image, ct: ct), "prior_markup");
+            Assert.NotNull(prior);
+            Assert.Equal(true, Field(prior, "freshly_imported"));
+            Assert.Equal(1, Field(prior, "before_last_import"));
+        }
+    }
+
+    [Fact]
     public async Task A_script_run_keeps_its_source_beside_the_journal_and_then_its_outcome()
     {
         var (_, options) = RequireServer();
@@ -237,7 +284,7 @@ public sealed class JournalIntegrationTests
         var image = WriteRawImage(root);
         var journalDir = Path.Combine(root, "journal");
         using var journal = new MarkupJournal(journalDir);
-        await using var sessions = Sessions(root, "store", options);
+        await using var sessions = Sessions(root, "store", options, journal);
 
         var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
         var id = (string)Field(opened, "program_id")!;

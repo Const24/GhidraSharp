@@ -29,7 +29,8 @@ builder.Services.AddSingleton(sp => new SessionManager(
     options.MaxOpen,
     options.ToServerOptions(),
     sp.GetRequiredService<PersistStore>(),
-    sp.GetRequiredService<IProgramResolver>()));
+    sp.GetRequiredService<IProgramResolver>(),
+    sp.GetRequiredService<MarkupJournal>()));
 
 // The SDK turns anything that is not an McpException into "An error occurred invoking 'X'" and drops
 // the cause, so "that address is not inside a function" reached the agent as a dead end. This is a

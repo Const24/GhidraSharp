@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Provenance;
 using ModelContextProtocol;
 
@@ -49,7 +50,8 @@ public sealed class SessionManager(
     int maxOpen,
     GhidraServerOptions serverOptions,
     PersistStore store,
-    IProgramResolver resolver) : IAsyncDisposable
+    IProgramResolver resolver,
+    MarkupJournal journal) : IAsyncDisposable
 {
     private static readonly Regex Sha256Pattern = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
 
@@ -508,9 +510,9 @@ public sealed class SessionManager(
                 }
                 var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, ct)
                     .ConfigureAwait(false);
-                store.SaveProgramName(sha, created.Name);
-                store.SaveImport(sha, spec);
-                var engine = await server.Client.PingAsync(ct).ConfigureAwait(false);
+                // Not the caller's to call off from here: the minutes are spent, and keeping them is
+                // what the rest of this block does.
+                var engine = await server.Client.PingAsync(CancellationToken.None).ConfigureAwait(false);
                 imported = new ImportOutcome(
                     created.Analyzed,
                     created.FunctionsBeforeAnalysis,
@@ -521,6 +523,12 @@ public sealed class SessionManager(
                     created.ImageBase,
                     spec.EntryPoint,
                     engine.GhidraVersion);
+                // Before the marker, which is what makes the project count: later opens are cached and
+                // write nothing, so a project with no line would read as if old edits could be in it. A
+                // kill in between leaves a spare line, beside the re-import Heal then forces.
+                await journal.AppendImportAsync(sha, imported).ConfigureAwait(false);
+                store.SaveProgramName(sha, created.Name);
+                store.SaveImport(sha, spec);
             }
 
             var name = store.ReadProgramName(sha)

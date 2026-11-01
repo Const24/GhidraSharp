@@ -47,12 +47,7 @@ public sealed class ProgramTools
         // and naming a different one than the binary was imported with is refused rather than ignored.
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint);
         var s = await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
-        // Before the read below: an import starts a new project, and that decides what the summary says.
         var imported = s.ClaimImport();
-        if (imported is not null)
-        {
-            await journal.AppendImportAsync(s.Sha256, imported).ConfigureAwait(false);
-        }
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
         // otherwise have to remember belongs in the return shape, so the open says it rather than

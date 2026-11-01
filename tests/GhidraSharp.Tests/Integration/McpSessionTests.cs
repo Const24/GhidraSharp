@@ -29,8 +29,9 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
         // Opens are by path here, so the sha->source resolver is never consulted; any dir suffices.
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
         // First open imports+analyzes (blocking); it is cached in the store afterwards.
         var session = await sessions.OpenAsync(binary, writable: false, ct: ct);
@@ -113,7 +114,7 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
         var session = await sessions.OpenAsync(binary, writable: true, ct: ct);
         var entry = (await session.Client.ListFunctionsAsync(ct: ct))[0].EntryPoint;
@@ -151,7 +152,7 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
         var first = await ProgramTools.OpenProgram(sessions, journal, binary, writable: true, ct: ct);
         Assert.Null(Field(first, "prior_markup"));
@@ -191,7 +192,7 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
         var session = await sessions.OpenAsync(binary, writable: true, ct: ct);
         var entry = (await session.Client.ListFunctionsAsync(ct: ct))[0].EntryPoint;
@@ -232,8 +233,9 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
         // One slot, two binaries: opening the second must push the first out.
-        await using var sessions = new SessionManager(1, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+        await using var sessions = new SessionManager(1, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
         var first = await sessions.OpenAsync(binary, writable: false, ct: ct);
         var firstId = first.ProgramId;
@@ -287,7 +289,8 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()));
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
+        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
 
         // The id has to be discoverable, or naming it is guesswork against a minutes-long import.
         var languages = await sessions.LanguagesAsync(ct);
