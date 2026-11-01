@@ -196,7 +196,7 @@ public sealed class MarkupSummaryTests
 
         Assert.Contains("markup_history", note, StringComparison.Ordinal);
         Assert.Contains("A script's effects are not recorded", note, StringComparison.Ordinal);
-        Assert.Contains("Edits with no save after them, lost unless the session that made them is still open: 1.", note, StringComparison.Ordinal);
+        Assert.Contains("Edits with no save after them, gone unless list_programs shows unsaved_changes on this program: 1.", note, StringComparison.Ordinal);
     }
 
     [Fact]

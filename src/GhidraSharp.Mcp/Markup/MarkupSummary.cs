@@ -119,7 +119,7 @@ internal sealed record MarkupSummary(
         }
         if (unsaved > 0)
         {
-            Count(note, "Edits with no save after them, lost unless the session that made them is still open", unsaved);
+            Count(note, "Edits with no save after them, gone unless list_programs shows unsaved_changes on this program", unsaved);
         }
         if (lost > 0)
         {
