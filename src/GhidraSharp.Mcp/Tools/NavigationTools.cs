@@ -11,6 +11,8 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class NavigationTools
 {
+    private const int MaxStringScan = 16384;
+
     [McpServerTool(Name = "read_string", ReadOnly = true)]
     [Description(
         "Read text at an address and return it DECODED. Use this — not read_bytes — whenever what you " +
@@ -21,17 +23,25 @@ public sealed class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("Address of the first byte (hex).")] string address,
         [Description("Text encoding: ascii, utf8, utf16le (or utf16), utf16be."), AllowedValues("ascii", "utf8", "utf16", "utf16le", "utf16be")] string encoding = "ascii",
-        [Description("How many bytes to scan for a terminator.")] int maxBytes = 1024,
+        [Description("How many bytes to scan for a terminator, at most 16384.")] int maxBytes = 1024,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var (text, unitSize) = ResolveEncoding(encoding);
-        var scan = Math.Clamp(maxBytes, 1, 16384);
+        return await ReadStringOf(lease.Session.Client, address, encoding, maxBytes, ct).ConfigureAwait(false);
+    }
 
-        var bytes = await s.Client.ReadBytesAsync(address, scan, ct).ConfigureAwait(false);
+    internal static async Task<object> ReadStringOf(
+        GhidraClient client, string address, string encoding, int maxBytes, CancellationToken ct)
+    {
+        var (text, unitSize) = ResolveEncoding(encoding);
+        var scan = Math.Clamp(maxBytes, 1, MaxStringScan);
+
+        var bytes = await client.ReadBytesAsync(address, scan, ct).ConfigureAwait(false);
         var end = TerminatorIndex(bytes, unitSize);
-        var terminated = end < bytes.Length;
+        // Not end < bytes.Length: a read stopping mid-character leaves end short of the bytes with no
+        // terminator among them.
+        var terminated = end + unitSize <= bytes.Length;
+        var stoppedBy = terminated ? null : bytes.Length < scan ? "end_of_memory" : "scan_limit";
 
         return new
         {
@@ -40,8 +50,15 @@ public sealed class NavigationTools
             text = text.GetString(bytes, 0, end),
             byte_length = end,
             terminated,
-            // Unterminated means the string may continue past what was scanned — re-read with a larger maxBytes.
-            notice = terminated ? null : $"no terminator within {scan} bytes; value may be truncated",
+            stopped_by = stoppedBy,
+            notice = stoppedBy switch
+            {
+                null => null,
+                "end_of_memory" => $"readable memory ended after {bytes.Length} bytes with no terminator",
+                _ when scan < MaxStringScan =>
+                    $"no terminator within {scan} bytes; the value may go on, so re-read with a larger maxBytes, up to {MaxStringScan}",
+                _ => $"no terminator within {scan} bytes, the most one read scans; the value may go on, so read on from {end} bytes past this address",
+            },
         };
     }
 
@@ -141,13 +158,23 @@ public sealed class NavigationTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var all = await s.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        return await ListFunctionsOf(lease.Session.Client, nameFilter, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> ListFunctionsOf(
+        GhidraClient client, string? nameFilter, int offset, int limit, CancellationToken ct)
+    {
+        var all = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
         var rows = all
             .Where(f => string.IsNullOrEmpty(nameFilter) || f.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase))
             .Select(f => new { name = f.Name, entry = f.EntryPoint, size = f.Size, @params = f.ParameterCount, thunk = f.IsThunk })
             .ToList();
-        return Paginate.Of(rows, offset, limit);
+        var page = Paginate.Of(rows, offset, limit);
+        // Only on an empty reply, where it prevents the wrong conclusion (D31): an import called from
+        // everywhere, looked for here by name, otherwise reads as absent.
+        return page.Total == 0
+            ? page with { Notice = "no function matched. Only functions with a body in this program are listed, and an imported one has none: imports lists those." }
+            : page;
     }
 
     [McpServerTool(Name = "list_symbols", ReadOnly = true)]

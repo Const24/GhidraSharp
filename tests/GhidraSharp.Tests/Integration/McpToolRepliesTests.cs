@@ -1,6 +1,7 @@
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -70,8 +71,7 @@ public sealed class McpToolRepliesTests
         Assert.Contains("return 2", code.Text, StringComparison.Ordinal);
 
         // The control: asked by that name, the engine does answer with the other function.
-        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
-        var byName = await lease.Session.Client.DecompileByNameAsync("same_name", ct: Ct);
+        var byName = await bench.ClientCallAsync(c => c.DecompileByNameAsync("same_name", ct: Ct));
         Assert.Contains("return 1", byName.CCode, StringComparison.Ordinal);
     }
 
@@ -89,6 +89,44 @@ public sealed class McpToolRepliesTests
         Assert.Equal("FUN_00401000", ToolReply.Field(reply, "name"));
         Assert.False(string.IsNullOrWhiteSpace((string?)ToolReply.Field(reply, "decompile_error")));
         Assert.Null(ToolReply.Field(reply, "decompilation"));
+    }
+
+    private const string AddImport = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class AddImport extends GhidraScript {
+            @Override protected void run() throws Exception {
+                currentProgram.getExternalManager().addExtFunction("LIB.dll", "imported_fn", null, SourceType.USER_DEFINED);
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task A_fingerprint_of_an_imported_function_says_there_is_no_code_to_read()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddImport", AddImport);
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => GraphTools.FunctionFingerprint(
+            bench.Sessions, bench.ProgramId, Assert.Single(imports).ExternalAddress, Ct));
+
+        Assert.Contains("imported_fn", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_raw_image_is_surveyed_by_what_its_block_holds_and_not_by_its_name()
+    {
+        var image = FiveFunctions();
+        await using var bench = await Bench.OpenAsync(image, writable: false);
+
+        var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "memory")!;
+
+        Assert.Equal((ulong)image.Length, ToolReply.Field(memory, "initialized_bytes"));
+        Assert.Equal((ulong)image.Length, ToolReply.Field(memory, "executable_bytes"));
+        Assert.Null(ToolReply.Field(memory, "text_bytes"));
+        Assert.Null(ToolReply.Field(memory, "data_bytes"));
     }
 
     private sealed class Bench : IAsyncDisposable
@@ -139,6 +177,12 @@ public sealed class McpToolRepliesTests
             await File.WriteAllTextAsync(path, source, Ct);
             using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
             await lease.Session.Client.RunScriptAsync(path, ct: Ct);
+        }
+
+        public async Task<T> ClientCallAsync<T>(Func<GhidraClient, Task<T>> call)
+        {
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            return await call(lease.Session.Client);
         }
 
         public ValueTask DisposeAsync() => Sessions.DisposeAsync();

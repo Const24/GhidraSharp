@@ -155,6 +155,14 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`function` refuses a `detail` other than `summary` or `full`.** Any other value used to mean summary.
 - **`comment` refuses a `commentType` that is not one of its five names.** A number, or a comma-separated
   list, used to land on some real comment slot. ([D32](docs/mcp/decisions.md))
+- **`survey_program` gives `initialized_bytes` and `executable_bytes`, and drops `text_bytes` and `data_bytes`
+  when no block has that name.** They used to say 0, which on a raw image reads as a program with no code.
+  ([D31](docs/mcp/decisions.md))
+- **`function_fingerprint` refuses an imported function and says why.** It used to fail on an internal
+  `NullPointerException`.
+- `read_string` says why it stopped short, in `stopped_by`, and how to read on. `terminated` is no longer true
+  for a read that ended mid-character with no terminator in it.
+- An empty `list_functions` points at `imports`.
 - `tools/list` now gives `enum` for `detail`, `direction`, `encoding` and `commentType`, and each `limit` states
   its ceiling of 1000.
 

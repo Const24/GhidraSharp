@@ -12,7 +12,8 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed partial class GraphTools
 {
-    // Hard bounds so one call can't walk a whole 98k-function graph.
+    // NodeCap and the two anchor caps lose data and offer no continuation, which D31 does not allow; they
+    // go when those replies are reworked. MaxDepth is clamped and echoed, so it loses nothing.
     private const int NodeCap = 500;
     private const int MaxDepth = 50;
     private const int AnchorTargetCap = 200;
@@ -117,9 +118,19 @@ public sealed partial class GraphTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var detail = await s.Client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
-        var instructions = await s.Client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
+        return await FingerprintOf(lease.Session.Client, address, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FingerprintOf(GhidraClient client, string address, CancellationToken ct)
+    {
+        var detail = await client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
+        var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+        // The lookup by address also finds an imported function, and the list does not hold one. Without
+        // this the instruction read dies on its empty body, or callees of 0 read as a leaf.
+        var self = functions.FirstOrDefault(f => f.EntryPoint == detail.EntryPoint)
+            ?? throw new McpException(
+                $"'{detail.Name}' at {detail.EntryPoint} is an imported function: it has no code in this program to fingerprint");
+        var instructions = await client.GetInstructionsAsync(detail.EntryPoint, 0, ct).ConfigureAwait(false);
 
         // Operands are normalized, NOT dropped. On mnemonics alone, two functions differing only in a
         // constant — a key, an S-box pointer — hash the same, and this hash is what carries an
@@ -128,10 +139,9 @@ public sealed partial class GraphTools
         var hash = CodeHashVersion + Convert.ToHexStringLower(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
 
-        var functions = await s.Client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
-        var self = functions.FirstOrDefault(f => f.EntryPoint == detail.EntryPoint);
         // Only real names survive across versions: an auto-generated one embeds an address.
-        var namedCallees = (self?.Calls ?? [])
+        var callees = self.Calls ?? [];
+        var namedCallees = callees
             .Where(IsRealName)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
@@ -143,7 +153,7 @@ public sealed partial class GraphTools
             size = detail.Size,
             instruction_count = instructions.Count,
             code_hash = hash,
-            callee_count = self?.Calls?.Count ?? 0,
+            callee_count = callees.Count,
             named_callees = namedCallees,
             note = "equal code_hash = the same code. UNEQUAL code_hash does not mean a different function: a "
                  + "compiler can fold an address into an immediate, so a moved constant changes the hash while "
@@ -231,8 +241,7 @@ public sealed partial class GraphTools
             var refs = await s.Client.GetReferencesToAsync(addr, ct).ConfigureAwait(false);
             foreach (var r in refs)
             {
-                // A popular API has thousands of call sites; the target cap alone does not bound
-                // the rows, and the rows are what lands in the context window.
+                // A popular API has thousands of call sites; the target cap alone does not bound the rows.
                 if (rows.Count >= AnchorRowCap)
                 {
                     capped = true;
@@ -267,26 +276,37 @@ public sealed partial class GraphTools
     }
 
     [McpServerTool(Name = "survey_program", ReadOnly = true)]
-    [Description("One-call orientation — section sizes, function/symbol/import counts, import libraries and the largest functions; call this first for triage instead of chaining list_functions and imports.")]
+    [Description(
+        "One-call orientation — initialized and executable bytes, the size of .text and .data where a block " +
+        "has that name, function and symbol counts, import libraries and the largest functions; call this " +
+        "first for triage instead of chaining list_functions and imports.")]
     public static async Task<object> SurveyProgram(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var blocks = await s.Client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
-        var funcs = await s.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
-        var symbols = await s.Client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
-        var imports = await s.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
+        return await SurveyOf(lease.Session.Client, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> SurveyOf(GhidraClient client, CancellationToken ct)
+    {
+        var blocks = await client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
+        var funcs = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
+        var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
 
         return new
         {
             memory = new
             {
                 block_count = blocks.Count,
-                text_bytes = SumSize(blocks, ".text"),
-                data_bytes = SumSize(blocks, ".data"),
+                initialized_bytes = TotalSize(blocks.Where(b => b.Initialized)),
+                executable_bytes = TotalSize(blocks.Where(b => b.Execute)),
+                // Null, which the transport drops, when no block has the name. A raw image's one block is
+                // "ram", and 0 here would say it holds no code.
+                text_bytes = SizeOfNamed(blocks, ".text"),
+                data_bytes = SizeOfNamed(blocks, ".data"),
             },
             function_count = funcs.Count,
             symbol_count = symbols.Count,
@@ -423,7 +443,12 @@ public sealed partial class GraphTools
         };
     }
 
-    private static ulong SumSize(IReadOnlyList<GhidraMemoryBlock> blocks, string name) =>
-        blocks.Where(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-              .Aggregate(0UL, (acc, b) => acc + b.Size);
+    private static ulong? SizeOfNamed(IReadOnlyList<GhidraMemoryBlock> blocks, string name)
+    {
+        var named = blocks.Where(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        return named.Count == 0 ? null : TotalSize(named);
+    }
+
+    private static ulong TotalSize(IEnumerable<GhidraMemoryBlock> blocks) =>
+        blocks.Aggregate(0UL, (acc, b) => acc + b.Size);
 }
