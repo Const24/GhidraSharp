@@ -84,6 +84,10 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`list_programs`: `resident` and `unsaved_changes` are false for a dead JVM**, which no longer takes a slot. It gains
   `jvm_deaths` and `last_jvm_death`. `resumes` counts every new JVM, whatever ended the last.
 - The journal gains a `jvm_death` line. The client gains `GhidraServer.ExitCode` and `GhidraServer.LastOutput`.
+- **The journal gains a `save_attempt` line, before each `save`, and a report no longer calls edits gone when a save was on
+  its way.** Such a save may have landed. The edits above a `save_attempt` with no `save` after it count under `save_unknown`
+  in `prior_markup`, not `lost`, and `jvm_death` and `last_jvm_death` carry `edits_unknown` and `scripts_unknown` in place of
+  `edits_lost` and `scripts_lost`. Code that reads the journal or counts `lost` has to allow for it. ([D49](docs/mcp/decisions.md))
 - **A call a JVM dies under says so,** with the exit code, the last output and what that cost the program. It used to be
   told to download a server. ([D45](docs/mcp/decisions.md))
 - **In the client, a server a `GhidraServer` started that dies under a call throws `GhidraServerDiedException`,** a

@@ -190,7 +190,19 @@ public sealed class AnnotationTools
         RequireWritable(s);
         var engine = await s.Client.PingAsync(ct).ConfigureAwait(false);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
-        await s.Client.SaveProgramAsync(turn.Closing).ConfigureAwait(false);
+        // Before the RPC, unlike any edit's line. A missing edit line only omits, but with no trace of a save
+        // that landed unconfirmed, the next open would say flatly that its edits are not in the project (D49).
+        await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
+        s.NoteSaveSent();
+        try
+        {
+            await s.Client.SaveProgramAsync(turn.Closing).ConfigureAwait(false);
+        }
+        catch (GhidraException refused) when (refused is not GhidraServerDiedException)
+        {
+            s.NoteSaveRefused();
+            throw;
+        }
         s.NoteSaved();
         await journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion).ConfigureAwait(false);
         return "saved";
@@ -201,7 +213,8 @@ public sealed class AnnotationTools
         "The append-only journal of this program, oldest first and paginated: each edit with what it replaced, " +
         "each script run and its outcome, each import, writable_open and save. A writable_open is a new JVM " +
         "taking the project from disk. An edit above the last import is not in this project, an edit with no " +
-        "save between it and the next writable_open is lost, and one below the last save may be. A row with " +
+        "save between it and the next writable_open is lost, and one below the last save may be. A save_attempt " +
+        "with no save after it was sent and may have landed, so the edits above it are unknown. A row with " +
         "v:1 comes from an earlier format: " +
         "old_captured:false there means the replaced value was not recorded, not that nothing was there.")]
     public static async Task<object> MarkupHistory(

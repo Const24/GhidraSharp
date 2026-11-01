@@ -15,7 +15,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Last">When the newest edit or script run happened.</param>
 /// <param name="Unsaved">Edits since the last writable open with no save after them.</param>
 /// <param name="Lost">Edits since the last import that no save reached before the next writable open.</param>
-/// <param name="SaveUnknown">Format 1 edits since the last import: that format recorded no saves.</param>
+/// <param name="SaveUnknown">Edits since the last import that no line says a save reached or missed: format 1 recorded no saves, and a save attempt with no save after it may have landed.</param>
 /// <param name="BeforeLastImport">Edits above the last import, which this project cannot hold.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
@@ -39,7 +39,7 @@ internal sealed record MarkupSummary(
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
     {
         int edits = 0, scripts = 0, damaged = 0, format1Edits = 0;
-        int unsaved = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
+        int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
         var imported = false;
         string? last = null;
         List<PersistStore.QuarantinedEntry> quarantined = [];
@@ -75,14 +75,21 @@ internal sealed record MarkupSummary(
                 sinceImport++;
                 last = entry.Timestamp;
             }
+            else if (entry.Kind == MarkupEntry.SaveAttemptKind)
+            {
+                carriedByAttempt = unsaved;
+            }
             else if (entry.Kind == MarkupEntry.SaveKind)
             {
                 unsaved = 0;
+                carriedByAttempt = 0;
             }
             else if (entry.Kind == MarkupEntry.WritableOpenKind)
             {
-                lost += unsaved;
+                saveUnknown += carriedByAttempt;
+                lost += unsaved - carriedByAttempt;
                 unsaved = 0;
+                carriedByAttempt = 0;
             }
             else if (entry.Kind == MarkupEntry.QuarantineKind)
             {
@@ -98,10 +105,13 @@ internal sealed record MarkupSummary(
                 beforeImport = edits;
                 sinceImport = 0;
                 unsaved = 0;
+                carriedByAttempt = 0;
                 lost = 0;
                 saveUnknown = 0;
             }
         }
+        saveUnknown += carriedByAttempt;
+        unsaved -= carriedByAttempt;
 
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
@@ -139,7 +149,7 @@ internal sealed record MarkupSummary(
         }
         if (saveUnknown > 0)
         {
-            Count(note, "Edits in format 1, which recorded no saves, so whether they reached this project is unknown", saveUnknown);
+            Count(note, "Edits in format 1, which recorded no saves, or above a save_attempt with no save after it, so whether they reached this project is unknown", saveUnknown);
         }
         if (scripts > 0)
         {

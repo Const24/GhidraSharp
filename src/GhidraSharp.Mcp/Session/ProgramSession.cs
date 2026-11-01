@@ -73,6 +73,7 @@ public sealed class ProgramSession
 
     private int _unsavedEdits;
     private int _unsavedScripts;
+    private bool _saveOnItsWay;
     private GhidraServer? _deadServerNoticed;
     private JvmDeath? _untoldDeath;
     private JvmDeath? _unrecordedDeath;
@@ -83,11 +84,18 @@ public sealed class ProgramSession
     /// <summary>A script is going to run in this JVM, and what it changes is not known.</summary>
     internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);
 
+    /// <summary>A save is on its way, so what this JVM holds may reach the project with no word of it.</summary>
+    internal void NoteSaveSent() => Volatile.Write(ref _saveOnItsWay, true);
+
+    /// <summary>The engine answered that it did not save, and still holds everything.</summary>
+    internal void NoteSaveRefused() => Volatile.Write(ref _saveOnItsWay, false);
+
     /// <summary>What this JVM held has reached the project.</summary>
     internal void NoteSaved()
     {
         Volatile.Write(ref _unsavedEdits, 0);
         Volatile.Write(ref _unsavedScripts, 0);
+        Volatile.Write(ref _saveOnItsWay, false);
     }
 
     /// <summary>
@@ -102,7 +110,7 @@ public sealed class ProgramSession
         }
         _deadServerNoticed = dead;
         JvmDeaths++;
-        var death = new JvmDeath(dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, dead.LastOutput);
+        var death = new JvmDeath(dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, Volatile.Read(ref _saveOnItsWay), dead.LastOutput);
         LastDeath = death;
         NoteSaved();
         // A read-only JVM cannot save, so its going says nothing about any edit. Nothing lost means nothing
@@ -174,46 +182,50 @@ public sealed class ProgramSession
 /// <summary>What went with a JVM that died: everything that reached it since the last save.</summary>
 /// <param name="ExitCode">What it exited with, or <c>null</c> if that could not be read.</param>
 /// <param name="KilledFor">Which call this server killed it over, or <c>null</c> if it died by itself.</param>
-/// <param name="EditsLost">Edits it held with no save after them.</param>
-/// <param name="ScriptsLost">Script runs it had with no save after them, whose changes are not recorded.</param>
+/// <param name="EditsHeld">Edits it held, with no save known to have reached them.</param>
+/// <param name="ScriptsHeld">Script runs it had, likewise, whose changes are not recorded.</param>
+/// <param name="SaveOnItsWay">A save had been sent and not answered, so what it held may be in the project after all.</param>
 /// <param name="LastOutput">The last it printed, which is the only account of why.</param>
-public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsLost, int ScriptsLost, string LastOutput)
+public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, int ScriptsHeld, bool SaveOnItsWay, string LastOutput)
 {
-    internal bool LostAnything => EditsLost > 0 || ScriptsLost > 0;
+    internal bool LostAnything => EditsHeld > 0 || ScriptsHeld > 0;
 
     private string Why => KilledFor is { } reason
         ? $"{reason}, so this server killed it"
         : ExitCode is { } code ? $"exit code {code.ToString(CultureInfo.InvariantCulture)}" : "exit code unknown";
 
-    private string Lost
+    private string Held
     {
         get
         {
-            var edits = Count(EditsLost, "edit");
-            var scripts = Count(ScriptsLost, "script run");
-            return EditsLost > 0 && ScriptsLost > 0 ? $"{edits} and {scripts}" : EditsLost > 0 ? edits : scripts;
+            var edits = Count(EditsHeld, "edit");
+            var scripts = Count(ScriptsHeld, "script run");
+            var both = EditsHeld > 0 && ScriptsHeld > 0 ? $"{edits} and {scripts}" : EditsHeld > 0 ? edits : scripts;
+            return both + (SaveOnItsWay ? " with a save on its way" : " with no save after them");
 
             static string Count(int n, string what) => $"{n.ToString(CultureInfo.InvariantCulture)} {what}{(n == 1 ? "" : "s")}";
         }
     }
 
-    private static string Where => "None of it is in the project. markup_history lists the edits: those with no save between them and the next writable_open.";
+    private string Where =>
+        (SaveOnItsWay ? "That save may have landed, so whether they are in the project is unknown: read them back." : "None of it is in the project.") +
+        " markup_history lists the edits: those with no save between them and the next writable_open.";
 
     private string LastWords => LastOutput.Length == 0 ? "" : $"\nIts last output:\n{LastOutput}";
 
     /// <summary>What the next call hears, instead of running, once the program has been reopened.</summary>
     internal string ToldOnTheNextCall(string programId) =>
-        $"'{programId}' was reopened from its last save, because its JVM died ({Why}) holding {Lost} with no save after them. " +
+        $"'{programId}' was reopened from its last save, because its JVM died ({Why}) holding {Held}. " +
         $"{Where} This call did not run, and can be repeated.{LastWords}";
 
     /// <summary>What a caller hears when the call it is waiting on is what the JVM died under, beside how it died.</summary>
     internal string ToldOnTheCallItEnded(string programId) => LostAnything
-        ? $"'{programId}' lost {Lost} with no save after them, and whatever this call was doing. {Where} The next call through this id reopens it from its last save."
+        ? $"'{programId}' {(SaveOnItsWay ? "may have lost" : "lost")} {Held}, and whatever this call was doing. {Where} The next call through this id reopens it from its last save."
         : $"'{programId}' held nothing unsaved, so it lost only whatever this call was doing. The next call through this id reopens it.";
 
     /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
     internal string ToldOnClose =>
-        $"closed. Its JVM had already died ({Why}) holding {Lost} with no save after them. {Where}";
+        $"closed. Its JVM had already died ({Why}) holding {Held}. {Where}";
 }
 
 /// <summary>

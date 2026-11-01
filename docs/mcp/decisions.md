@@ -939,3 +939,24 @@ in any case.
 
 Not built: waiting for the process at the end of `GhidraServer.DisposeAsync`. Its handle read as exited straight after every kill
 measured, with 2 GB of heap touched, so no test could show that it does anything.
+
+## D49 — a save cut off is unknown, so it leaves a line before it is sent
+
+**Accepted (supersedes in D22: that saves journal after they succeed, for the line that says one was sent; in D44: that a
+reply about a dead JVM says the edits went, when a save was on its way).** An attack on 2026-11-01 killed the JVM a few ms after a
+save of 40 comments, by process id. At 7, 10 and 12 ms the save reached the project and failed for its caller, which heard "None of it is in
+the project", and the next open counted all 40 under `lost`, for good. The edits read back. "Under-claims" was the wrong
+word for this: D22's reasoning holds for an edit's line, because a missing one only omits, and it does not hold for a save's,
+because a missing one states that something is gone.
+
+- **`save_attempt` goes down under the turn, before the RPC, and the edits above it are unknown until a `save` follows.** An
+  edit after an attempt is not covered by it, and stays lost if nothing else reaches it. A server that dies during a save,
+  or a client that leaves and takes it down, leaves the same trace as a killed JVM, which a field on `jvm_death` would not do.
+- **The session knows the same thing.** A reply says "may have lost" and to read the edits back, and the counts in `jvm_death`
+  and `last_jvm_death` change name, because `edits_lost: 40` beside a flag would still read as lost.
+- **The engine answering that it did not save settles it for the session and not for the journal.** Those edits are still
+  in the JVM, and a later `save` covers them. If the JVM goes first they count as unknown, not lost: a failed save leaves no line of
+  its own, and being cautious there costs one reading back.
+
+Not built: resolving `save_unknown` by reading the project. Whether a comment is there says nothing of the scripts' changes, and
+this is a count of what to look at, not a verdict.

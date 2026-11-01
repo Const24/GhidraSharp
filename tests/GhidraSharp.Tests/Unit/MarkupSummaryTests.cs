@@ -91,6 +91,25 @@ public sealed class MarkupSummaryTests
     }
 
     [Fact]
+    public void A_save_attempt_with_no_save_after_it_leaves_what_it_carried_unknown_rather_than_lost()
+    {
+        // A kill can land after the save reached the project and before its line, and those edits read back.
+        // "Not in this project" was a flat falsehood about them, and it stayed in the count for good.
+        var interrupted = MarkupSummary.Of([Line("writable_open"), Edit(), Edit(), Line("save_attempt"), Edit(), Line("writable_open")]);
+        Assert.Equal(2, interrupted.SaveUnknown);
+        Assert.Equal(1, interrupted.Lost);
+
+        // No later JVM has spoken yet, and still nothing says those two are gone.
+        var stillOpen = MarkupSummary.Of([Line("writable_open"), Edit(), Edit(), Line("save_attempt"), Edit()]);
+        Assert.Equal(2, stillOpen.SaveUnknown);
+        Assert.Equal(1, stillOpen.Unsaved);
+
+        var landed = MarkupSummary.Of([Line("writable_open"), Edit(), Line("save_attempt"), Line("save"), Line("writable_open")]);
+        Assert.Equal(0, landed.SaveUnknown);
+        Assert.Equal(0, landed.Lost);
+    }
+
+    [Fact]
     public void An_import_after_lost_edits_counts_them_only_as_before_it()
     {
         var summary = MarkupSummary.Of([Line("writable_open"), Edit(), Line("writable_open"), Edit(), Line("import"), Line("writable_open")]);

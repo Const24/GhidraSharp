@@ -694,10 +694,17 @@ public sealed class JournalIntegrationTests
         await AnnotationTools.Comment(sessions, journal, id, "1000", "saved", "Plate", ct);
         Assert.True(session.IsDirty);
 
-        Task<string> save, late;
+        // Held so that the journal can be shut between the save's first line and its last.
+        var holding = await HoldTheEngineAsync(session, root, ct, holdMilliseconds: 3000);
+        var save = AnnotationTools.SaveProgram(sessions, journal, id, ct);
+        while (!(await journal.ReadAsync(sha, ct)).Any(l => l.Kind == "save_attempt"))
+        {
+            await Task.Delay(5, ct);
+        }
+
+        Task<string> late;
         using (HoldJournalShut(journal, sha))
         {
-            save = AnnotationTools.SaveProgram(sessions, journal, id, ct);
             while (session.IsDirty)
             {
                 await Task.Delay(5, ct);
@@ -709,11 +716,12 @@ public sealed class JournalIntegrationTests
                 string.IsNullOrEmpty((await session.Client.GetCommentsAsync("1002", ct)).Plate),
                 "an edit reached the engine with the save's line not yet down");
         }
+        await holding;
         await save;
         await late;
 
         var lines = await journal.ReadAsync(sha, ct);
-        Assert.Equal(["comment", "save", "comment"], lines.Skip(2).Select(l => l.Kind));
+        Assert.Equal(["comment", "save_attempt", "save", "comment"], lines.Skip(2).Select(l => l.Kind));
         Assert.Equal(1, MarkupSummary.Of(lines).Unsaved);
         Assert.True(session.IsDirty);
     }
@@ -732,7 +740,7 @@ public sealed class JournalIntegrationTests
 
     // Runs a script straight through the client, past the tools and so past any queue of theirs, and
     // comes back once it has the engine. The returned task ends when it lets go.
-    private static async Task<Task> HoldTheEngineAsync(ProgramSession session, string root, CancellationToken ct)
+    private static async Task<Task> HoldTheEngineAsync(ProgramSession session, string root, CancellationToken ct, int holdMilliseconds = 1000)
     {
         var name = $"Hold{Guid.NewGuid():N}";
         var folder = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
@@ -742,7 +750,7 @@ public sealed class JournalIntegrationTests
             script,
             "import ghidra.app.script.GhidraScript;\n" +
             $"public class {name} extends GhidraScript {{\n" +
-            $"    @Override public void run() throws Exception {{ new java.io.File(\"{held}\").createNewFile(); Thread.sleep(1000); }}\n" +
+            $"    @Override public void run() throws Exception {{ new java.io.File(\"{held}\").createNewFile(); Thread.sleep({holdMilliseconds}); }}\n" +
             "}\n",
             ct);
         var holding = session.Client.RunScriptAsync(script, ct: ct);

@@ -87,19 +87,24 @@ public sealed class ProgramTools
                 note = prior.Note,
             },
             // Only to the first caller to hear of it, which this is if the open is what found the JVM dead.
-            jvm_death = s.ClaimUntoldDeath() is not { } death ? null : new
-            {
-                exit_code = death.ExitCode,
-                killed_for = death.KilledFor,
-                edits_lost = death.EditsLost,
-                scripts_lost = death.ScriptsLost,
-                last_output = death.LastOutput,
-            },
+            jvm_death = s.ClaimUntoldDeath() is { } death ? DeathRow(death, death.LastOutput) : null,
         };
     }
 
     // The transport drops a null, and these counts are worth reading only where they are not zero.
     private static int? NullIfZero(int count) => count == 0 ? null : count;
+
+    // A count is under one name or the other: with a save on its way, what the JVM held may be in the project.
+    private static object DeathRow(JvmDeath death, string? lastOutput) => new
+    {
+        exit_code = death.ExitCode,
+        killed_for = death.KilledFor,
+        edits_lost = death.SaveOnItsWay ? (int?)null : death.EditsHeld,
+        scripts_lost = death.SaveOnItsWay ? (int?)null : death.ScriptsHeld,
+        edits_unknown = death.SaveOnItsWay ? death.EditsHeld : (int?)null,
+        scripts_unknown = death.SaveOnItsWay ? death.ScriptsHeld : (int?)null,
+        last_output = lastOutput,
+    };
 
     [McpServerTool(Name = "list_languages", ReadOnly = true)]
     [Description(
@@ -161,13 +166,7 @@ public sealed class ProgramTools
             resident = s.IsResident,
             resumes = s.ResumeCount,
             jvm_deaths = NullIfZero(s.JvmDeaths),
-            last_jvm_death = s.LastDeath is not { } death ? null : new
-            {
-                exit_code = death.ExitCode,
-                killed_for = death.KilledFor,
-                edits_lost = death.EditsLost,
-                scripts_lost = death.ScriptsLost,
-            },
+            last_jvm_death = s.LastDeath is { } death ? DeathRow(death, lastOutput: null) : null,
         }).ToList();
 
     [McpServerTool(Name = "close_program", Destructive = true)]

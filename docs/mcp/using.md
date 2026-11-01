@@ -124,7 +124,7 @@ Every rename, comment, type and bookmark is appended to a journal in its own dir
 the regenerable project cache, with the value it replaced. So is each script run and how it ended for its
 caller, each import with where the image was placed, each writable JVM taking the project from disk, and each save,
 which speaks for the edits since that last line. Together they separate edits that reached the project from edits
-that did not. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
+that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
 reverting is a human operation on the file.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
@@ -135,7 +135,8 @@ A program's JVM can die: out of memory, a crash, a kill from outside. What it he
 call through its id reopens the program from that save and fails once, saying how much went and why; repeat it if it still
 makes sense. `open_program` and `close_program` say the same in their reply, and `list_programs` keeps it under
 `last_jvm_death`. With nothing unsaved, the program just comes back. A call that never returns ends the same way: past
-`--call-limit-seconds` the server kills its JVM and says which call it was over.
+`--call-limit-seconds` the server kills its JVM and says which call it was over. If a save was on its way when the JVM went,
+it may have landed, so the counts come as `edits_unknown` and `scripts_unknown` instead, and the edits are the thing to read.
 
 A project too damaged to open is not deleted if it holds a program. It moves to `quarantine/` in the store, the next open
 re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. An open that cannot
@@ -161,6 +162,7 @@ whether it happened. So look before you repeat it:
   on without its caller and its line follows, so a line means it landed. No line means it did not, unless the server itself
   went in that moment, which is why the address is the thing to read.
 - **`save_program`** can be repeated. A `save` line says the edits above it, back to the last `writable_open`, reached the project.
+  A `save_attempt` with no `save` after it says one was sent and nobody knows how it ended, so read the edits back.
 - **`run_script`: do not repeat it blind.** The journal holds its source and how it ended for its caller, not what it changed.
   A `run_script` line with no `script_result` after it has an unknown outcome, and `caller_left` means it may still be running.
   Look at what it would have changed first.

@@ -19,6 +19,7 @@ public sealed record MarkupEntry
     internal const string Agent = "agent";
     internal const string ImportKind = "import";
     internal const string SaveKind = "save";
+    internal const string SaveAttemptKind = "save_attempt";
     internal const string WritableOpenKind = "writable_open";
     internal const string RunScriptKind = "run_script";
     internal const string QuarantineKind = "quarantine";
@@ -32,7 +33,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save, jvm_death, quarantine.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; anything else records an old fact.</summary>
@@ -152,6 +153,19 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             displaced,
             old,
             @new,
+        });
+
+    /// <summary>
+    /// Record a save about to be sent, because how one ended cannot always be known afterwards. The edits above
+    /// this line, back to the last writable open, are unknown until a <c>save</c> line follows it.
+    /// </summary>
+    public Task AppendSaveAttemptAsync(string sha256) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.SaveAttemptKind,
+            actor = MarkupEntry.Agent,
         });
 
     /// <summary>Record a save: the edits between it and the writable open above it reached the project.</summary>

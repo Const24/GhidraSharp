@@ -160,7 +160,7 @@ public sealed class HonestLossTests
 
         await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct));
-        Assert.Equal(2, run.Session.LastDeath!.EditsLost);
+        Assert.Equal(2, run.Session.LastDeath!.EditsHeld);
 
         // Said once. The call after it is an ordinary one, on a program holding what the last save held.
         Assert.Equal("saved", await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct));
@@ -170,6 +170,45 @@ public sealed class HonestLossTests
         // A reply is gone once read, and the journal is where this stays for whoever asks why.
         var kinds = (await run.Journal.ReadAsync(run.Sha, ct)).Select(l => l.Kind).ToList();
         Assert.Equal(kinds.IndexOf("jvm_death") + 1, kinds.LastIndexOf("writable_open"));
+    }
+
+    [Fact]
+    public async Task A_JVM_killed_with_a_save_on_its_way_does_not_call_its_edits_gone()
+    {
+        // The save may have landed: killed a few ms after it, the edits read back, beside a reply saying none
+        // of them is in the project and a lost count that never went away.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_save_in_flight_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "may be in the project", "Plate", ct);
+
+        // Held from outside the tools, as a long read holds it, so the save is sent and cannot finish.
+        var holder = "Hold" + Guid.NewGuid().ToString("N");
+        var script = Path.Combine(run.Root, holder + ".java");
+        var held = Path.Combine(run.Root, "held").Replace('\\', '/');
+        await File.WriteAllTextAsync(
+            script,
+            "import ghidra.app.script.GhidraScript;\n" +
+            $"public class {holder} extends GhidraScript {{\n" +
+            $"    @Override public void run() throws Exception {{ new java.io.File(\"{held}\").createNewFile(); Thread.sleep(120000); }}\n" +
+            "}\n",
+            ct);
+        var holding = run.Session.Client.RunScriptAsync(script, ct: ct);
+        await WaitForFileAsync(held, ct);
+
+        var save = AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
+        await Task.Delay(1000, ct);   // long enough to have been sent, if sending is what it does
+        run.KillJvm();
+        await Assert.ThrowsAnyAsync<GhidraException>(() => holding);
+        await Assert.ThrowsAnyAsync<GhidraException>(() => save);
+
+        var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct);
+
+        var death = Field(reopened, "jvm_death")!;
+        Assert.Null(Field(death, "edits_lost"));
+        Assert.Equal(1, Field(death, "edits_unknown"));
+        var prior = Field(reopened, "prior_markup")!;
+        Assert.Null(Field(prior, "lost"));
+        Assert.Equal(1, Field(prior, "save_unknown"));
     }
 
     [Fact]

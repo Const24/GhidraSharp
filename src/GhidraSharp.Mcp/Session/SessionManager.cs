@@ -680,7 +680,7 @@ public sealed class SessionManager(
     {
         if (session.ClaimUnrecordedDeath() is { } death)
         {
-            await journal.AppendJvmDeathAsync(session.Sha256, death.ExitCode, death.KilledFor, death.EditsLost, death.ScriptsLost).ConfigureAwait(false);
+            await journal.AppendJvmDeathAsync(session.Sha256, death.ExitCode, death.KilledFor, death.EditsHeld, death.ScriptsHeld).ConfigureAwait(false);
         }
     }
 

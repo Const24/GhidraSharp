@@ -71,6 +71,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `script_result` | `source`, `outcome`, `changed`, `stdoutBytes`, `stderr`, `error` |
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
 | `writable_open` | nothing: a new writable JVM took the project from disk |
+| `save_attempt` | nothing: a save was sent, and until a `save` follows nobody knows how it ended |
 | `save` | `engineVersion` |
 | `jvm_death` | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it |
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
@@ -79,9 +80,9 @@ A null means nothing there, or not known yet. Every address goes through one nor
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
 `writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
-JVM, and one below the last save may still be held by a running JVM. That is what `prior_markup` on `open_program`
-reports, counted by `MarkupSummary`. A script's source sits out of line under `scripts/<sha256>.<ext>` beside the
-journal.
+JVM, unless a `save_attempt` with no `save` after it stands below the edit, when nobody knows (D49). One below the last
+save may still be held by a running JVM. That is what `prior_markup` on `open_program` reports, counted by
+`MarkupSummary`. A script's source sits out of line under `scripts/<sha256>.<ext>` beside the journal.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
 means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
@@ -95,7 +96,8 @@ Mutations, imports and saves journal **after** they succeed, deliberately: an en
 happened actively lies, while a missing entry merely omits (D22). `run_script` journals its source and the
 attempt before, because there the record is forensic and a failed run is exactly what must be kept, and its
 outcome after. That outcome is `ok`, `error`, or `caller_left`, which says only that the caller stopped waiting:
-nothing stops the script.
+nothing stops the script. A save writes `save_attempt` before as well, because a missing `save` line does not merely
+omit: it reads as those edits being gone.
 
 `SessionManager` writes the import line, before the marker that makes the project count, `jvm_death` and
 `writable_open`; the tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
