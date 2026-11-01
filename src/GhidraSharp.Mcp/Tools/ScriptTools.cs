@@ -19,6 +19,8 @@ public sealed partial class ScriptTools
         "(e.g. println(currentProgram.getName());) or a complete 'class X extends GhidraScript'. A bare " +
         "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
         "class) and declare helpers as local classes or lambdas, not as methods. " +
+        "Nothing stops a script once it runs: cancelling only stops the waiting, and until it ends other writes to " +
+        "this program wait behind it. close_program with force is the way out of one that never ends. " +
         "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
         "typed tool where one exists.")]
     public static async Task<object> RunScript(
@@ -59,34 +61,79 @@ public sealed partial class ScriptTools
             source = await StoreFileAsync(journal, path, ct).ConfigureAwait(false);
         }
 
-        // The source and the attempt before running — forensics survive whatever the script does.
-        await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
-        session.IsDirty = true; // a script may have mutated the program; force a save decision on close
-
+        // A script takes its turn as any write does, so a cancel in that wait means it never ran.
+        WriteTurn? turn = null;
         try
         {
-            var output = await session.Client.RunScriptAsync(path, args, ct).ConfigureAwait(false);
-            await RecordOutcomeAsync(journal, session, source, "ok", Encoding.UTF8.GetByteCount(output.Stdout), output.Stderr, null)
-                .ConfigureAwait(false);
-            return new { stdout = output.Stdout, stderr = output.Stderr };
+            turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+            // The source and the attempt before running — forensics survive whatever the script does.
+            await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch
         {
-            await RecordOutcomeAsync(journal, session, source, "caller_left", null, null, null).ConfigureAwait(false);
+            turn?.Dispose();
+            DeleteScratch(tempDir);
             throw;
         }
-        catch (Exception e)
+        session.IsDirty = true; // a script may have mutated the program; force a save decision on close
+        lease.StopGivingWay();
+
+        // Whichever comes first says how the run ended for its caller, and a caller who left hears nothing.
+        var outcomeRecorded = 0;
+        var run = RunToItsEndAsync(turn);
+        try
         {
-            await RecordOutcomeAsync(journal, session, source, "error", null, null, e.Message).ConfigureAwait(false);
-            throw;
+            var output = await run.WaitAsync(ct).ConfigureAwait(false);
+            return new { stdout = output!.Stdout, stderr = output.Stderr };
         }
-        finally
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            if (tempDir is not null)
+            if (Interlocked.Exchange(ref outcomeRecorded, 1) == 0)
             {
-                // Best effort means best effort: a cleanup failure must not replace a good result.
-                try { Directory.Delete(tempDir, recursive: true); } catch (Exception) { /* best effort */ }
+                await RecordOutcomeAsync(journal, session, source, "caller_left", null, null, null).ConfigureAwait(false);
             }
+            throw;
+        }
+
+        // Keeps the turn after the caller goes, for as long as the script really runs: nothing stops one,
+        // and a write sent to the engine behind it would wait where no cancel reaches.
+        async Task<ScriptOutput?> RunToItsEndAsync(WriteTurn held)
+        {
+            using (held)
+            {
+                try
+                {
+                    var output = await session.Client.RunScriptAsync(path, args, held.Closing).ConfigureAwait(false);
+                    if (Interlocked.Exchange(ref outcomeRecorded, 1) == 0)
+                    {
+                        await RecordOutcomeAsync(journal, session, source, "ok", Encoding.UTF8.GetByteCount(output.Stdout), output.Stderr, null)
+                            .ConfigureAwait(false);
+                    }
+                    return output;
+                }
+                catch (Exception e)
+                {
+                    if (Interlocked.Exchange(ref outcomeRecorded, 1) == 1)
+                    {
+                        return null;
+                    }
+                    await RecordOutcomeAsync(journal, session, source, "error", null, null, e.Message).ConfigureAwait(false);
+                    throw;
+                }
+                finally
+                {
+                    DeleteScratch(tempDir);
+                }
+            }
+        }
+    }
+
+    // Best effort means best effort: a cleanup failure must not replace a good result.
+    private static void DeleteScratch(string? tempDir)
+    {
+        if (tempDir is not null)
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch (Exception) { /* best effort */ }
         }
     }
 

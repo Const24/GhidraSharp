@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>
@@ -6,6 +8,8 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// that has been evicted to free memory keeps everything needed to bring itself back and is resumed
 /// on next use — so the <see cref="ProgramId"/> an agent wrote down hours ago still works.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification =
+    "Its write turn and closing token hold no timer and no wait handle, and disposing them would race the end of a script its caller left, which can outlive the session.")]
 public sealed class ProgramSession
 {
     /// <summary>Opaque, stable handle the agent passes on every call.</summary>
@@ -67,6 +71,29 @@ public sealed class ProgramSession
     /// </summary>
     internal int BusyCount;
 
+    /// <summary>
+    /// Of those, the calls a forced close may end: writes, wherever they have got to, but not a script
+    /// that has started, or a read. See <see cref="ProgramLease.TakeWriteTurnAsync"/>.
+    /// </summary>
+    internal int CallsGivingWayToForce;
+
+    private readonly SemaphoreSlim _writeTurn = new(1, 1);
+    private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>
+    /// Wait for this session's one turn at writing, for as long as <paramref name="ct"/> and the session
+    /// last: a write that gives up here was never sent, so it never happens and has no line.
+    /// </summary>
+    internal async Task<WriteTurn> TakeWriteTurnAsync(CancellationToken ct)
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
+        await _writeTurn.WaitAsync(either.Token).ConfigureAwait(false);
+        return new WriteTurn(_writeTurn, _closing.Token);
+    }
+
+    /// <summary>The session is going, and its JVM with it: nothing should wait on either any longer.</summary>
+    internal void EndWrites() => _closing.Cancel();
+
     /// <summary>When this session was last touched, for LRU eviction.</summary>
     public DateTime LastUsedUtc { get; set; }
 
@@ -74,6 +101,31 @@ public sealed class ProgramSession
     /// the lease is what guarantees the session is resident.</summary>
     public GhidraClient Client => Server?.Client
         ?? throw new InvalidOperationException($"'{ProgramId}' is suspended; lease it before using its client.");
+}
+
+/// <summary>
+/// One write's turn at the engine, kept until its line is down: one at a time, so the journal's order is
+/// the engine's. A save line then cannot land above an edit that reached the engine after the save, and
+/// a save's clean flag cannot be set over an edit that followed it.
+/// </summary>
+internal sealed class WriteTurn(SemaphoreSlim turn, CancellationToken closing) : IDisposable
+{
+    private int _given;
+
+    /// <summary>
+    /// The token for the RPC that writes. Once sent, the engine does the write whether or not its caller
+    /// still waits, and the line has to follow, so only the session going away ends that wait.
+    /// </summary>
+    public CancellationToken Closing => closing;
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _given, 1) == 0)
+        {
+            turn.Release();
+        }
+    }
 }
 
 /// <summary>

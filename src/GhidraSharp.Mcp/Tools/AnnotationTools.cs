@@ -22,9 +22,9 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 /// The residual window — the write lands, the process dies before the append — is accepted; closing
 /// it would mean moving the journal inside the server, which is what D6 keeps it out of.
 /// <para>
-/// The RPC that writes is not given the caller's token. Once sent, the engine does it whether or not
-/// anyone still waits, queued behind a script if need be, so the tool waits too and writes the line.
-/// Cancelling can only stop what has not been sent.
+/// A write waits for the session's one turn, sends its RPC, and keeps the turn until its line is down
+/// (D42). A cancel in that wait means it never happened. Once sent, the engine does it whether or not
+/// anyone still waits, so the RPC takes the turn's token and not the caller's, and the line still follows.
 /// </para>
 /// </remarks>
 [McpServerToolType]
@@ -50,7 +50,8 @@ public sealed class AnnotationTools
         var s = lease.Session;
         RequireWritable(s);
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
-        var replaced = await s.Client.RenameSymbolAtAsync(address, name, CancellationToken.None).ConfigureAwait(false);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
         s.IsDirty = true;
         await journal.AppendRenameAsync(s.Sha256, address, replaced, name).ConfigureAwait(false);
         return $"renamed (was {replaced ?? "unnamed"})";
@@ -122,7 +123,8 @@ public sealed class AnnotationTools
         var s = lease.Session;
         RequireWritable(s);
         var type = ParseCommentType(commentType);
-        var replaced = await s.Client.SetCommentAsync(address, type, text, CancellationToken.None).ConfigureAwait(false);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var replaced = await s.Client.SetCommentAsync(address, type, text, turn.Closing).ConfigureAwait(false);
         s.IsDirty = true;
         await journal.AppendCommentAsync(s.Sha256, address, type.ToString(), replaced, text).ConfigureAwait(false);
         return replaced is null ? "comment set" : "comment replaced";
@@ -142,8 +144,9 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client
-            .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, CancellationToken.None).ConfigureAwait(false);
+            .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, turn.Closing).ConfigureAwait(false);
         s.IsDirty = true;
         await journal.AppendBookmarkAsync(s.Sha256, address, nameof(BookmarkType.Note), category ?? "", replaced, note)
             .ConfigureAwait(false);
@@ -163,7 +166,8 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        var applied = await s.Client.ApplyDataTypeAsync(address, type, CancellationToken.None).ConfigureAwait(false);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
         s.IsDirty = true;
         await journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type)
             .ConfigureAwait(false);
@@ -185,7 +189,8 @@ public sealed class AnnotationTools
         var s = lease.Session;
         RequireWritable(s);
         var engine = await s.Client.PingAsync(ct).ConfigureAwait(false);
-        await s.Client.SaveProgramAsync(CancellationToken.None).ConfigureAwait(false);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        await s.Client.SaveProgramAsync(turn.Closing).ConfigureAwait(false);
         s.IsDirty = false;
         await journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion).ConfigureAwait(false);
         return "saved";

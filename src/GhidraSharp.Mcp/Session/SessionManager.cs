@@ -14,6 +14,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 public sealed class ProgramLease : IDisposable
 {
     private int _released;
+    private int _givingWay;
 
     internal ProgramLease(ProgramSession session)
     {
@@ -23,11 +24,35 @@ public sealed class ProgramLease : IDisposable
     /// <summary>The leased session.</summary>
     public ProgramSession Session { get; }
 
+    /// <summary>
+    /// Wait for the session's one turn at writing. From here this call also gives way to a forced close:
+    /// what it waits on is the JVM that close is about to end, and a line for an edit that went with it
+    /// would add nothing to what the next <c>writable_open</c> already says.
+    /// </summary>
+    internal Task<WriteTurn> TakeWriteTurnAsync(CancellationToken ct)
+    {
+        if (Interlocked.Exchange(ref _givingWay, 1) == 0)
+        {
+            Interlocked.Increment(ref Session.CallsGivingWayToForce);
+        }
+        return Session.TakeWriteTurnAsync(ct);
+    }
+
+    /// <summary>This call has what a caller is waiting on running in the engine, and it counts as busy again.</summary>
+    internal void StopGivingWay()
+    {
+        if (Interlocked.Exchange(ref _givingWay, 0) == 1)
+        {
+            Interlocked.Decrement(ref Session.CallsGivingWayToForce);
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _released, 1) == 0)
         {
+            StopGivingWay();
             Interlocked.Decrement(ref Session.BusyCount);
         }
     }
@@ -246,6 +271,7 @@ public sealed class SessionManager(
     /// with unsaved markup unless <paramref name="force"/> is set (so a stray close can't silently
     /// discard analyst work). Note this is about the handle, not about memory — the pool already
     /// suspends idle programs on its own, and a suspended one costs nothing but a dictionary entry.
+    /// A forced close also ends any write waiting on this program, and any script its caller has left.
     /// </summary>
     public async Task CloseAsync(string programId, bool force, CancellationToken ct)
     {
@@ -262,9 +288,9 @@ public sealed class SessionManager(
                 throw new McpException(
                     $"'{programId}' has unsaved changes; save_program first, or close_program with force to discard them");
             }
-            if (Volatile.Read(ref found.BusyCount) > 0)
+            if (Volatile.Read(ref found.BusyCount) > (force ? Volatile.Read(ref found.CallsGivingWayToForce) : 0))
             {
-                throw new McpException($"'{programId}' is busy with another call; retry once it finishes");
+                throw new McpException($"'{programId}' is busy with another call; cancel it, or retry once it finishes");
             }
             Unregister(found);
             session = found;
@@ -273,6 +299,7 @@ public sealed class SessionManager(
         {
             _gate.Release();
         }
+        session.EndWrites();
         await SafeDisposeAsync(session.Server).ConfigureAwait(false);
     }
 
@@ -753,6 +780,7 @@ public sealed class SessionManager(
         }
         foreach (var session in open)
         {
+            session.EndWrites();
             await SafeDisposeAsync(session.Server).ConfigureAwait(false);
         }
         _gate.Dispose();

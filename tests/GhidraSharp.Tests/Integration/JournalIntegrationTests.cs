@@ -4,6 +4,7 @@ using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -466,10 +467,10 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
-    public async Task An_edit_its_caller_stopped_waiting_for_still_gets_its_line()
+    public async Task An_edit_already_sent_when_its_caller_left_still_gets_its_line()
     {
-        // Sent, an edit waits its turn on the engine lock and lands whether or not anyone still waits. A
-        // caller leaving during that wait used to skip the line, and the session's dirty flag with it.
+        // Sent, an edit waits on the engine lock and lands whether or not anyone still waits. A caller
+        // leaving during that wait used to skip the line, and the session's dirty flag with it.
         var (_, options) = RequireServer();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_cancel_").FullName;
@@ -480,15 +481,54 @@ public sealed class JournalIntegrationTests
         var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
         var id = (string)Field(opened, "program_id")!;
         var sha = (string)Field(opened, "sha")!;
+        var session = sessions.OpenSessions().Single();
 
-        // Something to wait behind, and proof it has the lock before anything queues.
+        async Task ArriveAndLeaveAsync(string kind, Func<CancellationToken, Task> write)
+        {
+            // Held from outside the tools, as a long read holds it: nothing here queues in this server.
+            var holding = await HoldTheEngineAsync(session, root, ct);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var sent = write(cancel.Token);
+            await Task.Delay(300, ct);
+            await cancel.CancelAsync();
+
+            await holding;
+            await sent;
+            Assert.Equal(kind, (await journal.ReadAsync(sha, ct))[^1].Kind);
+        }
+
+        await ArriveAndLeaveAsync("comment", c => AnnotationTools.Comment(sessions, journal, id, "1000", "sent comment", "Plate", c));
+        Assert.True(session.IsDirty);
+        await ArriveAndLeaveAsync("bookmark", c => AnnotationTools.Bookmark(sessions, journal, id, "1002", "sent bookmark", "sent", c));
+        await ArriveAndLeaveAsync("set_type", c => AnnotationTools.SetType(sessions, journal, id, "1100", "int", c));
+        await ArriveAndLeaveAsync("rename", c => AnnotationTools.Rename(sessions, journal, id, "0x1000", "sent_name", c));
+        await ArriveAndLeaveAsync("save", c => AnnotationTools.SaveProgram(sessions, journal, id, c));
+        Assert.False(session.IsDirty);
+
+        using var lease = await sessions.LeaseAsync(id, ct);
+        Assert.Equal("sent comment", (await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate);
+    }
+
+    [Fact]
+    public async Task A_write_cancelled_while_it_waits_behind_a_script_gives_up_its_place()
+    {
+        // Nothing stops a script, so a write sent to the engine behind one that never ends could never
+        // come back: its caller's cancel did nothing, and neither could anything else.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_giveup_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
         var holding = Path.Combine(root, "holding").Replace('\\', '/');
         var script = ScriptTools.RunScript(
-            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); Thread.sleep(4000);", ct: ct);
-        while (!File.Exists(holding))
-        {
-            await Task.Delay(10, ct);
-        }
+            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); Thread.sleep(3000);", ct: ct);
+        await WaitForFileAsync(holding, ct);
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var queued = new Task[]
@@ -498,23 +538,215 @@ public sealed class JournalIntegrationTests
             AnnotationTools.SetType(sessions, journal, id, "1100", "int", cancel.Token),
             AnnotationTools.Rename(sessions, journal, id, "0x1000", "queued_name", cancel.Token),
             AnnotationTools.SaveProgram(sessions, journal, id, cancel.Token),
+            ScriptTools.RunScript(sessions, journal, id, inlineText: "println(\"queued script\");", ct: cancel.Token),
         };
-        // Long enough for each to have been sent: one cancelled sooner is rightly never done.
-        await Task.Delay(1500, ct);
-        cancel.Cancel();
+        await Task.Delay(500, ct);
+        await cancel.CancelAsync();
 
+        // Back at once, with the script still running.
+        foreach (var write in queued)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
+        }
+        Assert.False(script.IsCompleted, "the writes came back only because the script had ended");
         await script;
-        await Task.WhenAll(queued);
 
-        var kinds = (await journal.ReadAsync(sha, ct)).Select(l => l.Kind).ToList();
-        Assert.Contains("comment", kinds);
-        Assert.Contains("bookmark", kinds);
-        Assert.Contains("set_type", kinds);
-        Assert.Contains("rename", kinds);
-        Assert.Contains("save", kinds);
-
+        // None of it happened, and none of it is on record as if it had.
+        Assert.Equal(["import", "writable_open", "run_script", "script_result"], (await journal.ReadAsync(sha, ct)).Select(l => l.Kind));
         using var lease = await sessions.LeaseAsync(id, ct);
-        Assert.Equal("queued comment", (await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate);
+        Assert.True(string.IsNullOrEmpty((await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate));
+        Assert.Empty(await lease.Session.Client.ListSymbolsAsync(exactName: "queued_name", ct: ct));
+    }
+
+    [Fact]
+    public async Task A_forced_close_ends_a_write_whose_caller_still_waits_behind_a_script()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_forced_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        var holding = Path.Combine(root, "holding").Replace('\\', '/');
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var script = ScriptTools.RunScript(
+            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); while (true) Thread.sleep(100);", ct: leave.Token);
+        await WaitForFileAsync(holding, ct);
+
+        var comment = AnnotationTools.Comment(sessions, journal, id, "1000", "queued comment", "Plate", ct);
+        await Task.Delay(300, ct);
+
+        // A caller still waiting on the script itself is another matter: that call has reached the engine.
+        var refused = await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
+        Assert.Contains("busy", refused.Message, StringComparison.Ordinal);
+
+        await leave.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
+        Assert.Equal("closed", await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => comment);
+        Assert.DoesNotContain(await journal.ReadAsync(sha, ct), l => l.Kind == "comment");
+    }
+
+    [Fact]
+    public async Task A_write_behind_a_script_its_caller_left_waits_for_the_script_to_really_end()
+    {
+        // The caller has gone and the script has not, so the write still goes behind it. Sent now it would
+        // sit where no cancel reaches, which is how the wedge came about.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_behind_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        var holding = Path.Combine(root, "holding").Replace('\\', '/');
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var script = ScriptTools.RunScript(
+            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); Thread.sleep(2000);", ct: leave.Token);
+        await WaitForFileAsync(holding, ct);
+        await leave.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var given = AnnotationTools.Comment(sessions, journal, id, "1000", "cancelled behind it", "Plate", cancel.Token);
+        var comment = AnnotationTools.Comment(sessions, journal, id, "1002", "after the script", "Plate", ct);
+        await Task.Delay(300, ct);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => given);
+        Assert.False(comment.IsCompleted, "the write did not wait for the script");
+        await comment;
+
+        Assert.Equal(
+            ["import", "writable_open", "run_script", "script_result", "comment"],
+            (await journal.ReadAsync(sha, ct)).Select(l => l.Kind));
+        Assert.Equal("after the script", (await journal.ReadAsync(sha, ct))[^1].New);
+    }
+
+    [Fact]
+    public async Task A_line_is_down_before_the_next_write_reaches_the_engine()
+    {
+        // The journal is held shut so that the first write has its reply and no line. Reply order used to
+        // be line order, and the engine's order could differ, with nothing to say which way round it was.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_order_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        using var lease = await sessions.LeaseAsync(id, ct);
+        var session = lease.Session;
+
+        Task<string> first, second;
+        using (HoldJournalShut(journal, sha))
+        {
+            first = AnnotationTools.Comment(sessions, journal, id, "1000", "first", "Plate", ct);
+            while ((await session.Client.GetCommentsAsync("1000", ct)).Plate != "first")
+            {
+                await Task.Delay(5, ct);
+            }
+
+            second = AnnotationTools.Comment(sessions, journal, id, "1002", "second", "Plate", ct);
+            await Task.Delay(250, ct);
+            Assert.True(
+                string.IsNullOrEmpty((await session.Client.GetCommentsAsync("1002", ct)).Plate),
+                "the second write reached the engine with the first one's line not yet down");
+        }
+        await first;
+        await second;
+
+        Assert.Equal(["first", "second"], (await journal.ReadAsync(sha, ct)).Where(l => l.Kind == "comment").Select(l => l.New));
+    }
+
+    [Fact]
+    public async Task A_save_line_cannot_vouch_for_an_edit_that_reached_the_engine_after_the_save()
+    {
+        // The defect: a save reaches the engine, an edit lands just after it, and their lines land the
+        // other way round. The log then calls that edit saved, and the save's false can be set last on
+        // the flag, over changes the engine holds, with nothing left to stop an eviction.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_saveorder_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        using var lease = await sessions.LeaseAsync(id, ct);
+        var session = lease.Session;
+
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "saved", "Plate", ct);
+        Assert.True(session.IsDirty);
+
+        Task<string> save, late;
+        using (HoldJournalShut(journal, sha))
+        {
+            save = AnnotationTools.SaveProgram(sessions, journal, id, ct);
+            while (session.IsDirty)
+            {
+                await Task.Delay(5, ct);
+            }
+
+            late = AnnotationTools.Comment(sessions, journal, id, "1002", "not saved", "Plate", ct);
+            await Task.Delay(250, ct);
+            Assert.True(
+                string.IsNullOrEmpty((await session.Client.GetCommentsAsync("1002", ct)).Plate),
+                "an edit reached the engine with the save's line not yet down");
+        }
+        await save;
+        await late;
+
+        var lines = await journal.ReadAsync(sha, ct);
+        Assert.Equal(["comment", "save", "comment"], lines.Skip(2).Select(l => l.Kind));
+        Assert.Equal(1, MarkupSummary.Of(lines).Unsaved);
+        Assert.True(session.IsDirty);
+    }
+
+    // Shares nothing, as no reader does, so an append waits until this is disposed.
+    private static FileStream HoldJournalShut(MarkupJournal journal, string sha) =>
+        new(journal.PathFor(sha), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+    private static async Task WaitForFileAsync(string path, CancellationToken ct)
+    {
+        while (!File.Exists(path))
+        {
+            await Task.Delay(10, ct);
+        }
+    }
+
+    // Runs a script straight through the client, past the tools and so past any queue of theirs, and
+    // comes back once it has the engine. The returned task ends when it lets go.
+    private static async Task<Task> HoldTheEngineAsync(ProgramSession session, string root, CancellationToken ct)
+    {
+        var name = $"Hold{Guid.NewGuid():N}";
+        var folder = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+        var held = Path.Combine(folder, "held").Replace('\\', '/');
+        var script = Path.Combine(folder, name + ".java");
+        await File.WriteAllTextAsync(
+            script,
+            "import ghidra.app.script.GhidraScript;\n" +
+            $"public class {name} extends GhidraScript {{\n" +
+            $"    @Override public void run() throws Exception {{ new java.io.File(\"{held}\").createNewFile(); Thread.sleep(1000); }}\n" +
+            "}\n",
+            ct);
+        var holding = session.Client.RunScriptAsync(script, ct: ct);
+        await WaitForFileAsync(held, ct);
+        return holding;
     }
 
     [Fact]

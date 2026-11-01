@@ -75,7 +75,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
 {
     private const int FormatVersion = 2;
     private const string ScriptsFolder = "scripts";
-    private const int AppendOpenAttempts = 20;
+    private const int AppendOpenAttempts = 100;
     private static readonly TimeSpan AppendOpenRetryDelay = TimeSpan.FromMilliseconds(50);
 
     // Relaxed because this file is read by greps and parsers and is never embedded in a page: the

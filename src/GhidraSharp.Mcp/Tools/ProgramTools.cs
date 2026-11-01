@@ -159,7 +159,7 @@ public sealed class ProgramTools
     public static async Task<string> CloseProgram(
         SessionManager sessions,
         [Description("The program_id to close.")] string programId,
-        [Description("Discard unsaved changes instead of refusing to close.")] bool force = false,
+        [Description("Discard unsaved changes instead of refusing to close, and end any write still waiting on this program.")] bool force = false,
         CancellationToken ct = default)
     {
         await sessions.CloseAsync(programId, force, ct).ConfigureAwait(false);
