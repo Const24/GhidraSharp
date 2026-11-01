@@ -16,6 +16,31 @@ public sealed record ServerInfo
     public string ServerVersion { get; init; } = "";
 }
 
+/// <summary>What made <see cref="GhidraServer"/> pick the server it runs, strongest first.</summary>
+public enum ServerSource
+{
+    /// <summary><see cref="GhidraServerOptions.ServerDirectory"/>.</summary>
+    ServerDirectoryOption,
+
+    /// <summary><see cref="GhidraServerOptions.ArgFile"/>.</summary>
+    ArgFileOption,
+
+    /// <summary>The <c>GHIDRASHARP_SERVER_DIR</c> environment variable, which wins over the folder beside the app.</summary>
+    EnvironmentVariable,
+
+    /// <summary>A <c>ghidrasharp-server</c> folder beside the app.</summary>
+    BesideApp,
+
+    /// <summary>Nothing named one and none is beside the app, so a start would fail.</summary>
+    NotFound,
+}
+
+/// <summary>Which server a launch would run and why. Nothing else says so: the losers are passed over without a word.</summary>
+/// <param name="Source">What made this the one.</param>
+/// <param name="Path">The server directory or argfile, or <c>null</c> when none was found.</param>
+/// <param name="PassedOver">Every other server that was on offer, strongest first.</param>
+public sealed record ServerLocation(ServerSource Source, string? Path, IReadOnlyList<string> PassedOver);
+
 /// <summary>
 /// Summary of an open <em>program</em> — Ghidra's term for a single loaded binary
 /// together with its disassembly and analysis.

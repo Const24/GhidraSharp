@@ -37,6 +37,17 @@ public sealed class StartupIdentityTests
     }
 
     [Fact]
+    public async Task A_started_server_says_whether_it_dies_with_its_host()
+    {
+        var (argFile, _) = Gate();
+        using var stub = new EnvVarScope("GHIDRASHARP_ENGINE", "stub");
+
+        await using var server = await GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argFile }, Ct);
+
+        Assert.Equal(OperatingSystem.IsWindows(), server.DiesWithHost);
+    }
+
+    [Fact]
     public async Task A_start_with_no_Ghidra_install_named_fails_at_the_start()
     {
         var (argFile, _) = Gate();

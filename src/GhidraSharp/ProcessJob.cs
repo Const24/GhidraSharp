@@ -35,23 +35,22 @@ internal static class ProcessJob
     /// Put <paramref name="process"/> under this process's kill-on-close job. Best effort: a failure
     /// leaves the process running unmanaged rather than failing the spawn.
     /// </summary>
-    public static void TryAssign(Process process)
+    /// <returns>Whether it is in the job, which the caller has to be able to say: without it a hard kill leaves the process running.</returns>
+    public static bool TryAssign(Process process)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return;
+            return false;
         }
         try
         {
             var job = Job.Value;
-            if (job != 0)
-            {
-                _ = AssignTo(job, process);
-            }
+            return job != 0 && AssignTo(job, process);
         }
         catch (Exception)
         {
             // Orphan protection is a safety net, never a precondition for starting a server.
+            return false;
         }
     }
 

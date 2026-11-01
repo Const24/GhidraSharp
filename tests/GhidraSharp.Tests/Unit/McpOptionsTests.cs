@@ -27,9 +27,7 @@ public sealed class McpOptionsTests
     [Theory]
     [InlineData("--jvm-max-heap-mb")]
     [InlineData("--startup-timeout-seconds")]
-    public void A_value_that_is_not_a_positive_number_stops_the_start(string flag)
-    {
-        // Falling back to the default would leave a host believing it had capped what it had not.
+    // Falling back to the default would leave a host believing it had capped what it had not.
+    public void A_value_that_is_not_a_positive_number_stops_the_start(string flag) =>
         Assert.Throws<ArgumentException>(() => McpOptions.Parse([flag, "lots"]));
-    }
 }

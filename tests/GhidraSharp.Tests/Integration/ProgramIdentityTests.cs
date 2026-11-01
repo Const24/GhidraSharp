@@ -1,3 +1,5 @@
+using System.Collections;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -61,6 +63,22 @@ public sealed class ProgramIdentityTests
         Assert.Equal("default", Field(decompiled, "compiler_spec"));
     }
 
+    [Fact]
+    public async Task A_real_setup_with_a_program_open_passes_every_check_server_info_makes()
+    {
+        var run = Scene.Create();
+        await using var sessions = run.Sessions();
+        await run.OpenAsync(sessions, run.Image(0));
+
+        var info = ServerInfoTools.ServerInfo(run.Mcp, sessions);
+
+        // The fixtures in ServerDiagnosticsTests are this code's picture of an install, and this is the install.
+        var checks = ((IEnumerable)Field(info, "checks")!).Cast<object>().ToList();
+        Assert.All(
+            checks.Where(c => OperatingSystem.IsWindows() || (string)Field(c, "name")! != "jvm_lifetime"),
+            c => Assert.True((string)Field(c, "status")! == "ok", $"{Field(c, "name")}: {Field(c, "detail")}"));
+    }
+
     private static object? Field(object value, string name) => value.GetType().GetProperty(name)?.GetValue(value);
 
     private sealed class Scene(string dir, GhidraServerOptions options, PersistStore store, MarkupJournal journal)
@@ -84,6 +102,14 @@ public sealed class ProgramIdentityTests
                 new MarkupJournal(Path.Combine(dir, "journal")));
         }
 
+        public McpOptions Mcp => new()
+        {
+            StoreDir = Path.Combine(dir, "store"),
+            JournalDir = Path.Combine(dir, "journal"),
+            ArgFile = options.ArgFile,
+            GhidraInstallDir = options.GhidraInstallDir,
+        };
+
         public SessionManager Sessions() => new(2, options, store, new DirectoryProgramResolver(dir), journal);
 
         // SH-2 "rts; nop" repeated, so the entry point is a function, and a byte apart so that each seed is its own binary.
@@ -92,7 +118,7 @@ public sealed class ProgramIdentityTests
             var bytes = new byte[64];
             for (var i = 0; i < bytes.Length; i += 4)
             {
-                (bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]) = ((byte)0x00, (byte)0x0B, (byte)0x00, (byte)0x09);
+                (bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]) = (0x00, 0x0B, 0x00, 0x09);
             }
             bytes[^1] = seed;
             var path = Path.Combine(dir, $"image{seed}.bin");

@@ -94,10 +94,11 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     private readonly ProcessLog _log;
     private readonly ServerCallWatch _calls;
 
-    private GhidraServer(Process process, int port, ProcessLog log, TimeSpan? callLimit)
+    private GhidraServer(Process process, int port, ProcessLog log, TimeSpan? callLimit, bool diesWithHost)
     {
         _process = process;
         Port = port;
+        DiesWithHost = diesWithHost;
         _log = log;
         _calls = new ServerCallWatch(KillFor, ExplainAsync, callLimit);
         Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", _calls);
@@ -213,6 +214,12 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     /// </summary>
     public ServerInfo Info { get; private set; } = new() { GhidraVersion = "" };
 
+    /// <summary>
+    /// Whether the operating system ends this JVM when this process dies, however it dies. Windows only, and best effort
+    /// there: when it is false only an orderly dispose stops the JVM, and a hard kill leaves it holding its project lock.
+    /// </summary>
+    public bool DiesWithHost { get; }
+
     /// <summary>The port the server is listening on.</summary>
     public int Port { get; }
 
@@ -276,7 +283,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         process.Start();
         // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
         // with us even on a hard kill that runs no disposal (see ProcessJob).
-        ProcessJob.TryAssign(process);
+        var diesWithHost = ProcessJob.TryAssign(process);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
@@ -284,7 +291,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         try
         {
             var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, ct).ConfigureAwait(false);
-            server = new GhidraServer(process, port, log, options.CallLimit);
+            server = new GhidraServer(process, port, log, options.CallLimit, diesWithHost);
             await server.HandshakeAsync(deadline, ct).ConfigureAwait(false);
             return server;
         }
@@ -365,6 +372,37 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         throw new TimeoutException($"GhidraSharpServer did not start listening in time.\n{log}");
     }
 
+    /// <summary>Which server a launch with these options would run, and what it passed over to get there. Starts nothing.</summary>
+    /// <param name="options">The options a launch would be given.</param>
+    public static ServerLocation Locate(GhidraServerOptions? options = null)
+    {
+        options ??= new GhidraServerOptions();
+        var offered = new List<(ServerSource Source, string Path)>();
+        if (!string.IsNullOrWhiteSpace(options.ServerDirectory))
+        {
+            offered.Add((ServerSource.ServerDirectoryOption, Path.GetFullPath(options.ServerDirectory)));
+        }
+        if (!string.IsNullOrWhiteSpace(options.ArgFile))
+        {
+            offered.Add((ServerSource.ArgFileOption, Path.GetFullPath(options.ArgFile)));
+        }
+        // Explicit options beat the ambient environment: GHIDRASHARP_SERVER_DIR is a fallback for "nothing
+        // configured", not an override of a configured launch.
+        var env = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
+        if (!string.IsNullOrWhiteSpace(env) && IsServerDirectory(env))
+        {
+            offered.Add((ServerSource.EnvironmentVariable, Path.GetFullPath(env)));
+        }
+        var beside = Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server");
+        if (IsServerDirectory(beside))
+        {
+            offered.Add((ServerSource.BesideApp, beside));
+        }
+        return offered.Count == 0
+            ? new ServerLocation(ServerSource.NotFound, null, [])
+            : new ServerLocation(offered[0].Source, offered[0].Path, [.. offered.Skip(1).Select(o => o.Path)]);
+    }
+
     internal static string ResolveJava(string? javaExe)
     {
         if (!string.IsNullOrWhiteSpace(javaExe))
@@ -390,29 +428,22 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         // JVM options MUST precede -cp / @argfile.
         var args = JvmArgs(options);
 
-        // Explicit options beat the ambient environment: GHIDRASHARP_SERVER_DIR is a fallback
-        // for "nothing configured", not an override of a configured launch.
-        if (!string.IsNullOrWhiteSpace(options.ServerDirectory))
+        var server = Locate(options);
+        if (server.Source == ServerSource.ArgFileOption)
         {
-            args.AddRange(BuildClasspathArgs(options.ServerDirectory, options));
-            return args;
-        }
-        if (!string.IsNullOrWhiteSpace(options.ArgFile))
-        {
-            var argFile = Path.GetFullPath(options.ArgFile);
-            if (!File.Exists(argFile))
+            if (!File.Exists(server.Path))
             {
                 throw new FileNotFoundException(
-                    $"Java argfile not found: {argFile}. A source build gets one from the server's 'writeServerArgs' Gradle " +
+                    $"Java argfile not found: {server.Path}. A source build gets one from the server's 'writeServerArgs' Gradle " +
                     "task; a published MCP copy has its own in ghidrasharp-server/ beside the dll, written by 'dotnet publish'.",
-                    argFile);
+                    server.Path);
             }
-            args.Add("@" + argFile);
+            args.Add("@" + server.Path);
             return args;
         }
-        if (ResolveAmbientServerDirectory() is { } ambient)
+        if (server.Path is not null)
         {
-            args.AddRange(BuildClasspathArgs(ambient, options));
+            args.AddRange(BuildClasspathArgs(server.Path, options));
             return args;
         }
 
@@ -444,28 +475,9 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         return args;
     }
 
-    // Resolve the server distribution: explicit ServerDirectory, else GHIDRASHARP_SERVER_DIR,
-    // else a 'ghidrasharp-server' folder next to the app (dropped by Const24.GhidraSharp.Server).
-    // BuildLaunchArgs slots an explicit ArgFile between the explicit and ambient tiers.
-    internal static string? ResolveServerDirectory(GhidraServerOptions options)
-    {
-        if (!string.IsNullOrWhiteSpace(options.ServerDirectory))
-        {
-            return Path.GetFullPath(options.ServerDirectory);
-        }
-        return ResolveAmbientServerDirectory();
-    }
-
-    private static string? ResolveAmbientServerDirectory()
-    {
-        var env = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
-        if (!string.IsNullOrWhiteSpace(env) && IsServerDirectory(env))
-        {
-            return Path.GetFullPath(env);
-        }
-        var beside = Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server");
-        return IsServerDirectory(beside) ? beside : null;
-    }
+    // An explicit ServerDirectory, else what a launch with nothing configured would find.
+    internal static string? ResolveServerDirectory(GhidraServerOptions options) =>
+        Locate(new GhidraServerOptions { ServerDirectory = options.ServerDirectory }).Path;
 
     private static bool IsServerDirectory(string dir) => Directory.Exists(Path.Combine(dir, "lib"));
 
@@ -487,6 +499,12 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
                 "Ghidra install not found. Set GhidraServerOptions.GhidraInstallDir (or the " +
                 "GHIDRA_INSTALL_DIR environment variable) to your Ghidra 12.x install.");
         }
+        if (!Directory.Exists(Path.Combine(ghidra, "Ghidra")))
+        {
+            throw new DirectoryNotFoundException(
+                $"'{ghidra}' is not a Ghidra install: it has no Ghidra folder. Point GhidraServerOptions.GhidraInstallDir " +
+                "(or the GHIDRA_INSTALL_DIR environment variable) at the folder that holds it.");
+        }
 
         var jars = new List<string>(Directory.GetFiles(libDir, "*.jar"));
         jars.AddRange(FindGhidraJars(ghidra));
@@ -499,10 +517,6 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     private static IEnumerable<string> FindGhidraJars(string ghidraInstall)
     {
         var root = Path.Combine(ghidraInstall, "Ghidra");
-        if (!Directory.Exists(root))
-        {
-            return [];
-        }
         return Directory.EnumerateFiles(root, "*.jar", SearchOption.AllDirectories)
             .Where(p =>
             {

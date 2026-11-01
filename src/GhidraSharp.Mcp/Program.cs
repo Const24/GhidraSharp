@@ -12,6 +12,11 @@ using ModelContextProtocol.Server;
 
 var options = McpOptions.Parse(args);
 
+foreach (var line in ServerDiagnostics.StartupReport(options, Environment.GetEnvironmentVariable))
+{
+    Console.Error.WriteLine("[GhidraSharp.Mcp] " + line);
+}
+
 // No args to the host builder: our own flags (e.g. --dangerously-allow-scripts) are not host config.
 var builder = Host.CreateApplicationBuilder();
 

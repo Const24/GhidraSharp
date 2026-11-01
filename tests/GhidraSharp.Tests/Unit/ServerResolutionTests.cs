@@ -9,6 +9,43 @@ public sealed class ServerDirEnvVarSerialization { }
 public sealed class ServerResolutionTests
 {
     [Fact]
+    public void Locate_says_which_server_won_and_which_it_passed_over()
+    {
+        // D30's trap: the environment beat the folder beside the app without a word, and a stale one ran.
+        var tmp = Directory.CreateTempSubdirectory("ghs_srv_").FullName;
+        Directory.CreateDirectory(Path.Combine(tmp, "lib"));
+        try
+        {
+            using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", tmp);
+
+            var byEnvironment = GhidraServer.Locate(new GhidraServerOptions());
+            var byArgFile = GhidraServer.Locate(new GhidraServerOptions { ArgFile = "some.args" });
+
+            Assert.Equal(ServerSource.EnvironmentVariable, byEnvironment.Source);
+            Assert.Equal(Path.GetFullPath(tmp), byEnvironment.Path);
+            Assert.Equal(ServerSource.ArgFileOption, byArgFile.Source);
+            Assert.Equal(Path.GetFullPath("some.args"), byArgFile.Path);
+            Assert.Contains(Path.GetFullPath(tmp), byArgFile.PassedOver);
+        }
+        finally
+        {
+            Directory.Delete(tmp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_Ghidra_folder_with_no_Ghidra_in_it_fails_the_launch()
+    {
+        // It passed, gave an empty list of jars, and the JVM then failed on a class it could not name a reason for.
+        var server = Directory.CreateTempSubdirectory("ghs_srv_").FullName;
+        Directory.CreateDirectory(Path.Combine(server, "lib"));
+        var notGhidra = Directory.CreateTempSubdirectory("ghs_not_ghidra_").FullName;
+
+        Assert.Throws<DirectoryNotFoundException>(
+            () => GhidraServer.BuildLaunchArgs(new GhidraServerOptions { ServerDirectory = server, GhidraInstallDir = notGhidra }));
+    }
+
+    [Fact]
     public void Explicit_ServerDirectory_is_returned_as_a_full_path()
     {
         var dir = GhidraServer.ResolveServerDirectory(new GhidraServerOptions { ServerDirectory = "some/dir" });

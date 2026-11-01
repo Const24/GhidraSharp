@@ -12,6 +12,14 @@ namespace Const24.GhidraSharp.Tests.Unit;
 /// </summary>
 public sealed class ProcessJobTests
 {
+    [Fact]
+    public void A_process_the_job_cannot_take_is_reported_and_not_passed_off_as_tied()
+    {
+        using var neverStarted = new System.Diagnostics.Process();
+
+        Assert.False(ProcessJob.TryAssign(neverStarted));
+    }
+
     // The body is Windows-only by nature; SkipUnless makes it a skip, not a failure, elsewhere.
     [Fact]
     [SupportedOSPlatform("windows")]
