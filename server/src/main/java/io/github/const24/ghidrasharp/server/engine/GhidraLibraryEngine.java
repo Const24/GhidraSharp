@@ -31,6 +31,7 @@ import ghidra.program.model.data.Union;
 import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.ExternalManager;
 import ghidra.program.model.symbol.Namespace;
+import ghidra.program.model.lang.InstructionBlock;
 import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
@@ -40,6 +41,7 @@ import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
 import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.Listing;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.util.DefinedDataIterator;
 import ghidra.program.model.listing.Data;
@@ -610,9 +612,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 String carvedFrom = holder == null ? "" : holder.getEntryPoint().toString();
                 return mutate("GhidraSharp define function", () -> {
                     new DisassembleCommand(entry, null, true).applyTo(program, TaskMonitor.DUMMY);
-                    // applyTo returns true with nothing decoded, so only the listing can say (D67).
+                    // applyTo returns true with nothing decoded, so only the listing can say (D67). The checks asked
+                    // what this write would do, so this is one they did not foresee, and a refusal would promise it wrote nothing.
                     if (program.getListing().getInstructionAt(entry) == null) {
-                        return DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
+                        return DefineFunctionResult.failure(
+                                "no instruction stands at " + entry + " after decoding; an Error bookmark there says why");
                     }
                     CreateFunctionCmd create = wanted.isEmpty()
                             ? new CreateFunctionCmd(entry)
@@ -671,9 +675,34 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         // The decoder the write would use: PseudoDisassembler passed words the listing then refused, leaving a bookmark.
         var decoded = Disassembler.getDisassembler(program, TaskMonitor.DUMMY, DisassemblerMessageListener.IGNORE)
                 .pseudoDisassembleBlock(entry, null, 1);
-        return decoded != null && decoded.getInstructionAt(entry) != null
+        if (decoded == null || decoded.getInstructionAt(entry) == null) {
+            return DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
+        }
+        Address conflict = conflictWithListing(decoded);
+        return conflict == null
                 ? null
-                : DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
+                : DefineFunctionResult.refused(
+                        "conflict", "the instruction decoded at " + entry + " runs into what stands at " + conflict);
+    }
+
+    // What the listing refuses at the write, asked before it: an instruction or its delay slot over code or defined
+    // data. The write takes over an instruction of the same length where a delay slot falls, so that one is no conflict.
+    private Address conflictWithListing(InstructionBlock decoded) {
+        Listing listing = program.getListing();
+        for (Instruction proposed : decoded) {
+            Instruction there = listing.getInstructionAt(proposed.getMinAddress());
+            if (there != null && proposed.isInDelaySlot() && !there.isInDelaySlot()
+                    && there.getLength() == proposed.getLength()) {
+                continue;
+            }
+            for (Address at : new AddressSet(proposed.getMinAddress(), proposed.getMaxAddress()).getAddresses(true)) {
+                CodeUnit unit = listing.getCodeUnitContaining(at);
+                if (unit instanceof Instruction || (unit instanceof Data data && data.isDefined())) {
+                    return unit.getMinAddress();
+                }
+            }
+        }
+        return null;
     }
 
     @Override

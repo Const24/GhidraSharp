@@ -1575,3 +1575,12 @@ Demand for this was thin, one of the consumer's 26 scripts, and the study behind
 
 - **A mapped block is not walked.** Its bytes are another block's, so a match there says nothing a match in that block does not, and the count of bytes looked at would stop meaning anything.
 - **It is named in `skipped_mapped`**, not left out, because `absence.scope` says the blocks under `searched` are all that was covered, and the name is what stops a stranger from taking the view for a block that was forgotten.
+
+## D74 — a start whose instruction runs into the listing is `conflict`
+
+**Accepted (adds to D68).** D68's pre-check decoded one instruction and stopped there, so it passed bytes that decode and that the listing then refuses because the instruction, or its delay slot, runs over code or defined data. The write left an Error bookmark, and the fallback said `undecodable` about bytes that decode, in a refusal promising nothing was written. Measured on x86 with a `mov` running over a `ret`, and on SH-2 with an `rts` whose delay slot holds a defined word.
+
+- **`conflict` is asked before the write**, from the same pseudo-disassembly, which holds the delay slot too. A caller told `undecodable` would conclude the bytes are not code. Told `conflict`, it knows they may be, and that something already defined disagrees.
+- **It is a copy of the listing's rule, because Ghidra's own check is private and runs only as it writes.** So it copies the exception too: an instruction of the same length where a delay slot falls is taken over by the write, and refusing that would be false. A branch whose delay slot was reached by another flow is ordinary.
+- **Only the first instruction counts.** A conflict further along the flow stops decoding there and leaves a bookmark, and the function is still made from what was reached. That is a defined function, not a refusal.
+- **Decoding that leaves no instruction after the checks passed is now a failed call**, not a refusal. Nothing is known to reach it, and it is the one place the program may have been written to, so it must not carry a promise that it was not.

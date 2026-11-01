@@ -159,6 +159,7 @@ public sealed class Sh2ImageTests
         var opened = await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
         await bench.ScriptAsync("AddEmptyBlock", """
             currentProgram.getMemory().createUninitializedBlock("empty", toAddr(0x9000), 0x10, false);
+            createWord(toAddr(0x2044));
             """);
         var before = await bench.FunctionEntriesAsync();
         const string CountErrorBookmarks = """currentProgram.getBookmarkManager().getBookmarksIterator("Error").forEachRemaining(b -> println(b.getAddress() + " " + b.getComment()));""";
@@ -171,6 +172,7 @@ public sealed class Sh2ImageTests
             (Sh2Image.Undecodable, null, "undecodable"),
             ("0x2020", null, "already_a_function"),
             ("0x2014", null, "defined_data"),
+            ("0x2042", null, "conflict"),       // the rts decodes, and its delay slot holds the word defined above
             ("0x2040", "FUN_00002040", "name_refused"),
         ];
         foreach (var (address, name, refusal) in rows)
@@ -188,16 +190,30 @@ public sealed class Sh2ImageTests
 
     // A start inside an instruction, or off the alignment a language declares, can decode as something else.
     [Theory]
-    [InlineData("x86:LE:32:default", new byte[] { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 }, "inside_instruction")]
-    [InlineData("ARM:LE:32:v7", new byte[] { 0x1E, 0xFF, 0x2F, 0xE1 }, "unaligned")]
-    public async Task A_start_no_instruction_can_begin_at_is_refused(string language, byte[] image, string refusal)
+    [InlineData("x86:LE:32:default", new byte[] { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 }, "0x1001", "inside_instruction")]
+    [InlineData("ARM:LE:32:v7", new byte[] { 0x1E, 0xFF, 0x2F, 0xE1 }, "0x1001", "unaligned")]
+    [InlineData("x86:LE:32:default", new byte[] { 0xEB, 0x04, 0xB8, 0x01, 0x00, 0x00, 0xC3 }, "0x1002", "conflict")] // the mov would run over the ret the jmp reached
+    public async Task A_start_no_instruction_can_begin_at_is_refused(string language, byte[] image, string address, string refusal)
     {
         await using var bench = Bench.Create();
         await bench.OpenAsync(image, "0x1000", language, "0x1000", writable: true);
 
-        var reply = await bench.DefineAsync("0x1001");
+        var reply = await bench.DefineAsync(address);
 
         Assert.Equal(refusal, ToolReply.Field(reply, "refusal"));
+    }
+
+    // The write takes such an instruction over for the delay slot it turns out to sit in, so a refusal here would be false.
+    [Fact]
+    public async Task A_delay_slot_already_decoded_does_not_refuse_the_branch_before_it()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("DecodeSlot", "disassemble(toAddr(0x2044));");
+
+        var reply = await bench.DefineAsync("0x2042");
+
+        Assert.Equal(true, ToolReply.Field(reply, "defined"));
     }
 
     [Fact]

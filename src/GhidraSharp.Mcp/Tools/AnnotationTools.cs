@@ -64,7 +64,9 @@ public sealed class AnnotationTools
         "the flow from that address and nothing is re-analysed, so what the new function calls is decoded but not " +
         "made a function: define those too. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
-        "inside_instruction, undecodable, name_refused, not_a_function, and the program stays as it was. Inside " +
+        "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was. " +
+        "conflict means the bytes decode, and the instruction or its delay slot would run over code or data already " +
+        "there, which is a question about the layout and not about whether they are code. Inside " +
         "another function's body it takes what it reaches out of that function, and carved_from names it. unaligned " +
         "goes by what the processor's language declares, and SH-2's declares no alignment. " +
         "Journaled; needs a writable program.")]
