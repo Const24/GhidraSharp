@@ -74,7 +74,8 @@ public sealed class NavigationToolsTests
         Assert.Equal("scan_limit", ToolReply.Field(reply, "stopped_by"));
         var notice = (string)ToolReply.Field(reply, "notice")!;
         Assert.DoesNotContain("maxBytes", notice, StringComparison.Ordinal);
-        Assert.Contains("16384", notice, StringComparison.Ordinal);
+        // The whole phrase: the number alone also appears in "within 16384 bytes", whatever the offset says.
+        Assert.Contains("read on from 16384 bytes past this address", notice, StringComparison.Ordinal);
     }
 
     // The ceiling falls inside a character here: 16,384 is not a multiple of 3. Text cut there decoded to a
