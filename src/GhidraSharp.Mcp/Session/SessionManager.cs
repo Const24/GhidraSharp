@@ -295,8 +295,7 @@ public sealed class SessionManager(
             found.NoticeDeath();
             if (found.IsDirty && !force)
             {
-                throw new McpException(
-                    $"'{programId}' has unsaved changes; save_program first, or close_program with force to discard them");
+                throw new McpException($"'{programId}' has unsaved changes; save_program first");
             }
             if (Volatile.Read(ref found.BusyCount) > (force ? Volatile.Read(ref found.CallsGivingWayToForce) : 0))
             {
@@ -489,7 +488,8 @@ public sealed class SessionManager(
         throw new McpException(
             $"{Short(sha)} is already imported {differs}. The processor, the base address and the entry point are " +
             "all fixed by the import — analysis follows from them, so reopening cannot change any of them. Drop the " +
-            $"argument to open what is cached, or delete the entry under {store.DirectoryFor(sha)} to re-import it.");
+            "argument to open what is cached. Another placement is another project, and whether this one may go is for " +
+            "whoever owns this store to decide: it may hold saved markup.");
     }
 
     // A value the caller did not supply is "don't care", not a conflict. Addresses compare by the

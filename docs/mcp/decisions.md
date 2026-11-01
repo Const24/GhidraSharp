@@ -889,3 +889,18 @@ to pass a `languageId`.
 
 Not built: a `--max-heap-mb` flag to name as the remedy for an out-of-memory death. It belongs with the other start-up flags,
 and the output already says what happened.
+
+## D46 — a refusal does not name the way to destroy what it protects
+
+**Accepted (supersedes in D19: "the error says how to force a re-import").** A refusal reaches an agent at the moment it is
+blocked, and an agent that has just been told the way round takes it: another project's own notes record a model using a
+named override within one turn. Two refusals here named one. An unsaved program offered `close_program` with force, which
+discards the unsaved work the refusal exists to keep. A placement mismatch gave the path of the store entry to delete, and
+since a project can hold saved markup, D43 now treats that entry as something a re-import cannot give back.
+
+Both now say what to do that loses nothing, and the second says whose decision the rest is. `force` is still in the tool's
+description, and `using.md` still says how to re-import: a flag nobody documents is no safeguard either, and those are read
+before anyone is blocked. `run_script`'s description keeps naming a forced close, because D42 leaves it the only way out of a
+script that never ends, and that is not a refusal.
+
+No test pins this: it would pin wording, and the next refusal written is what it has to govern.
