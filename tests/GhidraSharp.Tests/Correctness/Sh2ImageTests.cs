@@ -216,6 +216,24 @@ public sealed class Sh2ImageTests
         Assert.Equal(true, ToolReply.Field(reply, "defined"));
     }
 
+    // The start is sound, so refusing would deny a real function, and the count tells the caller how far the flow got.
+    [Theory]
+    [InlineData(0x2042)]    // on the rts the mov falls through to
+    [InlineData(0x2044)]    // in the rts's delay slot
+    public async Task A_conflict_further_along_the_flow_makes_the_function_from_what_was_reached(int word)
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("DefineWord", $"createWord(toAddr(0x{word:x}));");
+
+        var reply = await bench.DefineAsync("0x2040");
+
+        Assert.Equal(true, ToolReply.Field(reply, "defined"));
+        Assert.Equal(1, ToolReply.Field(reply, "instruction_count"));
+        const string ErrorBookmarks = """currentProgram.getBookmarkManager().getBookmarksIterator("Error").forEachRemaining(b -> println(b.getAddress() + " " + b.getComment()));""";
+        Assert.NotEmpty(await bench.ScriptAsync("ErrorBookmarks", ErrorBookmarks));
+    }
+
     [Fact]
     public async Task Defining_a_function_needs_a_writable_program()
     {
@@ -438,6 +456,20 @@ public sealed class Sh2ImageTests
 
         Assert.Null(ToolReply.Field(ToolReply.Field(opened, "import")!, "entry"));
         Assert.Equal("not_applicable", ToolReply.Field(await bench.VerifyAsync(), "verdict"));
+    }
+
+    // The program names its loader, so a project needs nothing recorded at its import to be told from a container.
+    [Fact]
+    public async Task A_reopened_raw_image_still_verifies()
+    {
+        await using var bench = Bench.Create();
+        var image = Sh2Image.Build();
+        await bench.OpenAsync(image, Sh2Image.Base);
+        await ProgramTools.CloseProgram(bench.Sessions, bench.ProgramId, ct: Ct);
+
+        await bench.OpenAsync(image, Sh2Image.Base);
+
+        Assert.Equal("matched", ToolReply.Field(await bench.VerifyAsync(), "verdict"));
     }
 
     // A segmented address is a place in both its numbers, and a base stated as one number lands in that form.
