@@ -81,6 +81,7 @@ public sealed partial class ScriptTools
         {
             session.NoteScriptRun();
         }
+        session.NoteScriptStarted();
         lease.StopGivingWay();
 
         // Whichever comes first says how the run ended for its caller, and a caller who left hears nothing.
@@ -127,6 +128,7 @@ public sealed partial class ScriptTools
                 }
                 finally
                 {
+                    session.NoteScriptEnded();
                     DeleteScratch(tempDir);
                 }
             }

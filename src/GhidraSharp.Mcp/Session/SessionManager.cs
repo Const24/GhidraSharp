@@ -158,7 +158,7 @@ public sealed class SessionManager(
                                 $"'{open.ProgramId}' has unsaved changes; save_program before reopening it " +
                                 $"{(writable ? "writable" : "read-only")}");
                         }
-                        if (Volatile.Read(ref open.BusyCount) > 0)
+                        if (Volatile.Read(ref open.BusyCount) > 0 || open.IsRunningAScript)
                         {
                             throw new McpException($"'{open.ProgramId}' is busy with another call; retry once it finishes");
                         }
@@ -298,7 +298,8 @@ public sealed class SessionManager(
             {
                 throw new McpException($"'{programId}' has unsaved changes; save_program first");
             }
-            if (Volatile.Read(ref found.BusyCount) > (force ? Volatile.Read(ref found.CallsGivingWayToForce) : 0))
+            if (Volatile.Read(ref found.BusyCount) > (force ? Volatile.Read(ref found.CallsGivingWayToForce) : 0)
+                || (found.IsRunningAScript && !force))
             {
                 throw new McpException($"'{programId}' is busy with another call; cancel it, or retry once it finishes");
             }
@@ -801,7 +802,7 @@ public sealed class SessionManager(
         ProgramSession? victim = null;
         foreach (var s in _byId.Values)
         {
-            if (!s.IsResident || s.IsDirty || Volatile.Read(ref s.BusyCount) > 0)
+            if (!s.IsResident || s.IsDirty || Volatile.Read(ref s.BusyCount) > 0 || s.IsRunningAScript)
             {
                 continue;
             }

@@ -106,6 +106,48 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task A_script_its_caller_left_on_a_read_only_program_is_ended_by_nothing_short_of_force()
+    {
+        // The unsaved mark used to pin this JVM. Without it a read-only program whose caller had left read as
+        // idle, so the next open evicted it, and a long export went with no line to say so.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_readonly_running_", writable: false, maxOpen: 1);
+        var started = Path.Combine(run.Root, "started").Replace('\\', '/');
+        var release = Path.Combine(run.Root, "release").Replace('\\', '/');
+        var finished = Path.Combine(run.Root, "finished").Replace('\\', '/');
+
+        using var leaving = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var script = ScriptTools.RunScript(
+            run.Sessions, run.Journal, run.Id,
+            inlineText:
+                $"new java.io.File(\"{started}\").createNewFile();" +
+                $"while (!new java.io.File(\"{release}\").exists()) Thread.sleep(50);" +
+                $"new java.io.File(\"{finished}\").createNewFile();",
+            ct: leaving.Token);
+        await WaitForFileAsync(started, ct);
+        await leaving.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
+
+        var second = WriteImage(run.Root, "second.bin", fill: 0x11);
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => ProgramTools.OpenProgram(run.Sessions, run.Journal, second, languageId: Sh2, baseAddress: Base, ct: ct));
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct));
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct));
+
+        await File.WriteAllTextAsync(release, "", ct);
+        await WaitForFileAsync(finished, ct);
+    }
+
+    private static async Task WaitForFileAsync(string path, CancellationToken ct)
+    {
+        while (!File.Exists(path))
+        {
+            await Task.Delay(20, ct);
+        }
+    }
+
+    [Fact]
     public async Task A_save_after_a_crash_does_not_answer_saved_over_the_clean_reopen()
     {
         // The resume cleared the mark and saved the reopened program, so the caller read "saved" about

@@ -133,6 +133,18 @@ public sealed class ProgramSession
     /// </summary>
     internal int CallsGivingWayToForce;
 
+    /// <summary>
+    /// A script is running in this JVM, with or without a caller. Nothing stops a script but ending its JVM,
+    /// so this holds the JVM as a call does, and a caller who left holds no lease to say so.
+    /// </summary>
+    internal bool IsRunningAScript => Volatile.Read(ref _scriptsRunning) > 0;
+
+    private int _scriptsRunning;
+
+    internal void NoteScriptStarted() => Interlocked.Increment(ref _scriptsRunning);
+
+    internal void NoteScriptEnded() => Interlocked.Decrement(ref _scriptsRunning);
+
     private readonly SemaphoreSlim _writeTurn = new(1, 1);
     private readonly CancellationTokenSource _closing = new();
 

@@ -34,7 +34,8 @@ durable handle onto a scarce process.
 - `MaxOpen` bounds resident JVMs (~1.1 GB each). Over that, the least-recently-used session is
   **suspended**, not closed: its `program_id` stays valid and the next call through it pays a few
   seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14).
-- A dirty session is never evicted, because its markup is not yet on disk (D5).
+- A dirty session is never evicted, because its markup is not yet on disk (D5). Nor is one running a script, with or
+  without a caller, because that would end the script.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
   dispose at zero leases, since the client call runs outside the lock (D12). A forced close is the
   exception, and only over writes.

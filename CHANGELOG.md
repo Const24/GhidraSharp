@@ -106,7 +106,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   lock file something merely has open no longer does. A close followed at once by an open could fail for good on a damaged
   entry. ([D48](docs/mcp/decisions.md))
 - `run_script` on a read-only program no longer marks it as holding unsaved changes. A read-only JVM cannot save, so the
-  mark could never clear: nothing could evict it, and closing it took force.
+  mark could never clear: nothing could evict it, and closing it took force. While the script runs, whether or not its
+  caller still waits, its JVM is held all the same, and only a forced close ends it.
 - `list_languages` keeps only an answer. A first fetch that failed, or a first caller that left, used to be the answer
   for every later call until the server restarted.
 
