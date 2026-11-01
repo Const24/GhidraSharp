@@ -119,18 +119,43 @@ public sealed class NavigationToolsTests
         Assert.Equal(false, ToolReply.Field(reply, "terminated"));
     }
 
-    // In UTF-16 the same cut falls between the two halves of a surrogate pair.
+    // The rule goes by lead byte, so one length passing says nothing about the others: cut anywhere inside
+    // a character of each length, and just past it.
     [Theory]
-    [InlineData("utf16le", TextMemoryFake.SurrogatesLittleEndian)]
-    [InlineData("utf16be", TextMemoryFake.SurrogatesBigEndian)]
-    public async Task A_scan_that_stops_inside_a_surrogate_pair_gives_only_whole_characters(string encoding, string address)
+    [InlineData(TextMemoryFake.TwoByteCharacter, 1, "A", 1)]
+    [InlineData(TextMemoryFake.TwoByteCharacter, 2, "A\u00E9", 3)]
+    [InlineData(TextMemoryFake.ThreeByteCharacter, 1, "A", 1)]
+    [InlineData(TextMemoryFake.ThreeByteCharacter, 2, "A", 1)]
+    [InlineData(TextMemoryFake.ThreeByteCharacter, 3, "A\u3042", 4)]
+    [InlineData(TextMemoryFake.FourByteCharacter, 1, "A", 1)]
+    [InlineData(TextMemoryFake.FourByteCharacter, 2, "A", 1)]
+    [InlineData(TextMemoryFake.FourByteCharacter, 3, "A", 1)]
+    [InlineData(TextMemoryFake.FourByteCharacter, 4, "A\U0001F600", 5)]
+    public async Task A_scan_keeps_a_utf8_character_only_when_all_of_it_is_there(string address, int bytesOfIt, string text, int byteLength)
     {
         await using var server = await FakeServer.StartAsync<TextMemoryFake>();
 
-        var reply = await NavigationTools.ReadStringOf(server.Client, address, encoding, 4, Ct);
+        var reply = await NavigationTools.ReadStringOf(server.Client, address, "utf8", 1 + bytesOfIt, Ct);
 
-        Assert.Equal("A", ToolReply.Field(reply, "text"));
-        Assert.Equal(2, ToolReply.Field(reply, "byte_length"));
+        Assert.Equal(text, ToolReply.Field(reply, "text"));
+        Assert.Equal(byteLength, ToolReply.Field(reply, "byte_length"));
+    }
+
+    // In UTF-16 the same cut falls between the two halves of a surrogate pair. Past both, the pair stays:
+    // the second half is not the first.
+    [Theory]
+    [InlineData("utf16le", TextMemoryFake.SurrogatesLittleEndian, 4, "A", 2)]
+    [InlineData("utf16le", TextMemoryFake.SurrogatesLittleEndian, 6, "A\U0001F600", 6)]
+    [InlineData("utf16be", TextMemoryFake.SurrogatesBigEndian, 4, "A", 2)]
+    [InlineData("utf16be", TextMemoryFake.SurrogatesBigEndian, 6, "A\U0001F600", 6)]
+    public async Task A_scan_keeps_a_surrogate_pair_only_when_both_halves_are_there(string encoding, string address, int scan, string text, int byteLength)
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadStringOf(server.Client, address, encoding, scan, Ct);
+
+        Assert.Equal(text, ToolReply.Field(reply, "text"));
+        Assert.Equal(byteLength, ToolReply.Field(reply, "byte_length"));
     }
 
     // Bytes that do not form text are decoded as they are: there is no character to keep whole.
@@ -206,6 +231,9 @@ internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
     public const string SurrogatesLittleEndian = "00005000";
     public const string SurrogatesBigEndian = "00006000";
     public const string NotText = "00007000";
+    public const string TwoByteCharacter = "00008000";
+    public const string ThreeByteCharacter = "00009000";
+    public const string FourByteCharacter = "0000a000";
 
     public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context)
     {
@@ -215,15 +243,23 @@ internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
             LongRun => [.. Enumerable.Repeat((byte)'a', request.Length)],
             AtBlockEnd => [(byte)'E', (byte)'D', (byte)'G', (byte)'E'],
             OddUtf16 => [(byte)'A', 0, (byte)'B'],
-            // 'A', then the first half of U+1F600, read 4 bytes at a time.
-            SurrogatesLittleEndian => [(byte)'A', 0, 0x3D, 0xD8],
-            SurrogatesBigEndian => [0, (byte)'A', 0xD8, 0x3D],
+            // 'A', then U+1F600 as a surrogate pair.
+            SurrogatesLittleEndian => [(byte)'A', 0, 0x3D, 0xD8, 0x00, 0xDE],
+            SurrogatesBigEndian => [0, (byte)'A', 0xD8, 0x3D, 0xDE, 0x00],
             NotText => [0xFF, 0xFF, 0xFF, 0xFF],
+            TwoByteCharacter => [(byte)'A', 0xC3, 0xA9],
+            ThreeByteCharacter => [(byte)'A', 0xE3, 0x81, 0x82],
+            FourByteCharacter => [(byte)'A', 0xF0, 0x9F, 0x98, 0x80],
             // Past a block's end the real server fails the read, and the client stops stitching there.
             _ => [],
         };
         return Task.FromResult(bytes.Length == 0
             ? new ReadBytesReply { Success = false, Error = "bad address: " + request.Address }
-            : new ReadBytesReply { Success = true, Address = request.Address, Data = ByteString.CopyFrom(bytes) });
+            : new ReadBytesReply
+            {
+                Success = true,
+                Address = request.Address,
+                Data = ByteString.CopyFrom(bytes, 0, Math.Min(bytes.Length, request.Length)),
+            });
     }
 }
