@@ -198,6 +198,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **Functions are told apart by entry.** Two functions with one name used to share their edges.
 - **A thunk forwards along an edge marked `thunk`**, so a walk goes on through it. It used to stop there.
 
+### MCP replies that changed: you may have to adjust what reads them
+
 - **Breaking: `function` and `decompile` refuse a name several functions have, and list each with its entry.** They used
   to answer with the first. `decompile` also fails as a tool error when no function answers, where it used to reply with
   `is_success` false, and now takes an address as `list_functions` and `imports` print it, `00401000` or
