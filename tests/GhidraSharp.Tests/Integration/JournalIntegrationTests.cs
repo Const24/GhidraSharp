@@ -794,14 +794,19 @@ public sealed class JournalIntegrationTests
 
         await using (var sessions = Sessions(root, "wiped", options, journal))
         {
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            // With the journal shut the line cannot be written, so a marker now came before its line, which
+            // is the window a kill would leave. Polling for the line once the marker is there sees neither.
             var marker = Path.Combine(new PersistStore(Path.Combine(root, "wiped")).DirectoryFor(sha), ".program");
-            var opening = ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: cancel.Token);
-            while (!File.Exists(marker))
+            using (HoldJournalShut(journal, sha))
             {
-                Assert.False(opening.IsCompleted, "the open ended before the project landed");
-                await Task.Delay(5, ct);
+                await Assert.ThrowsAsync<IOException>(
+                    () => ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct));
+                Assert.False(File.Exists(marker), "the project counts as imported with no import line");
             }
+
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var opening = ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: cancel.Token);
+            await WaitForFileAsync(marker, ct);
 
             Assert.Equal(2, (await journal.ReadAsync(sha, ct)).Count(l => l.Kind == "import"));
 
