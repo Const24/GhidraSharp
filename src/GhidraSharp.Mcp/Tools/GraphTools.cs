@@ -374,8 +374,10 @@ public sealed partial class GraphTools
         "reference with the function it sits in — the one-step answer for 'which code uses CryptHashData', " +
         "where xrefs needs the address and leaves naming the caller to you. A row's symbol_address is what " +
         "the reference points at, which for a call through a stub such as a PLT entry is the stub. " +
-        "A row with no containing_function comes from outside every function: an import's own table entry, " +
-        "or a call from code no function covers, and reference_type says which. targets accounts for each address " +
+        "A row with no containing_function comes from outside every function, and reference_type says what it is: " +
+        "a call or jump from code no function covers, or a pointer in data, which can be the only sign of how its " +
+        "target is reached. A call_site of 'Entry Point' is no address: it is Ghidra's mark that the target is an " +
+        "entry point of the program. targets accounts for each address " +
         "this reply looked at, under the first name that matched it, including those with no references: references " +
         "is how many it has, references_returned how many are in matches, and references_listed_earlier how many came " +
         "under another target here, as an import's do under its stub's. Any it is still short of did not fit in the 1000 rows a " +

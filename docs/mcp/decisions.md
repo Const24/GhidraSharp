@@ -1497,3 +1497,23 @@ The same review of these replies was closed by checking, and three of its other 
 ## D65 — `listing` on an import says `imported`
 
 **Accepted (adds to D60).** D60's `not_disassembled` went to any function holding the address with no instructions, and the lookup by address also finds an import and an ELF loader's placeholder for one. A caller following `imports` to `listing` was told something is missing that could never exist, while `call_graph` gave the same address `imported`. `listing` now tells them apart the way `call_graph` does, by whether the list of what this program defines holds the entry, and only an empty read pays for that list.
+
+## D66 — a row with no containing function is what its `reference_type` says
+
+**Accepted (supersedes D59's "`reference_type` says whether that is a table entry or a call").** The sentence named two kinds, and most rows are neither. Measured on 2026-11-01 with Ghidra 12.2 on Ghidra's own Linux `decompile`, walking `anchors` with `_ZTV`, `vtable` and `operator` along `next_target_offset`, 8 replies and 5,515 rows, and asking `DescribeAddress` for the block of each row with no function:
+
+| Block of `call_site` | `reference_type` | Rows |
+|---|---|---|
+| none: `call_site` is `Entry Point` | `EXTERNAL` | 680 |
+| `.text` | `UNCONDITIONAL_CALL` | 241 |
+| `.rodata` | `DATA` | 88 |
+| `.eh_frame_hdr` | `INDIRECTION` | 73 |
+| `.eh_frame` | `DATA` | 73 |
+| `.gcc_except_table` | `DATA` | 37 |
+| `.got.plt` | `DATA` | 24 |
+| `.text` | `UNCONDITIONAL_JUMP` | 9 |
+| `_elfSectionHeaders` | `DATA` | 1 |
+
+Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost of that was specific: a stranger reads `DATA` as a table entry and dismisses a pointer in `.rodata` to a function that is not an import, which can be the only evidence of how that function is reached.
+
+`Entry Point` is Ghidra's `Address.EXT_FROM_ADDRESS`, what a reference from outside the program comes from, and passing it to another tool fails as a bad address, so the description says it is no address. Those rows stay: that a target can be reached from outside is part of the answer, and `references_returned` would stop adding up to `references` without them.

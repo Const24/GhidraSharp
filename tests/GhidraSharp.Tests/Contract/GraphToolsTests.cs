@@ -128,7 +128,7 @@ public sealed class GraphToolsTests
         Assert.Null(ToolReply.Field(reply, "notice"));
     }
 
-    // A table entry and a call both come with no function when no function covers the call.
+    // A pointer in data and a call both come with no function when no function covers the call.
     [Fact]
     public async Task An_anchor_row_says_whether_it_is_a_call()
     {
