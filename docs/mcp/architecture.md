@@ -129,8 +129,8 @@ expressed in the return value instead: a truncated list says so, a paginated one
 has a continuation or names what it left out, a reply that stopped early says why, and a value nobody
 observed is absent rather than 0 or empty (D31).
 
-One word for one count (D33): `functions` means functions with a body in this program, the set
-`list_functions` lists, and imported functions are always counted apart.
+A function count has one meaning in every reply (D33): functions with a body in this program, the set
+`list_functions` lists. Imported functions are always counted apart.
 
 `run_script` is off by default and **not advertised** in `tools/list` when off — a gated capability
 should be invisible, not merely refused (D1). Enabling it prints a one-time banner to stderr: a
