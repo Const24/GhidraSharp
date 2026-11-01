@@ -875,3 +875,17 @@ reproduces each by killing the real JVM.
   that as before. Without the line, why a JVM went would leave with the reply that said so. A read-only JVM writes neither.
 
 Not built: the lost edits on the reply itself. `markup_history` has them, above the `writable_open`.
+
+## D45 — a call a JVM dies under hears how it died and what that cost the program
+
+**Accepted.** The caller got the bridge's advice to download a server, passed through by D16's filter, about a JVM this
+process had started. B21 gives the filter the facts. The filter adds what only the session knows, which is what the death
+cost this program, and takes the report D44 would otherwise deliver on the next call, because this caller has it. A call with no
+program behind it, an import or a resume, gets the bridge's words alone.
+
+Two catchers that read any `GhidraException` as an answer now let a death through. `rename` read one as "no symbol at that
+address". An import read one as a binary with no header, and an import is where a JVM runs out of memory: that caller was told
+to pass a `languageId`.
+
+Not built: a `--max-heap-mb` flag to name as the remedy for an out-of-memory death. It belongs with the other start-up flags,
+and the output already says what happened.

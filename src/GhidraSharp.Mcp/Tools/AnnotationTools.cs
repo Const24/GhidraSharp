@@ -102,7 +102,7 @@ public sealed class AnnotationTools
         {
             return await client.GetSymbolsAtAsync(address, ct).ConfigureAwait(false);
         }
-        catch (GhidraException)
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
             return [];
         }

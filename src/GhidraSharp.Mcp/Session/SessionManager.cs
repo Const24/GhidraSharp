@@ -316,6 +316,34 @@ public sealed class SessionManager(
     }
 
     /// <summary>
+    /// What the caller of a call a JVM died under hears: what that means for the program, then how it died.
+    /// That caller now knows, so the next call is not stopped to say it again.
+    /// </summary>
+    public string ExplainDeath(GhidraServerDiedException died)
+    {
+        ArgumentNullException.ThrowIfNull(died);
+        _gate.Wait();
+        try
+        {
+            foreach (var session in _byId.Values)
+            {
+                if (ReferenceEquals(session.Server, died.Server))
+                {
+                    session.NoticeDeath();
+                    session.ClaimUntoldDeath();
+                    return session.LastDeath!.ToldOnTheCallItEnded(session.ProgramId) + Environment.NewLine + died.Message;
+                }
+            }
+            // No program behind it: an import, or a resume that had not published its JVM.
+            return died.Message;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// The processor languages this Ghidra install supports — the answer to "how is this id spelled",
     /// which <see cref="OpenAsync"/> needs for a headerless binary. Needs no open program, and the
     /// catalogue cannot change while the install does not, so it is fetched once per process: the
@@ -516,7 +544,7 @@ public sealed class SessionManager(
                     ct: ct)
                 .ConfigureAwait(false);
         }
-        catch (GhidraException ex)
+        catch (GhidraException ex) when (ex is not GhidraServerDiedException)
         {
             throw new McpException(
                 languageId.Length == 0

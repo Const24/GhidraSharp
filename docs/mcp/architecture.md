@@ -132,6 +132,9 @@ spend a turn guessing at. A call-tool filter translates every other exception in
 so Ghidra's own diagnosis reaches the agent (D16). This is a local single-user tool; the diagnosis is
 the useful part.
 
+A JVM dying under a call is the filter's other job: the caller hears how it died, with the exit code and last output, and
+what that cost the program (D45).
+
 Where an error is worth more than a stack trace, the tool spends words: an import that fails on a
 headerless binary names `list_languages` and the shape of the id it needs, rather than passing on
 `LoadException: No load spec found` (D19).

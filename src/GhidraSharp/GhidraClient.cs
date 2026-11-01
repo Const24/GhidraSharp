@@ -34,16 +34,24 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     private readonly GrpcChannel _channel;
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
 
-    private GhidraClient(GrpcChannel channel)
+    private GhidraClient(GrpcChannel channel, ServerCallWatch? watch = null)
     {
         _channel = channel;
-        var invoker = channel.Intercept(new MissingOrStaleServerInterceptor());
+        // The first one named is the outermost, so the watch sees the transport's status first.
+        var invoker = watch is null
+            ? channel.Intercept(new MissingOrStaleServerInterceptor())
+            : channel.Intercept(new MissingOrStaleServerInterceptor(), watch);
         _client = new ProtoSvc.GhidraSharpServiceClient(invoker);
     }
 
     /// <summary>Connect to a server listening at <paramref name="address"/> (e.g. <c>http://127.0.0.1:50080</c>).</summary>
     /// <param name="address">The server's HTTP/2 base address.</param>
-    public static GhidraClient Connect(string address)
+    public static GhidraClient Connect(string address) => new(ChannelTo(address));
+
+    /// <summary>Connect to a server this library started, which <paramref name="watch"/> can ask about itself.</summary>
+    internal static GhidraClient ConnectWatched(string address, ServerCallWatch watch) => new(ChannelTo(address), watch);
+
+    private static GrpcChannel ChannelTo(string address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         var options = new GrpcChannelOptions
@@ -54,7 +62,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             // cancelled call is reported as a server failure instead of a cancellation.
             ThrowOperationCanceledOnCancellation = true,
         };
-        return new GhidraClient(GrpcChannel.ForAddress(address, options));
+        return GrpcChannel.ForAddress(address, options);
     }
 
     /// <summary>Connect using an already-configured channel (custom credentials, handler, etc.).</summary>

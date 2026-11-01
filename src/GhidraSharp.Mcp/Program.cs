@@ -47,6 +47,10 @@ static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
         {
             throw new McpException("this call was ended because its program was closed or the server is stopping");
         }
+        catch (GhidraServerDiedException died)
+        {
+            throw new McpException(context.Services!.GetRequiredService<SessionManager>().ExplainDeath(died), died);
+        }
         catch (Exception ex) when (ex is not (McpException or OperationCanceledException))
         {
             throw new McpException(

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using Grpc.Core;
 
 namespace Const24.GhidraSharp;
 
@@ -78,15 +79,41 @@ public sealed class GhidraServerOptions
 /// </remarks>
 public sealed class GhidraServer : IAsyncDisposable, IDisposable
 {
+    // A JVM's socket closes before its process reads as exited, and a big heap takes its time to go.
+    private static readonly TimeSpan ExitSettleTime = TimeSpan.FromSeconds(5);
+
     private readonly Process _process;
     private readonly ProcessLog _log;
 
-    private GhidraServer(Process process, GhidraClient client, int port, ProcessLog log)
+    private GhidraServer(Process process, int port, ProcessLog log)
     {
         _process = process;
-        Client = client;
         Port = port;
         _log = log;
+        Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", new ServerCallWatch(this));
+    }
+
+    /// <summary>What a call that failed in a way only the transport can report should say, now the process has been asked.</summary>
+    internal async Task<Exception> ExplainAsync(RpcException failure, string method)
+    {
+        try
+        {
+            using var settle = new CancellationTokenSource(ExitSettleTime);
+            await _process.WaitForExitAsync(settle.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is OperationCanceledException or InvalidOperationException)
+        {
+            // Still running, or already disposed. HasExited says which.
+        }
+        if (HasExited)
+        {
+            return new GhidraServerDiedException(this, method, failure);
+        }
+        return failure.StatusCode == StatusCode.Unavailable
+            ? new GhidraException(
+                $"The GhidraSharpServer this client started is still running on port {Port}, and did not answer '{method}': {failure.Status.Detail}",
+                failure)
+            : failure;
     }
 
     /// <summary>
@@ -227,8 +254,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
             throw;
         }
 
-        var client = GhidraClient.Connect($"http://127.0.0.1:{port}");
-        return new GhidraServer(process, client, port, log);
+        return new GhidraServer(process, port, log);
     }
 
     private static async Task WaitUntilListening(

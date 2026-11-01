@@ -207,7 +207,7 @@ internal sealed class RawMcpServer : IAsyncDisposable
             ? null
             : Path.Combine(RepoLayout.Root, "src", "GhidraSharp.Mcp", "bin", Configuration, "net10.0", "Const24.GhidraSharp.Mcp.dll");
 
-    public static async Task<RawMcpServer> StartAsync(string root, string argFile, string ghidra)
+    public static async Task<RawMcpServer> StartAsync(string root, string argFile, string ghidra, params string[] flags)
     {
         var psi = new ProcessStartInfo("dotnet")
         {
@@ -227,7 +227,7 @@ internal sealed class RawMcpServer : IAsyncDisposable
             "--ghidra", ghidra,
             "--data-dir", Path.Combine(root, "data"),
             "--dangerously-allow-scripts",
-        })
+        }.Concat(flags))
         {
             psi.ArgumentList.Add(arg);
         }

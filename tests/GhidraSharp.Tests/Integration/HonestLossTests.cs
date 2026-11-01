@@ -203,6 +203,28 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task An_import_whose_JVM_runs_out_of_memory_is_not_told_the_binary_has_no_header()
+    {
+        // Any failure of an import read as a headerless binary, so a caller short of heap went looking for a
+        // processor to name. The heap here is too small for Ghidra to start in, which a real one reaches later.
+        var options = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_loss_oom_").FullName;
+        var image = WriteImage(root, "image.bin");
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = new SessionManager(
+            1,
+            new GhidraServerOptions { ArgFile = options.ArgFile, GhidraInstallDir = options.GhidraInstallDir, JvmMaxHeapMb = 20 },
+            new PersistStore(Path.Combine(root, "store")),
+            new DirectoryProgramResolver(Path.GetTempPath()),
+            journal);
+
+        var died = await Assert.ThrowsAsync<GhidraServerDiedException>(() => ProgramTools.OpenProgram(sessions, journal, image, ct: ct));
+
+        Assert.Contains("OutOfMemoryError", died.LastOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_failed_language_fetch_is_not_the_answer_for_the_rest_of_the_process()
     {
         // The failed task itself was the cache, so one missing file at the first call meant list_languages

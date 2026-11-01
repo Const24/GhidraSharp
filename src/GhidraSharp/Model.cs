@@ -680,7 +680,7 @@ public sealed record GhidraTypeLayout
 }
 
 /// <summary>Error raised when the Ghidra server reports a failure for a request.</summary>
-public sealed class GhidraException : Exception
+public class GhidraException : Exception
 {
     /// <summary>Create a <see cref="GhidraException"/> with the server-provided message.</summary>
     public GhidraException(string message) : base(message)
@@ -690,5 +690,37 @@ public sealed class GhidraException : Exception
     /// <summary>Create a <see cref="GhidraException"/> wrapping an underlying error.</summary>
     public GhidraException(string message, Exception innerException) : base(message, innerException)
     {
+    }
+}
+
+/// <summary>
+/// The server a <see cref="GhidraServer"/> started died under a call. A client connected any other way can
+/// say only that nothing answered; this one watched it go, and says so.
+/// </summary>
+public sealed class GhidraServerDiedException : GhidraException
+{
+    internal GhidraServerDiedException(GhidraServer server, string method, Exception innerException)
+        : base(Describe(server, method), innerException)
+    {
+        Server = server;
+        ExitCode = server.ExitCode;
+        LastOutput = server.LastOutput;
+    }
+
+    /// <summary>The server that died.</summary>
+    public GhidraServer Server { get; }
+
+    /// <summary>What its JVM exited with, or <c>null</c> if that could not be read.</summary>
+    public int? ExitCode { get; }
+
+    /// <summary>The last lines its JVM printed, which is the only account of why.</summary>
+    public string LastOutput { get; }
+
+    private static string Describe(GhidraServer server, string method)
+    {
+        var exit = server.ExitCode is { } code ? code.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown";
+        var output = server.LastOutput;
+        return $"The GhidraSharpServer process exited under '{method}', with exit code {exit}." +
+            (output.Length == 0 ? "" : $"{Environment.NewLine}Its last output:{Environment.NewLine}{output}");
     }
 }

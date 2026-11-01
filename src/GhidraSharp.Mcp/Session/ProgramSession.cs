@@ -191,6 +191,11 @@ public sealed record JvmDeath(int? ExitCode, int EditsLost, int ScriptsLost, str
         $"'{programId}' was reopened from its last save, because its JVM died ({Exit}) holding {Lost} with no save after them. " +
         $"{Where} This call did not run, and can be repeated.{LastWords}";
 
+    /// <summary>What a caller hears when the call it is waiting on is what the JVM died under, beside how it died.</summary>
+    internal string ToldOnTheCallItEnded(string programId) => LostAnything
+        ? $"'{programId}' lost {Lost} with no save after them, and whatever this call was doing. {Where} The next call through this id reopens it from its last save."
+        : $"'{programId}' held nothing unsaved, so it lost only whatever this call was doing. The next call through this id reopens it.";
+
     /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
     internal string ToldOnClose =>
         $"closed. Its JVM had already died ({Exit}) holding {Lost} with no save after them. {Where}";

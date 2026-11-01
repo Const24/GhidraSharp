@@ -88,7 +88,8 @@ byte count is satisfied, so a short result means only what it says (B6).
 
 Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
 `Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
-translates only the statuses whose raw form misleads; everything else keeps its status code.
+translates only the statuses whose raw form misleads; everything else keeps its status code. A client that
+`GhidraServer` started asks its process first, so a server that died says that, with its exit code and last output (B21).
 
 ## Batch
 

@@ -192,3 +192,20 @@ known fails past those checks. What did would leave the whole range cleared, and
 empty, which reads as nothing there, beside a `displaced` of `data`. Its name was gone from then on. It now names all
 the defined data the clear takes, with the address of any that did not start here, because a bare name would say it
 sat here, and stops naming past eight, because a byte array laid over a table can take thousands.
+
+## B21 — a client that started its server asks the process before it explains the silence
+
+**Accepted (carries B10 past the pool).** B10 kept a JVM's last words and handed them to the pool, and left every other
+caller with what it set out to fix: a server this library spawned and watched die, reported as advice to download one.
+Measured on 2026-11-01 by a script halting the real JVM with exit code 173: the call in flight gets `Unavailable`, and
+so does a call made after.
+
+A client from `GhidraServer` now has `ServerCallWatch` next to its channel. On a status that could mean the server has gone
+it asks the process, which takes a moment because a socket closes before a big heap has finished going, and throws
+`GhidraServerDiedException` with the exit code and the last output. A process still running after that wait gets its own
+message on `Unavailable`, and any other status stays what it was. `GhidraClient.Connect` knows of no process, so what it
+says about an empty port does not change, nor should it.
+
+`GhidraException` is no longer sealed for this. The death has to stay a `GhidraException` with an `RpcException` inside, because
+that is the shape `BatchExtractor` already sends back to the pool as a transport failure, and a catch written against the
+old type keeps working.
