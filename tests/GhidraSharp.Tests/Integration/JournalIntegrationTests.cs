@@ -317,6 +317,45 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
+    public async Task A_caller_leaving_a_script_is_recorded_as_that_because_the_script_goes_on()
+    {
+        // The JVM has no way to stop it, so calling this "cancelled" says a thing that is not so: the
+        // script below writes to the program after the line claiming it had ended.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_left_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        var running = Path.Combine(root, "running").Replace('\\', '/');
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var script = ScriptTools.RunScript(
+            sessions,
+            journal,
+            id,
+            inlineText: $"new java.io.File(\"{running}\").createNewFile(); Thread.sleep(2000); setPlateComment(toAddr(0x1000L), \"after the caller left\");",
+            ct: cancel.Token);
+        while (!File.Exists(running))
+        {
+            await Task.Delay(10, ct);
+        }
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
+
+        var lines = await journal.ReadAsync(sha, ct);
+        Assert.Equal("run_script", lines[^2].Kind);
+        Assert.Equal("caller_left", lines[^1].Detail("outcome"));
+
+        using var lease = await sessions.LeaseAsync(id, ct);
+        Assert.Equal("after the caller left", (await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate);
+    }
+
+    [Fact]
     public async Task An_edit_its_caller_stopped_waiting_for_still_gets_its_line()
     {
         // Sent, an edit waits its turn on the engine lock and lands whether or not anyone still waits. A
@@ -500,18 +539,6 @@ public sealed class JournalIntegrationTests
         Assert.Null(lines[^2].Detail("source"));
         Assert.Equal(missing, lines[^2].Detail("scriptPath"));
         Assert.Equal("error", lines[^1].Detail("outcome"));
-
-        // A caller going away is an outcome too, and the record of it must not go with the caller.
-        using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            var running = ScriptTools.RunScript(
-                sessions, journal, id, inlineText: "Thread.sleep(4000);", ct: cancel.Token);
-            cancel.CancelAfter(TimeSpan.FromMilliseconds(500));
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
-        }
-        lines = await journal.ReadAsync(sha, ct);
-        Assert.Equal("run_script", lines[^2].Kind);
-        Assert.Equal("cancelled", lines[^1].Detail("outcome"));
 
         // The source stays reachable through the tool for a client with no way to the file.
         var plain = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(sessions, journal, id, ct: ct);

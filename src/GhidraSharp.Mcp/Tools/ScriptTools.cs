@@ -72,7 +72,7 @@ public sealed partial class ScriptTools
         }
         catch (OperationCanceledException)
         {
-            await RecordOutcomeAsync(journal, session, source, "cancelled", null, null, null).ConfigureAwait(false);
+            await RecordOutcomeAsync(journal, session, source, "caller_left", null, null, null).ConfigureAwait(false);
             throw;
         }
         catch (Exception e)

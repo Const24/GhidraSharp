@@ -215,8 +215,10 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>
-    /// Record how a script run ended: <c>ok</c>, <c>error</c> or <c>cancelled</c>. A run with no such line
-    /// has an unknown outcome. <c>changed</c> is reserved for what a script changed, which nothing measures yet.
+    /// Record how a script run ended for its caller: <c>ok</c>, <c>error</c>, or <c>caller_left</c>, which
+    /// is not an end at all, because nothing stops the script: it may run on and change the program after
+    /// this line. A run with no such line has an unknown outcome. <c>changed</c> is reserved for what a
+    /// script changed, which nothing measures yet.
     /// </summary>
     public Task AppendScriptResultAsync(string sha256, string? source, string outcome, int? stdoutBytes, string? stderr, string? error) =>
         AppendLineAsync(sha256, new
