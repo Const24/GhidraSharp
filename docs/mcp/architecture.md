@@ -127,7 +127,8 @@ Output shape is the discipline (D13). Anything a caller would otherwise have to 
 expressed in the return value instead: a truncated list says so, a paginated one carries its window,
 "nobody asked" is distinguishable from "genuinely none", and a mutation says what it replaced. A cap
 has a continuation or names what it left out, a reply that stopped early says why, and a value nobody
-observed is absent rather than 0 or empty (D31).
+observed is absent rather than 0 or empty (D31). An empty reply whose emptiness could mislead carries `absence`, saying
+what the address is or what was searched (D60, D61).
 
 A function count has one meaning in every reply (D36): the functions this program defines, the set
 `list_functions` lists. Imported functions are always counted apart.

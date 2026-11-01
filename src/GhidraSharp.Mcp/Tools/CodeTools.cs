@@ -117,7 +117,8 @@ public sealed class CodeTools
         "the address, or, where no function holds it, the 64 instructions from there. With a count it reads that " +
         "many from the address, on across functions and over whatever lies between them. Paginated. stopped_by " +
         "says why the read ended: function_end, count, end_of_listing, default_window, or not_disassembled for a " +
-        "function with no instructions.")]
+        "function with no instructions. Read each row's address: the first can be below the address, as a function's " +
+        "body can start there, and with a count or a window it is the next instruction at or after it, however far on.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -129,12 +130,12 @@ public sealed class CodeTools
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var client = lease.Session.Client;
-        var holder = count > 0 ? null : (await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).FunctionName;
+        var holdingFunction = count > 0 ? null : (await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).FunctionName;
         var bound = count > 0 ? count : DefaultWindow;
         // One past the bound, which is the only way to tell stopping at it from running out exactly there.
-        var asked = holder is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
+        var asked = holdingFunction is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
         var read = await client.GetInstructionsAsync(address, asked, ct).ConfigureAwait(false);
-        var rows = (holder is not null ? read : read.Take(bound)).Select(i => new
+        var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new
         {
             address = i.Address,
             mnemonic = i.Mnemonic,
@@ -143,13 +144,13 @@ public sealed class CodeTools
             length = i.Length,
         }).ToList();
 
-        var stoppedBy = holder is not null
+        var stoppedBy = holdingFunction is not null
             ? rows.Count > 0 ? "function_end" : "not_disassembled"
             : read.Count <= bound ? "end_of_listing" : count > 0 ? "count" : "default_window";
         var notice = stoppedBy switch
         {
             "default_window" => $"no function holds this address, so this read the {DefaultWindow} instructions from it. A count reads further.",
-            "not_disassembled" => $"nothing in the body of '{holder}' is disassembled.",
+            "not_disassembled" => $"nothing in the body of '{holdingFunction}' is disassembled.",
             "end_of_listing" when rows.Count == 0 => "nothing is disassembled at or after this address.",
             _ => null,
         };

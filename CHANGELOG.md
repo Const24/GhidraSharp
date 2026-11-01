@@ -278,7 +278,7 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`listing` says why its read ended, in `stopped_by`.** Outside any function with no `count` it still reads 64 instructions, and now says
   `default_window` and that a `count` reads further, where it used to look like all there was. A `count` that runs out of instructions says
   `end_of_listing`, and one it stopped at says `count`. ([D60](docs/mcp/decisions.md))
-- **`xrefs` with no rows carries `absence`**: `address_in_memory`, `containing_function`, `function_entry` and `scope`, so an address off the map,
+- **`xrefs` with no rows carries `absence`**: `address`, `address_in_memory`, `containing_function`, `function_entry` and `scope`, so an address off the map,
   one inside a function and one nothing refers to are three answers. A reply with rows does not change. ([D60](docs/mcp/decisions.md))
 - **Breaking: `find_strings` pages, and says `has_more` where it said `truncated`.** It takes `offset` and gives `next_offset`, so anything past
   the first 1,000 strings can be reached, as it could not before. An empty reply carries `absence`, with what was and was not searched.

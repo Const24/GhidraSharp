@@ -338,7 +338,7 @@ public sealed record FunctionDetail
     /// <summary>Whether the function is marked inline.</summary>
     public required bool Inline { get; init; }
 
-    /// <summary>Size of the function body in addresses/bytes.</summary>
+    /// <summary>How many addresses the body holds. A count, not an extent: a split body lies in several runs.</summary>
     public required ulong Size { get; init; }
 
     /// <summary>The parameters, in order.</summary>

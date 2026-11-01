@@ -953,12 +953,13 @@ public sealed class McpToolRepliesTests
 
     // total 0 was one answer for an address off the map, one inside a function that nothing names, and one
     // nothing refers to. address_in_memory and the function tell them apart, and the entry is where to ask next.
+    // The address comes back as the server read it, which is what shows a bare number went to the default space.
     [Theory]
-    [InlineData("0x900000", false, null, null)]
-    [InlineData(LooseCode, true, null, null)]
-    [InlineData("00401041", true, "FUN_00401040", ReturnsOne)]
-    [InlineData(Entry, true, "FUN_00401000", Entry)]
-    public async Task Xrefs_with_no_rows_says_what_the_address_is(string address, bool inMemory, string? function, string? entry)
+    [InlineData("0x900000", "00900000", false, null, null)]
+    [InlineData(LooseCode, LooseCode, true, null, null)]
+    [InlineData("00401041", "00401041", true, "FUN_00401040", ReturnsOne)]
+    [InlineData(Entry, Entry, true, "FUN_00401000", Entry)]
+    public async Task Xrefs_with_no_rows_says_what_the_address_is(string address, string read, bool inMemory, string? function, string? entry)
     {
         await using var bench = await OpenWithLooseCodeAsync();
 
@@ -966,6 +967,7 @@ public sealed class McpToolRepliesTests
 
         Assert.Equal(0, ToolReply.Field(page, "Total"));
         var absence = ToolReply.Field(page, "Absence")!;
+        Assert.Equal(read, ToolReply.Field(absence, "address"));
         Assert.Equal(inMemory, ToolReply.Field(absence, "address_in_memory"));
         Assert.Equal(function, ToolReply.Field(absence, "containing_function"));
         Assert.Equal(entry, ToolReply.Field(absence, "function_entry"));

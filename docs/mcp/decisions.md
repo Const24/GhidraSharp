@@ -1487,3 +1487,9 @@ That is about 7 characters a byte: 5 for the dump, whose 16-byte line is 79 char
 The dump alone still passes `SoftCapChars` at about 7,800 bytes, and a read at the ceiling is about twice it. The ceiling stays, because `SoftCapChars` is an estimate (D31) and the consumer's host has not been measured, so nothing says 83,356 characters is too many or that 40,000 is not. Lowering it loses nothing, since a read further on recovers the rest, and that measurement should decide it.
 
 A clamped read and a short one looked alike, a `length` smaller than what was asked. `requested_length` echoes the ask, and `stopped_by` says `length_ceiling` or `end_of_memory`, which is `read_string`'s word for it.
+
+## D64 — an empty `xrefs` says how it read the address
+
+**Accepted (adds to D60).** A number with no space goes to the default space. On a Harvard target that may not be the space the caller meant, and `address_in_memory: false` then reads as off the map when it is off the map of the wrong space. `absence.address` gives it as the server read it, which `DescribeAddress` already returns.
+
+The same review of these replies was closed by checking, and three of its other claims went nowhere, recorded so they are not raised again. A function cannot have an empty body, so `FunctionIndex.Of` refusing one cannot refuse a current server: `FunctionManagerDB` throws `Function body must contain the entrypoint`. `find_strings` cannot skip a row at an engine cap, because the engine has no cap beyond the limit it is given, and `next_offset` equals the rows it returned whenever `has_more` is true. `read_bytes` reports `end_of_memory` only after a first read succeeded, since an unreadable address fails outright.

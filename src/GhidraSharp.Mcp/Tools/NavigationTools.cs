@@ -342,7 +342,7 @@ public sealed class NavigationTools
         "xref_address from imports — its IAT slot has no incoming references; a call through a stub such " +
         "as a PLT entry comes back with the stub in 'to' — or use anchors, which does the lookup by name " +
         "and names the calling function. An empty reply carries absence, saying what the address is: " +
-        "address_in_memory, which is false off the map and also for an import's xref_address, the " +
+        "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
         "containing_function with its function_entry, where a reference to a function names that entry, and scope.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
@@ -384,6 +384,7 @@ public sealed class NavigationTools
         {
             Absence = new
             {
+                address = at.Address,
                 address_in_memory = at.MemoryBlock is not null,
                 containing_function = at.FunctionName,
                 function_entry = at.FunctionEntry,
