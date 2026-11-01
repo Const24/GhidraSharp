@@ -54,7 +54,7 @@ durable handle onto a scarce process.
 **The persist store** (`--store-dir`) is a content-addressed cache of analysed `.gpr` projects, keyed
 by the binary's sha. It is regenerable in that the next open re-imports, though only a project holds what was saved in
 it. Beside each project sit two markers — `.program` for the domain-file name, `.import` for how a headerless
-image was placed (language, base, entry point). `Heal` runs under the import lock before the cache is
+image was placed (language, base, entry point, the compiler spec read back). `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
 binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to `quarantine/` in the store, reported in the journal
 and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43).

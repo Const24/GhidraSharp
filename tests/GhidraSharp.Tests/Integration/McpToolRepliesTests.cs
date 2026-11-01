@@ -171,13 +171,25 @@ public sealed class McpToolRepliesTests
         Assert.Null(ToolReply.Field(memory, "data_bytes"));
     }
 
-    // A language's own default blocks come mapped, empty and flagged execute, so an image could report far
-    // more executable bytes than it has bytes.
+    // A language's own default blocks are mapped and empty, and a project imported before D67 has them flagged
+    // execute, so an image could report far more executable bytes than it has bytes.
     [Fact]
     public async Task A_language_default_block_with_nothing_in_it_is_not_executable_bytes()
     {
         var image = new byte[512];
-        await using var bench = await Bench.OpenAsync(image, writable: false, "0x0", "avr8:LE:16:default");
+        await using var bench = await Bench.OpenAsync(image, writable: true, "0x0", "avr8:LE:16:default");
+        await bench.RunScriptAsync("MarkEveryBlockExecutable", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.mem.MemoryBlock;
+
+            public class MarkEveryBlockExecutable extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    for (MemoryBlock block : currentProgram.getMemory().getBlocks()) {
+                        block.setExecute(true);
+                    }
+                }
+            }
+            """);
 
         var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "memory")!;
         var blocks = await bench.ClientCallAsync(c => c.ListMemoryBlocksAsync(Ct));
@@ -1285,7 +1297,7 @@ public sealed class McpToolRepliesTests
     private static string HashOf(string text) =>
         "v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
 
-    private static GhidraServerOptions RealEngine()
+    internal static GhidraServerOptions RealEngine()
     {
         var argFile = RepoLayout.ArgFile;
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");

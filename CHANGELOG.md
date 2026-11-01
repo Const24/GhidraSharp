@@ -71,6 +71,18 @@ in [`docs/`](docs/) — this file states, and links.
   first in address order, which on a C++ binary is usually some other function. Catch it and pick an entry, or ask by
   address. `GhidraException` is no longer sealed. ([B14](docs/bridge/decisions.md))
 
+### A raw import checks its entry
+
+- **A stated `entry_point` where no instruction decodes now refuses the import**, which used to succeed and analyse
+  to nothing. If you pass an address that is not code, such as a vector table's, pass the first instruction instead.
+  Leaving it out behaves as before, and the reply says what came of it.
+- **An image that opens with no code no longer lists a function at its base**, so its `functions` is one lower.
+- **`exports` lists a stated entry point.** A defaulted one stays out.
+- **A raw import marks only the blocks holding the file as executable.** A block the processor's definition adds keeps
+  its own permissions, and `memory_map` and `GhidraMemoryBlock.FileBacked` say which is which.
+- **`open_program` says `import.entry`** (`address`, `stated`, `decoded`, `function_created`) **and `compiler_spec`**; on
+  the client, `ProgramInfo.Entry` and `ProgramInfo.CompilerSpec`. ([D67](docs/mcp/decisions.md))
+
 ### Publishing the MCP server from source now builds the Java server
 
 - **`dotnet publish src/GhidraSharp.Mcp` needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`, and fails without

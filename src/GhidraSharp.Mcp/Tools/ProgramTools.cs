@@ -22,7 +22,9 @@ public sealed class ProgramTools
         "program and which runs it now. The id comes from the binary's content, so it means the same program " +
         "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
-        "imported ones, which imports lists.")]
+        "imported ones, which imports lists. A headerless import also says what its entry came to: entry.decoded " +
+        "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
+        "decodes nothing is refused.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -43,7 +45,8 @@ public sealed class ProgramTools
         string? baseAddress = null,
         [Description(
             "Where to start disassembling, hex; defaults to the base address for a headerless import. " +
-            "Give it explicitly when the image opens with a vector table rather than instructions.")]
+            "Give it explicitly when the image opens with a vector table rather than instructions. A stated " +
+            "entry is listed by exports, and the import is refused if no instruction decodes there.")]
         string? entryPoint = null,
         CancellationToken ct = default)
     {
@@ -70,6 +73,7 @@ public sealed class ProgramTools
             language = s.Import?.LanguageId,
             base_address = s.Import?.BaseAddress,
             entry_point = s.Import?.EntryPoint,
+            compiler_spec = s.Import?.CompilerSpec,
             functions = functions.Count,
             external_functions = imports.Count(i => i.IsFunction),
             analyzed_under = AnalyzedUnder(s),
@@ -81,6 +85,13 @@ public sealed class ProgramTools
                 analyzed = imported.Analyzed,
                 functions_before_analysis = imported.FunctionsBeforeAnalysis,
                 functions_after_analysis = imported.FunctionsAfterAnalysis,
+                entry = imported.Placed is not { } e ? null : new
+                {
+                    address = e.Address,
+                    stated = e.Stated,
+                    decoded = e.Decoded,
+                    function_created = e.FunctionCreated,
+                },
             },
             // Null — which the transport drops — when there is none: a first open has nothing to say,
             // and an "edits: 0" on every open trains a reader to skip the field on the open that matters.
@@ -254,6 +265,7 @@ public sealed class ProgramTools
             read = b.Read,
             write = b.Write,
             execute = b.Execute,
+            file_backed = b.FileBacked,
         }).ToList();
     }
 }

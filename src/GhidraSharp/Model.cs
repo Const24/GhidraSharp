@@ -91,6 +91,31 @@ public sealed record ProgramInfo
     /// whether analysis is what found the functions, which for a raw image is the whole question.
     /// </summary>
     public required int FunctionsBeforeAnalysis { get; init; }
+
+    /// <summary>The compiler spec read back from the program, e.g. <c>"default"</c>; empty from a server older than this client.</summary>
+    public string CompilerSpec { get; init; } = "";
+
+    /// <summary>What this import's entry came to; <c>null</c> on a reopen and on an image nothing placed.</summary>
+    public PlacedEntry? Entry { get; init; }
+}
+
+/// <summary>
+/// What an import's entry came to, read from the listing once analysis was done. A stated entry with nothing
+/// decoded refuses the import, so <see cref="Decoded"/> can be false only on one defaulted to the image base.
+/// </summary>
+public sealed record PlacedEntry
+{
+    /// <summary>Where disassembly started, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>True when the caller named this address, false when it defaulted to the image base.</summary>
+    public required bool Stated { get; init; }
+
+    /// <summary>Whether an instruction stands there.</summary>
+    public required bool Decoded { get; init; }
+
+    /// <summary>Whether a function starts there.</summary>
+    public required bool FunctionCreated { get; init; }
 }
 
 /// <summary>
@@ -687,6 +712,9 @@ public sealed record GhidraMemoryBlock
 
     /// <summary>Execute permission.</summary>
     public required bool Execute { get; init; }
+
+    /// <summary>Whether it holds bytes of the imported file; a block the processor's definition added does not.</summary>
+    public bool FileBacked { get; init; }
 }
 
 /// <summary>

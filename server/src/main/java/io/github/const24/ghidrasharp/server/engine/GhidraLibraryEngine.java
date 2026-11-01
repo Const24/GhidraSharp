@@ -211,8 +211,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             "",
                             analysed,
                             analysed ? before : count,
-                            program.getCompilerSpec().getCompilerSpecID().getIdAsString(),
-                            createdWith(program));
+                            compilerSpecOf(program),
+                            createdWith(program),
+                            null);
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -792,6 +793,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 boolean opened = false;
                 try {
                     Program imported = null;
+                    PlacedEntry placed = null;
                     try (LoadResults<Program> results = loaderFor(file, languageId)
                             .project(created.getProject())
                             .projectFolderPath("/")
@@ -799,10 +801,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         imported = results.getPrimaryDomainObject(this);
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
-                        prepareRawImage(imported, raw, baseAddress, entryPoint);
+                        Address start = prepareRawImage(imported, raw, baseAddress, entryPoint);
                         importedFunctionsBeforeAnalysis = definedFunctionCount(imported);
                         if (analyze) {
                             analyzeInTransaction(imported);
+                        }
+                        // After analysis, because what stands there now is what the caller goes on to read.
+                        if (start != null) {
+                            placed = new PlacedEntry(
+                                    start.toString(),
+                                    entryPoint != null && !entryPoint.isBlank(),
+                                    imported.getListing().getInstructionAt(start) != null,
+                                    imported.getFunctionManager().getFunctionAt(start) != null);
                         }
                         results.save(TaskMonitor.DUMMY);   // persist into the new project
                     } finally {
@@ -824,8 +834,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             "",
                             analyze,
                             importedFunctionsBeforeAnalysis,
-                            program.getCompilerSpec().getCompilerSpecID().getIdAsString(),
-                            createdWith(program));
+                            compilerSpecOf(program),
+                            createdWith(program),
+                            placed);
                 } finally {
                     if (!opened) {
                         try {
@@ -1178,12 +1189,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * follow — a raw import with a correct language and base still yields zero functions, because
      * auto-analysis has no entry point to start from.
      */
-    private static void prepareRawImage(Program p, boolean raw, String baseAddress, String entryPoint)
+    private static Address prepareRawImage(Program p, boolean raw, String baseAddress, String entryPoint)
             throws Exception {
         String base = baseAddress == null ? "" : baseAddress.trim();
         String entry = entryPoint == null ? "" : entryPoint.trim();
         if (base.isEmpty() && entry.isEmpty() && !raw) {
-            return;
+            return null;
         }
 
         int tx = p.startTransaction("Place raw image");
@@ -1197,9 +1208,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             if (raw) {
                 // A raw block arrives without the execute permission, and a non-executable block is
-                // one more reason the analyzer declines to look for code. A raw image is code.
+                // one more reason the analyzer declines to look for code. A raw image is code; a block the
+                // processor's definition added, such as registers, is not the image.
                 for (ghidra.program.model.mem.MemoryBlock b : p.getMemory().getBlocks()) {
-                    b.setExecute(true);
+                    if (holdsFileBytes(b)) {
+                        b.setExecute(true);
+                    }
                 }
             }
             // For a raw import the base IS the natural start; a caller whose image opens with a vector
@@ -1211,12 +1225,34 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 throw new IllegalArgumentException("bad entry_point: " + entryPoint);
             }
             if (start != null) {
+                // Only the listing knows: applyTo returns true with nothing decoded, even off the map. A stated
+                // entry that holds no instruction is a wrong fact. A defaulted one is a guess the reply reports,
+                // so that a first look at an image of unknown layout stays possible.
                 new DisassembleCommand(start, null, true).applyTo(p, TaskMonitor.DUMMY);
-                new CreateFunctionCmd(start).applyTo(p, TaskMonitor.DUMMY);
+                boolean decoded = p.getListing().getInstructionAt(start) != null;
+                if (!entry.isEmpty() && !decoded) {
+                    throw new IllegalArgumentException("entry_point " + entryPoint + ": no instruction decodes there");
+                }
+                // Not on nothing: the command makes a function with no instruction at it, which then lists as code.
+                if (decoded) {
+                    new CreateFunctionCmd(start).applyTo(p, TaskMonitor.DUMMY);
+                }
+                if (!entry.isEmpty()) {
+                    p.getSymbolTable().addExternalEntryPoint(start);
+                }
             }
+            return start;
         } finally {
             p.endTransaction(tx, true);
         }
+    }
+
+    private static boolean holdsFileBytes(MemoryBlock block) {
+        return block.getSourceInfos().stream().anyMatch(info -> info.getFileBytes().isPresent());
+    }
+
+    private static String compilerSpecOf(Program p) {
+        return p.getCompilerSpec().getCompilerSpecID().getIdAsString();
     }
 
     // parseAddress works off the current program; this one takes the program explicitly, because it
@@ -1436,7 +1472,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             b.isInitialized(),
                             b.isRead(),
                             b.isWrite(),
-                            b.isExecute()));
+                            b.isExecute(),
+                            holdsFileBytes(b)));
                 }
                 return new MemoryBlocksResult(true, out, "");
             }

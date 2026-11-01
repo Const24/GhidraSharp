@@ -139,16 +139,21 @@ public interface GhidraEngine {
             boolean analyzed,
             int functionsBeforeAnalysis,
             String compilerSpec,
-            String createdWith) {
+            String createdWith,
+            PlacedEntry entry) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "");
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null);
         }
 
         /** An open that ran no analysis — reopening an already-analysed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
-            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "");
+            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null);
         }
+    }
+
+    /** What an import's entry came to, read back once the import was done with it. */
+    record PlacedEntry(String address, boolean stated, boolean decoded, boolean functionCreated) {
     }
 
     /** Result of decompiling a function. */
@@ -379,7 +384,8 @@ public interface GhidraEngine {
             boolean initialized,
             boolean read,
             boolean write,
-            boolean execute) {
+            boolean execute,
+            boolean fileBacked) {
     }
 
     /** Result of listing memory blocks. */

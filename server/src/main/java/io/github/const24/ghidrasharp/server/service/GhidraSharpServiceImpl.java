@@ -11,6 +11,7 @@ import io.github.const24.ghidrasharp.proto.GhidraSharpServiceGrpc;
 import io.github.const24.ghidrasharp.proto.ListFunctionsReply;
 import io.github.const24.ghidrasharp.proto.ListFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.OpenProgramReply;
+import io.github.const24.ghidrasharp.proto.PlacedEntry;
 import io.github.const24.ghidrasharp.proto.OpenProgramRequest;
 import io.github.const24.ghidrasharp.proto.PingReply;
 import io.github.const24.ghidrasharp.proto.PingRequest;
@@ -141,6 +142,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())
                 .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
+                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
                 .setError(nullToEmpty(r.error()));
 
         responseObserver.onNext(reply.build());
@@ -466,6 +468,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setRead(b.read())
                     .setWrite(b.write())
                     .setExecute(b.execute())
+                    .setFileBacked(b.fileBacked())
                     .build());
         }
         responseObserver.onNext(reply.build());
@@ -607,7 +610,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getBaseAddress(),
                 request.getEntryPoint());
 
-        responseObserver.onNext(OpenProgramReply.newBuilder()
+        OpenProgramReply.Builder reply = OpenProgramReply.newBuilder()
                 .setSuccess(r.success())
                 .setProgramName(nullToEmpty(r.programName()))
                 .setLanguageId(nullToEmpty(r.languageId()))
@@ -617,8 +620,17 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())
                 .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
-                .setError(nullToEmpty(r.error()))
-                .build());
+                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
+                .setError(nullToEmpty(r.error()));
+        if (r.entry() != null) {
+            reply.setEntry(PlacedEntry.newBuilder()
+                    .setAddress(nullToEmpty(r.entry().address()))
+                    .setStated(r.entry().stated())
+                    .setDecoded(r.entry().decoded())
+                    .setFunctionCreated(r.entry().functionCreated())
+                    .build());
+        }
+        responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
     }
 

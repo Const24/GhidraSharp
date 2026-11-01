@@ -185,6 +185,16 @@ message OpenProgramReply {
   // The Ghidra version that created this program's database, as the program itself records it. The
   // running Ghidra is Ping's answer; a cached project may come from another. Empty if it does not say.
   string created_with = 10;
+
+  // What an import's entry came to; absent on a reopen and on an image nothing placed.
+  PlacedEntry entry = 11;
+}
+
+message PlacedEntry {
+  string address = 1;         // where disassembly started
+  bool stated = 2;            // the caller named it, rather than it defaulting to the image base
+  bool decoded = 3;           // an instruction stands there, read from the listing after analysis
+  bool function_created = 4;  // a function starts there, read the same way
 }
 
 message DecompileRequest {
@@ -625,6 +635,7 @@ message MemoryBlockInfo {
   bool read = 6;
   bool write = 7;
   bool execute = 8;
+  bool file_backed = 9;     // holds bytes of the imported file; a processor-defined block does not
 }
 
 message ListMemoryBlocksReply {

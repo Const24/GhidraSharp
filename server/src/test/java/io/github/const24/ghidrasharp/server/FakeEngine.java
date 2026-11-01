@@ -27,7 +27,7 @@ final class FakeEngine implements GhidraEngine {
         if (openFails != null) {
             throw openFails;
         }
-        return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc", "12.1-toy");
+        return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc", "12.1-toy", null);
     }
 
     /** The placement a raw import was asked for, so a service test can pin that it reached the engine. */
@@ -39,7 +39,7 @@ final class FakeEngine implements GhidraEngine {
                                     String languageId, boolean analyze, String baseAddress, String entryPoint) {
         createProjectBaseAddress = baseAddress;
         createProjectEntryPoint = entryPoint;
-        return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy");
+        return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null);
     }
 
     @Override
@@ -212,7 +212,7 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public MemoryBlocksResult listMemoryBlocks() {
         return new MemoryBlocksResult(true,
-                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true)), "");
+                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true)), "");
     }
 
     @Override

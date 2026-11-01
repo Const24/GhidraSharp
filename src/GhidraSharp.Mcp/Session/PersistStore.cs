@@ -231,7 +231,7 @@ public sealed class PersistStore(string baseDir)
     /// open naming something *different* be refused instead of silently ignored. Every field is null
     /// for a binary whose container stated its own.
     /// </summary>
-    public sealed record ImportSpec(string? LanguageId, string? BaseAddress, string? EntryPoint)
+    public sealed record ImportSpec(string? LanguageId, string? BaseAddress, string? EntryPoint, string? CompilerSpec = null)
     {
         /// <summary>Nothing was specified — the loader knew everything it needed.</summary>
         public bool IsEmpty => LanguageId is null && BaseAddress is null && EntryPoint is null;
@@ -250,6 +250,7 @@ public sealed class PersistStore(string baseDir)
         Append("language", spec.LanguageId);
         Append("base", spec.BaseAddress);
         Append("entry", spec.EntryPoint);
+        Append("compiler", spec.CompilerSpec);
         Append(AnalyzedByServerKey, analyzedByServer);
         File.WriteAllLines(Path.Combine(DirectoryFor(sha256), ImportMarker), lines);
 
@@ -274,7 +275,7 @@ public sealed class PersistStore(string baseDir)
             var id = File.Exists(legacy) ? File.ReadAllText(legacy).Trim() : "";
             return new ImportSpec(id.Length == 0 ? null : id, null, null);
         }
-        string? language = null, baseAddress = null, entry = null;
+        string? language = null, baseAddress = null, entry = null, compiler = null;
         foreach (var line in File.ReadAllLines(path))
         {
             var split = line.IndexOf('=', StringComparison.Ordinal);
@@ -288,10 +289,11 @@ public sealed class PersistStore(string baseDir)
                 case "language": language = value; break;
                 case "base": baseAddress = value; break;
                 case "entry": entry = value; break;
+                case "compiler": compiler = value; break;
                 default: break;
             }
         }
-        return new ImportSpec(Nullify(language), Nullify(baseAddress), Nullify(entry));
+        return new ImportSpec(Nullify(language), Nullify(baseAddress), Nullify(entry), Nullify(compiler));
 
         static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
     }

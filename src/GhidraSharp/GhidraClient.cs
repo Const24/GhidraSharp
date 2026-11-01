@@ -135,6 +135,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Read = b.Read,
             Write = b.Write,
             Execute = b.Execute,
+            FileBacked = b.FileBacked,
         })];
     }
 
@@ -276,6 +277,14 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         CreatedWith = reply.CreatedWith.Length == 0 ? null : reply.CreatedWith,
         Analyzed = reply.Analyzed,
         FunctionsBeforeAnalysis = checked((int)reply.FunctionsBeforeAnalysis),
+        CompilerSpec = reply.CompilerSpec,
+        Entry = reply.Entry is not { } entry ? null : new PlacedEntry
+        {
+            Address = entry.Address,
+            Stated = entry.Stated,
+            Decoded = entry.Decoded,
+            FunctionCreated = entry.FunctionCreated,
+        },
     };
 
     /// <summary>Decompile the function whose entry point is <paramref name="address"/> (hex, e.g. <c>0x21e0</c>).</summary>

@@ -281,6 +281,7 @@ internal sealed class WriteTurn(SemaphoreSlim turn, CancellationToken closing) :
 /// <param name="Base">Its image base, hex.</param>
 /// <param name="Entry">The entry point the caller named, or <c>null</c> when none was.</param>
 /// <param name="EngineVersion">The Ghidra version that imported it.</param>
+/// <param name="Placed">What the entry came to, on an image the import placed.</param>
 public sealed record ImportOutcome(
     bool Analyzed,
     int FunctionsBeforeAnalysis,
@@ -290,4 +291,5 @@ public sealed record ImportOutcome(
     string Compiler,
     string Base,
     string? Entry,
-    string EngineVersion);
+    string EngineVersion,
+    PlacedEntry? Placed = null);

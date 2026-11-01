@@ -1517,3 +1517,16 @@ The same review of these replies was closed by checking, and three of its other 
 Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost of that was specific: a stranger reads `DATA` as a table entry and dismisses a pointer in `.rodata` to a function that is not an import, which can be the only evidence of how that function is reached.
 
 `Entry Point` is Ghidra's `Address.EXT_FROM_ADDRESS`, what a reference from outside the program comes from, and passing it to another tool fails as a bad address, so the description says it is no address. Those rows stay: that a target can be reached from outside is part of the answer, and `references_returned` would stop adding up to `references` without them.
+
+## D67 — an import's entry is read back from the listing, and a stated one that decodes nothing refuses it
+
+**Accepted.** Narrows D20's "a raw import marks its block executable"; D20's default entry stands.
+
+`DisassembleCommand.applyTo` returns true with nothing decoded. On a 256-byte SH-2 image, an entry on words no instruction encodes, one on an odd address and one off the map all imported without a word while the check trusted that return value, and an image imported like that analyses to nothing, which reads as a poor image or a wrong base. So the import asks the listing whether an instruction stands at the entry.
+
+- **A stated entry with no instruction refuses the import.** It is a fact the caller gave, and it is wrong. The refused import leaves nothing the next open trips on, so the same image opens with the right address.
+- **A defaulted entry only reports**, in `import.entry`, because a first look at an image of unknown layout has to stay possible (D19).
+- **No function on nothing.** `CreateFunctionCmd` made a function at an entry with no instruction, so an image opening with a vector table listed one function with no code. It now runs only on a decoded entry.
+- **A stated entry is an external entry point**, so `exports` lists it. A defaulted one is not: it is a guess, and `exports` reads as what the image says of itself.
+- **Only blocks holding file bytes are marked executable.** On AVR8 the four blocks the processor's definition adds to a raw import were all marked, so `memory_map` read as if they held code. `survey_program` keeps its filter on `executable_bytes`, because a project imported before this still has them marked.
+- **The compiler spec is read back and kept in `.import`** as `compiler=`, and `open_program` says it on every open. It is not compared at a later open, because no caller can ask for one yet.

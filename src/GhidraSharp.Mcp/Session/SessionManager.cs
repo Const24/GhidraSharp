@@ -645,13 +645,14 @@ public sealed class SessionManager(
                     created.CompilerSpec,
                     created.ImageBase,
                     spec.EntryPoint,
-                    server.Info.GhidraVersion);
+                    server.Info.GhidraVersion,
+                    created.Entry);
                 // Before the marker, which is what makes the project count: later opens are cached and
                 // write nothing, so a project with no line would read as if old edits could be in it. A
                 // kill in between leaves a spare line, beside the re-import Heal then forces.
                 await journal.AppendImportAsync(sha, imported).ConfigureAwait(false);
                 store.SaveProgramName(sha, created.Name);
-                store.SaveImport(sha, spec, server.Info.ServerVersion);
+                store.SaveImport(sha, spec with { CompilerSpec = created.CompilerSpec }, server.Info.ServerVersion);
             }
 
             var name = store.ReadProgramName(sha)
