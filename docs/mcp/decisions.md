@@ -1530,3 +1530,38 @@ Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost
 - **A stated entry is an external entry point**, so `exports` lists it. A defaulted one is not: it is a guess, and `exports` reads as what the image says of itself.
 - **Only blocks holding file bytes are marked executable.** On AVR8 the four blocks the processor's definition adds to a raw import were all marked, so `memory_map` read as if they held code. `survey_program` keeps its filter on `executable_bytes`, because a project imported before this still has them marked.
 - **The compiler spec is read back and kept in `.import`** as `compiler=`, and `open_program` says it on every open. It is not compared at a later open, because no caller can ask for one yet.
+
+## D68 — `define_function` is a journaled edit, and a refusal is an answer
+
+**Accepted (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb", on its disassemble half; analysis still belongs to the import).** D20's reason was that a verb re-analysing a cached project makes the artifact depend on call history rather than on the binary. Making one function re-analyses nothing. It is an edit like a rename: asked for, kept only on a save, and journaled, where a script doing the same is a block of source to read back. All of the consumer's mutating scripts made functions, disassembled, rebased or analysed, and the import already covers the last two.
+
+- **Nothing is re-analysed**, so what the new function calls is decoded but not made a function. The tool's description says so, and the caller defines those too.
+- **A refusal is a normal reply with a code**: `not_in_memory`, `no_bytes`, `unaligned`, `already_a_function`, `defined_data`, `inside_instruction`, `undecodable`, `name_refused`, `not_a_function`. The caller branches on the code, and a failed call is left to mean the call itself failed.
+- **A refused call writes nothing.** The checks run before the first write, with a pseudo-disassembly for `undecodable`, because a failed disassembly leaves an error bookmark in the program the caller was told is unchanged.
+- **Inside another function's body it carves.** Measured on SH-2 with Ghidra 12.2, a start at the second instruction of a three-instruction leaf left the holder with the one instruction before it and gave the new function the rest. `carved_from` names the holder and the journal keeps it as `old` (D22), because afterwards the address is no longer in that body and nothing else says what was displaced.
+
+## D69 — `find_bytes` says what it covered
+
+**Accepted.** Bytes a search did not look at are the difference between "not in the program" and "not in what was searched", and `find_strings` has already had to spell that out (D59). So the reply always carries `searched`: the blocks walked, the bytes looked at, and the blocks that could not be. An uninitialized block holds no bytes to compare, and a block that is not loaded lies outside the running program's address space, so both are named rather than left out.
+
+Demand for this was thin, one of the consumer's 26 scripts, and the study behind it advised waiting. It is built because the owner asked for it with this step.
+
+- **`next_start` is the first match not returned.** The server says it, because a number added to an address lands elsewhere where addresses count words (B16, B17). On a page that stops early, `searched` covers what came before it.
+- **`end` bounds where a match starts**, so a match may run past it. That needs no arithmetic on an address, and it is what `Memory.findBytes` measured as doing.
+- **Memory is walked as ranges of the loaded, initialized set**, in which adjacent blocks merge, so a pattern can run across a boundary between them.
+- **A pattern of nothing but wildcards is refused.** It matches every address and says nothing.
+
+## D70 — `unaligned` goes by what the language declares
+
+**Accepted.** A function's start is refused as `unaligned` when the language's `getInstructionAlignment()` says it cannot be one. Measured on Ghidra 12.2: ARM v7, AVR8, PowerPC and MIPS declare 2, and `SuperH:BE:32:SH-2` declares 1. So on SH-2 a start at an odd address whose bytes happen to decode is defined, as a nop at `0x2071` was with one instruction. No table of our own corrects this: a list of processors here would drift from the definitions that ship with Ghidra. The tool's description says so, and the fix belongs in Ghidra's language.
+
+## D71 — `verify_image` says the bytes are where the import put them, and no more
+
+**Accepted.** A project is keyed by the image's sha256, and nothing since the import has checked that the program still holds those bytes where `.import` says. A script can patch them or move them, and so could a later engine. `verify_image` is read-only and needs no new RPC beyond `loaded` and `overlay` on a memory block.
+
+- **Scope is a raw import.** A program a container placed, or file blocks that do not run on from one another, is `not_applicable`, because the file does not map to memory end to end.
+- **Three checks.** The first file block starts at the recorded base, compared by the number denoted. The file blocks' bytes hash to the program's sha256. And the entry's outcome is reported on every call, where `import.entry` reports it only on the open that imported (D67).
+- **A patched byte is reported, not excused.** With the source file still there and unchanged, `differences` names each range with its file offset and address. The address comes from the server, because adding to one is wrong where addresses count words (B16, B17). The list stops at 32 ranges and says so.
+- **`matched` means placed as recorded, not that the base is right.** An image imported at a wrong base verifies just as well. The tool's description says this, because the word invites the stronger reading.
+- **The language is not compared.** No RPC reports it after the open, and nothing short of a script can change it.
+

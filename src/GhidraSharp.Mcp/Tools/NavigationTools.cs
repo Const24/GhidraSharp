@@ -342,6 +342,54 @@ public sealed class NavigationTools
         };
     }
 
+    [McpServerTool(Name = "find_bytes", ReadOnly = true)]
+    [Description(
+        "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
+        "'DE AD ?? 4?'. Each match says its block and the function holding it, in address order. searched says " +
+        "which blocks were walked and how many bytes, and which could not be: an uninitialized block holds no " +
+        "bytes, and a block that is not loaded lies outside the running program's address space. Finding nothing " +
+        "means only that the pattern is not in what searched covers. A match can run across two adjacent blocks. " +
+        "Paginated by next_start: pass it as start, and it is null when no match is left.")]
+    public static async Task<object> FindBytes(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string pattern,
+        [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
+        [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
+        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
+        CancellationToken ct = default)
+    {
+        var (bytes, mask) = BytePattern.Parse(pattern);
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var found = await lease.Session.Client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+        return new
+        {
+            matches = found.Matches.Select(m => new
+            {
+                address = m.Address,
+                block = m.Block,
+                function = m.FunctionName,
+                function_entry = m.FunctionEntry,
+            }).ToList(),
+            limit,
+            next_start = found.NextStart,
+            searched = new
+            {
+                bytes = found.SearchedBytes,
+                blocks = found.SearchedBlocks.Select(Extent).ToList(),
+                skipped_uninitialized = found.SkippedUninitialized.Select(Extent).ToList(),
+                skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
+            },
+            absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
+        };
+
+        static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
+    }
+
+    private const string BytesScope =
+        "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
+
     [McpServerTool(Name = "xrefs", ReadOnly = true)]
     [Description(
         "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +

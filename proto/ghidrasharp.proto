@@ -116,6 +116,13 @@ service GhidraSharpService {
   // each with the addresses that reference it — the "concept -> code" entry point.
   rpc FindStrings(FindStringsRequest) returns (FindStringsReply);
 
+  // Search initialized, loaded memory for a byte pattern, and say what was searched and what could not be.
+  rpc FindBytes(FindBytesRequest) returns (FindBytesReply);
+
+  // Decode at an address and make a function there, with no re-analysis. An address or a name that cannot
+  // take one is a normal reply naming the refusal, and the program stays as it was.
+  rpc DefineFunction(DefineFunctionRequest) returns (DefineFunctionReply);
+
   // Imported functions/symbols, each carrying the library/module it comes from.
   // The import-name table is NOT reachable via FindStrings/ListSymbols with library
   // attribution — this is the typed way to answer "which crypto/format API does this
@@ -636,6 +643,8 @@ message MemoryBlockInfo {
   bool write = 7;
   bool execute = 8;
   bool file_backed = 9;     // holds bytes of the imported file; a processor-defined block does not
+  bool loaded = 10;         // in the running program's address space; a file's headers, say, are not
+  bool overlay = 11;        // shares its addresses with another block, in a space of its own
 }
 
 message ListMemoryBlocksReply {
@@ -732,4 +741,64 @@ message GetDataTypeReply {
   repeated DataTypeMember members = 6;       // struct/union members
   repeated EnumConstant enum_constants = 7;  // enum constants
   string error = 8;
+}
+
+message FindBytesRequest {
+  bytes pattern = 1;
+  bytes mask = 2;    // one byte per pattern byte, whose 0 bits are not compared; empty = compare every bit
+  string start = 3;  // empty = from the lowest address
+  string end = 4;    // the last address a match may start at; empty = up to the highest address
+  int32 limit = 5;   // max matches (<= 0 = server default)
+}
+
+message ByteMatch {
+  string address = 1;
+  string block = 2;
+  string function_name = 3;   // the function whose body holds it; empty if none does
+  string function_entry = 4;
+}
+
+message BlockExtent {
+  string name = 1;
+  string start = 2;
+  uint64 size = 3;
+}
+
+message FindBytesReply {
+  bool success = 1;
+  string error = 2;
+  repeated ByteMatch matches = 3;
+
+  // The first match not returned; pass it as start. A number added to an address lands elsewhere where
+  // addresses count words, so the server says it. Empty = no match is left.
+  string next_start = 4;
+
+  repeated BlockExtent searched_blocks = 5;
+  uint64 searched_bytes = 6;
+  repeated BlockExtent skipped_uninitialized = 7;
+  repeated BlockExtent skipped_not_loaded = 8;
+}
+
+message DefineFunctionRequest {
+  string address = 1;
+  string name = 2;     // empty = Ghidra's default name
+}
+
+message DefineFunctionReply {
+  bool success = 1;    // false only when the call itself failed; a refusal is an answer
+  string error = 2;
+
+  // Empty when a function was made. Otherwise one of not_in_memory, no_bytes, unaligned, already_a_function,
+  // defined_data, inside_instruction, undecodable, name_refused, not_a_function.
+  string refusal = 3;
+  string reason = 4;
+
+  string entry = 5;
+  string name = 6;
+  repeated AddressRange body = 7;
+  int32 instruction_count = 8;
+
+  // The entry of the function whose body held this address. The caller journals this edit, and afterwards
+  // the address is no longer in that body, so this is the only place it can come from.
+  string carved_from = 9;
 }

@@ -245,6 +245,25 @@ public sealed class ProgramTools
         return death?.ToldOnClose ?? "closed";
     }
 
+    [McpServerTool(Name = "verify_image", ReadOnly = true)]
+    [Description(
+        "Check that a headerless import still holds its image where the import recorded placing it: the first " +
+        "block starts at the recorded base, and the file's bytes read back out of the program hash to the sha the " +
+        "program is known by. verdict is matched, differs or not_applicable, the last for a program a container " +
+        "placed or file blocks that do not run on from one another. On differs, differences names each range with " +
+        "its file offset and address, while the source file is still there unchanged; a byte patched since the " +
+        "import is reported, not excused. matched means placed as recorded, not that the base is right: an image " +
+        "imported at a wrong base verifies just as well. Also says what the entry came to. Reads every byte, so " +
+        "it takes time on a large image.")]
+    public static async Task<object> VerifyImage(
+        SessionManager sessions,
+        [Description("The program_id to check.")] string programId,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        return await ImageVerification.VerifyAsync(lease.Session, ct).ConfigureAwait(false);
+    }
+
     [McpServerTool(Name = "memory_map", ReadOnly = true)]
     [Description("List the program's memory blocks/sections — name, address range, size and permissions.")]
     public static async Task<object> MemoryMap(
@@ -266,6 +285,8 @@ public sealed class ProgramTools
             write = b.Write,
             execute = b.Execute,
             file_backed = b.FileBacked,
+            loaded = b.Loaded,
+            overlay = b.Overlay,
         }).ToList();
     }
 }

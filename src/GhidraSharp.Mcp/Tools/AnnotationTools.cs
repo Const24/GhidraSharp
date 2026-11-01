@@ -58,6 +58,48 @@ public sealed class AnnotationTools
         return $"renamed (was {replaced ?? "unnamed"})";
     }
 
+    [McpServerTool(Name = "define_function", Destructive = true)]
+    [Description(
+        "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
+        "the flow from that address and nothing is re-analysed, so what the new function calls is decoded but not " +
+        "made a function: define those too. An address or name that cannot take a function is a normal reply with " +
+        "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
+        "inside_instruction, undecodable, name_refused, not_a_function, and the program stays as it was. Inside " +
+        "another function's body it takes what it reaches out of that function, and carved_from names it. unaligned " +
+        "goes by what the processor's language declares, and SH-2's declares no alignment. " +
+        "Journaled; needs a writable program.")]
+    public static async Task<object> DefineFunction(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to edit.")] string programId,
+        [Description("Where the function starts, hex.")] string address,
+        [Description("Its name; omit for Ghidra's default.")] string? name = null,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        RequireWritable(s);
+        var outcome = await s.Client.DefineFunctionAsync(address, name, ct).ConfigureAwait(false);
+        if (outcome.Refusal is null)
+        {
+            s.IsDirty = true;
+            await journal.AppendAsync(
+                    s.Sha256, "agent", "define_function", "define_function", outcome.Entry!, outcome.CarvedFrom, outcome.Name, ct)
+                .ConfigureAwait(false);
+        }
+        return new
+        {
+            defined = outcome.Refusal is null,
+            refusal = outcome.Refusal,
+            reason = outcome.Reason,
+            entry = outcome.Entry,
+            name = outcome.Name,
+            body = outcome.Body.Select(r => new { start = r.Start, end = r.End }).ToList(),
+            instruction_count = outcome.InstructionCount,
+            carved_from = outcome.CarvedFrom,
+        };
+    }
+
     // Which symbol the caller meant, as an address — so the journal records where the edit landed and
     // not whatever spelling reached the tool. "ffff3000" is both a valid address and a legal name, and
     // every address this API hands out is bare hex, so a syntactic guess renames the wrong symbol on

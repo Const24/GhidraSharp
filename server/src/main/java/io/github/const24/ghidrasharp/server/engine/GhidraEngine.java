@@ -53,6 +53,12 @@ public interface GhidraEngine {
     /** Symbols defined at {@code address}. */
     SymbolsResult symbolsAt(String address);
 
+    /** Decode at {@code address} and make a function there, with no re-analysis; needs a writable program. */
+    DefineFunctionResult defineFunction(String address, String name);
+
+    /** Search initialized, loaded memory for {@code pattern} under {@code mask}; {@code end} bounds where a match starts. */
+    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit);
+
     /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; needs a writable program. */
     RenameResult renameSymbol(String address, String oldName, String newName);
 
@@ -252,6 +258,51 @@ public interface GhidraEngine {
     }
 
     /** Result of a rename. */
+    /** Result of defining a function: {@code refusal} says why not, and a refusal is a successful answer. */
+    record DefineFunctionResult(
+            boolean success,
+            String error,
+            String refusal,
+            String reason,
+            String entry,
+            String name,
+            List<BodyRange> body,
+            int instructionCount,
+            String carvedFrom) {
+
+        public static DefineFunctionResult failure(String error) {
+            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "");
+        }
+
+        public static DefineFunctionResult refused(String refusal, String reason) {
+            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "");
+        }
+    }
+
+    /** One place a byte pattern matched. */
+    record ByteMatch(String address, String block, String functionName, String functionEntry) {
+    }
+
+    /** Which block, and how much of memory it is. */
+    record BlockExtent(String name, String start, long size) {
+    }
+
+    /** Result of a byte search, with what it covered. */
+    record FindBytesResult(
+            boolean success,
+            String error,
+            List<ByteMatch> matches,
+            String nextStart,
+            List<BlockExtent> searchedBlocks,
+            long searchedBytes,
+            List<BlockExtent> skippedUninitialized,
+            List<BlockExtent> skippedNotLoaded) {
+
+        public static FindBytesResult failure(String error) {
+            return new FindBytesResult(false, error, List.of(), "", List.of(), 0L, List.of(), List.of());
+        }
+    }
+
     record RenameResult(boolean success, String error, String address, String newName, String replaced) {
 
         public static RenameResult failure(String error) {
@@ -385,7 +436,9 @@ public interface GhidraEngine {
             boolean read,
             boolean write,
             boolean execute,
-            boolean fileBacked) {
+            boolean fileBacked,
+            boolean loaded,
+            boolean overlay) {
     }
 
     /** Result of listing memory blocks. */

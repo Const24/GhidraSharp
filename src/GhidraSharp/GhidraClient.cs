@@ -136,6 +136,8 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Write = b.Write,
             Execute = b.Execute,
             FileBacked = b.FileBacked,
+            Loaded = b.Loaded,
+            Overlay = b.Overlay,
         })];
     }
 
@@ -525,6 +527,87 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             throw new GhidraException($"RenameSymbol failed: {reply.Error}");
         }
         return Replaced(reply.Replaced);
+    }
+
+    /// <summary>
+    /// Decode at <paramref name="address"/> and make a function there, with no re-analysis, so what it calls is
+    /// decoded but not made a function. The program must have been opened with <c>writable: true</c>; the change
+    /// is in-memory until saved.
+    /// </summary>
+    /// <param name="address">Where the function starts.</param>
+    /// <param name="name">Its name; <c>null</c> takes Ghidra's default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The call itself failed. An address that cannot take a function is not
+    /// an exception: <see cref="DefineFunctionOutcome.Refusal"/> says why.</exception>
+    /// <returns>The function, or the refusal.</returns>
+    public async Task<DefineFunctionOutcome> DefineFunctionAsync(string address, string? name = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        var reply = await _client.DefineFunctionAsync(
+            new DefineFunctionRequest { Address = address, Name = name ?? "" }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"DefineFunction failed: {reply.Error}");
+        }
+        return new DefineFunctionOutcome
+        {
+            Refusal = reply.Refusal.Length == 0 ? null : reply.Refusal,
+            Reason = reply.Reason.Length == 0 ? null : reply.Reason,
+            Entry = reply.Entry.Length == 0 ? null : reply.Entry,
+            Name = reply.Name.Length == 0 ? null : reply.Name,
+            Body = [.. reply.Body.Select(r => new AddressRange { Start = r.Start, End = r.End })],
+            InstructionCount = reply.InstructionCount,
+            CarvedFrom = reply.CarvedFrom.Length == 0 ? null : reply.CarvedFrom,
+        };
+    }
+
+    /// <summary>
+    /// Search initialized, loaded memory for a byte pattern, and say what was searched and what could not be.
+    /// </summary>
+    /// <param name="pattern">The bytes to find.</param>
+    /// <param name="mask">One byte per pattern byte, whose 0 bits are not compared; <c>null</c> compares every bit.</param>
+    /// <param name="start">Where to start; <c>null</c> is the lowest address.</param>
+    /// <param name="end">The last address a match may start at; <c>null</c> is the highest address.</param>
+    /// <param name="limit">Maximum matches; 0 or less takes the server's default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The pattern is empty or all wildcard, or the mask's length is wrong.</exception>
+    /// <returns>The matches in address order, and the coverage.</returns>
+    public async Task<ByteSearchResult> FindBytesAsync(
+        byte[] pattern, byte[]? mask = null, string? start = null, string? end = null, int limit = 0, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        var reply = await _client.FindBytesAsync(
+            new FindBytesRequest
+            {
+                Pattern = Google.Protobuf.ByteString.CopyFrom(pattern),
+                Mask = mask is null ? Google.Protobuf.ByteString.Empty : Google.Protobuf.ByteString.CopyFrom(mask),
+                Start = start ?? "",
+                End = end ?? "",
+                Limit = limit,
+            },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"FindBytes failed: {reply.Error}");
+        }
+        return new ByteSearchResult
+        {
+            Matches = [.. reply.Matches.Select(m => new FoundBytes
+            {
+                Address = m.Address,
+                Block = m.Block,
+                FunctionName = m.FunctionName.Length == 0 ? null : m.FunctionName,
+                FunctionEntry = m.FunctionEntry.Length == 0 ? null : m.FunctionEntry,
+            })],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+            SearchedBlocks = Extents(reply.SearchedBlocks),
+            SearchedBytes = reply.SearchedBytes,
+            SkippedUninitialized = Extents(reply.SkippedUninitialized),
+            SkippedNotLoaded = Extents(reply.SkippedNotLoaded),
+        };
+
+        static List<MemoryBlockExtent> Extents(IEnumerable<BlockExtent> blocks) =>
+            [.. blocks.Select(b => new MemoryBlockExtent { Name = b.Name, Start = b.Start, Size = b.Size })];
     }
 
     /// <summary>Read <paramref name="length"/> raw bytes of program memory starting at <paramref name="address"/> (hex).</summary>

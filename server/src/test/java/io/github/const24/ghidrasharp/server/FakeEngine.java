@@ -101,6 +101,25 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
+    public DefineFunctionResult defineFunction(String address, String name) {
+        return new DefineFunctionResult(
+                true, "", "", "", "00002040", name, List.of(new BodyRange("00002040", "00002045")), 3, "00002000");
+    }
+
+    @Override
+    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
+        return new FindBytesResult(
+                true,
+                "",
+                List.of(new ByteMatch("00001004", ".text", "main", "00001000")),
+                "00001010",
+                List.of(new BlockExtent(".text", "00001000", 4096L)),
+                16L,
+                List.of(new BlockExtent(".bss", "00004000", 32L)),
+                List.of(new BlockExtent(".comment", "OTHER:00000000", 8L)));
+    }
+
+    @Override
     public RenameResult renameSymbol(String address, String oldName, String newName) {
         return new RenameResult(true, "", "00001000", newName, "FUN_00001000");
     }
@@ -212,7 +231,7 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public MemoryBlocksResult listMemoryBlocks() {
         return new MemoryBlocksResult(true,
-                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true)), "");
+                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true, true, false)), "");
     }
 
     @Override

@@ -7,6 +7,8 @@ import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.cmd.function.CreateFunctionCmd;
+import ghidra.program.disassemble.Disassembler;
+import ghidra.program.disassemble.DisassemblerMessageListener;
 import ghidra.app.script.GhidraScript;
 import ghidra.app.script.GhidraScriptProvider;
 import ghidra.app.script.GhidraScriptUtil;
@@ -42,6 +44,7 @@ import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.util.DefinedDataIterator;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.mem.Memory;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.scalar.Scalar;
 import ghidra.framework.Application;
@@ -91,6 +94,8 @@ import java.util.stream.StreamSupport;
  */
 public final class GhidraLibraryEngine implements GhidraEngine {
 
+    private static final int DEFAULT_FIND_BYTES = 100;
+    private static final int MAX_FIND_BYTES = 10_000;
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
     private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
     private static final String DECOMPILER_UNAVAILABLE =
@@ -579,6 +584,211 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (Exception e) {
             return RenameResult.failure(describe(e));
         }
+    }
+
+    @Override
+    public DefineFunctionResult defineFunction(String address, String name) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DefineFunctionResult.failure("no program open; call OpenProgram first");
+                }
+                Address entry = parseAddress(address);
+                if (entry == null) {
+                    return DefineFunctionResult.failure("bad address: " + address);
+                }
+                String wanted = name == null ? "" : name.trim();
+                String badName = wanted.isEmpty() ? null : screenName(wanted);
+                if (badName != null) {
+                    return DefineFunctionResult.refused("name_refused", badName);
+                }
+                DefineFunctionResult refused = refusalAt(entry);
+                if (refused != null) {
+                    return refused;
+                }
+                Function holder = program.getFunctionManager().getFunctionContaining(entry);
+                String carvedFrom = holder == null ? "" : holder.getEntryPoint().toString();
+                return mutate("GhidraSharp define function", () -> {
+                    new DisassembleCommand(entry, null, true).applyTo(program, TaskMonitor.DUMMY);
+                    // applyTo returns true with nothing decoded, so only the listing can say (D67).
+                    if (program.getListing().getInstructionAt(entry) == null) {
+                        return DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
+                    }
+                    CreateFunctionCmd create = wanted.isEmpty()
+                            ? new CreateFunctionCmd(entry)
+                            : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
+                    if (!create.applyTo(program, TaskMonitor.DUMMY) || create.getFunction() == null) {
+                        return DefineFunctionResult.refused("not_a_function", create.getStatusMsg());
+                    }
+                    Function created = create.getFunction();
+                    int instructions = 0;
+                    for (var ignored : program.getListing().getInstructions(created.getBody(), true)) {
+                        instructions++;
+                    }
+                    return new DefineFunctionResult(
+                            true, "", "", "",
+                            created.getEntryPoint().toString(),
+                            created.getName(),
+                            bodyRanges(created),
+                            instructions,
+                            carvedFrom);
+                });
+            }
+        } catch (Exception e) {
+            return DefineFunctionResult.failure(describe(e));
+        }
+    }
+
+    // Asked before anything is written: a disassembly that fails leaves an error bookmark behind, and a refused
+    // call has to leave the program as it was.
+    private DefineFunctionResult refusalAt(Address entry) {
+        MemoryBlock block = program.getMemory().getBlock(entry);
+        if (block == null) {
+            return DefineFunctionResult.refused("not_in_memory", entry + " is in no memory block");
+        }
+        if (!block.isInitialized()) {
+            return DefineFunctionResult.refused("no_bytes", entry + " is in " + block.getName() + ", which holds no bytes");
+        }
+        int alignment = program.getLanguage().getInstructionAlignment();
+        if (entry.getOffset() % alignment != 0) {
+            return DefineFunctionResult.refused(
+                    "unaligned", "instructions on this processor start on a multiple of " + alignment);
+        }
+        if (program.getFunctionManager().getFunctionAt(entry) != null) {
+            return DefineFunctionResult.refused("already_a_function", "a function starts at " + entry);
+        }
+        if (program.getListing().getDefinedDataContaining(entry) != null) {
+            return DefineFunctionResult.refused(
+                    "defined_data", entry + " holds defined data; clear it first if it is really code");
+        }
+        var holding = program.getListing().getInstructionContaining(entry);
+        if (holding != null) {
+            return holding.getAddress().equals(entry)
+                    ? null
+                    : DefineFunctionResult.refused(
+                            "inside_instruction", entry + " is inside the instruction at " + holding.getAddress());
+        }
+        // The decoder the write would use: PseudoDisassembler passed words the listing then refused, leaving a bookmark.
+        var decoded = Disassembler.getDisassembler(program, TaskMonitor.DUMMY, DisassemblerMessageListener.IGNORE)
+                .pseudoDisassembleBlock(entry, null, 1);
+        return decoded != null && decoded.getInstructionAt(entry) != null
+                ? null
+                : DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
+    }
+
+    @Override
+    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FindBytesResult.failure("no program open; call OpenProgram first");
+                }
+                if (pattern == null || pattern.length == 0) {
+                    return FindBytesResult.failure("pattern is required");
+                }
+                byte[] compared = mask == null || mask.length == 0 ? allBitsCompared(pattern.length) : mask;
+                if (compared.length != pattern.length) {
+                    return FindBytesResult.failure(
+                            "mask has " + compared.length + " bytes for a pattern of " + pattern.length);
+                }
+                if (nothingCompared(compared)) {
+                    return FindBytesResult.failure("every bit of the pattern is a wildcard, which matches everywhere");
+                }
+                Address from = null;
+                if (start != null && !start.isBlank()) {
+                    from = parseAddress(start);
+                    if (from == null) {
+                        return FindBytesResult.failure("bad start: " + start);
+                    }
+                }
+                Address to = null;
+                if (end != null && !end.isBlank()) {
+                    to = parseAddress(end);
+                    if (to == null) {
+                        return FindBytesResult.failure("bad end: " + end);
+                    }
+                }
+                int capped = limit <= 0 ? DEFAULT_FIND_BYTES : Math.min(limit, MAX_FIND_BYTES);
+
+                Memory memory = program.getMemory();
+                List<ByteMatch> matches = new ArrayList<>();
+                long searchedBytes = 0;
+                Address stoppedAt = null;
+                // In address order, so a pattern can run across two adjacent blocks: the set merges them into one range.
+                search:
+                for (AddressRange range : memory.getLoadedAndInitializedAddressSet().getAddressRanges(true)) {
+                    Address low = from != null && from.compareTo(range.getMinAddress()) > 0 ? from : range.getMinAddress();
+                    Address high = to != null && to.compareTo(range.getMaxAddress()) < 0 ? to : range.getMaxAddress();
+                    if (low.compareTo(high) > 0) {
+                        continue;
+                    }
+                    Address at = low;
+                    while (at != null && at.compareTo(high) <= 0) {
+                        Address hit = memory.findBytes(at, high, pattern, compared, true, TaskMonitor.DUMMY);
+                        if (hit == null) {
+                            break;
+                        }
+                        if (matches.size() == capped) {
+                            stoppedAt = hit;
+                            searchedBytes += hit.subtract(low);
+                            break search;
+                        }
+                        matches.add(matchAt(memory, hit));
+                        at = hit.next();
+                    }
+                    searchedBytes += high.subtract(low) + 1;
+                }
+
+                List<BlockExtent> searched = new ArrayList<>();
+                List<BlockExtent> uninitialized = new ArrayList<>();
+                List<BlockExtent> notLoaded = new ArrayList<>();
+                for (MemoryBlock block : memory.getBlocks()) {
+                    boolean inBounds = (from == null || block.getEnd().compareTo(from) >= 0)
+                            && (to == null || block.getStart().compareTo(to) <= 0);
+                    if (!inBounds) {
+                        continue;
+                    }
+                    BlockExtent extent = new BlockExtent(block.getName(), block.getStart().toString(), block.getSize());
+                    if (!block.isInitialized()) {
+                        uninitialized.add(extent);
+                    } else if (!block.isLoaded()) {
+                        notLoaded.add(extent);
+                    } else if (stoppedAt == null || block.getStart().compareTo(stoppedAt) <= 0) {
+                        searched.add(extent);
+                    }
+                }
+                return new FindBytesResult(
+                        true, "", matches, stoppedAt == null ? "" : stoppedAt.toString(),
+                        searched, searchedBytes, uninitialized, notLoaded);
+            }
+        } catch (Exception e) {
+            return FindBytesResult.failure(describe(e));
+        }
+    }
+
+    private static byte[] allBitsCompared(int length) {
+        byte[] mask = new byte[length];
+        java.util.Arrays.fill(mask, (byte) 0xFF);
+        return mask;
+    }
+
+    private static boolean nothingCompared(byte[] mask) {
+        for (byte b : mask) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private ByteMatch matchAt(Memory memory, Address hit) {
+        MemoryBlock block = memory.getBlock(hit);
+        Function fn = program.getFunctionManager().getFunctionContaining(hit);
+        return new ByteMatch(
+                hit.toString(),
+                block == null ? "" : block.getName(),
+                fn == null ? "" : fn.getName(),
+                fn == null ? "" : fn.getEntryPoint().toString());
     }
 
     /**
@@ -1473,7 +1683,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             b.isRead(),
                             b.isWrite(),
                             b.isExecute(),
-                            holdsFileBytes(b)));
+                            holdsFileBytes(b),
+                            b.isLoaded(),
+                            b.isOverlay()));
                 }
                 return new MemoryBlocksResult(true, out, "");
             }

@@ -715,6 +715,12 @@ public sealed record GhidraMemoryBlock
 
     /// <summary>Whether it holds bytes of the imported file; a block the processor's definition added does not.</summary>
     public bool FileBacked { get; init; }
+
+    /// <summary>Whether it is in the running program's address space; a file's headers, say, are not.</summary>
+    public bool Loaded { get; init; }
+
+    /// <summary>Whether it shares its addresses with another block, in a space of its own.</summary>
+    public bool Overlay { get; init; }
 }
 
 /// <summary>
@@ -895,4 +901,84 @@ public sealed class AmbiguousFunctionNameException(string name, IReadOnlyList<st
 
     /// <summary>The entry point of every function with that name. Any of them identifies one.</summary>
     public IReadOnlyList<string> Entries { get; } = entries;
+}
+
+/// <summary>What <see cref="GhidraClient.DefineFunctionAsync"/> did: a function, or why not, with the program left as it was.</summary>
+public sealed record DefineFunctionOutcome
+{
+    /// <summary>
+    /// Why no function was made, or <c>null</c> when one was: <c>not_in_memory</c>, <c>no_bytes</c>, <c>unaligned</c>,
+    /// <c>already_a_function</c>, <c>defined_data</c>, <c>inside_instruction</c>, <c>undecodable</c>,
+    /// <c>name_refused</c> or <c>not_a_function</c>.
+    /// </summary>
+    public string? Refusal { get; init; }
+
+    /// <summary>The refusal in words, for a reader.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>Where the function starts.</summary>
+    public string? Entry { get; init; }
+
+    /// <summary>What it is called.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The runs of addresses in its body, ascending.</summary>
+    public required IReadOnlyList<AddressRange> Body { get; init; }
+
+    /// <summary>How many instructions the body holds.</summary>
+    public int InstructionCount { get; init; }
+
+    /// <summary>The entry of the function whose body held this address, or <c>null</c> if none did.</summary>
+    public string? CarvedFrom { get; init; }
+}
+
+/// <summary>One place a byte pattern matched.</summary>
+public sealed record FoundBytes
+{
+    /// <summary>Where the match starts.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The memory block holding its first byte.</summary>
+    public required string Block { get; init; }
+
+    /// <summary>The function whose body holds it, or <c>null</c> if none does.</summary>
+    public string? FunctionName { get; init; }
+
+    /// <summary>That function's entry, or <c>null</c>.</summary>
+    public string? FunctionEntry { get; init; }
+}
+
+/// <summary>A memory block, as a byte search accounts for it.</summary>
+public sealed record MemoryBlockExtent
+{
+    /// <summary>The block's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Its start address.</summary>
+    public required string Start { get; init; }
+
+    /// <summary>Its size in bytes.</summary>
+    public required ulong Size { get; init; }
+}
+
+/// <summary>What a byte search found and what it covered, so that finding nothing has a stated scope.</summary>
+public sealed record ByteSearchResult
+{
+    /// <summary>The matches, in address order.</summary>
+    public required IReadOnlyList<FoundBytes> Matches { get; init; }
+
+    /// <summary>The first match not returned, to pass as <c>start</c>, or <c>null</c> when none is left.</summary>
+    public string? NextStart { get; init; }
+
+    /// <summary>The blocks the search reached.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SearchedBlocks { get; init; }
+
+    /// <summary>How many bytes it looked at.</summary>
+    public required ulong SearchedBytes { get; init; }
+
+    /// <summary>Blocks in bounds with no bytes to compare.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SkippedUninitialized { get; init; }
+
+    /// <summary>Blocks in bounds that hold bytes outside the running program's address space.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SkippedNotLoaded { get; init; }
 }

@@ -1,6 +1,12 @@
 package io.github.const24.ghidrasharp.server.service;
 
 import io.github.const24.ghidrasharp.proto.AddressRange;
+import io.github.const24.ghidrasharp.proto.BlockExtent;
+import io.github.const24.ghidrasharp.proto.ByteMatch;
+import io.github.const24.ghidrasharp.proto.DefineFunctionReply;
+import io.github.const24.ghidrasharp.proto.DefineFunctionRequest;
+import io.github.const24.ghidrasharp.proto.FindBytesReply;
+import io.github.const24.ghidrasharp.proto.FindBytesRequest;
 import io.github.const24.ghidrasharp.proto.DecompileFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.DescribeAddressReply;
 import io.github.const24.ghidrasharp.proto.DescribeAddressRequest;
@@ -277,6 +283,60 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         responseObserver.onCompleted();
     }
 
+    @Override
+    public void defineFunction(DefineFunctionRequest request, StreamObserver<DefineFunctionReply> responseObserver) {
+        GhidraEngine.DefineFunctionResult r = engine.defineFunction(request.getAddress(), request.getName());
+        DefineFunctionReply.Builder reply = DefineFunctionReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setRefusal(nullToEmpty(r.refusal()))
+                .setReason(nullToEmpty(r.reason()))
+                .setEntry(nullToEmpty(r.entry()))
+                .setName(nullToEmpty(r.name()))
+                .setInstructionCount(r.instructionCount())
+                .setCarvedFrom(nullToEmpty(r.carvedFrom()));
+        for (GhidraEngine.BodyRange range : r.body()) {
+            reply.addBody(AddressRange.newBuilder().setStart(range.start()).setEnd(range.end()));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void findBytes(FindBytesRequest request, StreamObserver<FindBytesReply> responseObserver) {
+        GhidraEngine.FindBytesResult r = engine.findBytes(
+                request.getPattern().toByteArray(),
+                request.getMask().toByteArray(),
+                request.getStart(),
+                request.getEnd(),
+                request.getLimit());
+        FindBytesReply.Builder reply = FindBytesReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setNextStart(nullToEmpty(r.nextStart()))
+                .setSearchedBytes(r.searchedBytes());
+        for (GhidraEngine.ByteMatch m : r.matches()) {
+            reply.addMatches(ByteMatch.newBuilder()
+                    .setAddress(nullToEmpty(m.address()))
+                    .setBlock(nullToEmpty(m.block()))
+                    .setFunctionName(nullToEmpty(m.functionName()))
+                    .setFunctionEntry(nullToEmpty(m.functionEntry())));
+        }
+        r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
+        r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));
+        r.skippedNotLoaded().forEach(b -> reply.addSkippedNotLoaded(toExtent(b)));
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    private static BlockExtent toExtent(GhidraEngine.BlockExtent b) {
+        return BlockExtent.newBuilder()
+                .setName(nullToEmpty(b.name()))
+                .setStart(nullToEmpty(b.start()))
+                .setSize(b.size())
+                .build();
+    }
+
     private static void respondSymbols(GhidraEngine.SymbolsResult r, StreamObserver<ListSymbolsReply> observer) {
         ListSymbolsReply.Builder reply = ListSymbolsReply.newBuilder()
                 .setSuccess(r.success())
@@ -469,6 +529,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setWrite(b.write())
                     .setExecute(b.execute())
                     .setFileBacked(b.fileBacked())
+                    .setLoaded(b.loaded())
+                    .setOverlay(b.overlay())
                     .build());
         }
         responseObserver.onNext(reply.build());

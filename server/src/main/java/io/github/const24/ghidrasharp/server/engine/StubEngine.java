@@ -69,6 +69,16 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public DefineFunctionResult defineFunction(String address, String name) {
+        return DefineFunctionResult.failure("DefineFunction not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
+        return FindBytesResult.failure("FindBytes not implemented yet (StubEngine)");
+    }
+
+    @Override
     public RenameResult renameSymbol(String address, String oldName, String newName) {
         return RenameResult.failure("RenameSymbol not implemented yet (StubEngine)");
     }

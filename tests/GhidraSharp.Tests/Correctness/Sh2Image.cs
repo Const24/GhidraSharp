@@ -14,6 +14,11 @@ internal static class Sh2Image
     public const string LeafTwo = "00002030";
     public const string Island = "00002040";
 
+    // Three words find_bytes has to tell apart, in bytes no instruction reaches.
+    public const string MarkerOne = "00002050";
+    public const string MarkerTwo = "00002054";
+    public const string MarkerThree = "00002058";
+
     // Words no SH-2 instruction encodes.
     public const string Undecodable = "0x2060";
 
@@ -46,6 +51,8 @@ internal static class Sh2Image
         Words(0x30, 0xE002, 0x000B, 0x0009);    // LeafTwo: mov #2,r0; rts; nop
         Words(0x40, 0xE003, 0x000B, 0x0009);    // Island: mov #3,r0; rts; nop
         Words(0x60, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF);
+        Words(0x50, 0xCAFE, 0xBABE, 0xCAFE, 0x0001, 0xCAFE, 0xBABE);
+        Words(0xFE, 0x1122);    // the last word, for a pattern that runs on into a block added after it
         return image;
     }
 

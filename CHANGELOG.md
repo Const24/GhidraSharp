@@ -324,6 +324,17 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients.
 - grpc-java 1.85 with Netty 4.2, protobuf 4.36 / 3.36, Grpc.* 2.85, Gradle 9.8.2.
 
+### A function can be defined, and memory searched, without a script
+
+- **`DefineFunctionAsync` and the `define_function` tool** decode at an address and make a function there, with no
+  re-analysis. A refusal comes back as a code rather than an exception, and leaves the program as it was. The tool
+  journals the edit. ([D68](docs/mcp/decisions.md))
+- **`FindBytesAsync` and the `find_bytes` tool** search initialized, loaded memory for a pattern with wildcards, and say
+  which blocks and how many bytes they covered and which blocks they could not. ([D69](docs/mcp/decisions.md))
+- **The `verify_image` tool** checks that a raw import still holds its image where it was recorded going: base, bytes
+  and entry, with the exact range of a patched byte. ([D71](docs/mcp/decisions.md))
+- **`GhidraMemoryBlock` gains `Loaded` and `Overlay`**, and `memory_map` reports them.
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls

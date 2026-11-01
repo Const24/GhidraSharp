@@ -119,6 +119,319 @@ public sealed class Sh2ImageTests
         Assert.Equal("default", ToolReply.Field(again, "compiler_spec"));
     }
 
+    // Analysis cannot reach the island, which is why a caller would define it.
+    [Fact]
+    public async Task A_defined_function_adds_exactly_itself_is_journaled_and_survives_a_save_and_reopen()
+    {
+        await using var bench = Bench.Create();
+        var image = Sh2Image.Build();
+        var opened = await bench.OpenAsync(image, Sh2Image.Base, writable: true);
+
+        var defined = await bench.DefineAsync("0x2040", "IslandEntry");
+
+        Assert.Equal(true, ToolReply.Field(defined, "defined"));
+        Assert.Equal(Sh2Image.Island, ToolReply.Field(defined, "entry"));
+        Assert.Equal("IslandEntry", ToolReply.Field(defined, "name"));
+        Assert.Equal(3, ToolReply.Field(defined, "instruction_count"));
+        Assert.Null(ToolReply.Field(defined, "carved_from"));
+        Assert.True(await bench.IsDirtyAsync());
+
+        var edit = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct));
+        Assert.Equal("define_function", edit.Tool);
+        Assert.Equal(Sh2Image.Island, edit.Address);
+        Assert.Null(edit.Old);
+        Assert.Equal("IslandEntry", edit.New);
+
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.ProgramId, Ct);
+        await ProgramTools.CloseProgram(bench.Sessions, bench.ProgramId, ct: Ct);
+        await bench.OpenAsync(image, Sh2Image.Base);
+
+        Assert.Equal(
+            [Sh2Image.Entry, Sh2Image.LeafOne, Sh2Image.LeafTwo, Sh2Image.Island],
+            await bench.FunctionEntriesAsync());
+    }
+
+    // What a refusal promises: nothing written, nothing to save, nothing in the journal, no error bookmark.
+    [Fact]
+    public async Task Every_refused_address_leaves_the_program_as_it_was()
+    {
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("AddEmptyBlock", """
+            currentProgram.getMemory().createUninitializedBlock("empty", toAddr(0x9000), 0x10, false);
+            """);
+        var before = await bench.FunctionEntriesAsync();
+        const string CountErrorBookmarks = """currentProgram.getBookmarkManager().getBookmarksIterator("Error").forEachRemaining(b -> println(b.getAddress() + " " + b.getComment()));""";
+        var bookmarksBefore = await bench.ScriptAsync("CountErrorBookmarks", CountErrorBookmarks);
+
+        (string Address, string? Name, string Refusal)[] rows =
+        [
+            ("0xa000", null, "not_in_memory"),
+            ("0x9000", null, "no_bytes"),
+            (Sh2Image.Undecodable, null, "undecodable"),
+            ("0x2020", null, "already_a_function"),
+            ("0x2014", null, "defined_data"),
+            ("0x2040", "FUN_00002040", "name_refused"),
+        ];
+        foreach (var (address, name, refusal) in rows)
+        {
+            var reply = await bench.DefineAsync(address, name);
+            Assert.Equal(false, ToolReply.Field(reply, "defined"));
+            Assert.Equal(refusal, ToolReply.Field(reply, "refusal"));
+        }
+
+        Assert.Equal(before, await bench.FunctionEntriesAsync());
+        Assert.False(await bench.IsDirtyAsync());
+        Assert.Empty(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct));
+        Assert.Equal(bookmarksBefore, await bench.ScriptAsync("CountErrorBookmarks", CountErrorBookmarks));
+    }
+
+    // A start inside an instruction, or off the alignment a language declares, can decode as something else.
+    [Theory]
+    [InlineData("x86:LE:32:default", new byte[] { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 }, "inside_instruction")]
+    [InlineData("ARM:LE:32:v7", new byte[] { 0x1E, 0xFF, 0x2F, 0xE1 }, "unaligned")]
+    public async Task A_start_no_instruction_can_begin_at_is_refused(string language, byte[] image, string refusal)
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, "0x1000", language, "0x1000", writable: true);
+
+        var reply = await bench.DefineAsync("0x1001");
+
+        Assert.Equal(refusal, ToolReply.Field(reply, "refusal"));
+    }
+
+    [Fact]
+    public async Task Defining_a_function_needs_a_writable_program()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+
+        await Assert.ThrowsAsync<McpException>(() => bench.DefineAsync("0x2040"));
+    }
+
+    // Ghidra's command shrinks the function that held the address to what stands before the new entry.
+    [Fact]
+    public async Task A_start_inside_a_function_carves_that_function_and_says_so()
+    {
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+
+        var reply = await bench.DefineAsync("0x2022");
+
+        Assert.Equal(Sh2Image.LeafOne, ToolReply.Field(reply, "carved_from"));
+        var edit = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct));
+        Assert.Equal(Sh2Image.LeafOne, edit.Old);
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var functions = await lease.Session.Client.ListFunctionsAsync(ct: Ct);
+        var bodies = functions.ToDictionary(f => f.EntryPoint, f => string.Join(",", f.Body.Select(r => r.Start + "-" + r.End)));
+        Assert.Equal("00002020-00002021", bodies[Sh2Image.LeafOne]);
+        Assert.Equal("00002022-00002025", bodies["00002022"]);
+    }
+
+    [Fact]
+    public async Task Find_bytes_answers_exactly_with_wildcards_and_attribution()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+
+        Assert.Equal([Sh2Image.MarkerOne, Sh2Image.MarkerThree], await AddressesAsync(bench, "CA FE BA BE"));
+        Assert.Equal([Sh2Image.MarkerOne, Sh2Image.MarkerTwo, Sh2Image.MarkerThree], await AddressesAsync(bench, "CA FE ?? ??"));
+        Assert.Equal([Sh2Image.MarkerTwo], await AddressesAsync(bench, "C? FE 00 ?1"));
+
+        var inLeaf = ToolReply.Field(await bench.FindAsync("E0 01"), "matches")!;
+        Assert.Equal([Sh2Image.LeafOne], Rows(inLeaf, "address"));
+        Assert.Equal([Sh2Image.LeafOne], Rows(inLeaf, "function_entry"));
+        Assert.Equal(["FUN_00002020"], Rows(inLeaf, "function"));
+    }
+
+    [Fact]
+    public async Task Find_bytes_pages_by_next_start_and_counts_a_match_starting_at_end()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+
+        var first = await bench.FindAsync("CA FE ?? ??", limit: 1);
+        Assert.Equal(Sh2Image.MarkerOne, Addresses(first).Single());
+        Assert.Equal(Sh2Image.MarkerTwo, ToolReply.Field(first, "next_start"));
+        var second = await bench.FindAsync("CA FE ?? ??", Sh2Image.MarkerTwo, limit: 1);
+        Assert.Equal(Sh2Image.MarkerTwo, Addresses(second).Single());
+        var third = await bench.FindAsync("CA FE ?? ??", (string)ToolReply.Field(second, "next_start")!, limit: 1);
+        Assert.Equal(Sh2Image.MarkerThree, Addresses(third).Single());
+        Assert.Null(ToolReply.Field(third, "next_start"));
+
+        var bounded = await bench.FindAsync("CA FE ?? ??", Sh2Image.MarkerTwo, Sh2Image.MarkerThree);
+        Assert.Equal([Sh2Image.MarkerTwo, Sh2Image.MarkerThree], Addresses(bounded));
+    }
+
+    // An empty answer is only worth what it covered: the whole image, and it says so.
+    [Fact]
+    public async Task An_absent_pattern_reports_every_byte_of_the_image_as_searched()
+    {
+        await using var bench = Bench.Create();
+        var image = Sh2Image.Build();
+        await bench.OpenAsync(image, Sh2Image.Base);
+
+        var reply = await bench.FindAsync("DE AD BE EF");
+
+        Assert.Empty(Addresses(reply));
+        Assert.NotNull(ToolReply.Field(reply, "absence"));
+        Assert.Equal((ulong)image.Length, ToolReply.Field(ToolReply.Field(reply, "searched")!, "bytes"));
+    }
+
+    // Bytes a skipped block holds are not found, and the reply is what stops that reading as "not in the program".
+    [Fact]
+    public async Task Blocks_that_cannot_be_searched_are_named_and_a_pattern_runs_across_adjacent_blocks()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("AddBlocks", """
+            var memory = currentProgram.getMemory();
+            memory.createUninitializedBlock("empty", toAddr(0x9000), 0x10, false);
+            var other = currentProgram.getAddressFactory().getAddressSpace("OTHER").getAddress(0x100);
+            memory.createInitializedBlock("notes", other, new java.io.ByteArrayInputStream(new byte[] {0x7A, 0x7B, 0x7C, 0x7D}), 4, monitor, false);
+            memory.createInitializedBlock("next", toAddr(0x2100), new java.io.ByteArrayInputStream(new byte[] {0x33, 0x44}), 2, monitor, false);
+            """);
+
+        Assert.Equal(["000020fe"], Addresses(await bench.FindAsync("11 22 33 44")));
+
+        var reply = await bench.FindAsync("7A 7B 7C 7D");
+        Assert.Empty(Addresses(reply));
+        var searched = ToolReply.Field(reply, "searched")!;
+        Assert.Equal(["empty"], Names(ToolReply.Field(searched, "skipped_uninitialized")!));
+        Assert.Equal(["notes"], Names(ToolReply.Field(searched, "skipped_not_loaded")!));
+        Assert.Equal(["ram", "next"], Names(ToolReply.Field(searched, "blocks")!));
+
+        // The control: the bytes really are there, in the block the search says it skipped.
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        Assert.Equal(0x7A, (await lease.Session.Client.ReadBytesAsync("OTHER:00000100", 4, Ct))[0]);
+    }
+
+    [Fact]
+    public async Task A_pattern_of_nothing_but_wildcards_is_refused()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+
+        await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("?? ??"));
+    }
+
+    [Fact]
+    public async Task A_fresh_import_verifies_and_says_what_its_entry_came_to()
+    {
+        await using var bench = Bench.Create();
+        var image = Sh2Image.Build();
+        await bench.OpenAsync(image, Sh2Image.Base);
+
+        var reply = await bench.VerifyAsync();
+
+        Assert.Equal("matched", ToolReply.Field(reply, "verdict"));
+        var bytes = ToolReply.Field(reply, "bytes")!;
+        Assert.Equal((long)image.Length, ToolReply.Field(bytes, "mapped_bytes"));
+        Assert.Equal(true, ToolReply.Field(bytes, "compared_with_source"));
+        Assert.Empty(Names(ToolReply.Field(bytes, "differences")!));
+        var entry = ToolReply.Field(reply, "entry")!;
+        Assert.Equal(Sh2Image.Entry, ToolReply.Field(entry, "address"));
+        Assert.Equal(true, ToolReply.Field(entry, "stated"));
+        Assert.Equal(true, ToolReply.Field(entry, "decoded"));
+        Assert.Equal("FUN_00002000", ToolReply.Field(entry, "function"));
+    }
+
+    // The ranges are the point: a hash alone says something moved and not what.
+    [Fact]
+    public async Task A_patched_byte_differs_with_its_exact_range_and_a_changed_source_names_none()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("Patch", """
+            setByte(toAddr(0x2081), (byte) 0x55);
+            setByte(toAddr(0x2082), (byte) 0x66);
+            setByte(toAddr(0x2090), (byte) 0x77);
+            """);
+
+        var reply = await bench.VerifyAsync();
+
+        Assert.Equal("differs", ToolReply.Field(reply, "verdict"));
+        Assert.Equal(true, ToolReply.Field(ToolReply.Field(reply, "base_address")!, "matched"));
+        var differences = ToolReply.Field(ToolReply.Field(reply, "bytes")!, "differences")!;
+        Assert.Equal(["00002081", "00002090"], Rows(differences, "address"));
+        Assert.Equal([0x81L, 0x90L], ((System.Collections.IEnumerable)differences).Cast<object>().Select(d => (long)ToolReply.Field(d, "file_offset")!));
+        Assert.Equal([2, 1], ((System.Collections.IEnumerable)differences).Cast<object>().Select(d => (int)ToolReply.Field(d, "length")!));
+
+        await File.WriteAllBytesAsync(bench.ImagePath, [1, 2, 3], Ct);
+        var blind = await bench.VerifyAsync();
+        Assert.Equal("differs", ToolReply.Field(blind, "verdict"));
+        Assert.Equal(false, ToolReply.Field(ToolReply.Field(blind, "bytes")!, "compared_with_source"));
+        Assert.Empty(Names(ToolReply.Field(ToolReply.Field(blind, "bytes")!, "differences")!));
+    }
+
+    [Fact]
+    public async Task An_image_moved_off_its_recorded_base_differs_and_its_bytes_still_match()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("Rebase", "currentProgram.setImageBase(toAddr(0x4000), true);");
+
+        var reply = await bench.VerifyAsync();
+
+        Assert.Equal("differs", ToolReply.Field(reply, "verdict"));
+        var placement = ToolReply.Field(reply, "base_address")!;
+        Assert.Equal(false, ToolReply.Field(placement, "matched"));
+        Assert.Equal("00004000", ToolReply.Field(placement, "program"));
+        Assert.Equal(true, ToolReply.Field(ToolReply.Field(reply, "bytes")!, "matched"));
+    }
+
+    [Fact]
+    public async Task A_program_a_container_placed_is_not_applicable()
+    {
+        await using var bench = Bench.Create();
+        var (elf, _) = ElfWithImports.Build();
+        await bench.OpenAsync(elf, entry: null, language: null, baseAddress: null);
+
+        var reply = await bench.VerifyAsync();
+
+        Assert.Equal("not_applicable", ToolReply.Field(reply, "verdict"));
+    }
+
+    [Fact]
+    public async Task Call_edges_bodies_references_and_instructions_are_exact()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var client = lease.Session.Client;
+
+        var functions = (await client.ListFunctionsAsync(includeCalls: true, Ct)).ToDictionary(f => f.EntryPoint);
+        Assert.Equal([Sh2Image.LeafOne, Sh2Image.LeafTwo], functions[Sh2Image.Entry].CallEntries!.Order(StringComparer.Ordinal));
+        Assert.Empty(functions[Sh2Image.LeafOne].CallEntries!);
+        Assert.Empty(functions[Sh2Image.LeafTwo].CallEntries!);
+        Assert.Equal("00002000-00002011", Body(functions[Sh2Image.Entry]));
+        Assert.Equal("00002020-00002025", Body(functions[Sh2Image.LeafOne]));
+        Assert.Equal("00002030-00002035", Body(functions[Sh2Image.LeafTwo]));
+
+        Assert.Equal(["00002002 UNCONDITIONAL_CALL"], await ReferencesToAsync(client, Sh2Image.LeafOne));
+        Assert.Equal(["00002008 COMPUTED_CALL", "00002014 DATA"], await ReferencesToAsync(client, Sh2Image.LeafTwo));
+
+        // The listing runs on to the next instruction it holds, so the nop at 2012, which no flow reaches, is not one.
+        var listing = await client.GetInstructionsAsync(Sh2Image.Entry, 10, Ct);
+        Assert.Equal(
+            ["00002000", "00002002", "00002004", "00002006", "00002008", "0000200a", "0000200c", "0000200e", "00002010", Sh2Image.LeafOne],
+            listing.Select(i => i.Address));
+
+        static string Body(GhidraFunction f) => string.Join(",", f.Body.Select(r => r.Start + "-" + r.End));
+
+        static async Task<string[]> ReferencesToAsync(GhidraClient client, string address) =>
+            [.. (await client.GetReferencesToAsync(address, Ct)).Select(r => r.FromAddress + " " + r.ReferenceType).Order(StringComparer.Ordinal)];
+    }
+
+    private static async Task<string[]> AddressesAsync(Bench bench, string pattern) => Addresses(await bench.FindAsync(pattern));
+
+    private static string[] Addresses(object reply) => Rows(ToolReply.Field(reply, "matches")!, "address");
+
+    private static string[] Names(object rows) => Rows(rows, "name");
+
+    private static string[] Rows(object rows, string field) =>
+        [.. ((System.Collections.IEnumerable)rows).Cast<object>().Select(r => (string)ToolReply.Field(r, field)!)];
+
     private static object EntryReport(object opened) =>
         ToolReply.Field(ToolReply.Field(opened, "import")!, "entry")!;
 
@@ -140,18 +453,64 @@ public sealed class Sh2ImageTests
                 work);
         }
 
+        public MarkupJournal Journal { get; } = journal;
+
+        public string ProgramId { get; private set; } = "";
+
+        public string ImagePath => Path.Combine(work, "image.bin");
+
+        public Task<object> VerifyAsync() => ProgramTools.VerifyImage(Sessions, ProgramId, Ct);
+
         public async Task<object> OpenAsync(
-            byte[] image, string? entry, string language = Sh2Image.Language, string? baseAddress = Sh2Image.Base)
+            byte[] image, string? entry, string? language = Sh2Image.Language, string? baseAddress = Sh2Image.Base, bool writable = false)
         {
-            var path = Path.Combine(work, "image.bin");
-            await File.WriteAllBytesAsync(path, image, Ct);
-            return await ProgramTools.OpenProgram(Sessions, journal, path, false, language, baseAddress, entry, Ct);
+            await File.WriteAllBytesAsync(ImagePath, image, Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, ImagePath, writable, language, baseAddress, entry, Ct);
+            ProgramId = (string)ToolReply.Field(opened, "program_id")!;
+            return opened;
         }
+
+        public async Task<string[]> FunctionEntriesAsync()
+        {
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            var functions = await lease.Session.Client.ListFunctionsAsync(ct: Ct);
+            return [.. functions.Select(f => f.EntryPoint).Order(StringComparer.Ordinal)];
+        }
+
+        public async Task<bool> IsDirtyAsync()
+        {
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            return lease.Session.IsDirty;
+        }
+
+        public async Task<string> ScriptAsync(string className, string run)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(work, "script-" + className)).FullName;
+            var path = Path.Combine(folder, className + ".java");
+            var source = $$"""
+                import ghidra.app.script.GhidraScript;
+
+                public class {{className}} extends GhidraScript {
+                    @Override protected void run() throws Exception {
+                        {{run}}
+                    }
+                }
+                """;
+            await File.WriteAllTextAsync(path, source, Ct);
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            return (await lease.Session.Client.RunScriptAsync(path, ct: Ct)).Stdout;
+        }
+
+        public Task<object> DefineAsync(string address, string? name = null) =>
+            AnnotationTools.DefineFunction(Sessions, Journal, ProgramId, address, name, Ct);
+
+        public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100) =>
+            NavigationTools.FindBytes(Sessions, ProgramId, pattern, start, end, limit, Ct);
 
         public async ValueTask DisposeAsync()
         {
             await Sessions.DisposeAsync();
-            journal.Dispose();
+            Journal.Dispose();
         }
     }
 }

@@ -216,6 +216,33 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void defineFunction_maps_the_function_and_what_it_was_carved_from() {
+        DefineFunctionReply r = stub.defineFunction(
+                DefineFunctionRequest.newBuilder().setAddress("0x2040").setName("Named").build());
+        assertTrue(r.getSuccess());
+        assertEquals("", r.getRefusal());
+        assertEquals("00002040", r.getEntry());
+        assertEquals("Named", r.getName());
+        assertEquals("00002045", r.getBody(0).getEnd());
+        assertEquals(3, r.getInstructionCount());
+        assertEquals("00002000", r.getCarvedFrom());
+    }
+
+    @Test
+    void findBytes_maps_matches_and_what_was_searched() {
+        FindBytesReply r = stub.findBytes(FindBytesRequest.newBuilder()
+                .setPattern(com.google.protobuf.ByteString.copyFrom(new byte[] {1, 2}))
+                .build());
+        assertTrue(r.getSuccess());
+        assertEquals("main", r.getMatches(0).getFunctionName());
+        assertEquals("00001010", r.getNextStart());
+        assertEquals(16L, r.getSearchedBytes());
+        assertEquals(".text", r.getSearchedBlocks(0).getName());
+        assertEquals(".bss", r.getSkippedUninitialized(0).getName());
+        assertEquals(".comment", r.getSkippedNotLoaded(0).getName());
+    }
+
+    @Test
     void listMemoryBlocks_maps_block_range_and_permissions() {
         ListMemoryBlocksReply r = stub.listMemoryBlocks(ListMemoryBlocksRequest.newBuilder().build());
         assertTrue(r.getSuccess());

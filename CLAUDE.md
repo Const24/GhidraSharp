@@ -140,6 +140,10 @@ Microsoft.Testing.Platform runner, so a filter matching nothing exits 8 instead 
 running the suite. That leaves the skip above as the one false picture, and CI cannot
 cover it: a runner has no Ghidra install.
 
+**The correctness tier is `[Trait("Tier","Correctness")]`:** exact answers on images whose every
+instruction is written in the test, with controls that must be refused. It needs the same prerequisites,
+and runs alone with `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Correctness"`.
+
 ## Server pool memory knobs
 
 `GhidraServerPool` runs **N independent server JVMs** — the server is

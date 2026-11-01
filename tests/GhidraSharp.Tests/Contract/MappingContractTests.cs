@@ -283,6 +283,32 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task DefineFunction_maps_the_function_and_what_it_was_carved_from()
+    {
+        var outcome = await Client.DefineFunctionAsync("0x2040", "Named", TestContext.Current.CancellationToken);
+
+        Assert.Null(outcome.Refusal);
+        Assert.Equal("00002040", outcome.Entry);
+        Assert.Equal("Named", outcome.Name);
+        Assert.Equal("00002045", Assert.Single(outcome.Body).End);
+        Assert.Equal(3, outcome.InstructionCount);
+        Assert.Equal("00002000", outcome.CarvedFrom);
+    }
+
+    [Fact]
+    public async Task FindBytes_maps_matches_and_what_was_searched()
+    {
+        var found = await Client.FindBytesAsync([1, 2], ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal("main", Assert.Single(found.Matches).FunctionName);
+        Assert.Equal("00001010", found.NextStart);
+        Assert.Equal(16UL, found.SearchedBytes);
+        Assert.Equal(".text", Assert.Single(found.SearchedBlocks).Name);
+        Assert.Equal(".bss", Assert.Single(found.SkippedUninitialized).Name);
+        Assert.Equal(".comment", Assert.Single(found.SkippedNotLoaded).Name);
+    }
+
+    [Fact]
     public async Task ListMemoryBlocks_maps_block_range_and_permissions()
     {
         var b = Assert.Single(await Client.ListMemoryBlocksAsync(TestContext.Current.CancellationToken));

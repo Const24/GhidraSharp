@@ -293,6 +293,29 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             },
         });
 
+    public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new DefineFunctionReply
+        {
+            Success = true,
+            Entry = "00002040",
+            Name = request.Name,
+            Body = { new Protocol.AddressRange { Start = "00002040", End = "00002045" } },
+            InstructionCount = 3,
+            CarvedFrom = "00002000",
+        });
+
+    public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FindBytesReply
+        {
+            Success = true,
+            Matches = { new ByteMatch { Address = "00001004", Block = ".text", FunctionName = "main", FunctionEntry = "00001000" } },
+            NextStart = "00001010",
+            SearchedBlocks = { new BlockExtent { Name = ".text", Start = "00001000", Size = 4096 } },
+            SearchedBytes = 16,
+            SkippedUninitialized = { new BlockExtent { Name = ".bss", Start = "00004000", Size = 32 } },
+            SkippedNotLoaded = { new BlockExtent { Name = ".comment", Start = "OTHER:00000000", Size = 8 } },
+        });
+
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context)
     {
         var reply = new ListMemoryBlocksReply { Success = true };
@@ -549,6 +572,12 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
         Task.FromResult(new MarkupAckReply { Success = false, Error = Boom });
+
+    public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new DefineFunctionReply { Success = false, Error = Boom });
+
+    public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FindBytesReply { Success = false, Error = Boom });
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context) =>
         Task.FromResult(new ListMemoryBlocksReply { Success = false, Error = Boom });
