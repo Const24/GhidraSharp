@@ -846,3 +846,32 @@ inside it:
 - **A move that fails says so and stops.** Going on would re-import over what is left. Nothing is deleted on that path.
 
 Not built: anything that prunes the folder or reopens from it. Getting markup back out is a human's call with Ghidra.
+
+## D44 — a JVM that dies holding unsaved work says so, once, before anything else is answered
+
+**Accepted (supersedes in D5: "a tool call whose JVM has died transparently reopens", for a session holding unsaved
+work).** D5 promised that an agent's labour is not discarded behind its back, and its last sentence did that. The resume
+cleared the mark, so `save_program` after a crash saved the reopened program and answered "saved", about edits already
+gone. D41 made the journal honest about them, but the journal speaks only on the next open, and a caller holding its id
+never opens again. `close_program` refused and sent it to save, which led to the same "saved". `list_programs` showed the
+dead JVM as resident with unsaved changes, and the journal's own note tells a reader to trust that field. `HonestLossTests`
+reproduces each by killing the real JVM.
+
+- **The next call through the id is refused, once, whatever the tool, and after the resume.** The caller's picture of the
+  program is wrong until it knows, and an edit built on that picture should not land unread. The reply says how many edits
+  and script runs went, the exit code, the JVM's last output, and where the edits are listed. Nothing else is wrong with the
+  program, and the same call repeated runs.
+- **An open and a close say it in their reply.** Both run with no lease. A caller recovering by reopening has asked the
+  right question, so `open_program` carries `jvm_death` and takes the report. A close has nothing left to protect, so it no
+  longer refuses a dead JVM: it closes, and its reply is no longer only `closed`.
+- **A session with nothing unsaved still comes back without a word.** Failing a read to report a loss of nothing would
+  teach a caller to retry past the report. `jvm_deaths` in `list_programs` counts these too, apart from `resumes`.
+- **The session counts what reached this JVM, and a bool became two counters.** The journal's `unsaved` holds the same
+  number only until the next `writable_open` lands, and has no script runs in it. The counts are read once, under the gate,
+  by whatever first looks at a session with a dead JVM, and that is also where the mark clears: a resume no longer does it.
+- **A dead JVM is not resident.** `IsResident` read as "has a server", so a corpse took a slot, and a dirty one could not
+  be evicted, so every open was told all slots hold unsaved changes.
+- **`jvm_death` in the journal says why.** The `writable_open` after it still says what was lost, and `prior_markup` counts
+  that as before. Without the line, why a JVM went would leave with the reply that said so. A read-only JVM writes neither.
+
+Not built: the lost edits on the reply itself. `markup_history` has them, above the `writable_open`.

@@ -74,6 +74,16 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 
 ### When a program's JVM goes, its caller is told
 
+- **A JVM that dies holding unsaved work now fails the next call through that `program_id`, once.** It says how many edits
+  and script runs went, the exit code and the JVM's last output, and nothing else is wrong: repeat the call. `save_program`
+  used to answer `saved` here, over a clean reopen. A program with nothing unsaved comes back without a word, as before.
+  ([D44](docs/mcp/decisions.md))
+- **`open_program` gains `jvm_death` when it is what found the JVM dead, and `close_program` no longer answers only
+  `closed`:** it closes a dead JVM's program without asking for a save, and says what went. Code comparing its reply with
+  `closed` has to allow for that.
+- **`list_programs`: `resident` and `unsaved_changes` are false for a dead JVM**, which no longer takes a slot. It gains
+  `jvm_deaths` and `last_jvm_death`. `resumes` counts every new JVM, whatever ended the last.
+- The journal gains a `jvm_death` line. The client gains `GhidraServer.ExitCode` and `GhidraServer.LastOutput`.
 - **A damaged project is moved to `<store-dir>/quarantine/`, not deleted, when it holds a program.** It may hold what was
   saved in it, which a re-import cannot give back. `prior_markup` on `open_program` gains `quarantined`, with each folder's
   `path` and `reason`, for as long as that folder is there, and the journal gains a `quarantine` line. Nothing removes

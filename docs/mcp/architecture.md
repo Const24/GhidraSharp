@@ -38,6 +38,8 @@ durable handle onto a scarce process.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
   dispose at zero leases, since the client call runs outside the lock (D12). A forced close is the
   exception, and only over writes.
+- A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
+  work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.
@@ -67,6 +69,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
 | `writable_open` | nothing: a new writable JVM took the project from disk |
 | `save` | `engineVersion` |
+| `jvm_death` | `exitCode`, `edits`, `scripts`: a writable JVM found dead, and how much had reached it with no save after it |
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
 
 A null means nothing there, or not known yet. Every address goes through one normaliser (`AddressForm`).
@@ -91,8 +94,8 @@ attempt before, because there the record is forensic and a failed run is exactly
 outcome after. That outcome is `ok`, `error`, or `caller_left`, which says only that the caller stopped waiting:
 nothing stops the script.
 
-`SessionManager` writes the import line, before the marker that makes the project count, and `writable_open`; the
-tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
+`SessionManager` writes the import line, before the marker that makes the project count, `jvm_death` and
+`writable_open`; the tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
 for edits, saves and script runs (D42). A write that gives up while it waits for the turn was never sent. The RPC that
 writes takes only the token of the session's closing, so a caller going away cannot cost the line of an edit the engine
 does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and an append waits out a

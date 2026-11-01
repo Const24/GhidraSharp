@@ -79,7 +79,7 @@ public sealed partial class ScriptTools
         // there the flag could never clear, and nothing could ever evict it or close it without force.
         if (session.Writable)
         {
-            session.IsDirty = true;
+            session.NoteScriptRun();
         }
         lease.StopGivingWay();
 

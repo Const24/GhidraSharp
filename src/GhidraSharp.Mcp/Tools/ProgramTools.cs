@@ -86,6 +86,14 @@ public sealed class ProgramTools
                 quarantined = prior.Quarantined.Count == 0 ? null : prior.Quarantined.Select(q => new { path = q.Path, reason = q.Reason }).ToList(),
                 note = prior.Note,
             },
+            // Only to the first caller to hear of it, which this is if the open is what found the JVM dead.
+            jvm_death = s.ClaimUntoldDeath() is not { } death ? null : new
+            {
+                exit_code = death.ExitCode,
+                edits_lost = death.EditsLost,
+                scripts_lost = death.ScriptsLost,
+                last_output = death.LastOutput,
+            },
         };
     }
 
@@ -130,8 +138,9 @@ public sealed class ProgramTools
     [McpServerTool(Name = "list_programs", ReadOnly = true)]
     [Description(
         "Every program this server knows: program_id, sha, writability, whether it has unsaved markup, " +
-        "and whether it is resident (holding a JVM) or suspended. A program_id stays valid until you " +
-        "close it — a suspended program comes back by itself on the next call that uses it.")]
+        "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
+        "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
+        "one whose JVM died, which is listed with what went with it.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -150,6 +159,13 @@ public sealed class ProgramTools
             // seconds to bring the JVM back from the cache.
             resident = s.IsResident,
             resumes = s.ResumeCount,
+            jvm_deaths = NullIfZero(s.JvmDeaths),
+            last_jvm_death = s.LastDeath is not { } death ? null : new
+            {
+                exit_code = death.ExitCode,
+                edits_lost = death.EditsLost,
+                scripts_lost = death.ScriptsLost,
+            },
         }).ToList();
 
     [McpServerTool(Name = "close_program", Destructive = true)]
@@ -163,8 +179,8 @@ public sealed class ProgramTools
         [Description("Discard unsaved changes instead of refusing to close, and end any write still waiting on this program.")] bool force = false,
         CancellationToken ct = default)
     {
-        await sessions.CloseAsync(programId, force, ct).ConfigureAwait(false);
-        return "closed";
+        var death = await sessions.CloseAsync(programId, force, ct).ConfigureAwait(false);
+        return death?.ToldOnClose ?? "closed";
     }
 
     [McpServerTool(Name = "memory_map", ReadOnly = true)]

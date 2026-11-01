@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace Const24.GhidraSharp.Mcp.Session;
 
@@ -48,21 +49,76 @@ public sealed class ProgramSession
 
     /// <summary>
     /// The server JVM holding this program, or <c>null</c> while the session is suspended — evicted
-    /// to free memory, but still known. Replaced by a transparent re-open if it dies.
+    /// to free memory, but still known. One that died stays here until a re-open replaces it.
     /// </summary>
     public GhidraServer? Server { get; set; }
 
-    /// <summary>Whether a server JVM is currently holding this program (as opposed to suspended).</summary>
-    public bool IsResident => Server is not null;
+    /// <summary>Whether a live server JVM is holding this program. A suspended session has none, and nor does one whose JVM died.</summary>
+    public bool IsResident => Server is { HasExited: false };
 
-    /// <summary>How many times this session has been brought back after an eviction.</summary>
+    /// <summary>How many times this session has been given a new JVM, whatever ended the last one.</summary>
     public int ResumeCount { get; set; }
+
+    /// <summary>How many of this session's JVMs died rather than being let go.</summary>
+    public int JvmDeaths { get; private set; }
+
+    /// <summary>The latest of those, or <c>null</c> if none has.</summary>
+    public JvmDeath? LastDeath { get; private set; }
 
     /// <summary>Whether the program is open for modification.</summary>
     public required bool Writable { get; set; }
 
-    /// <summary>True once a mutation (rename/comment/type) has been made but not yet saved.</summary>
-    public bool IsDirty { get; set; }
+    /// <summary>True once a mutation (rename/comment/type) or a script has reached this JVM with no save after it.</summary>
+    public bool IsDirty => Volatile.Read(ref _unsavedEdits) + Volatile.Read(ref _unsavedScripts) > 0;
+
+    private int _unsavedEdits;
+    private int _unsavedScripts;
+    private GhidraServer? _deadServerNoticed;
+    private JvmDeath? _untoldDeath;
+    private JvmDeath? _unrecordedDeath;
+
+    /// <summary>An edit landed in this JVM. Called under the write turn, as the next two are.</summary>
+    internal void NoteEdit() => Interlocked.Increment(ref _unsavedEdits);
+
+    /// <summary>A script is going to run in this JVM, and what it changes is not known.</summary>
+    internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);
+
+    /// <summary>What this JVM held has reached the project.</summary>
+    internal void NoteSaved()
+    {
+        Volatile.Write(ref _unsavedEdits, 0);
+        Volatile.Write(ref _unsavedScripts, 0);
+    }
+
+    /// <summary>
+    /// If this session's JVM has died, read off what went with it, once and while the counts still mean
+    /// that JVM. Called under the manager's gate, by whatever first looks at the session.
+    /// </summary>
+    internal void NoticeDeath()
+    {
+        if (Server is not { HasExited: true } dead || ReferenceEquals(dead, _deadServerNoticed))
+        {
+            return;
+        }
+        _deadServerNoticed = dead;
+        JvmDeaths++;
+        var death = new JvmDeath(dead.ExitCode, _unsavedEdits, _unsavedScripts, dead.LastOutput);
+        LastDeath = death;
+        NoteSaved();
+        // A read-only JVM cannot save, so its going says nothing about any edit. Nothing lost means nothing
+        // to report either: the caller's picture of the program is still right.
+        _unrecordedDeath = Writable ? death : null;
+        if (death.LostAnything)
+        {
+            _untoldDeath = death;
+        }
+    }
+
+    /// <summary>A death that cost this session something, for the first caller to ask and <c>null</c> after that.</summary>
+    internal JvmDeath? ClaimUntoldDeath() => Interlocked.Exchange(ref _untoldDeath, null);
+
+    /// <summary>A death the journal has no line for yet, for the one that will write it.</summary>
+    internal JvmDeath? ClaimUnrecordedDeath() => Interlocked.Exchange(ref _unrecordedDeath, null);
 
     /// <summary>
     /// How many tool calls are using this session right now. A session is only safe to evict, reopen
@@ -101,6 +157,43 @@ public sealed class ProgramSession
     /// the lease is what guarantees the session is resident.</summary>
     public GhidraClient Client => Server?.Client
         ?? throw new InvalidOperationException($"'{ProgramId}' is suspended; lease it before using its client.");
+}
+
+/// <summary>What went with a JVM that died: everything that reached it since the last save.</summary>
+/// <param name="ExitCode">What it exited with, or <c>null</c> if that could not be read.</param>
+/// <param name="EditsLost">Edits it held with no save after them.</param>
+/// <param name="ScriptsLost">Script runs it had with no save after them, whose changes are not recorded.</param>
+/// <param name="LastOutput">The last it printed, which is the only account of why.</param>
+public sealed record JvmDeath(int? ExitCode, int EditsLost, int ScriptsLost, string LastOutput)
+{
+    internal bool LostAnything => EditsLost > 0 || ScriptsLost > 0;
+
+    private string Exit => ExitCode is { } code ? $"exit code {code.ToString(CultureInfo.InvariantCulture)}" : "exit code unknown";
+
+    private string Lost
+    {
+        get
+        {
+            var edits = Count(EditsLost, "edit");
+            var scripts = Count(ScriptsLost, "script run");
+            return EditsLost > 0 && ScriptsLost > 0 ? $"{edits} and {scripts}" : EditsLost > 0 ? edits : scripts;
+
+            static string Count(int n, string what) => $"{n.ToString(CultureInfo.InvariantCulture)} {what}{(n == 1 ? "" : "s")}";
+        }
+    }
+
+    private static string Where => "None of it is in the project. markup_history shows the edits, above the latest writable_open.";
+
+    private string LastWords => LastOutput.Length == 0 ? "" : $"\nIts last output:\n{LastOutput}";
+
+    /// <summary>What the next call hears, instead of running, once the program has been reopened.</summary>
+    internal string ToldOnTheNextCall(string programId) =>
+        $"'{programId}' was reopened from its last save, because its JVM died ({Exit}) holding {Lost} with no save after them. " +
+        $"{Where} This call did not run, and can be repeated.{LastWords}";
+
+    /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
+    internal string ToldOnClose =>
+        $"closed. Its JVM had already died ({Exit}) holding {Lost} with no save after them. {Where}";
 }
 
 /// <summary>

@@ -130,6 +130,11 @@ reverting is a human operation on the file.
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
 before any save reached them, and when this project was imported after them, so that none of that markup is in it.
 
+A program's JVM can die: out of memory, a crash, a kill from outside. What it held since the last save is gone. The next
+call through its id reopens the program from that save and fails once, saying how much went and why; repeat it if it still
+makes sense. `open_program` and `close_program` say the same in their reply, and `list_programs` keeps it under
+`last_jvm_death`. With nothing unsaved, the program just comes back.
+
 A project too damaged to open is not deleted if it holds a program. It moves to `quarantine/` in the store, the next open
 re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. Getting anything
 back out of it is a job for Ghidra itself. To re-import a binary with a different processor or base, move its entry out of

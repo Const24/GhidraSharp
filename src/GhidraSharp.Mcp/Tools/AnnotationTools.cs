@@ -52,7 +52,7 @@ public sealed class AnnotationTools
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
-        s.IsDirty = true;
+        s.NoteEdit();
         await journal.AppendRenameAsync(s.Sha256, address, replaced, name).ConfigureAwait(false);
         return $"renamed (was {replaced ?? "unnamed"})";
     }
@@ -125,7 +125,7 @@ public sealed class AnnotationTools
         var type = ParseCommentType(commentType);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client.SetCommentAsync(address, type, text, turn.Closing).ConfigureAwait(false);
-        s.IsDirty = true;
+        s.NoteEdit();
         await journal.AppendCommentAsync(s.Sha256, address, type.ToString(), replaced, text).ConfigureAwait(false);
         return replaced is null ? "comment set" : "comment replaced";
     }
@@ -147,7 +147,7 @@ public sealed class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client
             .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, turn.Closing).ConfigureAwait(false);
-        s.IsDirty = true;
+        s.NoteEdit();
         await journal.AppendBookmarkAsync(s.Sha256, address, nameof(BookmarkType.Note), category ?? "", replaced, note)
             .ConfigureAwait(false);
         return replaced is null ? "bookmarked" : "bookmark replaced";
@@ -168,7 +168,7 @@ public sealed class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
-        s.IsDirty = true;
+        s.NoteEdit();
         await journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type)
             .ConfigureAwait(false);
         return applied.Replaced is null ? "type applied" : $"type applied (was {applied.Replaced})";
@@ -191,7 +191,7 @@ public sealed class AnnotationTools
         var engine = await s.Client.PingAsync(ct).ConfigureAwait(false);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         await s.Client.SaveProgramAsync(turn.Closing).ConfigureAwait(false);
-        s.IsDirty = false;
+        s.NoteSaved();
         await journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion).ConfigureAwait(false);
         return "saved";
     }

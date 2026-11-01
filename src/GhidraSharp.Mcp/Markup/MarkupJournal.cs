@@ -22,6 +22,7 @@ public sealed record MarkupEntry
     internal const string WritableOpenKind = "writable_open";
     internal const string RunScriptKind = "run_script";
     internal const string QuarantineKind = "quarantine";
+    internal const string JvmDeathKind = "jvm_death";
     internal const string DamagedKind = "damaged_line";
     internal const string DamagedActor = "unreadable";
 
@@ -31,7 +32,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save, quarantine.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save, jvm_death, quarantine.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; anything else records an old fact.</summary>
@@ -175,6 +176,22 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             ts = Now(),
             kind = MarkupEntry.WritableOpenKind,
             actor = MarkupEntry.Agent,
+        });
+
+    /// <summary>
+    /// Record a writable JVM found dead, and how much had reached it with no save after it. The next
+    /// <c>writable_open</c> is what says those edits are gone; this says why.
+    /// </summary>
+    public Task AppendJvmDeathAsync(string sha256, int? exitCode, int edits, int scripts) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.JvmDeathKind,
+            actor = MarkupEntry.Agent,
+            exitCode,
+            edits,
+            scripts,
         });
 
     /// <summary>

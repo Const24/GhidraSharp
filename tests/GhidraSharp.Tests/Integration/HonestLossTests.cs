@@ -55,6 +55,11 @@ public sealed class HonestLossTests
         public required string Id { get; init; }
         public required string Sha { get; init; }
 
+        public ProgramSession Session => Sessions.OpenSessions().Single(s => s.ProgramId == Id);
+
+        /// <summary>End the program's JVM from outside, with no warning to anything in this process.</summary>
+        public void KillJvm() => Session.Server!.Kill();
+
         public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2)
         {
             var options = RequireServer();
@@ -97,6 +102,104 @@ public sealed class HonestLossTests
         var other = await ProgramTools.OpenProgram(run.Sessions, run.Journal, second, languageId: Sh2, baseAddress: Base, ct: ct);
         Assert.NotEqual(run.Id, Field(other, "program_id"));
         Assert.DoesNotContain(run.Sessions.OpenSessions(), s => s.IsDirty);
+    }
+
+    [Fact]
+    public async Task A_save_after_a_crash_does_not_answer_saved_over_the_clean_reopen()
+    {
+        // The resume cleared the mark and saved the reopened program, so the caller read "saved" about
+        // edits that were already gone, and was never told otherwise.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_crash_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "gone with its JVM", "Plate", ct);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1002", "and so is this", "Plate", ct);
+        run.KillJvm();
+
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct));
+        Assert.Equal(2, run.Session.LastDeath!.EditsLost);
+
+        // Said once. The call after it is an ordinary one, on a program holding what the last save held.
+        Assert.Equal("saved", await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct));
+        using var lease = await run.Sessions.LeaseAsync(run.Id, ct);
+        Assert.True(string.IsNullOrEmpty((await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate));
+
+        // A reply is gone once read, and the journal is where this stays for whoever asks why.
+        var kinds = (await run.Journal.ReadAsync(run.Sha, ct)).Select(l => l.Kind).ToList();
+        Assert.Equal(kinds.IndexOf("jvm_death") + 1, kinds.LastIndexOf("writable_open"));
+    }
+
+    [Fact]
+    public async Task A_crash_with_nothing_unsaved_costs_the_next_call_nothing()
+    {
+        // Failing a read to report a loss of nothing would teach a caller to retry past the report.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_clean_", writable: true);
+        run.KillJvm();
+
+        await ProgramTools.MemoryMap(run.Sessions, run.Id, ct);
+
+        Assert.Equal(1, run.Session.JvmDeaths);
+    }
+
+    [Fact]
+    public async Task A_dead_JVM_is_not_listed_as_resident_or_as_holding_changes()
+    {
+        // Both were read off fields nothing had updated yet. "unsaved_changes" on a corpse sends the caller
+        // to save something that no longer exists, and the journal's note tells it to trust that field.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_listed_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "gone with its JVM", "Plate", ct);
+        run.KillJvm();
+
+        var row = Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(run.Sessions));
+
+        Assert.Equal(false, Field(row, "resident"));
+        Assert.Equal(false, Field(row, "unsaved_changes"));
+    }
+
+    [Fact]
+    public async Task A_dead_JVM_holds_no_slot()
+    {
+        // It takes no memory and can never be saved, yet it counted as resident and could not be evicted,
+        // so every open was told that all slots hold unsaved changes.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_slot_", writable: true, maxOpen: 1);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "gone with its JVM", "Plate", ct);
+        run.KillJvm();
+
+        var second = WriteImage(run.Root, "second.bin", fill: 0x11);
+        await ProgramTools.OpenProgram(run.Sessions, run.Journal, second, languageId: Sh2, baseAddress: Base, ct: ct);
+    }
+
+    [Fact]
+    public async Task An_open_after_a_crash_says_what_went_and_spares_the_next_call()
+    {
+        // An open resumes the program without a lease, so it is the first to know, and a caller recovering by
+        // reopening would otherwise learn of the loss from whatever it happened to call next.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_open_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "gone with its JVM", "Plate", ct);
+        run.KillJvm();
+
+        var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct);
+
+        Assert.Equal(1, Field(Field(reopened, "jvm_death")!, "edits_lost"));
+        await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
+    }
+
+    [Fact]
+    public async Task A_close_after_a_crash_says_what_went_rather_than_asking_for_a_save()
+    {
+        // The refusal sent the caller to save edits that were gone, which then answered "saved".
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_close_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "gone with its JVM", "Plate", ct);
+        run.KillJvm();
+
+        Assert.NotEqual("closed", await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct));
+
+        Assert.Empty(run.Sessions.OpenSessions());
     }
 
     [Fact]

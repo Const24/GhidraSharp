@@ -378,6 +378,7 @@ public sealed class JournalIntegrationTests
             // The same, with a save the first call to reach the new JVM.
             await AnnotationTools.Rename(sessions, journal, id, "0x1000", "died_with_the_second_JVM", ct);
             await KillJvmAsync(sessions, id);
+            await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => AnnotationTools.SaveProgram(sessions, journal, id, ct));
             await AnnotationTools.SaveProgram(sessions, journal, id, ct);
             AssertLost(await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct), 3);
             await AssertNoPlateAsync(sessions, id, "1002");

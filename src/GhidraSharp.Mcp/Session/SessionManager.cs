@@ -146,6 +146,7 @@ public sealed class SessionManager(
 
                 if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
+                    open.NoticeDeath();
                     open.LastUsedUtc = DateTime.UtcNow;
                     if (open.Writable != writable)
                     {
@@ -246,10 +247,16 @@ public sealed class SessionManager(
                     throw new McpException(
                         $"no program '{programId}'; call open_program first (list_programs shows what is known)");
                 }
+                found.NoticeDeath();
                 // Take the lease under the same gate hold that saw it resident, or another call could
                 // suspend it in between and hand this one a session with no JVM behind it.
-                if (found.IsResident && !found.Server!.HasExited)
+                if (found.IsResident)
                 {
+                    // Whatever this call is, its caller's picture of the program is wrong until it knows.
+                    if (found.ClaimUntoldDeath() is { } death)
+                    {
+                        throw new McpException(death.ToldOnTheNextCall(programId));
+                    }
                     found.LastUsedUtc = DateTime.UtcNow;
                     Interlocked.Increment(ref found.BusyCount);
                     return new ProgramLease(found);
@@ -274,7 +281,8 @@ public sealed class SessionManager(
     /// suspends idle programs on its own, and a suspended one costs nothing but a dictionary entry.
     /// A forced close also ends any write waiting on this program, and any script its caller has left.
     /// </summary>
-    public async Task CloseAsync(string programId, bool force, CancellationToken ct)
+    /// <returns>A death of its JVM that cost something and that nobody has been told of, or <c>null</c>.</returns>
+    public async Task<JvmDeath?> CloseAsync(string programId, bool force, CancellationToken ct)
     {
         ProgramSession session;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -284,6 +292,7 @@ public sealed class SessionManager(
             {
                 throw new McpException($"no program '{programId}' to close");
             }
+            found.NoticeDeath();
             if (found.IsDirty && !force)
             {
                 throw new McpException(
@@ -301,7 +310,9 @@ public sealed class SessionManager(
             _gate.Release();
         }
         session.EndWrites();
+        await RecordDeathAsync(session).ConfigureAwait(false);
         await SafeDisposeAsync(session.Server).ConfigureAwait(false);
+        return session.ClaimUntoldDeath();
     }
 
     /// <summary>
@@ -356,8 +367,18 @@ public sealed class SessionManager(
     public IReadOnlyList<ProgramSession> OpenSessions()
     {
         _gate.Wait();
-        try { return [.. _byId.Values]; }
-        finally { _gate.Release(); }
+        try
+        {
+            foreach (var session in _byId.Values)
+            {
+                session.NoticeDeath();
+            }
+            return [.. _byId.Values];
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     // The long part of an open: runs OUTSIDE the gate so an import (minutes) never blocks reads on
@@ -599,6 +620,14 @@ public sealed class SessionManager(
     private Task RecordOpenAsync(string sha, bool writable) =>
         writable ? journal.AppendWritableOpenAsync(sha) : Task.CompletedTask;
 
+    private async Task RecordDeathAsync(ProgramSession session)
+    {
+        if (session.ClaimUnrecordedDeath() is { } death)
+        {
+            await journal.AppendJvmDeathAsync(session.Sha256, death.ExitCode, death.EditsLost, death.ScriptsLost).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// Make sure a session has a live JVM behind it, starting one if it was suspended or died. The
     /// JVM start happens outside the gate; concurrent callers collapse onto one resume.
@@ -614,11 +643,12 @@ public sealed class SessionManager(
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (session.IsResident && !session.Server!.HasExited)
+                if (session.IsResident)
                 {
                     return;
                 }
-                if (session.IsResident && Volatile.Read(ref session.BusyCount) > 0)
+                session.NoticeDeath();
+                if (session.Server is not null && Volatile.Read(ref session.BusyCount) > 0)
                 {
                     throw new McpException($"'{session.ProgramId}' died while another call was using it; retry");
                 }
@@ -666,6 +696,7 @@ public sealed class SessionManager(
                 await server.Client
                     .OpenProgramAsync(session.ProgramName, projectPath: session.GprPath, writable: session.Writable, ct: ct)
                     .ConfigureAwait(false);
+                await RecordDeathAsync(session).ConfigureAwait(false);
                 await RecordOpenAsync(session.Sha256, session.Writable).ConfigureAwait(false);
             }
             catch
@@ -698,10 +729,6 @@ public sealed class SessionManager(
                 // construction, so leaving it stale makes the program we just paid to restart the very
                 // next victim — the retry loops then thrash under the workload this exists to serve.
                 session.LastUsedUtc = DateTime.UtcNow;
-                // Clean by construction on the suspend path (nothing dirty is ever suspended). On the
-                // crashed-JVM path the session may have been dirty and those edits are already gone
-                // with the JVM; the reopened program is the saved state either way.
-                session.IsDirty = false;
             }
             finally
             {

@@ -96,6 +96,22 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     internal string LogTail => _log.ToString();
 
     /// <summary>
+    /// The last lines this JVM printed, at most 20 of them and 4 KB: what can go into a message about
+    /// its death. Stays readable after it exits, and after this object is disposed.
+    /// </summary>
+    public string LastOutput => _log.Tail();
+
+    /// <summary>What the JVM exited with, or <c>null</c> while it runs and once this object is disposed.</summary>
+    public int? ExitCode
+    {
+        get
+        {
+            try { return _process.HasExited ? _process.ExitCode : null; }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
+    /// <summary>
     /// The JVM's output, kept to a bounded tail. The pipes must go on being drained for the whole
     /// process lifetime or a full pipe blocks the JVM, but nothing reads the output after startup —
     /// so keeping all of it is a steady leak per server, for hours, times N in a pool.
@@ -103,6 +119,8 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     private sealed class ProcessLog
     {
         private const int MaxLines = 200;
+        private const int MaxTailLines = 20;
+        private const int MaxTailChars = 4096;
         private readonly Queue<string> _lines = new();
 
         public void Append(string? line)
@@ -127,6 +145,16 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
             {
                 return string.Join(Environment.NewLine, _lines);
             }
+        }
+
+        public string Tail()
+        {
+            string tail;
+            lock (_lines)
+            {
+                tail = string.Join(Environment.NewLine, _lines.TakeLast(MaxTailLines));
+            }
+            return tail.Length <= MaxTailChars ? tail : tail[^MaxTailChars..];
         }
     }
 
