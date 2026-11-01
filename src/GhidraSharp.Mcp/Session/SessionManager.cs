@@ -29,11 +29,17 @@ public sealed class ProgramLease : IDisposable
     /// </summary>
     internal Task<WriteTurn> TakeWriteTurnAsync(CancellationToken ct)
     {
+        GiveWay();
+        return Session.TakeWriteTurnAsync(ct);
+    }
+
+    /// <summary>A forced close may end this call.</summary>
+    internal void GiveWay()
+    {
         if (Interlocked.Exchange(ref _givingWay, 1) == 0)
         {
             Interlocked.Increment(ref Session.CallsGivingWayToForce);
         }
-        return Session.TakeWriteTurnAsync(ct);
     }
 
     /// <summary>This call has what a caller is waiting on running in the engine, and it counts as busy again.</summary>

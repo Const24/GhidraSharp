@@ -1348,7 +1348,8 @@ public sealed class McpToolRepliesTests
                 2,
                 engine,
                 new PersistStore(Path.Combine(work, "store")),
-                new DirectoryProgramResolver(Path.GetTempPath()));
+                new DirectoryProgramResolver(Path.GetTempPath()),
+                new MarkupJournal(Path.Combine(work, "markup")));
             var session = await sessions.OpenAsync(
                 path, writable, new PersistStore.ImportSpec(language, baseAddress, null), Ct);
             return new Bench(sessions, work, path, baseAddress, language, writable, session.ProgramId);

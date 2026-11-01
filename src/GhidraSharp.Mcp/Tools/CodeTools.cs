@@ -28,10 +28,10 @@ public sealed class CodeTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await DecompileOf(lease.Session.Client, nameOrAddress, offset, ct).ConfigureAwait(false);
+        return await DecompileOf(lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, offset, ct).ConfigureAwait(false);
     }
 
-    internal static async Task<object> DecompileOf(GhidraClient client, string nameOrAddress, int offset, CancellationToken ct)
+    internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)
     {
         var function = await ResolveFunctionAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
         var d = await client.DecompileAtAsync(function.EntryPoint, ct: ct).ConfigureAwait(false);
@@ -41,8 +41,8 @@ public sealed class CodeTools
             entry = d.EntryPoint,
             is_success = d.IsSuccess,
             error = d.Error,
-            language = s.Language,
-            compiler_spec = s.CompilerSpec,
+            language = stamp.Language,
+            compiler_spec = stamp.CompilerSpec,
             code = Truncate.Text(d.CCode, offset),
         };
     }
@@ -62,7 +62,7 @@ public sealed class CodeTools
     {
         var full = ParseDetail(detail);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FunctionOf(lease.Session.Client, nameOrAddress, full, offset, ct).ConfigureAwait(false);
+        return await FunctionOf(lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, full, offset, ct).ConfigureAwait(false);
     }
 
     // Refused before the lease, so a typo does not pay to bring a suspended program back.
@@ -75,7 +75,7 @@ public sealed class CodeTools
         };
 
     internal static async Task<object> FunctionOf(
-        GhidraClient client, string nameOrAddress, bool full, int offset, CancellationToken ct)
+        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
     {
         var fd = await ResolveFunctionAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
 
@@ -95,8 +95,8 @@ public sealed class CodeTools
         var dc = await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false);
         return new
         {
-            language = s.Language,
-            compiler_spec = s.CompilerSpec,
+            language = stamp.Language,
+            compiler_spec = stamp.CompilerSpec,
             name = fd.Name,
             entry = fd.EntryPoint,
             signature = fd.Signature,
@@ -202,3 +202,6 @@ public sealed class CodeTools
         return digits.Length > 0 && digits.All(Uri.IsHexDigit);
     }
 }
+
+/// <summary>What a piece of decompiled C was produced under, which the code itself does not say.</summary>
+internal readonly record struct ProgramStamp(string? Language, string? CompilerSpec);

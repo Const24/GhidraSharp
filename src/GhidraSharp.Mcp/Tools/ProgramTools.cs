@@ -60,6 +60,9 @@ public sealed class ProgramTools
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
         var prior = MarkupSummary.Of(await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false));
+        // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
+        // before the lease, which would refuse this call to say the same thing.
+        var death = s.ClaimUntoldDeath();
         // Asked of the program rather than taken from the session: an open of a known program hands back
         // the session it has, and a script may have defined functions since (D33).
         using var lease = await sessions.LeaseAsync(s.ProgramId, ct).ConfigureAwait(false);
@@ -109,8 +112,7 @@ public sealed class ProgramTools
                 quarantined = prior.Quarantined.Count == 0 ? null : prior.Quarantined.Select(q => new { path = q.Path, reason = q.Reason }).ToList(),
                 note = prior.Note,
             },
-            // Only to the first caller to hear of it, which this is if the open is what found the JVM dead.
-            jvm_death = s.ClaimUntoldDeath() is { } death ? DeathRow(death, death.LastOutput) : null,
+            jvm_death = death is null ? null : DeathRow(death, death.LastOutput),
         };
     }
 
@@ -215,7 +217,7 @@ public sealed class ProgramTools
     public static object ListStore(
         SessionManager sessions,
         [Description("Row offset to start the page at.")] int offset = 0,
-        [Description("Maximum rows to return.")] int limit = 50) =>
+        [Description(Paginate.LimitDescription)] int limit = 50) =>
         Paginate.Of(
             [.. sessions.Store.Entries().Select(e => new
             {
@@ -232,7 +234,8 @@ public sealed class ProgramTools
     [McpServerTool(Name = "close_program", Destructive = true)]
     [Description(
         "Forget a program and drop its program_id; unsaved markup blocks this unless force:true discards " +
-        "it. Not needed to free memory — idle programs are suspended automatically and a suspended one " +
+        "it. A save a caller is waiting on is not ended by force, which is refused until it answers or that " +
+        "caller cancels. Not needed to free memory — idle programs are suspended automatically and a suspended one " +
         "costs nothing. It is the way out of a call that will not end, such as one list_programs shows under " +
         "call_given_up, because closing ends the program's JVM.")]
     public static async Task<string> CloseProgram(

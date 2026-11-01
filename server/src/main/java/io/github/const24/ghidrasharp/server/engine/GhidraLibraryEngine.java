@@ -454,6 +454,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     for (Address thunk : thunksOfImport(addr)) {
                         addSummaries(refs.getReferencesTo(thunk), out);
                     }
+                    for (Address local : localSymbolsOfDataImport(addr)) {
+                        addSummaries(refs.getReferencesTo(local), out);
+                    }
                 }
                 return new ReferencesResult(true, out, "");
             }
@@ -486,6 +489,27 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         Function imported = addr.isExternalAddress() ? program.getFunctionManager().getFunctionAt(addr) : null;
         Address[] thunks = imported != null ? imported.getFunctionThunkAddresses(true) : null;
         return thunks != null ? thunks : new Address[0];
+    }
+
+    /**
+     * Where the uses of an imported datum go: a loader gives it a local symbol of the same qualified name,
+     * at the pointer's slot, and code reads that (D80). A datum has no function, so no thunks say this.
+     */
+    private List<Address> localSymbolsOfDataImport(Address addr) {
+        List<Address> found = new ArrayList<>();
+        Symbol imported = addr.isExternalAddress() ? program.getSymbolTable().getPrimarySymbol(addr) : null;
+        if (imported == null || program.getFunctionManager().getFunctionAt(addr) != null) {
+            return found;
+        }
+        // What follows the library, which is the first part of an import's qualified name. All of it has to agree.
+        String qualified = imported.getName(true);
+        String withinLibrary = qualified.substring(qualified.indexOf(Namespace.DELIMITER) + Namespace.DELIMITER.length());
+        for (Symbol local : program.getSymbolTable().getSymbols(imported.getName())) {
+            if (!local.isExternal() && local.getName(true).equals(withinLibrary) && !found.contains(local.getAddress())) {
+                found.add(local.getAddress());
+            }
+        }
+        return found;
     }
 
     @Override

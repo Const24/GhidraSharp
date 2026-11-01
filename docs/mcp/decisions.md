@@ -76,6 +76,12 @@ action-enum with per-action params mis-parameterizes); `xrefs` keeps a to/from/f
 `find_strings` ships alone in v1 rather than a `find(kind=…)` union — string search is the only
 one the bridge backs today; `find_immediates` (for ROM) arrives with a memory-search RPC.
 
+## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
+
+**Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores
+and its attribute/host surface (`[McpServerTool]`, `WithStdioServerTransport`, the readOnly/
+destructive hints) compile clean on net10.0 with Extensions 10.0.7. Bump deliberately later.
+
 ## D9 — orphaned JVMs are an OS problem, solved with an OS mechanism
 
 **Accepted.** Reported from real use: closing the IDE or losing the session left up to eight
@@ -118,6 +124,39 @@ Corollary worth remembering: on local NTFS Ghidra already self-heals after a har
 the dead process's byte-range lock dies with it. The blocking case was a *live* orphan — which is
 why D9 is the actual fix and this is the belt-and-braces.
 
+## D11 — no structural verifier; the tools' job is delivering facts intact
+
+**Accepted.** A structural verifier was designed and then dropped: compare LLM-written C against
+the binary (callee counts, control flow, CFG blocks, P-code CALL/RETURN) and fail on a strong
+mismatch — the shape `Dryxio/auto-re-agent` uses. The consumer's evidence killed it, and the
+reasoning is worth keeping because the idea is attractive enough to return.
+
+Two findings, both from real sessions rather than argument:
+
+1. **The consumer's output is a reimplementation, not a reconstruction.** The algorithm is
+   extracted and rewritten idiomatically in C#; the result deliberately collapses the original's
+   structure and has neither its callees nor its branches. The verifier's one-sided test — flag
+   when the candidate has *fewer* calls than the binary — would therefore fire on every correct
+   answer. A reimplementation is *supposed* to be simpler.
+2. **The observed failures were semantic, never structural.** A key transcribed by eye from a hex
+   dump with one byte lost (`73 53` read as a single `s`), a checksum assumed to be a sum where
+   the code did a bitwise OR, a conclusion drawn from a garbled encrypted header. In the first
+   case the decompilation had been read *correctly* — the loss happened moving data out of the
+   tool. No structural check catches any of these.
+
+What does catch them, in that consumer's own practice, is differential execution against the whole
+corpus with a coverage metric (231/246 → investigate → 246/246) and format invariants
+(PKCS7 valid, decoded size matches, UTF-16 XML parses). That oracle belongs to the consumer's
+extractors, not here — the split is deliberate: **this server delivers facts out of the binary,
+the consumer verifies conclusions about them.**
+
+Consequences for this repo: `GetCfg`/`GetPcode` are not bridged after all — they existed only to
+serve the verifier — so D-era statement that high P-code stays unbridged still holds. What was
+built instead came straight from the same feedback: `read_string` (a decoded string, so text never
+has to be transcribed from hex by eye — the failure above is a tool gap, not a model gap),
+`data_at`, `instruction_detail`, and `function_fingerprint` (an address-independent signature so an
+analysis done on one build carries to the same function in another, across nine releases).
+
 ## D12 — the client is concurrent; sessions are leased, and the lock only guards bookkeeping
 
 **Accepted.** The session layer was written assuming a strictly sequential caller. That assumption
@@ -158,39 +197,6 @@ The general rule, worth keeping: a discipline that can be expressed as a tool's 
 should never be expressed as a procedure. A format requires nothing of anyone; a procedure has to
 be followed, and the failure it guards against here is silent — a wrong answer that looks right
 from the inside, so "we will revisit if it happens again" has no trigger to fire on.
-
-## D11 — no structural verifier; the tools' job is delivering facts intact
-
-**Accepted.** A structural verifier was designed and then dropped: compare LLM-written C against
-the binary (callee counts, control flow, CFG blocks, P-code CALL/RETURN) and fail on a strong
-mismatch — the shape `Dryxio/auto-re-agent` uses. The consumer's evidence killed it, and the
-reasoning is worth keeping because the idea is attractive enough to return.
-
-Two findings, both from real sessions rather than argument:
-
-1. **The consumer's output is a reimplementation, not a reconstruction.** The algorithm is
-   extracted and rewritten idiomatically in C#; the result deliberately collapses the original's
-   structure and has neither its callees nor its branches. The verifier's one-sided test — flag
-   when the candidate has *fewer* calls than the binary — would therefore fire on every correct
-   answer. A reimplementation is *supposed* to be simpler.
-2. **The observed failures were semantic, never structural.** A key transcribed by eye from a hex
-   dump with one byte lost (`73 53` read as a single `s`), a checksum assumed to be a sum where
-   the code did a bitwise OR, a conclusion drawn from a garbled encrypted header. In the first
-   case the decompilation had been read *correctly* — the loss happened moving data out of the
-   tool. No structural check catches any of these.
-
-What does catch them, in that consumer's own practice, is differential execution against the whole
-corpus with a coverage metric (231/246 → investigate → 246/246) and format invariants
-(PKCS7 valid, decoded size matches, UTF-16 XML parses). That oracle belongs to the consumer's
-extractors, not here — the split is deliberate: **this server delivers facts out of the binary,
-the consumer verifies conclusions about them.**
-
-Consequences for this repo: `GetCfg`/`GetPcode` are not bridged after all — they existed only to
-serve the verifier — so D-era statement that high P-code stays unbridged still holds. What was
-built instead came straight from the same feedback: `read_string` (a decoded string, so text never
-has to be transcribed from hex by eye — the failure above is a tool gap, not a model gap),
-`data_at`, `instruction_detail`, and `function_fingerprint` (an address-independent signature so an
-analysis done on one build carries to the same function in another, across nine releases).
 
 ## D14 — a program_id is an identity, not a slot: eviction suspends, it does not delete
 
@@ -464,12 +470,6 @@ The residual window — the write lands, the process dies before the append — 
 closed. Closing it properly means appending inside the same server-side lock as the mutation, which
 means moving the journal into the Java engine: precisely what D6 keeps it out of.
 
-## D8 — pin ModelContextProtocol 1.4.1 (stable), not 2.0-preview
-
-**Accepted.** The tool depends on the SDK; churn from a preview API isn't worth it. 1.4.1 restores
-and its attribute/host surface (`[McpServerTool]`, `WithStdioServerTransport`, the readOnly/
-destructive hints) compile clean on net10.0 with Extensions 10.0.7. Bump deliberately later.
-
 ## D23 — a rename is screened by Ghidra's own rules, and a placeholder name is not a name
 
 **Accepted.** Ghidra accepts `FUN_00001000` as a user-applied symbol name. The symbol then reads as
@@ -676,6 +676,230 @@ already names the dll by absolute path.
 The chain stays. Reordering it for one caller would make the variable mean different things to the client and
 to the MCP server, and one flag rules the failure out. The folder beside the dll remains the no-flag default,
 with this one exception written where a host author reads it.
+
+## D31 — a cap never costs data, and a reply says what it did not see
+
+**Accepted.** An agent's context may set a page size. It may not lose data. So every cap either has a
+continuation or names what it left out and how to fetch it. "One call can't dump the program" and "this is what
+lands in the context window" are reasons for a page size, and neither is a reason to drop a row.
+
+The caps as of 2026-11-01:
+
+| Cap | Tool | Against the rule |
+|---|---|---|
+| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset |
+| `MaxDepth` 50 | `call_graph` | keeps it: clamped and echoed |
+| 16,384 bytes | `read_string`, `read_bytes` | keeps it: a read further on recovers the rest |
+| `NodeCap` 500 | `call_graph` | breaks it: no continuation |
+| `AnchorTargetCap` 200, `AnchorRowCap` 1000 | `anchors` | breaks it: says to narrow the fragments, not what was left out |
+| 1000 strings | `find_strings` | breaks it: `truncated` and no offset |
+| `DEFAULT_INSTRUCTIONS` 64 | `listing` outside a function | breaks it, silently |
+
+The four that break it change with their tools' replies, each of which also has a shape to fix. The sizes
+themselves are estimates. Nobody has measured the ceiling of the consumer's host, and the comment that called
+`SoftCapChars` instrumented was false; nothing instruments it. That number waits for a measurement big enough to
+reach the ceiling.
+
+How a reply says it, three rules, and no shared coverage block. A block on every reply would be skipped for the
+reason D28 gives against `entries: 0`.
+
+1. **A reply that stopped early says why, in `stopped_by`.** `read_string` is the first: `scan_limit` or
+   `end_of_memory`, and the notice says how to read on, which differs at the ceiling, where asking for more
+   cannot help.
+2. **A scope caveat appears only on an empty reply**, where it prevents the wrong conclusion. An empty
+   `list_functions` points at `imports`, and an empty `callers` says what it did not count. On a reply with rows
+   the same text is noise.
+3. **`examined` never means rows on a page.** It reads as how much was searched, so a reader takes 100 rows
+   examined out of 5,000 for a search that stopped.
+
+The same reasoning covers a value nobody observed, which D24 stated for one field: 0 and empty are real answers,
+so they cannot also stand for "could not tell". `function` with `detail: "full"` drops `decompilation` and carries
+`decompile_error` when the decompiler fails, where it used to return empty text. `survey_program` drops
+`text_bytes` and `data_bytes` for a program with no block of that name, where it used to say 0. Only spots like
+these change, because a map of facets with an availability per facet would be a large shape for three fields.
+
+`function` also stopped decompiling by name after resolving by address. D26 fixed this for writes; reads kept it,
+and it is not a corner. Ghidra's own `decompile.exe` has 16 names shared by 44 of its 6,395 functions, measured on
+2026-11-01 with Ghidra 12.2 by grouping `ListFunctionsAsync` by name, and the engine answers a name with the first
+function it meets.
+
+## D32 — an unknown option value is refused, and the schema names the known ones
+
+**Accepted.** D7 calls `xrefs` an enum, and no advertised schema carried the word. Three options refused a bad
+value in prose. `function.detail` took anything but `full` to mean summary, so `detail: "fulll"` looked like a
+success and answered a question nobody asked. `commentType` went through `Enum.TryParse`, which also takes `1`
+and `Eol,Pre` and lands both on real members, so a comment could go into a slot nobody named.
+
+All five refuse now, and `[AllowedValues]` on each puts `enum` in `tools/list`. That is checked by reading
+`tools/list` from a real server process, because an attribute the SDK ignored would still compile. Each `limit`
+states its ceiling in the same place. Matching at run time stays case-insensitive; `enum` advertises the one
+spelling.
+
+## D33 — `functions` means functions with a body, and imports are counted apart
+
+**Accepted.** Three replies gave a number for one question and two different answers. `list_functions` and
+`survey_program` iterate `getFunctions(true)`, which walks the program's memory. `open_program` reported
+`getFunctionCount()`, which counts every function record, and analysis makes a record for each imported function,
+in the EXTERNAL space. On Ghidra's own `decompile.exe`, with Ghidra 12.2 on 2026-11-01: `functions` 6,477,
+`total` 6,395, and the 82 between them are exactly the imports with `is_function` set.
+
+The list's meaning wins, because it is the one a caller can act on: every row has code, and `imports` already
+lists the rest. So the engine counts with the iterator the list uses, at all four places it reports a count. That
+changes `ProgramInfo` for a library caller too, and leaves the wire format alone. Imported functions get their own
+name, `external_functions` and `external_function_count`, taken from the imports flagged as functions. A test holds
+the two together against Ghidra's record count, so nothing can fall between them.
+
+Loading a PE without analysis gives no external functions at all; its imports have `is_function` false until
+analysis runs. So `functions_before_analysis` was never inflated on a PE, and the difference appears only in the
+counts after analysis.
+
+`open_program` now asks the program rather than quoting the session. Opening a known program hands back the session
+it has, so the count it returned was the one from the first open, and scripted analysis is routine for this
+consumer: after one, the open and the list disagreed for the rest of the process. It costs one `ListFunctions` and
+one `ListImports` per open. `list_functions` took 189 ms on those 6,395 functions, beside an open that takes seconds.
+
+## D34 — `code_hash` compares instruction text; D17's "the same code" claimed more
+
+**Accepted (supersedes D17's "equal means the same code").** D17 separated "the same code" from "the same function",
+and that separation stands. The claim it kept was still too strong, and the tool's description added another: that
+addresses and auto-generated names are masked. Read in Ghidra's source and measured on 2026-11-01 with Ghidra 12.2:
+
+- **Names never reach the hash.** It runs over `Instruction.toString()`, which prints each operand with
+  `getDefaultOperandRepresentation`, as numbers. Across 116,365 instructions of 1,500 functions in `decompile.exe`
+  the auto-name pattern matched nothing, so it is gone. No hash changes, and the prefix stays `v1:`.
+- **Only a bracketed absolute address is masked**, 4,299 of those instructions. `CALL 0x140071430` and
+  `JBE 0x140001081` print their targets bare, and those stay in the text. So the same code at another address hashes
+  differently as soon as it branches or calls. On SH-2, which prints no brackets, nothing is masked at all:
+  `bsr 0x00001020`, and a literal load as `mov.l @(0x1028,pc),r1`. Tests pin both by importing one image at two bases.
+- **The mask erases what it covers.** `MOV EAX,[0x00404000]` and `MOV EAX,[0x00404444]` hash equal, so two accessors
+  of different globals look like one function.
+
+So equal means the same instruction text after that mask, and unequal still means nothing. `masked_operands` puts the
+difference in the reply: at 0, the text was compared literally. On SH-2 that makes equal stronger and unequal much
+more common, because even a leaf that loads a literal changes when it moves.
+
+Masking bare targets too was rejected. In text a bare `0x140071430` cannot be told from a constant, and the constants
+are what D17 keeps. Doing it from operand types would be a new algorithm and a `v2:`, which nothing asks for yet: the
+advice to compare `instruction_count`, `callee_count` and `named_callees` across releases already holds.
+
+## D35 — imports are read below their namespaces
+
+**Accepted (corrects D33's "nothing can fall between them").** `listImports` asked `getExternalLocations(library)`,
+which Ghidra answers with the symbols directly under that library. Demangling moves a C++ import into namespaces
+under it, so those rows were missing from `imports`, and `external_functions`, counted from that list, ran short.
+D33's 82 on `decompile.exe` held because a PE's imports stay flat; its test added one flat import, so it could not
+see this.
+
+Ghidra's own Linux `decompile` is the ordinary case: 124 external functions, 42 of them direct children of a library.
+Measured on 2026-11-01 with Ghidra 12.2, by `analyzeHeadless` with a post-script walking `getExternalLocations` per
+library against `SymbolTable.getExternalSymbols()`.
+
+The walk now goes down through namespaces and classes, which leaves flat imports in the order they had. `name` carries
+the namespaces below the library, `std::ostream::put`, because the last word alone is shared as soon as two namespaces
+use it. Every row that gets a namespace is new, so no name a caller recorded changes.
+
+## D36 — `functions` means the functions this program defines; an import's placeholder is not one
+
+**Accepted (supersedes D33's "functions with a body" and "every row has code").** D33 was measured on a PE. An ELF
+loader also makes a placeholder for each import: a one-byte thunk in its `EXTERNAL` block, which holds no bytes.
+`getFunctions(true)` walks those, so on an ELF the count ran high by the number of imports, the error D33 had just
+removed from a PE, and `function_fingerprint` hashed the empty text of one with `callee_count` 0.
+
+Ghidra's own Linux `decompile`, with Ghidra 12.2 on 2026-11-01, by `analyzeHeadless` with a post-script over
+`getFunctions(true)` that reads `isThunk`, `getThunkedFunction(true).isExternal()` and the entry's block:
+
+| | Function records | Placeholders | Imported | PLT stubs |
+|---|---|---|---|---|
+| after analysis | 9,628 | 124 | 124 | 120 |
+| before analysis (`-noanalysis`) | 7,463 | 121 | 121 | 0 |
+
+The rows are left out, rather than kept with narrower wording. Kept, a caller would have to remember that `functions`
+holds each import once more on an ELF and not on a PE, and D13 says what a caller would have to remember belongs in the
+reply. Nothing is lost: each is a second record of something `imports` lists, and `function` still answers at its
+address and by its name, because a lookup is asked about one function and not about what the program has.
+
+The test is narrow on purpose, all three of a thunk, of an imported function, in a block holding no bytes:
+
+- **Not "no instructions".** Before analysis no row has any: all 7,342 on that binary.
+- **Not "in a block holding no bytes".** Someone can define a function at an address the image does not cover, a routine
+  whose bytes they do not have, and that is theirs to see.
+- **Not "a thunk of an import".** A PLT stub has code, and is what the program's calls reach.
+
+So the meaning is the one the word gives: the functions this program defines. "Every row has code" stays unclaimed,
+since a defined function can have nothing disassembled in its body, and `function_fingerprint` refuses that rather than
+hash nothing. Ghidra's record count is the three together, `functions` + `external_functions` + placeholders, and a test
+holds that on the real binary against a count taken by script. No reply reports the placeholders.
+
+The list, the counts and the sweep share one iterator. Formats other than ELF were not measured; the test describes a
+shape, not a format.
+
+## D37 — `code_hash` covers the whole body, and that is `v2:`
+
+**Accepted (supersedes D34's "the prefix stays `v1:`").** With no count, the engine read a function's instructions from
+the address up to the body's end. Asked at the entry, that leaves out any part of the body below the entry, so
+`code_hash` and `instruction_count` left it out too, and `listing` left it out while saying it read the whole function.
+Two raw images one byte apart in such a chunk hashed equal while their decompilations differed.
+
+This is not a corner. On Ghidra's own Linux `decompile`, 310 of 9,504 functions have a body starting below their entry;
+on `decompile.exe`, 0 of 6,395. Measured on 2026-11-01 with Ghidra 12.2, by `analyzeHeadless` with a post-script
+comparing `getBody().getMinAddress()` to `getEntryPoint()`. Which is why D34's advice to compare `instruction_count` was
+quietly wrong on a build that splits hot from cold.
+
+With no count the read now covers the whole containing function in address order, whichever address names it, which is
+what its documentation always said and what `bench/pyghidra_extract.py` already read. So a row can come before the
+address asked for. Every row carries its address, and a `count` still means reading from the address on.
+
+The prefix moves, because the const's own rule says to when the hashed text changes, and the prefix exists for this: a
+split function's recorded `v1:` differs from today's value, and without the bump that reads as a code change. The cost is
+small and stated in the changelog: every other function keeps its hex, so a recorded `v1:` can still be compared by hex,
+and D34's rule that unequal means nothing already covers a mismatch.
+
+## D38 — an option under an unknown name is refused too
+
+**Accepted (extends D32 from values to names).** D32 fixed a bad value. The same failure survived one level up: the SDK
+binds an argument by its exact name and drops the rest, so a misspelt option looked like a success and answered a
+question nobody asked, or wrote to a slot nobody named. Through a real server on 2026-11-01, `function` with `details`
+or `Detail` returned the summary, `comment` with `comment_type: "Pre"` wrote the EOL slot, and `xrefs` with `dir: "from"`
+returned the `to` rows. An agent spells these from memory, so this is the likely mistake and not the rare one.
+
+One call-tool filter holds every tool to the `properties` of its advertised schema, exactly, and the refusal lists the
+names the tool has, which is what corrects the next call. Matching stays exact rather than case-insensitive, unlike D32's
+values, because the binding it stands in front of is exact: `Detail` accepted here would still bind nothing.
+
+`tools/list` says the same, with `additionalProperties: false` on each schema, written by a list filter because no
+`WithTools` overload takes schema options. It is checked by reading `tools/list` from a real server process, for D32's
+reason.
+
+## D39 — an import's references include those that reach it through a stub
+
+**Accepted (makes D2's claim true on an ELF; D21 measured a PE).** D2 says `GetReferencesTo` takes an import's external
+address to its call sites, and the proto, `Model.cs`, the README and `imports` repeat it. On an ELF nothing refers to that
+address. A call reaches a PLT stub, the stub jumps through the loader's placeholder, and each is a thunk of the next, so
+`xrefs` on `xref_address` returned nothing for every import.
+
+The stub's symbol has the import's short name, which hid this from `anchors` for a flat import. D35 took that cover away:
+a namespaced import is now listed as `std::__throw_bad_alloc`, a name only its own row carries, so `anchors` matched the
+import and returned no rows, which reads as nothing calling it.
+
+With Ghidra 12.2 on 2026-11-01, through a real server, feeding each `name` from `imports` to `anchors` and each
+`xref_address` to `xrefs`:
+
+| | `xrefs` has rows | `anchors` has rows |
+|---|---|---|
+| Linux `decompile`, before | 0 of 124 | 42 of 124 |
+| Linux `decompile`, after | 124 of 124 | 124 of 124 |
+| `decompile.exe`, after | 82 of 82 | 82 of 82 |
+
+So the engine asks an imported function for `getFunctionThunkAddresses(true)` and adds the references to each. The wire
+format stays, and what D2 and those documents say becomes true. Each row keeps the address the reference names, the stub,
+in `to`. `anchors` and the batch's `.anchors.tsv` now take their address from there, so a flat import's rows read as they
+did. On `decompile.exe` 8 of the 82 have a thunk and gain its references.
+
+Not by the last word of the name: `Foo::baz` and `Foo::Bar::baz` both have a stub named `baz`, and going by that word gives
+each the other's callers.
+
+The cost is that a caller walking symbols finds a reference twice, under the import and under its stub's symbol. `anchors`
+and `BatchExtractor` give each reference once, and the changelog tells a library caller to do the same.
 
 ## D40 — one journal format: what happened to the project, not only what was typed
 
@@ -1037,229 +1261,6 @@ for a race with no observed cost.
 
 `--jvm-max-heap-mb` and `--startup-timeout-seconds` refuse a value they cannot read, because a cap that silently falls back
 leaves a host believing it set one. `--max-open` and `--call-limit-seconds` still fall back, and are left for a breaking pass.
-## D31 — a cap never costs data, and a reply says what it did not see
-
-**Accepted.** An agent's context may set a page size. It may not lose data. So every cap either has a
-continuation or names what it left out and how to fetch it. "One call can't dump the program" and "this is what
-lands in the context window" are reasons for a page size, and neither is a reason to drop a row.
-
-The caps as of 2026-11-01:
-
-| Cap | Tool | Against the rule |
-|---|---|---|
-| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset |
-| `MaxDepth` 50 | `call_graph` | keeps it: clamped and echoed |
-| 16,384 bytes | `read_string`, `read_bytes` | keeps it: a read further on recovers the rest |
-| `NodeCap` 500 | `call_graph` | breaks it: no continuation |
-| `AnchorTargetCap` 200, `AnchorRowCap` 1000 | `anchors` | breaks it: says to narrow the fragments, not what was left out |
-| 1000 strings | `find_strings` | breaks it: `truncated` and no offset |
-| `DEFAULT_INSTRUCTIONS` 64 | `listing` outside a function | breaks it, silently |
-
-The four that break it change with their tools' replies, each of which also has a shape to fix. The sizes
-themselves are estimates. Nobody has measured the ceiling of the consumer's host, and the comment that called
-`SoftCapChars` instrumented was false; nothing instruments it. That number waits for a measurement big enough to
-reach the ceiling.
-
-How a reply says it, three rules, and no shared coverage block. A block on every reply would be skipped for the
-reason D28 gives against `entries: 0`.
-
-1. **A reply that stopped early says why, in `stopped_by`.** `read_string` is the first: `scan_limit` or
-   `end_of_memory`, and the notice says how to read on, which differs at the ceiling, where asking for more
-   cannot help.
-2. **A scope caveat appears only on an empty reply**, where it prevents the wrong conclusion. An empty
-   `list_functions` points at `imports`, and an empty `callers` says what it did not count. On a reply with rows
-   the same text is noise.
-3. **`examined` never means rows on a page.** It reads as how much was searched, so a reader takes 100 rows
-   examined out of 5,000 for a search that stopped.
-
-The same reasoning covers a value nobody observed, which D24 stated for one field: 0 and empty are real answers,
-so they cannot also stand for "could not tell". `function` with `detail: "full"` drops `decompilation` and carries
-`decompile_error` when the decompiler fails, where it used to return empty text. `survey_program` drops
-`text_bytes` and `data_bytes` for a program with no block of that name, where it used to say 0. Only spots like
-these change, because a map of facets with an availability per facet would be a large shape for three fields.
-
-`function` also stopped decompiling by name after resolving by address. D26 fixed this for writes; reads kept it,
-and it is not a corner. Ghidra's own `decompile.exe` has 16 names shared by 44 of its 6,395 functions, measured on
-2026-11-01 with Ghidra 12.2 by grouping `ListFunctionsAsync` by name, and the engine answers a name with the first
-function it meets.
-
-## D32 — an unknown option value is refused, and the schema names the known ones
-
-**Accepted.** D7 calls `xrefs` an enum, and no advertised schema carried the word. Three options refused a bad
-value in prose. `function.detail` took anything but `full` to mean summary, so `detail: "fulll"` looked like a
-success and answered a question nobody asked. `commentType` went through `Enum.TryParse`, which also takes `1`
-and `Eol,Pre` and lands both on real members, so a comment could go into a slot nobody named.
-
-All five refuse now, and `[AllowedValues]` on each puts `enum` in `tools/list`. That is checked by reading
-`tools/list` from a real server process, because an attribute the SDK ignored would still compile. Each `limit`
-states its ceiling in the same place. Matching at run time stays case-insensitive; `enum` advertises the one
-spelling.
-
-## D33 — `functions` means functions with a body, and imports are counted apart
-
-**Accepted.** Three replies gave a number for one question and two different answers. `list_functions` and
-`survey_program` iterate `getFunctions(true)`, which walks the program's memory. `open_program` reported
-`getFunctionCount()`, which counts every function record, and analysis makes a record for each imported function,
-in the EXTERNAL space. On Ghidra's own `decompile.exe`, with Ghidra 12.2 on 2026-11-01: `functions` 6,477,
-`total` 6,395, and the 82 between them are exactly the imports with `is_function` set.
-
-The list's meaning wins, because it is the one a caller can act on: every row has code, and `imports` already
-lists the rest. So the engine counts with the iterator the list uses, at all four places it reports a count. That
-changes `ProgramInfo` for a library caller too, and leaves the wire format alone. Imported functions get their own
-name, `external_functions` and `external_function_count`, taken from the imports flagged as functions. A test holds
-the two together against Ghidra's record count, so nothing can fall between them.
-
-Loading a PE without analysis gives no external functions at all; its imports have `is_function` false until
-analysis runs. So `functions_before_analysis` was never inflated on a PE, and the difference appears only in the
-counts after analysis.
-
-`open_program` now asks the program rather than quoting the session. Opening a known program hands back the session
-it has, so the count it returned was the one from the first open, and scripted analysis is routine for this
-consumer: after one, the open and the list disagreed for the rest of the process. It costs one `ListFunctions` and
-one `ListImports` per open. `list_functions` took 189 ms on those 6,395 functions, beside an open that takes seconds.
-
-## D34 — `code_hash` compares instruction text; D17's "the same code" claimed more
-
-**Accepted (supersedes D17's "equal means the same code").** D17 separated "the same code" from "the same function",
-and that separation stands. The claim it kept was still too strong, and the tool's description added another: that
-addresses and auto-generated names are masked. Read in Ghidra's source and measured on 2026-11-01 with Ghidra 12.2:
-
-- **Names never reach the hash.** It runs over `Instruction.toString()`, which prints each operand with
-  `getDefaultOperandRepresentation`, as numbers. Across 116,365 instructions of 1,500 functions in `decompile.exe`
-  the auto-name pattern matched nothing, so it is gone. No hash changes, and the prefix stays `v1:`.
-- **Only a bracketed absolute address is masked**, 4,299 of those instructions. `CALL 0x140071430` and
-  `JBE 0x140001081` print their targets bare, and those stay in the text. So the same code at another address hashes
-  differently as soon as it branches or calls. On SH-2, which prints no brackets, nothing is masked at all:
-  `bsr 0x00001020`, and a literal load as `mov.l @(0x1028,pc),r1`. Tests pin both by importing one image at two bases.
-- **The mask erases what it covers.** `MOV EAX,[0x00404000]` and `MOV EAX,[0x00404444]` hash equal, so two accessors
-  of different globals look like one function.
-
-So equal means the same instruction text after that mask, and unequal still means nothing. `masked_operands` puts the
-difference in the reply: at 0, the text was compared literally. On SH-2 that makes equal stronger and unequal much
-more common, because even a leaf that loads a literal changes when it moves.
-
-Masking bare targets too was rejected. In text a bare `0x140071430` cannot be told from a constant, and the constants
-are what D17 keeps. Doing it from operand types would be a new algorithm and a `v2:`, which nothing asks for yet: the
-advice to compare `instruction_count`, `callee_count` and `named_callees` across releases already holds.
-
-## D35 — imports are read below their namespaces
-
-**Accepted (corrects D33's "nothing can fall between them").** `listImports` asked `getExternalLocations(library)`,
-which Ghidra answers with the symbols directly under that library. Demangling moves a C++ import into namespaces
-under it, so those rows were missing from `imports`, and `external_functions`, counted from that list, ran short.
-D33's 82 on `decompile.exe` held because a PE's imports stay flat; its test added one flat import, so it could not
-see this.
-
-Ghidra's own Linux `decompile` is the ordinary case: 124 external functions, 42 of them direct children of a library.
-Measured on 2026-11-01 with Ghidra 12.2, by `analyzeHeadless` with a post-script walking `getExternalLocations` per
-library against `SymbolTable.getExternalSymbols()`.
-
-The walk now goes down through namespaces and classes, which leaves flat imports in the order they had. `name` carries
-the namespaces below the library, `std::ostream::put`, because the last word alone is shared as soon as two namespaces
-use it. Every row that gets a namespace is new, so no name a caller recorded changes.
-
-## D36 — `functions` means the functions this program defines; an import's placeholder is not one
-
-**Accepted (supersedes D33's "functions with a body" and "every row has code").** D33 was measured on a PE. An ELF
-loader also makes a placeholder for each import: a one-byte thunk in its `EXTERNAL` block, which holds no bytes.
-`getFunctions(true)` walks those, so on an ELF the count ran high by the number of imports, the error D33 had just
-removed from a PE, and `function_fingerprint` hashed the empty text of one with `callee_count` 0.
-
-Ghidra's own Linux `decompile`, with Ghidra 12.2 on 2026-11-01, by `analyzeHeadless` with a post-script over
-`getFunctions(true)` that reads `isThunk`, `getThunkedFunction(true).isExternal()` and the entry's block:
-
-| | Function records | Placeholders | Imported | PLT stubs |
-|---|---|---|---|---|
-| after analysis | 9,628 | 124 | 124 | 120 |
-| before analysis (`-noanalysis`) | 7,463 | 121 | 121 | 0 |
-
-The rows are left out, rather than kept with narrower wording. Kept, a caller would have to remember that `functions`
-holds each import once more on an ELF and not on a PE, and D13 says what a caller would have to remember belongs in the
-reply. Nothing is lost: each is a second record of something `imports` lists, and `function` still answers at its
-address and by its name, because a lookup is asked about one function and not about what the program has.
-
-The test is narrow on purpose, all three of a thunk, of an imported function, in a block holding no bytes:
-
-- **Not "no instructions".** Before analysis no row has any: all 7,342 on that binary.
-- **Not "in a block holding no bytes".** Someone can define a function at an address the image does not cover, a routine
-  whose bytes they do not have, and that is theirs to see.
-- **Not "a thunk of an import".** A PLT stub has code, and is what the program's calls reach.
-
-So the meaning is the one the word gives: the functions this program defines. "Every row has code" stays unclaimed,
-since a defined function can have nothing disassembled in its body, and `function_fingerprint` refuses that rather than
-hash nothing. Ghidra's record count is the three together, `functions` + `external_functions` + placeholders, and a test
-holds that on the real binary against a count taken by script. No reply reports the placeholders.
-
-The list, the counts and the sweep share one iterator. Formats other than ELF were not measured; the test describes a
-shape, not a format.
-
-## D37 — `code_hash` covers the whole body, and that is `v2:`
-
-**Accepted (supersedes D34's "the prefix stays `v1:`").** With no count, the engine read a function's instructions from
-the address up to the body's end. Asked at the entry, that leaves out any part of the body below the entry, so
-`code_hash` and `instruction_count` left it out too, and `listing` left it out while saying it read the whole function.
-Two raw images one byte apart in such a chunk hashed equal while their decompilations differed.
-
-This is not a corner. On Ghidra's own Linux `decompile`, 310 of 9,504 functions have a body starting below their entry;
-on `decompile.exe`, 0 of 6,395. Measured on 2026-11-01 with Ghidra 12.2, by `analyzeHeadless` with a post-script
-comparing `getBody().getMinAddress()` to `getEntryPoint()`. Which is why D34's advice to compare `instruction_count` was
-quietly wrong on a build that splits hot from cold.
-
-With no count the read now covers the whole containing function in address order, whichever address names it, which is
-what its documentation always said and what `bench/pyghidra_extract.py` already read. So a row can come before the
-address asked for. Every row carries its address, and a `count` still means reading from the address on.
-
-The prefix moves, because the const's own rule says to when the hashed text changes, and the prefix exists for this: a
-split function's recorded `v1:` differs from today's value, and without the bump that reads as a code change. The cost is
-small and stated in the changelog: every other function keeps its hex, so a recorded `v1:` can still be compared by hex,
-and D34's rule that unequal means nothing already covers a mismatch.
-
-## D38 — an option under an unknown name is refused too
-
-**Accepted (extends D32 from values to names).** D32 fixed a bad value. The same failure survived one level up: the SDK
-binds an argument by its exact name and drops the rest, so a misspelt option looked like a success and answered a
-question nobody asked, or wrote to a slot nobody named. Through a real server on 2026-11-01, `function` with `details`
-or `Detail` returned the summary, `comment` with `comment_type: "Pre"` wrote the EOL slot, and `xrefs` with `dir: "from"`
-returned the `to` rows. An agent spells these from memory, so this is the likely mistake and not the rare one.
-
-One call-tool filter holds every tool to the `properties` of its advertised schema, exactly, and the refusal lists the
-names the tool has, which is what corrects the next call. Matching stays exact rather than case-insensitive, unlike D32's
-values, because the binding it stands in front of is exact: `Detail` accepted here would still bind nothing.
-
-`tools/list` says the same, with `additionalProperties: false` on each schema, written by a list filter because no
-`WithTools` overload takes schema options. It is checked by reading `tools/list` from a real server process, for D32's
-reason.
-
-## D39 — an import's references include those that reach it through a stub
-
-**Accepted (makes D2's claim true on an ELF; D21 measured a PE).** D2 says `GetReferencesTo` takes an import's external
-address to its call sites, and the proto, `Model.cs`, the README and `imports` repeat it. On an ELF nothing refers to that
-address. A call reaches a PLT stub, the stub jumps through the loader's placeholder, and each is a thunk of the next, so
-`xrefs` on `xref_address` returned nothing for every import.
-
-The stub's symbol has the import's short name, which hid this from `anchors` for a flat import. D35 took that cover away:
-a namespaced import is now listed as `std::__throw_bad_alloc`, a name only its own row carries, so `anchors` matched the
-import and returned no rows, which reads as nothing calling it.
-
-With Ghidra 12.2 on 2026-11-01, through a real server, feeding each `name` from `imports` to `anchors` and each
-`xref_address` to `xrefs`:
-
-| | `xrefs` has rows | `anchors` has rows |
-|---|---|---|
-| Linux `decompile`, before | 0 of 124 | 42 of 124 |
-| Linux `decompile`, after | 124 of 124 | 124 of 124 |
-| `decompile.exe`, after | 82 of 82 | 82 of 82 |
-
-So the engine asks an imported function for `getFunctionThunkAddresses(true)` and adds the references to each. The wire
-format stays, and what D2 and those documents say becomes true. Each row keeps the address the reference names, the stub,
-in `to`. `anchors` and the batch's `.anchors.tsv` now take their address from there, so a flat import's rows read as they
-did. On `decompile.exe` 8 of the 82 have a thunk and gain its references.
-
-Not by the last word of the name: `Foo::baz` and `Foo::Bar::baz` both have a stub named `baz`, and going by that word gives
-each the other's callers.
-
-The cost is that a caller walking symbols finds a reference twice, under the import and under its stub's symbol. `anchors`
-and `BatchExtractor` give each reference once, and the changelog tells a library caller to do the same.
 
 ## D55 — a reply has one naming style, and it is snake_case
 
@@ -1596,3 +1597,46 @@ The program says which loader ran: `getExecutableFormat()` is `BinaryLoader.BINA
 **Accepted (supersedes D71's "compared by the number denoted").** There is no one number in a segmented address. Keeping what follows the last `:` read `1000:0000` as 0, so on `x86:LE:16:Real Mode` a fresh image at `0x10000` said `differs`, and one moved from `1000:0000` to `2000:0000` said `matched` with both values printed beside it.
 
 So the server reads the recorded base as it read it at the import, and that text is compared with the first block's start. Ghidra refuses a segmented base with a non-zero offset, so one place cannot reach this in two spellings. Where addresses count words, the printed form was already the only one a client could trust (B16, B17).
+
+## D77 — a forced close waits for a save its caller is waiting on
+
+**Accepted (supersedes in D42, for a save: that a write a forced close ends was "waiting on the JVM the close is about to kill, so
+there is nothing to protect").** An attack on 2026-11-02 sent `save_program` and, 8 ms later, `close_program` with force. The close
+won, and the save still finished, because the JVM's own close queues behind it on the engine lock. So the caller heard that its save
+was ended, the project held the edit, and in bursts of 40 writes cut this way the project held a later value than the last `save`
+line in 5 of 8 cycles. D49's `save_attempt` makes the journal say unknown rather than lost, which is honest and still needless: an edit
+the close ends is gone with the JVM, and a save it ends has happened.
+
+Once a save has the turn it stops giving way, as a script does, so the close is refused as busy and the save's line lands. It gives way
+again when its caller cancels, because a save queued behind a call that never ends is D42's wedge, and with nobody left to tell there is
+nothing to wait for. The `save_attempt` then stands with no `save` after it, so the edits are unknown, which is what they are. A client
+that cannot cancel is still bounded by `--call-limit-seconds` (D47), as it already is for a read.
+
+## D78 — `define_function` takes the turn and writes a line of format 2
+
+**Accepted (extends D68).** It came to the same tree as the write turn (D42) and format 2 (D40) only when the two lines of work were
+joined. It waits for the turn like any write and sends its RPC on the turn's token. A refusal writes nothing and is no edit. The line
+is `define_function` with `address`, the entry; `old`, the function it took its body from if any (D68); and `new`, its name. Every reader
+of the journal counts it as an edit, so `prior_markup` says what became of it and a JVM's death counts it among what went.
+
+## D79 — a rename takes its turn before it reads, and a save on its way belongs to the JVM it was sent to
+
+**Accepted.** Two findings of the same attack, each smaller than a decision and each a sentence of D42 or D49 that did not hold.
+
+- **`rename` read before it waited.** A bare target, which is what other tools return, and any name go through `ListSymbols` and
+  `GetSymbolsAt`. Those queue on the engine lock behind a script, and a call only gives way to a forced close from when it takes the
+  turn, so `close_program` with force was refused 5 times out of 5 with a rename pending. The turn now comes first, and the reads run
+  once the script has ended.
+- **`save_attempt`'s session half outlived its JVM.** A save waiting on the turn when the JVM dies goes out after the death was noticed,
+  which reaches nothing and leaves the flag set, so the death of the next JVM read as `edits_unknown` while `prior_markup` said `lost`.
+  It now names the JVM it went to, and only that JVM's death hears of it.
+
+## D80 — an imported datum's references include those of its local symbol
+
+**Accepted (extends D39's thunks to data).** On Mach-O a namespaced data import lists as `Foo::x`, and code reads a local symbol `x` in a
+local `Foo` at the pointer's slot. So `anchors` on the name `imports` hands out matched the import and returned nothing, as `xrefs` on
+its `xref_address` did, while the code read it. Measured 2026-11-02 on a dylib and an object file of our own: `{"matched_targets":1,"matches":[]}`
+on both. A flat name escaped by matching the local symbol's name as well. ELF lists no data imports, and PE has its rows.
+
+An external address with no function now also answers for a non-external symbol whose qualified name is the import's with the library
+taken off. All of it has to agree, because a bare `x` is not evidence of anything. On the same two files `Foo::x` then has 3 and 2 references.

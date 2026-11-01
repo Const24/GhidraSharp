@@ -175,6 +175,109 @@ Cost of the gap: the README's parity claim was unverified from the day the fallb
 this run, and the report on disk described an older build. The release checklist now names re-running
 the harness as a step, rather than trusting the file that is already there.
 
+## B13 — a callee is an address, and a thunk says what it forwards to
+
+**Accepted.** `FunctionInfo.calls` held names, and everything above it, `call_graph` first, had to key on them. A name does
+not identify a function. On Ghidra's own Linux `decompile` 1,202 names are shared by 4,481 of 9,380 defined functions, and
+on `decompile.exe` 16 by 44 of 6,395, measured on 2026-11-01 with Ghidra 12.2 by `analyzeHeadless` with a post-script
+grouping `getFunctions(true)` by `getName()`. So `call_entries` runs beside `calls`, at the same index. `calls` keeps its
+names and its meaning, which `bench/` compares against pyghidra.
+
+The two facts behind the shape, from the same script:
+
+- **An edge to a loader's placeholder has to name the import.** A PLT stub's one recorded callee is the placeholder D36
+  leaves out of every list, whose address nothing hands out. `call_entries` gives the import's `EXTERNAL:` address, the one
+  `ListImports` gives, so a walk can start there and arrive there.
+- **A thunk's forward is not in `calls`.** All 121 thunks of the Linux binary have their target among their callees, and
+  35 of the 36 of `decompile.exe` have no callee at all, because a `JMP` is not a call. Read as a leaf, each ends a walk that
+  should go through it. `thunk_target_*` says it for every thunk, with `calls` left as Ghidra has it.
+
+Parallel lists rather than a message per callee, because a new message would leave an older client reading an empty `calls`
+and a newer one reading an empty list from an older server, and either reads as every function being a leaf. With parallel
+lists an older server shows as a count that disagrees, and the client refuses it.
+
+## B14 — a name several functions have is refused, with every entry
+
+**Accepted.** `resolveFunction` answered a name with the first function in address order. B13 gives the size of that: 4,481
+of the 9,380 functions of a C++ binary have a name another function has too, so a by-name read of one of them returned some
+other function about as often as not, and said nothing. D26 fixed this for writes, and reads kept it.
+
+The refusal is an error with data, not only a message: `ambiguous_entries` on the reply becomes
+`AmbiguousFunctionNameException.Entries` in the client. A caller has to be able to act on it without parsing text, and the MCP
+layer has to tell it from "no such function", because it falls back from a name that could be an address to that address. A
+shared name `dead` read as address `0xdead` would be this bug again.
+
+A thunk and its target count as two. A thunk holds 7 of the 16 shared names of `decompile.exe`. Answering with the target would
+hide a real choice: they are different addresses with different callers, and the refusal costs one turn.
+
+The loader's placeholder does not count when anything else has the name. A PLT stub and its placeholder have one name on every
+import of every ELF, so counting it would refuse them all, for a row D36 already says is the import over again.
+
+The message shows at most 20 candidates, because one error can otherwise fill a context window: on the Linux binary `clone` has
+285 functions and `applyOp` 163. `Entries` has them all, and the message says a list shows the rest.
+
+`RenameSymbolByNameAsync` still takes the first symbol of a name. It is not a function lookup and has its own step to take.
+
+## B15 — a function's body is a list of runs, and its size is only their total
+
+**Accepted.** `size` is `getBody().getNumAddresses()`, a count. Both places that answered "which function is this address in", the MCP
+server's `FunctionIndex` and `BatchExtractor`, read it as an extent, `[entry, entry + size)`. That fits a contiguous body starting at its
+entry and nothing else. On Ghidra's own Linux `decompile`, 4,045 of 9,380 functions have a split body, 20,900 runs in all, and 310 have a
+run below the entry, measured on 2026-11-01 with Ghidra 12.2 by counting `GhidraFunction.Body` over one `ListFunctionsAsync`.
+
+An address in a far run found no function, or found the one whose count happened to reach that far. `anchors` on `__cxa_throw` gives 736
+calls and 2 data rows. Before, 658 of the calls had no `containing_function`, which the description said meant the import's table entry and
+not a caller. After, 407 of those have their function and 12 others stopped naming the wrong one. All 738 rows agree with `function` at
+their `call_site`, which is `getFunctionContaining`, and that is why the 251 left are not a defect: they are calls from code no function
+covers. D59 has what that means for the tool's description.
+
+So `FunctionInfo.body` carries the runs. Decisions inside it:
+
+- **Always sent, rather than opt-in like `include_calls`.** The engine reads the body for `size` anyway, so it adds no pass. It adds bytes:
+  about 460 KB to a reply of about 356 KB on that binary, a little over double, and on a loopback connection that showed no cost in time: 234
+  to 287 ms through `list_functions` afterwards, against one sample of 436 before. An opt-in would need an argument on a method called
+  `ListFunctionsAsync(false, ct)`, and a null `Body` for every caller who forgot it, for the same mistake to be available again.
+- **A message per run, where B13 chose parallel lists.** B13's reason was an older server showing as a count that disagrees. Here it shows
+  as no runs, and every function holds at least its entry, so `FunctionIndex.Of` refuses that rather than answering "in no function" for
+  every address.
+- **`FunctionIndex` moved into the client and is public**, because there were two copies of this lookup with one defect, and a library caller
+  holding `Body` has the same question. Runs are kept per address space, since the old search picked its candidate by number across spaces
+  and then gave up on a mismatch, so a function in another space could hide the right one. That part is from reading the code; nothing here
+  has been measured on a Harvard target.
+
+## B16 — where addresses count words, an address is a word and a byte in it
+
+**Accepted (corrects B15's "nothing here has been measured on a Harvard target").** Ghidra prints an address in a space whose unit is wider than a
+byte as the word, then the byte in it after a dot if that is not the first: `code:0002.1`. So where a language's code counts 16-bit words, every
+body ends in that form. `AddressText` had no such shape, `FunctionIndex.Of` dropped each run it could not read, and `Body.Count` above zero meant its
+refusal did not fire. On `avr8:LE:16:default` every function had no runs, and `anchors` named no caller, where before B15 it named them all. Its
+description said such a row is a call from code no function covers, which was false.
+
+So the text reads as two parts, the number and the byte in the word, compared in that order. They stay apart because the text does not say how many bytes make
+a word, so nothing here could add them into one number. And a run the client cannot read is now refused, as a list with no bodies is, because dropping it
+gives the same false answer one run at a time.
+
+Measured on 2026-11-01 with Ghidra 12.2, through `anchors` on a written fixture (`Anchors_names_the_caller_where_addresses_count_words`). `.anchors.tsv` goes
+through the same index and was not run on such a target, as `BatchExtractor` takes no language and it would need an ELF for that processor.
+
+## B17 — the server says where a read goes on
+
+**Accepted (changes how B6 stitches).** The client went on from the address the server echoed plus the bytes it got. Where addresses count words that adds a
+byte count to a word number. A read of 200 bytes from `code:0000`, with 128 bytes there, a gap, and a block at word 0x80, asked next at word 0x80 rather
+than 0x40, found that block, spliced it on as if contiguous, and reported `end_of_memory` after the total, measured on 2026-11-01 with Ghidra 12.2 on `avr8:LE:16:default`
+(`A_read_where_addresses_count_words_ends_at_a_gap`). Nothing in the address text says how wide a word is, so no parsing could fix this.
+
+So `ReadBytesReply.next_address` carries the address just past the data, worked out by the engine with `addNoWrap`, and the client goes on from that. Decisions inside it:
+
+- **`optional` in the proto, set on every success, so its absence means an older server.** The top of an address space also has nothing past it, and is ordinary
+  for a target with its vectors there, so an empty string alone would not tell those apart. A read that has to go on and cannot is refused rather than cut short,
+  which would read as memory ending. A read the first reply satisfied still works against an older server.
+- **`ReadMemoryAsync` is new, returning `MemoryRead`, and `ReadBytesAsync` stays.** Its bytes are what most callers want, and the tools need the address.
+- **`next_address` in `read_bytes` is on every read that came back whole**, not only at `length_ceiling`. A caller paging its own reads has the same trap below the
+  ceiling, and it costs about 30 characters in a reply of thousands. `read_string` has it at its ceiling, the one place it says to read on from an address.
+- **`AddressText.Advance` is gone**, and with it the check for a 64-bit wrap, which `addNoWrap` now does in the one place that knows the space
+  (`A_read_reaching_the_top_of_the_address_space_keeps_its_bytes_and_goes_no_further`).
+
 ## B20 — ApplyDataType asks before it clears, and names everything the clear took
 
 **Accepted (supersedes B1's "for `applyDataType` that can mean cleared but untyped" for every failure known).** Run
@@ -294,105 +397,15 @@ On the MCP side D41 stands: a caller leaving `run_script` does not cancel the ca
 close. `GhidraServer.CallGivenUp` names the latest call given up on until the engine next answers, and `list_programs` shows it. It
 says the JVM may still be on that call, not that it is, since nothing can see the end of a call given up on. The way out of one
 that never ends stays B22's limit, or a close.
-## B13 — a callee is an address, and a thunk says what it forwards to
 
-**Accepted.** `FunctionInfo.calls` held names, and everything above it, `call_graph` first, had to key on them. A name does
-not identify a function. On Ghidra's own Linux `decompile` 1,202 names are shared by 4,481 of 9,380 defined functions, and
-on `decompile.exe` 16 by 44 of 6,395, measured on 2026-11-01 with Ghidra 12.2 by `analyzeHeadless` with a post-script
-grouping `getFunctions(true)` by `getName()`. So `call_entries` runs beside `calls`, at the same index. `calls` keeps its
-names and its meaning, which `bench/` compares against pyghidra.
+## B26 — the count can run through a script, in one shape, and that is accepted
 
-The two facts behind the shape, from the same script:
+**Accepted (supersedes in B23's "Not built": that a read overtaken by a script takes "hours of script", and the flat "no limit" this let
+D47 and the tool's description go on saying).** A read sent just before a script can lose the race for the engine lock. It is then the
+oldest call waiting and is no script, so the count ticks through the script, and a script past the limit takes the JVM and the unsaved
+work with it. The conditions are one read in flight as the script is sent, losing that race, and one script past the limit: at the default,
+1800 seconds. Measured 2026-11-02 at scaled limits on a healthy JVM, with reader loops of 0.55 s decompiles: once in 46 script sends.
 
-- **An edge to a loader's placeholder has to name the import.** A PLT stub's one recorded callee is the placeholder D36
-  leaves out of every list, whose address nothing hands out. `call_entries` gives the import's `EXTERNAL:` address, the one
-  `ListImports` gives, so a walk can start there and arrive there.
-- **A thunk's forward is not in `calls`.** All 121 thunks of the Linux binary have their target among their callees, and
-  35 of the 36 of `decompile.exe` have no callee at all, because a `JMP` is not a call. Read as a leaf, each ends a walk that
-  should go through it. `thunk_target_*` says it for every thunk, with `calls` left as Ghidra has it.
-
-Parallel lists rather than a message per callee, because a new message would leave an older client reading an empty `calls`
-and a newer one reading an empty list from an older server, and either reads as every function being a leaf. With parallel
-lists an older server shows as a count that disagrees, and the client refuses it.
-
-## B14 — a name several functions have is refused, with every entry
-
-**Accepted.** `resolveFunction` answered a name with the first function in address order. B13 gives the size of that: 4,481
-of the 9,380 functions of a C++ binary have a name another function has too, so a by-name read of one of them returned some
-other function about as often as not, and said nothing. D26 fixed this for writes, and reads kept it.
-
-The refusal is an error with data, not only a message: `ambiguous_entries` on the reply becomes
-`AmbiguousFunctionNameException.Entries` in the client. A caller has to be able to act on it without parsing text, and the MCP
-layer has to tell it from "no such function", because it falls back from a name that could be an address to that address. A
-shared name `dead` read as address `0xdead` would be this bug again.
-
-A thunk and its target count as two. A thunk holds 7 of the 16 shared names of `decompile.exe`. Answering with the target would
-hide a real choice: they are different addresses with different callers, and the refusal costs one turn.
-
-The loader's placeholder does not count when anything else has the name. A PLT stub and its placeholder have one name on every
-import of every ELF, so counting it would refuse them all, for a row D36 already says is the import over again.
-
-The message shows at most 20 candidates, because one error can otherwise fill a context window: on the Linux binary `clone` has
-285 functions and `applyOp` 163. `Entries` has them all, and the message says a list shows the rest.
-
-`RenameSymbolByNameAsync` still takes the first symbol of a name. It is not a function lookup and has its own step to take.
-
-## B15 — a function's body is a list of runs, and its size is only their total
-
-**Accepted.** `size` is `getBody().getNumAddresses()`, a count. Both places that answered "which function is this address in", the MCP
-server's `FunctionIndex` and `BatchExtractor`, read it as an extent, `[entry, entry + size)`. That fits a contiguous body starting at its
-entry and nothing else. On Ghidra's own Linux `decompile`, 4,045 of 9,380 functions have a split body, 20,900 runs in all, and 310 have a
-run below the entry, measured on 2026-11-01 with Ghidra 12.2 by counting `GhidraFunction.Body` over one `ListFunctionsAsync`.
-
-An address in a far run found no function, or found the one whose count happened to reach that far. `anchors` on `__cxa_throw` gives 736
-calls and 2 data rows. Before, 658 of the calls had no `containing_function`, which the description said meant the import's table entry and
-not a caller. After, 407 of those have their function and 12 others stopped naming the wrong one. All 738 rows agree with `function` at
-their `call_site`, which is `getFunctionContaining`, and that is why the 251 left are not a defect: they are calls from code no function
-covers. D59 has what that means for the tool's description.
-
-So `FunctionInfo.body` carries the runs. Decisions inside it:
-
-- **Always sent, rather than opt-in like `include_calls`.** The engine reads the body for `size` anyway, so it adds no pass. It adds bytes:
-  about 460 KB to a reply of about 356 KB on that binary, a little over double, and on a loopback connection that showed no cost in time: 234
-  to 287 ms through `list_functions` afterwards, against one sample of 436 before. An opt-in would need an argument on a method called
-  `ListFunctionsAsync(false, ct)`, and a null `Body` for every caller who forgot it, for the same mistake to be available again.
-- **A message per run, where B13 chose parallel lists.** B13's reason was an older server showing as a count that disagrees. Here it shows
-  as no runs, and every function holds at least its entry, so `FunctionIndex.Of` refuses that rather than answering "in no function" for
-  every address.
-- **`FunctionIndex` moved into the client and is public**, because there were two copies of this lookup with one defect, and a library caller
-  holding `Body` has the same question. Runs are kept per address space, since the old search picked its candidate by number across spaces
-  and then gave up on a mismatch, so a function in another space could hide the right one. That part is from reading the code; nothing here
-  has been measured on a Harvard target.
-
-## B16 — where addresses count words, an address is a word and a byte in it
-
-**Accepted (corrects B15's "nothing here has been measured on a Harvard target").** Ghidra prints an address in a space whose unit is wider than a
-byte as the word, then the byte in it after a dot if that is not the first: `code:0002.1`. So where a language's code counts 16-bit words, every
-body ends in that form. `AddressText` had no such shape, `FunctionIndex.Of` dropped each run it could not read, and `Body.Count` above zero meant its
-refusal did not fire. On `avr8:LE:16:default` every function had no runs, and `anchors` named no caller, where before B15 it named them all. Its
-description said such a row is a call from code no function covers, which was false.
-
-So the text reads as two parts, the number and the byte in the word, compared in that order. They stay apart because the text does not say how many bytes make
-a word, so nothing here could add them into one number. And a run the client cannot read is now refused, as a list with no bodies is, because dropping it
-gives the same false answer one run at a time.
-
-Measured on 2026-11-01 with Ghidra 12.2, through `anchors` on a written fixture (`Anchors_names_the_caller_where_addresses_count_words`). `.anchors.tsv` goes
-through the same index and was not run on such a target, as `BatchExtractor` takes no language and it would need an ELF for that processor.
-
-## B17 — the server says where a read goes on
-
-**Accepted (changes how B6 stitches).** The client went on from the address the server echoed plus the bytes it got. Where addresses count words that adds a
-byte count to a word number. A read of 200 bytes from `code:0000`, with 128 bytes there, a gap, and a block at word 0x80, asked next at word 0x80 rather
-than 0x40, found that block, spliced it on as if contiguous, and reported `end_of_memory` after the total, measured on 2026-11-01 with Ghidra 12.2 on `avr8:LE:16:default`
-(`A_read_where_addresses_count_words_ends_at_a_gap`). Nothing in the address text says how wide a word is, so no parsing could fix this.
-
-So `ReadBytesReply.next_address` carries the address just past the data, worked out by the engine with `addNoWrap`, and the client goes on from that. Decisions inside it:
-
-- **`optional` in the proto, set on every success, so its absence means an older server.** The top of an address space also has nothing past it, and is ordinary
-  for a target with its vectors there, so an empty string alone would not tell those apart. A read that has to go on and cannot is refused rather than cut short,
-  which would read as memory ending. A read the first reply satisfied still works against an older server.
-- **`ReadMemoryAsync` is new, returning `MemoryRead`, and `ReadBytesAsync` stays.** Its bytes are what most callers want, and the tools need the address.
-- **`next_address` in `read_bytes` is on every read that came back whole**, not only at `length_ceiling`. A caller paging its own reads has the same trap below the
-  ceiling, and it costs about 30 characters in a reply of thousands. `read_string` has it at its ceiling, the one place it says to read on from an address.
-- **`AddressText.Advance` is gone**, and with it the check for a 64-bit wrap, which `addNoWrap` now does in the one place that knows the space
-  (`A_read_reaching_the_top_of_the_address_space_keeps_its_bytes_and_goes_no_further`).
+Not built: the engine saying so. `Ping` is off the lock, so a `script_running` field on its reply could tell a script holding the lock from a
+stuck read holding it, and a watch could ask before it kills. That is a wire field and a probe for a case nobody has met at the default, and
+the cost of the case is said out loud where a caller reads about the limit.

@@ -136,13 +136,19 @@ public sealed class Sh2ImageTests
         Assert.Null(ToolReply.Field(defined, "carved_from"));
         Assert.True(await bench.IsDirtyAsync());
 
-        var edit = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct));
-        Assert.Equal("define_function", edit.Tool);
-        Assert.Equal(Sh2Image.Island, edit.Address);
+        var edit = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct), e => e.IsEdit);
+        Assert.Equal(2, edit.Version);
+        Assert.Equal("define_function", edit.Kind);
+        Assert.Equal("2040", edit.Address);
         Assert.Null(edit.Old);
         Assert.Equal("IslandEntry", edit.New);
 
-        await AnnotationTools.SaveProgram(bench.Sessions, bench.ProgramId, Ct);
+        // What a later open reads to say what became of earlier edits: this one is held, and no save has reached it.
+        var prior = ToolReply.Field(await bench.OpenAsync(image, Sh2Image.Base, writable: true), "prior_markup")!;
+        Assert.Equal(1, ToolReply.Field(prior, "edits"));
+        Assert.Equal(1, ToolReply.Field(prior, "unsaved"));
+
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
         await ProgramTools.CloseProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         await bench.OpenAsync(image, Sh2Image.Base);
 
@@ -184,7 +190,7 @@ public sealed class Sh2ImageTests
 
         Assert.Equal(before, await bench.FunctionEntriesAsync());
         Assert.False(await bench.IsDirtyAsync());
-        Assert.Empty(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct));
+        Assert.DoesNotContain(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct), e => e.IsEdit);
         Assert.Equal(bookmarksBefore, await bench.ScriptAsync("CountErrorBookmarks", CountErrorBookmarks));
     }
 
@@ -253,7 +259,7 @@ public sealed class Sh2ImageTests
         var reply = await bench.DefineAsync("0x2022");
 
         Assert.Equal(Sh2Image.LeafOne, ToolReply.Field(reply, "carved_from"));
-        var edit = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct));
+        var edit = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct), e => e.IsEdit);
         Assert.Equal(Sh2Image.LeafOne, edit.Old);
         using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
         var functions = await lease.Session.Client.ListFunctionsAsync(ct: Ct);
@@ -570,13 +576,15 @@ public sealed class Sh2ImageTests
         {
             var options = McpToolRepliesTests.RealEngine();
             var work = Directory.CreateTempSubdirectory("ghs_correct_").FullName;
+            var journal = new MarkupJournal(Path.Combine(work, "markup"));
             return new Bench(
                 new SessionManager(
                     2,
                     options,
                     new PersistStore(Path.Combine(work, "store")),
-                    new DirectoryProgramResolver(Path.GetTempPath())),
-                new MarkupJournal(Path.Combine(work, "markup")),
+                    new DirectoryProgramResolver(Path.GetTempPath()),
+                    journal),
+                journal,
                 work);
         }
 

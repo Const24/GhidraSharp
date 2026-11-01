@@ -62,7 +62,6 @@ public sealed class McpSessionTests
 
         // This binary imports data too, which is no function: the tool's count is not the size of the list.
         Assert.Contains(imports, i => !i.IsFunction);
-        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
         var opened = await ProgramTools.OpenProgram(sessions, journal, binary, ct: ct);
         Assert.Equal(imports.Count(i => i.IsFunction), ToolReply.Field(opened, "external_functions"));
 

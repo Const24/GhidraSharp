@@ -60,7 +60,7 @@ public sealed record MarkupEntry
     /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
 
-    internal bool IsEdit => Kind is "rename" or "comment" or "bookmark" or "set_type";
+    internal bool IsEdit => Kind is "rename" or "comment" or "bookmark" or "set_type" or "define_function";
 
     /// <summary>A kind-specific field as text, or <c>null</c> when the line has none.</summary>
     public string? Detail(string name) =>
@@ -151,6 +151,19 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             address = AddressForm.Normalize(address),
             resolved,
             displaced,
+            old,
+            @new,
+        });
+
+    /// <summary>Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.</summary>
+    public Task AppendDefineFunctionAsync(string sha256, string address, string? old, string @new) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "define_function",
+            actor = MarkupEntry.Agent,
+            address = AddressForm.Normalize(address),
             old,
             @new,
         });

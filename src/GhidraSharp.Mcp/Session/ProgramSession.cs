@@ -91,7 +91,7 @@ public sealed class ProgramSession
 
     private int _unsavedEdits;
     private int _unsavedScripts;
-    private bool _saveOnItsWay;
+    private GhidraServer? _saveSentTo;
     private GhidraServer? _deadServerNoticed;
     private JvmDeath? _untoldDeath;
     private JvmDeath? _unrecordedDeath;
@@ -103,17 +103,17 @@ public sealed class ProgramSession
     internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);
 
     /// <summary>A save is on its way, so what this JVM holds may reach the project with no word of it.</summary>
-    internal void NoteSaveSent() => Volatile.Write(ref _saveOnItsWay, true);
+    internal void NoteSaveSent() => Volatile.Write(ref _saveSentTo, Server);
 
     /// <summary>The engine answered that it did not save, and still holds everything.</summary>
-    internal void NoteSaveRefused() => Volatile.Write(ref _saveOnItsWay, false);
+    internal void NoteSaveRefused() => Volatile.Write(ref _saveSentTo, null);
 
     /// <summary>What this JVM held has reached the project.</summary>
     internal void NoteSaved()
     {
         Volatile.Write(ref _unsavedEdits, 0);
         Volatile.Write(ref _unsavedScripts, 0);
-        Volatile.Write(ref _saveOnItsWay, false);
+        Volatile.Write(ref _saveSentTo, null);
     }
 
     /// <summary>
@@ -128,7 +128,7 @@ public sealed class ProgramSession
         }
         _deadServerNoticed = dead;
         JvmDeaths++;
-        var death = new JvmDeath(dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, Volatile.Read(ref _saveOnItsWay), dead.LastOutput);
+        var death = new JvmDeath(dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, ReferenceEquals(Volatile.Read(ref _saveSentTo), dead), dead.LastOutput);
         LastDeath = death;
         NoteSaved();
         // A read-only JVM cannot save, so its going says nothing about any edit. Nothing lost means nothing

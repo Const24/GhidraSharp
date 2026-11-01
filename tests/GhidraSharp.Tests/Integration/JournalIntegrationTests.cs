@@ -595,6 +595,201 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
+    public async Task A_forced_close_does_not_cut_off_a_save_whose_caller_still_waits()
+    {
+        // The engine would do the save anyway, so a close let through here leaves a project holding what its
+        // journal says it does not. The hold makes "a save already in the engine's queue" last long enough to ask.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_forced_save_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "kept", "Plate", ct);
+
+        var lease = await sessions.LeaseAsync(id, ct);
+        var holding = await HoldTheEngineAsync(lease.Session, root, ct, holdMilliseconds: 3000);
+        var save = AnnotationTools.SaveProgram(sessions, journal, id, ct);
+        await WaitForLineAsync(journal, sha, MarkupEntry.SaveAttemptKind, ct);
+        lease.Dispose();
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
+        Assert.Contains("busy", refused.Message, StringComparison.Ordinal);
+
+        Assert.Equal("saved", await save);
+        await holding;
+        Assert.Equal(MarkupEntry.SaveKind, (await journal.ReadAsync(sha, ct))[^1].Kind);
+    }
+
+    [Fact]
+    public async Task A_forced_close_ends_a_save_its_caller_left_behind_a_call_that_never_ends()
+    {
+        // The way out D42 kept: with no caller to tell, a save queued on a stuck engine holds nothing up.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_forced_left_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "kept", "Plate", ct);
+
+        var lease = await sessions.LeaseAsync(id, ct);
+        using var hold = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var holding = await HoldTheEngineAsync(lease.Session, root, hold.Token, holdMilliseconds: 600_000);
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var save = AnnotationTools.SaveProgram(sessions, journal, id, leave.Token);
+        await WaitForLineAsync(journal, sha, MarkupEntry.SaveAttemptKind, ct);
+        lease.Dispose();
+
+        await leave.CancelAsync();
+        await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => save);
+        await hold.CancelAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => holding);
+        Assert.Equal(MarkupEntry.SaveAttemptKind, (await journal.ReadAsync(sha, ct))[^1].Kind);
+    }
+
+    [Fact]
+    public async Task A_forced_close_ends_a_rename_still_waiting_behind_a_script()
+    {
+        // A bare target goes through reads first, and those queue on the engine like the write itself.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_forced_rename_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+
+        var holding = Path.Combine(root, "holding").Replace('\\', '/');
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var script = ScriptTools.RunScript(
+            sessions, journal, id, inlineText: $"new java.io.File(\"{holding}\").createNewFile(); while (true) Thread.sleep(100);", ct: leave.Token);
+        await WaitForFileAsync(holding, ct);
+        await leave.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
+
+        var rename = AnnotationTools.Rename(sessions, journal, id, "1000", "queued", ct);
+        await Task.Delay(300, ct);
+
+        Assert.Equal("closed", await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rename);
+    }
+
+    [Fact]
+    public async Task A_save_sent_to_a_JVM_already_dead_says_nothing_of_the_next_one()
+    {
+        // A save queued behind what killed the JVM goes out after the death was noticed, and reaches nothing.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var session = new ProgramSession
+        {
+            ProgramId = "prog_test",
+            Sha256 = "",
+            SourcePath = "",
+            GprPath = "",
+            ProgramName = "",
+            Functions = 0,
+            Writable = true,
+        };
+
+        await using var first = await GhidraServer.StartAsync(options, ct);
+        await DieAsync(first);
+        await using var second = await GhidraServer.StartAsync(options, ct);
+        await DieAsync(second);
+
+        session.Server = first;
+        session.NoticeDeath();
+        session.NoteSaveSent();
+        session.Server = second;
+        session.NoteEdit();
+        session.NoticeDeath();
+
+        Assert.False(session.LastDeath!.SaveOnItsWay);
+
+        async Task DieAsync(GhidraServer server)
+        {
+            server.Kill();
+            while (!server.HasExited)
+            {
+                await Task.Delay(10, ct);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_function_defined_and_not_saved_goes_with_its_JVM_and_says_so()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_define_lost_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        Assert.Equal(true, Field(await AnnotationTools.DefineFunction(sessions, journal, id, "0x1004", ct: ct), "defined"));
+
+        var server = sessions.OpenSessions().Single(s => s.ProgramId == id).Server!;
+        server.Kill();
+        while (!server.HasExited)
+        {
+            await Task.Delay(10, ct);
+        }
+
+        var again = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct);
+        Assert.Equal(1, Field(Field(again, "jvm_death")!, "edits_lost"));
+        Assert.Equal(1, Field(Field(again, "prior_markup")!, "lost"));
+    }
+
+    [Fact]
+    public async Task A_refused_or_cancelled_raw_import_leaves_nothing_the_next_open_reports()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_raw_fail_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        // Zeros decode to nothing on this processor, so a stated entry there refuses the import after the project exists.
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, entryPoint: "0x1100", ct: ct));
+
+        using (var leave = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            leave.CancelAfter(1500);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: leave.Token));
+        }
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
+
+        Assert.Null(Field(Field(opened, "prior_markup") ?? new { }, "quarantined"));
+        Assert.Single(await journal.ReadAsync((string)Field(opened, "sha")!, ct), l => l.Kind == "import");
+    }
+
+    private static async Task WaitForLineAsync(MarkupJournal journal, string sha, string kind, CancellationToken ct)
+    {
+        while (!(await journal.ReadAsync(sha, ct)).Any(l => l.Kind == kind))
+        {
+            await Task.Delay(10, ct);
+        }
+    }
+
+    [Fact]
     public async Task A_write_behind_a_script_its_caller_left_waits_for_the_script_to_really_end()
     {
         // The caller has gone and the script has not, so the write still goes behind it. Sent now it would

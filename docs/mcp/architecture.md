@@ -39,12 +39,12 @@ durable handle onto a scarce process.
   without a caller, because that would end the script.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
   dispose at zero leases, since the client call runs outside the lock (D12). A forced close is the
-  exception, and only over writes.
+  exception, and only over writes, not a save a caller is waiting on (D77).
 - A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
   work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
 - A JVM that answers nothing for `--call-limit-seconds` while a call waits on it is killed, and the path above follows. Any
-  answer restarts the count and a cancel does not. A script has no limit: nothing is counted while one is the oldest call waiting,
-  and it is sent only once an ordinary call has been answered (D47, D51).
+  answer restarts the count and a cancel does not. A script first in line has no limit: nothing is counted while one is the oldest call waiting,
+  and it is sent only once an ordinary call has been answered (D47, D51). A read it overtook keeps the count going (B26).
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.
@@ -69,6 +69,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `comment` | `address`, `slot`, `old`, `new` |
 | `bookmark` | `address`, `type`, `category`, `old`, `new` |
 | `set_type` | `address`, `resolved`, `displaced`, `old`, `new` |
+| `define_function` | `address`, `old` (the function it took its body from), `new` |
 | `run_script` | `source`, `scriptPath`, `args` |
 | `script_result` | `source`, `outcome`, `changed`, `stdoutBytes`, `stderr`, `error` |
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
@@ -111,7 +112,7 @@ moment's refusal from another server on the directory or a tool reading the file
 ## The tools
 
 Composed where composition saves the agent a turn, not mapped 1:1 onto the client (D7). Every read
-tool is declared `ReadOnly`; the four markup tools and `close_program` are `Destructive`; `run_script`
+tool is declared `ReadOnly`; the markup tools and `close_program` are `Destructive`; `run_script`
 is additionally `OpenWorld`.
 
 | Group | Tools |

@@ -17,7 +17,7 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<FailedDecompileFake>();
 
-        var reply = await CodeTools.FunctionOf(server.Client, "0x1000", full: true, offset: 0, Ct);
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x1000", full: true, offset: 0, Ct);
 
         Assert.Equal(FailedDecompileFake.Reason, ToolReply.Field(reply, "decompile_error"));
         Assert.Null(ToolReply.Field(reply, "decompilation"));
@@ -31,7 +31,7 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<HappyFake>();
 
-        var reply = await CodeTools.FunctionOf(server.Client, "0x1000", full: true, offset: 0, Ct);
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x1000", full: true, offset: 0, Ct);
 
         Assert.Null(ToolReply.Field(reply, "decompile_error"));
         var code = Assert.IsType<TextBlock>(ToolReply.Field(reply, "decompilation"));
@@ -43,7 +43,7 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<SharedNameFake>();
 
-        var reply = await CodeTools.FunctionOf(server.Client, "0x2000", full: true, offset: 0, Ct);
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x2000", full: true, offset: 0, Ct);
 
         Assert.Equal(SharedNameFake.SecondEntry, ToolReply.Field(reply, "entry"));
         var code = Assert.IsType<TextBlock>(ToolReply.Field(reply, "decompilation"));
@@ -80,7 +80,7 @@ public sealed class CodeToolsTests
         // No decompile fake here: this one answers UNIMPLEMENTED, so a summary that decompiled would throw.
         await using var server = await FakeServer.StartAsync<SharedNameFake.NoDecompile>();
 
-        var reply = await CodeTools.FunctionOf(server.Client, "0x2000", full: false, offset: 0, Ct);
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x2000", full: false, offset: 0, Ct);
 
         Assert.Equal("dup", ToolReply.Field(reply, "name"));
         Assert.Null(reply.GetType().GetProperty("decompilation"));
@@ -91,7 +91,7 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<SharedNameFake>();
 
-        var reply = await CodeTools.FunctionOf(server.Client, "0x2000", full: true, offset: 0, Ct);
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x2000", full: true, offset: 0, Ct);
 
         Assert.Empty((IEnumerable<string>)ToolReply.Field(reply, "callers")!);
         Assert.Contains("xrefs", (string)ToolReply.Field(reply, "callers_scope")!, StringComparison.Ordinal);
@@ -106,8 +106,8 @@ public sealed class CodeToolsTests
 
         foreach (var read in new Func<Task<object>>[]
         {
-            () => CodeTools.FunctionOf(server.Client, name, full: false, offset: 0, Ct),
-            () => CodeTools.DecompileOf(server.Client, name, offset: 0, Ct),
+            () => CodeTools.FunctionOf(server.Client, default, name, full: false, offset: 0, Ct),
+            () => CodeTools.DecompileOf(server.Client, default, name, offset: 0, Ct),
         })
         {
             var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(read);
@@ -125,8 +125,8 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<AddressOnlyFake>();
 
-        Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.DecompileOf(server.Client, address, offset: 0, Ct), "entry"));
-        Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.FunctionOf(server.Client, address, full: false, offset: 0, Ct), "entry"));
+        Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.DecompileOf(server.Client, default, address, offset: 0, Ct), "entry"));
+        Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.FunctionOf(server.Client, default, address, full: false, offset: 0, Ct), "entry"));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<AddressOnlyFake>();
 
-        await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, "Foo::bad", full: false, offset: 0, Ct));
+        await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, default, "Foo::bad", full: false, offset: 0, Ct));
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<HappyFake>();
 
-        var reply = await CodeTools.FunctionOf(server.Client, "0x1000", full: true, offset: 0, Ct);
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x1000", full: true, offset: 0, Ct);
 
         Assert.Equal(["caller_a"], (IEnumerable<string>)ToolReply.Field(reply, "callers")!);
         Assert.Null(ToolReply.Field(reply, "callers_scope"));

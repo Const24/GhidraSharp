@@ -92,9 +92,6 @@ public sealed record ProgramInfo
     /// </summary>
     public required int FunctionsBeforeAnalysis { get; init; }
 
-    /// <summary>The compiler spec read back from the program, e.g. <c>"default"</c>; empty from a server older than this client.</summary>
-    public string CompilerSpec { get; init; } = "";
-
     /// <summary>What this import's entry came to; <c>null</c> on a reopen and on an image nothing placed.</summary>
     public PlacedEntry? Entry { get; init; }
 

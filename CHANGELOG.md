@@ -340,6 +340,27 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   and entry, with the exact range of a patched byte. ([D71](docs/mcp/decisions.md))
 - **`GhidraMemoryBlock` gains `Loaded` and `Overlay`**, and `memory_map` reports them.
 
+### A forced close no longer cuts off a save a caller is waiting on
+
+`close_program` with `force` is refused as busy while a save has the turn and a caller. Cancel the save, or wait for its reply. A rename
+waiting behind a script now gives way to a forced close however its target is spelled. What to change: a caller that expected force to win
+over a save at once has to cancel the save first. ([D77](docs/mcp/decisions.md), [D79](docs/mcp/decisions.md))
+
+### `define_function` is an edit in the journal
+
+It writes a format 2 line of kind `define_function`, with `address`, `old` and `new`, and `prior_markup` counts it. A reader that lists
+kinds has one more. ([D78](docs/mcp/decisions.md))
+
+### References to an imported datum
+
+`xrefs` on a data import's `xref_address`, and `anchors` on its name, now include what reads its local symbol, on Mach-O where a namespace
+kept them apart. ([D80](docs/mcp/decisions.md))
+
+### A very long script can be ended by the call limit
+
+The limit counts while a call sent just before a script is still waiting, so a script past `--call-limit-seconds` in that shape takes its
+JVM with it. Send a very long script with nothing else in flight. ([B26](docs/bridge/decisions.md))
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls

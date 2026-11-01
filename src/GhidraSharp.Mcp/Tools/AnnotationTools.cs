@@ -50,8 +50,9 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
+        // The turn first: those reads queue behind whatever holds the engine, and only a call waiting on a turn gives way to a forced close.
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
         await journal.AppendRenameAsync(s.Sha256, address, replaced, name).ConfigureAwait(false);
@@ -81,13 +82,12 @@ public sealed class AnnotationTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         RequireWritable(s);
-        var outcome = await s.Client.DefineFunctionAsync(address, name, ct).ConfigureAwait(false);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
         if (outcome.Refusal is null)
         {
-            s.IsDirty = true;
-            await journal.AppendAsync(
-                    s.Sha256, "agent", "define_function", "define_function", outcome.Entry!, outcome.CarvedFrom, outcome.Name, ct)
-                .ConfigureAwait(false);
+            s.NoteEdit();
+            await journal.AppendDefineFunctionAsync(s.Sha256, outcome.Entry!, outcome.CarvedFrom, outcome.Name!).ConfigureAwait(false);
         }
         return new
         {
@@ -235,6 +235,10 @@ public sealed class AnnotationTools
         RequireWritable(s);
         var engine = await s.Client.PingAsync(ct).ConfigureAwait(false);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        // A forced close would cut the save off with the engine still going to do it, so it waits, for as long as
+        // a caller does: one who left has nobody to tell, and a save stuck behind a read must not hold the close (D77).
+        lease.StopGivingWay();
+        using var callerLeft = ct.Register(lease.GiveWay);
         // Before the RPC, unlike any edit's line. A missing edit line only omits, but with no trace of a save
         // that landed unconfirmed, the next open would say flatly that its edits are not in the project (D49).
         await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
