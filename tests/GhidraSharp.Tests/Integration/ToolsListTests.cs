@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -46,7 +47,83 @@ public sealed class ToolsListTests
         Assert.All(limits, l => Assert.Contains("at most 1000", l.Description, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Every_schema_says_it_takes_nothing_but_its_options()
+    {
+        var tools = await ToolsAsync();
+
+        Assert.True(tools.Count >= 30, $"only {tools.Count} tools listed");
+        Assert.All(tools, t => Assert.False(t.JsonSchema.GetProperty("additionalProperties").GetBoolean(), t.Name));
+    }
+
+    // Each of these used to answer as if the option had not been given: a summary, a comment in the wrong
+    // slot, references in the other direction.
+    [Theory]
+    [InlineData("function", "details", "full", "detail")]
+    [InlineData("function", "Detail", "full", "detail")]
+    [InlineData("comment", "comment_type", "Pre", "commentType")]
+    [InlineData("xrefs", "dir", "from", "direction")]
+    public async Task An_option_under_an_unknown_name_is_refused_and_the_real_names_given(
+        string tool, string wrongName, string value, string realName)
+    {
+        await using var client = await StartAsync();
+
+        var arguments = RealArguments(tool);
+        arguments[wrongName] = value;
+
+        var reply = await client.CallToolAsync(tool, arguments, cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        var text = Text(reply);
+        Assert.Contains($"'{wrongName}'", text, StringComparison.Ordinal);
+        Assert.Contains(realName, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_tool_with_no_options_refuses_one_too()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync(
+            "list_programs", new Dictionary<string, object?> { ["verbose"] = "true" }, cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.Contains("'verbose'", Text(reply), StringComparison.Ordinal);
+    }
+
+    // The control: names it does take get past the check, and fail on what they name.
+    [Fact]
+    public async Task The_real_names_get_through()
+    {
+        await using var client = await StartAsync();
+
+        Assert.NotEqual(true, (await client.CallToolAsync("list_programs", cancellationToken: Ct)).IsError);
+
+        var arguments = RealArguments("function");
+        arguments["detail"] = "full";
+        var reply = await client.CallToolAsync("function", arguments, cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
+    }
+
+    // Every required option, against a program that does not exist: past the check, a call fails on that.
+    private static Dictionary<string, object?> RealArguments(string tool) => tool switch
+    {
+        "function" => new() { ["programId"] = "no_such_program", ["nameOrAddress"] = "f" },
+        "comment" => new() { ["programId"] = "no_such_program", ["address"] = "0x1000", ["text"] = "c" },
+        "xrefs" => new() { ["programId"] = "no_such_program", ["address"] = "0x1000" },
+        _ => throw new ArgumentOutOfRangeException(nameof(tool), tool, null),
+    };
+
+    private static string Text(CallToolResult reply) => Assert.IsType<TextContentBlock>(reply.Content[0]).Text;
+
     private static async Task<IList<McpClientTool>> ToolsAsync()
+    {
+        await using var client = await StartAsync();
+        return await client.ListToolsAsync(cancellationToken: Ct);
+    }
+
+    private static async Task<McpClient> StartAsync()
     {
         // The project's own output: the copy beside this test assembly has the dll but not its dependencies.
         var dll = RepoLayout.Root is { } root
@@ -59,8 +136,7 @@ public sealed class ToolsListTests
             Command = "dotnet",
             Arguments = [dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName],
         });
-        await using var client = await McpClient.CreateAsync(transport, cancellationToken: Ct);
-        return await client.ListToolsAsync(cancellationToken: Ct);
+        return await McpClient.CreateAsync(transport, cancellationToken: Ct);
     }
 
     private static JsonElement Properties(McpClientTool tool) => tool.JsonSchema.GetProperty("properties");

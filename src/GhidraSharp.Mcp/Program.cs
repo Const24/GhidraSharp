@@ -70,7 +70,10 @@ static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
 var mcp = builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithRequestFilters(filters => filters.AddCallToolFilter(ExplainFailures))
+    .WithRequestFilters(filters => filters
+        .AddCallToolFilter(ExplainFailures)
+        .AddCallToolFilter(ToolOptions.RefuseUnknownNames)
+        .AddListToolsFilter(ToolOptions.AdvertiseClosedSchemas))
     .WithTools<ServerInfoTools>()
     .WithTools<ProgramTools>()
     .WithTools<NavigationTools>()

@@ -1213,3 +1213,19 @@ The prefix moves, because the const's own rule says to when the hashed text chan
 split function's recorded `v1:` differs from today's value, and without the bump that reads as a code change. The cost is
 small and stated in the changelog: every other function keeps its hex, so a recorded `v1:` can still be compared by hex,
 and D34's rule that unequal means nothing already covers a mismatch.
+
+## D38 — an option under an unknown name is refused too
+
+**Accepted (extends D32 from values to names).** D32 fixed a bad value. The same failure survived one level up: the SDK
+binds an argument by its exact name and drops the rest, so a misspelt option looked like a success and answered a
+question nobody asked, or wrote to a slot nobody named. Through a real server on 2026-11-01, `function` with `details`
+or `Detail` returned the summary, `comment` with `comment_type: "Pre"` wrote the EOL slot, and `xrefs` with `dir: "from"`
+returned the `to` rows. An agent spells these from memory, so this is the likely mistake and not the rare one.
+
+One call-tool filter holds every tool to the `properties` of its advertised schema, exactly, and the refusal lists the
+names the tool has, which is what corrects the next call. Matching stays exact rather than case-insensitive, unlike D32's
+values, because the binding it stands in front of is exact: `Detail` accepted here would still bind nothing.
+
+`tools/list` says the same, with `additionalProperties: false` on each schema, written by a list filter because no
+`WithTools` overload takes schema options. It is checked by reading `tools/list` from a real server process, for D32's
+reason.

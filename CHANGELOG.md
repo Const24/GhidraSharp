@@ -174,6 +174,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`function` refuses a `detail` other than `summary` or `full`.** Any other value used to mean summary.
 - **`comment` refuses a `commentType` that is not one of its five names.** A number, or a comma-separated
   list, used to land on some real comment slot. ([D32](docs/mcp/decisions.md))
+- **Every tool refuses an option under a name it does not have, and says which names it has.** `details: "full"` used
+  to return a summary, `comment_type: "Pre"` put the comment in the EOL slot, and `dir: "from"` returned the `to` rows.
+  Names are matched exactly. ([D38](docs/mcp/decisions.md))
 - **`survey_program` gives `initialized_bytes` and `executable_bytes`, and drops `text_bytes` and `data_bytes`
   when no block has that name.** They used to say 0, which on a raw image reads as a program with no code.
   `executable_bytes` counts only blocks holding bytes: a language's default blocks are mapped, empty and flagged
@@ -198,8 +201,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   for a read that ended mid-character with no terminator in it. A scan that stops inside a character gives back only
   whole ones, so `byte_length` can be up to 3 short of the scan, and reading on from it starts on a character.
 - An empty `list_functions` points at `imports`.
-- `tools/list` now gives `enum` for `detail`, `direction`, `encoding` and `commentType`, and each `limit` states
-  its ceiling of 1000.
+- `tools/list` now gives `enum` for `detail`, `direction`, `encoding` and `commentType`, each `limit` states
+  its ceiling of 1000, and every schema has `additionalProperties: false`.
 
 ### Under the hood
 

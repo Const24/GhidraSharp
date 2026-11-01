@@ -147,6 +147,9 @@ the useful part.
 A JVM dying under a call is the filter's other job: the caller hears how it died, with the exit code and last output, and
 what that cost the program (D45). A caller who has cancelled gets no reply, so the report waits for the next call (D50).
 
+An option under a name the tool does not have is refused in the same filter chain, before the tool runs,
+with the names it does have (D38). One filter holds all the tools to their schemas, so a new tool needs nothing.
+
 Where an error is worth more than a stack trace, the tool spends words: an import that fails on a
 headerless binary names `list_languages` and the shape of the id it needs, rather than passing on
 `LoadException: No load spec found` (D19).
