@@ -1260,3 +1260,10 @@ each the other's callers.
 
 The cost is that a caller walking symbols finds a reference twice, under the import and under its stub's symbol. `anchors`
 and `BatchExtractor` give each reference once, and the changelog tells a library caller to do the same.
+
+## D55 — a reply has one naming style, and it is snake_case
+
+**Accepted.** `Page` and `TextBlock` took the SDK's Web defaults, so a reply mixed `hasMore` with `is_call` and a caller
+had to remember which fields came from which layer. It is a break for no gain on its own, and this release already breaks
+what reads `call_graph`, so a caller migrates once. The record property names stay C#; `JsonPropertyName` holds the wire. A test reads the field names through `McpJsonUtilities.DefaultOptions`,
+which is what the SDK serialises a reply with.

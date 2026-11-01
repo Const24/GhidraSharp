@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Const24.GhidraSharp.Mcp.Payload;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -29,6 +31,22 @@ public sealed class PayloadTests
 
         Assert.Equal(all, walked);
     }
+
+    // Every other field in a reply is snake_case, and a caller writes the continuation from memory.
+    [Fact]
+    public void A_page_and_a_text_block_spell_their_fields_like_the_rest_of_a_reply()
+    {
+        Assert.Equal(
+            ["items", "offset", "limit", "total", "has_more", "next_offset"],
+            FieldsOnTheWire(Paginate.Of(Enumerable.Range(0, 3).ToList(), 0, 2)));
+        Assert.Equal(
+            ["text", "truncated", "returned_chars", "total_chars", "next_offset"],
+            FieldsOnTheWire(Truncate.Text("line one\nline two\n", softCap: 10)));
+    }
+
+    // With the options the SDK serialises a tool's reply with.
+    private static List<string> FieldsOnTheWire(object reply) =>
+        [.. JsonSerializer.SerializeToElement(reply, McpJsonUtilities.DefaultOptions).EnumerateObject().Select(f => f.Name)];
 
     [Fact]
     public void A_limit_past_the_ceiling_is_cut_and_the_reply_says_so()

@@ -159,6 +159,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
 ### MCP replies that changed: you may have to adjust what reads them
 
+- **Breaking: every paged reply says `has_more` and `next_offset`, and `decompile` and `function` say
+  `returned_chars`, `total_chars` and `next_offset`.** They were `hasMore`, `nextOffset`, `returnedChars` and
+  `totalChars`, the only camelCase in any reply. Read the new names. ([D55](docs/mcp/decisions.md))
 - **`functions` in `open_program`, and the two `import.functions_*` beside it, no longer count imported
   functions**, so they agree with `function_count` in `survey_program` and `total` in `list_functions`. On a PE
   they used to run high by the number of imports analysis made functions of. Imported ones are counted apart:

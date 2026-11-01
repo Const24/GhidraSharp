@@ -1,15 +1,17 @@
+using System.Text.Json.Serialization;
+
 namespace Const24.GhidraSharp.Mcp.Payload;
 
 /// <summary>A page of a larger list, carrying the cursor to fetch the next.</summary>
 /// <typeparam name="T">The row type.</typeparam>
 public sealed record Page<T>(
-    IReadOnlyList<T> Items,
-    int Offset,
-    int Limit,
-    int Total,
-    bool HasMore,
-    int? NextOffset,
-    string? Notice);
+    [property: JsonPropertyName("items")] IReadOnlyList<T> Items,
+    [property: JsonPropertyName("offset")] int Offset,
+    [property: JsonPropertyName("limit")] int Limit,
+    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("has_more")] bool HasMore,
+    [property: JsonPropertyName("next_offset")] int? NextOffset,
+    [property: JsonPropertyName("notice")] string? Notice);
 
 /// <summary>In-band pagination for list results — MCP has no <c>tools/call</c> pagination of its own.</summary>
 public static class Paginate
@@ -50,11 +52,11 @@ public static class Paginate
 
 /// <summary>A capped slice of a large text (a decompiled function, a listing), cut at a line boundary.</summary>
 public sealed record TextBlock(
-    string Text,
-    bool Truncated,
-    int ReturnedChars,
-    int TotalChars,
-    int? NextOffset);
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("truncated")] bool Truncated,
+    [property: JsonPropertyName("returned_chars")] int ReturnedChars,
+    [property: JsonPropertyName("total_chars")] int TotalChars,
+    [property: JsonPropertyName("next_offset")] int? NextOffset);
 
 /// <summary>
 /// Caps large text results. Counts CHARACTERS (tokens aren't computable server-side) and truncates
