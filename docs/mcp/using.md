@@ -138,7 +138,8 @@ makes sense. `open_program` and `close_program` say the same in their reply, and
 `--call-limit-seconds` the server kills its JVM and says which call it was over.
 
 A project too damaged to open is not deleted if it holds a program. It moves to `quarantine/` in the store, the next open
-re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. Getting anything
+re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. An open that cannot
+re-import, because the binary is not to hand or it has no header, names it in its error instead. Getting anything
 back out of it is a job for Ghidra itself. To re-import a binary with a different processor or base, move its entry out of
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you.
 

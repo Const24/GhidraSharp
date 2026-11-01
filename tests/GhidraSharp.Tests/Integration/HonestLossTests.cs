@@ -374,6 +374,27 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task An_open_that_fails_after_a_project_was_set_aside_says_where_it_is()
+    {
+        // A caller with no program_id has no other way to learn of it, and "is not cached" reads as if nothing
+        // had ever been saved. So does the next open of the same sha, which has nothing left to move.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_quarantine_failed_", writable: true);
+        await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
+        await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct);
+        File.Delete(Path.Combine(run.Sessions.Store.DirectoryFor(run.Sha), ".program"));
+
+        for (var open = 0; open < 2; open++)
+        {
+            var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+                () => ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Sha, writable: true, ct: ct));
+
+            var aside = Assert.Single(Directory.GetDirectories(Path.Combine(run.Root, "store", "quarantine")));
+            Assert.Contains(aside, refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task A_blind_import_that_failed_is_cleared_without_a_word()
     {
         // It is how every headerless binary starts. Reported as a damaged project, each corrected open would

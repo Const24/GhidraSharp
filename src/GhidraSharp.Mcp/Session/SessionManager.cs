@@ -456,11 +456,37 @@ public sealed class SessionManager(
                 _gate.Release();
             }
         }
+        catch (Exception failed) when (failed is not (OperationCanceledException or ObjectDisposedException))
+        {
+            if (await WhatIsSetAsideAsync(sha).ConfigureAwait(false) is { } aside)
+            {
+                throw new McpException($"{failed.Message} {aside}", failed);
+            }
+            throw;
+        }
         finally
         {
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try { _opening.Remove(sha); }
             finally { _gate.Release(); }
+        }
+    }
+
+    // An open that succeeds says this in prior_markup. One that fails gives its caller no program_id, and so
+    // no way to ask, and its own words can read as if nothing was ever saved.
+    private async Task<string?> WhatIsSetAsideAsync(string sha)
+    {
+        try
+        {
+            var aside = MarkupSummary.Of(await journal.ReadAsync(sha, CancellationToken.None).ConfigureAwait(false)).Quarantined;
+            return aside.Count == 0
+                ? null
+                : "A damaged project of this binary is set aside, and may hold saved markup: " +
+                  string.Join("; ", aside.Select(q => $"{q.Path} ({q.Reason})")) + ".";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;   // the failure being reported is the one this call is about
         }
     }
 
