@@ -60,6 +60,12 @@ public sealed class McpSessionTests
         Assert.Equal(listed, session.Functions);
         Assert.Equal(listed, session.Imported?.FunctionsAfterAnalysis);
 
+        // This binary imports data too, which is no function: the tool's count is not the size of the list.
+        Assert.Contains(imports, i => !i.IsFunction);
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
+        var opened = await ProgramTools.OpenProgram(sessions, journal, binary, ct: ct);
+        Assert.Equal(imports.Count(i => i.IsFunction), ToolReply.Field(opened, "external_functions"));
+
         // An import's call sites are reachable from the address the import reports for that purpose —
         // and NOT from its IAT slot, which is what a reader naturally tries first. Reported as a gap
         // ("no path from an import to its callers") when the wrong one of the two was fed to xrefs.
