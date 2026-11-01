@@ -174,6 +174,56 @@ public sealed class McpToolRepliesTests
         Assert.Equal(7, await bench.RecordedFunctionCountAsync());
     }
 
+    // Where demangling puts a C++ import: in namespaces under its library, which is most of the imports of
+    // any C++ binary. Two share a last name, which is why the name in a reply has to carry the namespaces.
+    private const string AddNamespacedImports = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class AddNamespacedImports extends GhidraScript {
+            @Override protected void run() throws Exception {
+                var externals = currentProgram.getExternalManager();
+                var symbols = currentProgram.getSymbolTable();
+                var library = externals.addExternalLibraryName("LIB.dll", SourceType.USER_DEFINED);
+                var foo = symbols.createNameSpace(library, "Foo", SourceType.USER_DEFINED);
+                var bar = symbols.createClass(foo, "Bar", SourceType.USER_DEFINED);
+                externals.addExtFunction("LIB.dll", "plain_import", null, SourceType.USER_DEFINED);
+                externals.addExtFunction(foo, "free_fn", null, SourceType.USER_DEFINED);
+                externals.addExtFunction(foo, "baz", null, SourceType.USER_DEFINED);
+                externals.addExtFunction(bar, "baz", null, SourceType.USER_DEFINED);
+                externals.addExtLocation(bar, "a_global", null, SourceType.USER_DEFINED);
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task An_import_in_a_namespace_is_listed_and_counted_like_any_other()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddNamespacedImports", AddNamespacedImports);
+
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+
+        Assert.Equal(
+            ["Foo::Bar::a_global", "Foo::Bar::baz", "Foo::baz", "Foo::free_fn", "plain_import"],
+            imports.Select(i => i.Name).Order(StringComparer.Ordinal));
+        Assert.All(imports, i => Assert.Equal("LIB.dll", i.Library));
+        Assert.DoesNotContain(imports, i => i.Name == "Foo::Bar::a_global" && i.IsFunction);
+
+        // Each still reaches its call sites, and each is its own row, though two end in the same word.
+        Assert.Equal(5, imports.Select(i => i.ExternalAddress).Distinct().Count());
+        Assert.All(imports, i => Assert.StartsWith("EXTERNAL:", i.ExternalAddress, StringComparison.Ordinal));
+        Assert.Equal(5, (await bench.ClientCallAsync(c => c.ListImportsAsync("lib", Ct))).Count);
+        Assert.Empty(await bench.ClientCallAsync(c => c.ListImportsAsync("other", Ct)));
+
+        var opened = await bench.OpenToolAsync();
+        Assert.Equal(4, ToolReply.Field(opened, "external_functions"));
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal(4, ToolReply.Field(survey, "external_function_count"));
+
+        Assert.Equal(5 + 4, await bench.RecordedFunctionCountAsync());
+    }
+
     // Analysis is what turns a PE's imports into functions, and McpSessionTests holds the count against that
     // on a real one. This is the other path to the count, the one that opens a saved project.
     [Fact]

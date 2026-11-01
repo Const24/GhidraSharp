@@ -25,8 +25,8 @@ import ghidra.program.model.data.DataTypeInstance;
 import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.Union;
 import ghidra.program.model.symbol.ExternalLocation;
-import ghidra.program.model.symbol.ExternalLocationIterator;
 import ghidra.program.model.symbol.ExternalManager;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
@@ -1336,30 +1336,42 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 String filter = (libraryFilter == null) ? "" : libraryFilter.toLowerCase(Locale.ROOT);
                 ExternalManager em = program.getExternalManager();
                 List<ImportInfo> out = new ArrayList<>();
-                int ordinal = 0;
                 for (String library : em.getExternalLibraryNames()) {
                     if (!filter.isEmpty() && !library.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
-                    ExternalLocationIterator it = em.getExternalLocations(library);
-                    while (it.hasNext()) {
-                        ExternalLocation loc = it.next();
-                        Address external = loc.getExternalSpaceAddress();  // placeholder, always present
-                        Address resolved = loc.getAddress();               // real address, may be null
-                        out.add(new ImportInfo(
-                                nz(loc.getLabel()),
-                                nz(loc.getLibraryName()),
-                                external != null ? external.toString() : "",
-                                resolved != null ? resolved.toString() : "",
-                                loc.isFunction(),
-                                nz(loc.getOriginalImportedName()),
-                                ordinal++));
-                    }
+                    collectImports(em.getExternalLibrary(library), "", out);
                 }
                 return new ImportsResult(true, out, "");
             }
         } catch (Exception e) {
             return ImportsResult.failure(describe(e));
+        }
+    }
+
+    /**
+     * Not {@code getExternalLocations(library)}: that is the library's direct children, and demangling
+     * moves a C++ import into namespaces under it (D35). The name carries those namespaces, because
+     * the last word alone is shared as soon as two of them use it.
+     */
+    private void collectImports(Namespace parent, String prefix, List<ImportInfo> out) {
+        ExternalManager em = program.getExternalManager();
+        for (Symbol child : program.getSymbolTable().getChildren(parent.getSymbol())) {
+            ExternalLocation loc = em.getExternalLocation(child);
+            if (loc != null) {
+                Address external = loc.getExternalSpaceAddress();  // placeholder, always present
+                Address resolved = loc.getAddress();               // real address, may be null
+                out.add(new ImportInfo(
+                        prefix + nz(loc.getLabel()),
+                        nz(loc.getLibraryName()),
+                        external != null ? external.toString() : "",
+                        resolved != null ? resolved.toString() : "",
+                        loc.isFunction(),
+                        nz(loc.getOriginalImportedName()),
+                        out.size()));
+            } else if (child.getObject() instanceof Namespace nested) {
+                collectImports(nested, prefix + child.getName() + Namespace.DELIMITER, out);
+            }
         }
     }
 

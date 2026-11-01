@@ -1141,3 +1141,19 @@ more common, because even a leaf that loads a literal changes when it moves.
 Masking bare targets too was rejected. In text a bare `0x140071430` cannot be told from a constant, and the constants
 are what D17 keeps. Doing it from operand types would be a new algorithm and a `v2:`, which nothing asks for yet: the
 advice to compare `instruction_count`, `callee_count` and `named_callees` across releases already holds.
+
+## D35 — imports are read below their namespaces
+
+**Accepted (corrects D33's "nothing can fall between them").** `listImports` asked `getExternalLocations(library)`,
+which Ghidra answers with the symbols directly under that library. Demangling moves a C++ import into namespaces
+under it, so those rows were missing from `imports`, and `external_functions`, counted from that list, ran short.
+D33's 82 on `decompile.exe` held because a PE's imports stay flat; its test added one flat import, so it could not
+see this.
+
+Ghidra's own Linux `decompile` is the ordinary case: 124 external functions, 42 of them direct children of a library.
+Measured on 2026-11-01 with Ghidra 12.2, by `analyzeHeadless` with a post-script walking `getExternalLocations` per
+library against `SymbolTable.getExternalSymbols()`.
+
+The walk now goes down through namespaces and classes, which leaves flat imports in the order they had. `name` carries
+the namespaces below the library, `std::ostream::put`, because the last word alone is shared as soon as two namespaces
+use it. Every row that gets a namespace is new, so no name a caller recorded changes.

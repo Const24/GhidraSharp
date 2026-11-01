@@ -611,7 +611,7 @@ public sealed record GhidraMemoryBlock
 /// </summary>
 public sealed record GhidraImport
 {
-    /// <summary>The import symbol name (Ghidra's <c>ExternalLocation.getLabel()</c>), e.g. <c>"CryptDecrypt"</c>.</summary>
+    /// <summary>The import's name below its library, with any namespaces, e.g. <c>"CryptDecrypt"</c> or <c>"std::ostream::put"</c>.</summary>
     public required string Name { get; init; }
 
     /// <summary>The module/DLL it comes from (Ghidra's <c>getLibraryName()</c>), e.g. <c>"KERNEL32.dll"</c>.</summary>

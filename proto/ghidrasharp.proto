@@ -621,7 +621,7 @@ message ListImportsRequest {
 }
 
 message ImportInfo {
-  string name = 1;              // import symbol name (Ghidra ExternalLocation.getLabel)
+  string name = 1;              // the name below its library, with any namespaces: "std::ostream::put"
   string library = 2;          // module/DLL it comes from (getLibraryName), e.g. "KERNEL32.dll"
   // Placeholder address in Ghidra's EXTERNAL space — ALWAYS set. This is the address
   // GetReferencesTo takes to find the import's call sites inside this program.
