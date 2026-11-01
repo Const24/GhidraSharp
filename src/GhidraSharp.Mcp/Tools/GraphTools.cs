@@ -187,7 +187,8 @@ public sealed partial class GraphTools
     [Description(
         "Who calls these APIs. Matches imports and symbols by name substring and returns every incoming " +
         "reference with the function it sits in — the one-step answer for 'which code uses CryptHashData', " +
-        "which xrefs cannot give directly because calls reach an import through Ghidra's EXTERNAL space. " +
+        "where xrefs needs the address and leaves naming the caller to you. A row's symbol_address is what " +
+        "the reference points at, which for a call through a stub such as a PLT entry is the stub. " +
         "A row with no containing_function is the import's own table entry, not a caller.")]
     public static async Task<object> Anchors(
         SessionManager sessions,
@@ -221,6 +222,9 @@ public sealed partial class GraphTools
 
         var rows = new List<object>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        // An import's references include its stub's, and the stub has a symbol of its own, so two targets
+        // can find one reference.
+        var reported = new HashSet<(string From, string To)>();
         var queried = 0;
         var capped = false;
 
@@ -240,6 +244,10 @@ public sealed partial class GraphTools
             var refs = await s.Client.GetReferencesToAsync(addr, ct).ConfigureAwait(false);
             foreach (var r in refs)
             {
+                if (!reported.Add((r.FromAddress, r.ToAddress)))
+                {
+                    continue;
+                }
                 // A popular API has thousands of call sites; the target cap alone does not bound the rows.
                 if (rows.Count >= AnchorRowCap)
                 {
@@ -250,7 +258,8 @@ public sealed partial class GraphTools
                 {
                     fragment_matched = frag,
                     symbol = name,
-                    symbol_address = addr,
+                    // What the reference points at: a stub, for a call that reaches an import through one.
+                    symbol_address = r.ToAddress,
                     call_site = r.FromAddress,
                     // Null means the reference is not inside any function — typically the import's own
                     // IAT slot referring to itself. Those rows are the table, not a caller.

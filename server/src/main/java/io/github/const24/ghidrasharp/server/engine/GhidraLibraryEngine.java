@@ -422,23 +422,43 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 Iterable<Reference> found = to
                         ? refs.getReferencesTo(addr)
                         : java.util.Arrays.asList(refs.getReferencesFrom(addr));
-                for (Reference ref : found) {
-                    RefType type = ref.getReferenceType();
-                    out.add(new ReferenceSummary(
-                            ref.getFromAddress().toString(),
-                            ref.getToAddress().toString(),
-                            type.getName(),
-                            type.isCall(),
-                            type.isJump(),
-                            type.isData(),
-                            ref.getOperandIndex(),
-                            ref.isPrimary()));
+                addSummaries(found, out);
+                if (to) {
+                    for (Address thunk : thunksOfImport(addr)) {
+                        addSummaries(refs.getReferencesTo(thunk), out);
+                    }
                 }
                 return new ReferencesResult(true, out, "");
             }
         } catch (Exception e) {
             return ReferencesResult.failure(describe(e));
         }
+    }
+
+    private static void addSummaries(Iterable<Reference> found, List<ReferenceSummary> out) {
+        for (Reference ref : found) {
+            RefType type = ref.getReferenceType();
+            out.add(new ReferenceSummary(
+                    ref.getFromAddress().toString(),
+                    ref.getToAddress().toString(),
+                    type.getName(),
+                    type.isCall(),
+                    type.isJump(),
+                    type.isData(),
+                    ref.getOperandIndex(),
+                    ref.isPrimary()));
+        }
+    }
+
+    /**
+     * Where the calls to an import go when they do not reach it directly: on an ELF a call reaches a
+     * stub, which jumps through a loader's placeholder to the import, and nothing refers to the import's
+     * own address (D39). Null from Ghidra means no thunks, and asking of any other address means nothing.
+     */
+    private Address[] thunksOfImport(Address addr) {
+        Function imported = addr.isExternalAddress() ? program.getFunctionManager().getFunctionAt(addr) : null;
+        Address[] thunks = imported != null ? imported.getFunctionThunkAddresses(true) : null;
+        return thunks != null ? thunks : new Address[0];
     }
 
     @Override

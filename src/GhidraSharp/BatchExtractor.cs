@@ -211,6 +211,8 @@ public static class BatchExtractor
                     .ToList();
 
                 var sb = new StringBuilder("api\tapi_addr\tcall_site\tcontaining_fn\n");
+                // An import's references include its stub's, and each has a symbol under the same short name.
+                var written = new HashSet<(string Api, string From, string To)>();
                 foreach (var s in syms)
                 {
                     if (!options.Anchors.Apis.Any(a => s.Name.Contains(a, StringComparison.OrdinalIgnoreCase)))
@@ -225,9 +227,13 @@ public static class BatchExtractor
                     catch (GhidraException ex) when (ex.InnerException is not Grpc.Core.RpcException) { continue; }
                     foreach (var r in refs)
                     {
+                        if (!written.Add((s.Name, r.FromAddress, r.ToAddress)))
+                        {
+                            continue;
+                        }
                         var from = AddressText.Offset(r.FromAddress);
                         var fromSpace = AddressText.Space(r.FromAddress);
-                        sb.Append(s.Name).Append('\t').Append(s.Address).Append('\t').Append(r.FromAddress).Append('\t')
+                        sb.Append(s.Name).Append('\t').Append(r.ToAddress).Append('\t').Append(r.FromAddress).Append('\t')
                           .Append(from.HasValue ? ContainingFunction(ordered, from.Value, fromSpace) : "").Append('\n');
                         anchorHits++;
                     }

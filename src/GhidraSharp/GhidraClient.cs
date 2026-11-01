@@ -361,7 +361,9 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// References (xrefs) whose target is <paramref name="address"/> — "who points
-    /// here" (callers, jumps into, data reads of that address).
+    /// here" (callers, jumps into, data reads of that address). For an imported function's
+    /// <see cref="GhidraImport.ExternalAddress"/> that includes references to its thunks, such as a
+    /// PLT stub, each with the thunk as <see cref="GhidraReference.ToAddress"/>.
     /// </summary>
     /// <param name="address">The target address (hex).</param>
     /// <param name="ct">Cancellation token.</param>

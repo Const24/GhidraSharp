@@ -184,6 +184,12 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`imports` lists an import that sits in a namespace, and `external_functions` and `external_function_count` count
   it.** Demangling puts C++ imports there, so a C++ binary used to lose most of them. Its `name` carries the
   namespaces, `std::ostream::put`. `GhidraClient.ListImportsAsync` changes the same way. ([D35](docs/mcp/decisions.md))
+- **`xrefs` on an import's `xref_address`, and `anchors`, find the calls that reach it through a stub**, which is every
+  call to an import on an ELF. `xrefs` used to return nothing there, and `anchors` given a namespaced name from `imports`
+  matched it and returned no rows. Such a row has the stub in `to` and in `symbol_address`, and `anchors` gives a reference
+  once however many of its names matched. `GhidraClient.GetReferencesToAsync` changes the same way for an import's
+  `ExternalAddress`, so if you ask it for each symbol, an import and its stub now return the same references: keep one per
+  from and to. `BatchExtractor` does, and `api_addr` in `.anchors.tsv` is the address the reference names. ([D39](docs/mcp/decisions.md))
 - **`function_fingerprint` refuses an imported function and says why, and refuses a function with no instructions.**
   The first used to fail on an internal `NullPointerException`; the second returned a normal-looking hash of no
   text with `callee_count` 0.

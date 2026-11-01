@@ -227,7 +227,7 @@ public sealed class McpToolRepliesTests
         Assert.All(imports, i => Assert.Equal("LIB.dll", i.Library));
         Assert.DoesNotContain(imports, i => i.Name == "Foo::Bar::a_global" && i.IsFunction);
 
-        // Each still reaches its call sites, and each is its own row, though two end in the same word.
+        // Each is its own row, though two end in the same word.
         Assert.Equal(5, imports.Select(i => i.ExternalAddress).Distinct().Count());
         Assert.All(imports, i => Assert.StartsWith("EXTERNAL:", i.ExternalAddress, StringComparison.Ordinal));
         Assert.Equal(5, (await bench.ClientCallAsync(c => c.ListImportsAsync("lib", Ct))).Count);
@@ -354,6 +354,13 @@ public sealed class McpToolRepliesTests
 
         // A stub with code that jumps to an import does stay: it is what the program's calls reach.
         Assert.Contains(listed, f => f.IsThunk && f.Size > 1);
+
+        // And the address imports gives for an import leads there. None of these has a reference of its own.
+        foreach (var import in imports.Where(i => i.IsFunction))
+        {
+            var references = await bench.ClientCallAsync(c => c.GetReferencesToAsync(import.ExternalAddress, Ct));
+            Assert.True(references.Count > 0, $"no references to {import.Name}");
+        }
     }
 
     [Fact]
@@ -370,6 +377,89 @@ public sealed class McpToolRepliesTests
         Assert.Equal(listed.Count, info.FunctionCount);
         Assert.Equal(listed.Count, info.FunctionsBeforeAnalysis);
     }
+
+    // BatchExtractor walks symbols, and an import and its stub each have one under the same short name.
+    [Fact]
+    public async Task A_batch_writes_each_reference_to_an_import_once()
+    {
+        var work = Directory.CreateTempSubdirectory("ghs_batch_anchors_").FullName;
+        var path = Path.Combine(work, "library.so");
+        await File.WriteAllBytesAsync(path, ElfWithImports.Build().Image, Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, RealEngine(), Ct);
+
+        var summaries = await BatchExtractor.RunAsync(
+            pool,
+            [path],
+            work,
+            new BatchExtractorOptions
+            {
+                Decompile = new DecompileOptions { Enabled = false },
+                Symbols = false,
+                Anchors = new AnchorOptions { Apis = ["plain_import"] },
+            },
+            ct: Ct);
+
+        Assert.Null(summaries.Single().Error);
+        var rows = (await File.ReadAllLinesAsync(Path.Combine(work, summaries.Single().OutputStem + ".anchors.tsv"), Ct))
+            .Skip(1)
+            .Select(line => line.Split('\t'))
+            .ToList();
+        // The call, the stub's jump and the table entry.
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(summaries.Single().AnchorHits, rows.Count);
+        Assert.Contains(rows, row => row[3] == "use");
+        Assert.All(rows, row => Assert.Equal("plain_import", row[0]));
+        // Not the import's own address, which no reference names.
+        Assert.DoesNotContain(rows, row => row[1].StartsWith("EXTERNAL:", StringComparison.Ordinal));
+    }
+
+    // An ELF import's calls reach its stub, whose symbol has the short name, and nothing refers to the address
+    // imports gives for it. So the name imports hands out matched one row with nothing behind it, which reads
+    // as "nothing calls this". Two of these imports end in the same word, so that word cannot be the way there.
+    [Fact]
+    public async Task Anchors_given_the_name_imports_hands_out_returns_the_calls_that_reach_its_stub()
+    {
+        var (image, calls) = ElfWithImports.Build();
+        await using var bench = await Bench.OpenAsync(image, writable: false, baseAddress: null, language: null);
+
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+        var functions = await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct));
+        Assert.Equal(
+            ["Foo::Bar::baz", "Foo::baz", "Foo::unused", "plain_import"],
+            imports.Select(i => i.Name).Order(StringComparer.Ordinal));
+
+        foreach (var import in imports.OrderBy(i => i.Name, StringComparer.Ordinal))
+        {
+            // The control is Foo::unused: it has a stub and no calls, and that answer is still empty.
+            var expected = calls[import.Name]
+                .Select(call => (call.Function, CallSite: AddressPlus(functions.Single(f => f.Name == call.Function).EntryPoint, call.Offset)))
+                .OrderBy(call => call.CallSite, StringComparer.Ordinal)
+                .ToList();
+
+            var rows = ((IEnumerable<object>)ToolReply.Field(
+                await GraphTools.Anchors(bench.Sessions, bench.ProgramId, [import.Name], Ct), "matches")!).ToList();
+            var callers = rows
+                .Where(row => (string)ToolReply.Field(row, "reference_type")! == DirectCall)
+                .Select(row => (Function: (string)ToolReply.Field(row, "containing_function")!, CallSite: (string)ToolReply.Field(row, "call_site")!))
+                .OrderBy(call => call.CallSite, StringComparer.Ordinal)
+                .ToList();
+            Assert.Equal(expected, callers);
+
+            // The address imports gives for this purpose answers the same. Nothing names that address, so each
+            // row names what it does point at. A flat name also matches the symbols of its stub, and that finds
+            // the same references again, which must not make a second row.
+            var references = await bench.ClientCallAsync(c => c.GetReferencesToAsync(import.ExternalAddress, Ct));
+            Assert.Equal(
+                references.Select(r => (From: r.FromAddress, To: r.ToAddress)).Order(),
+                rows.Select(row => (From: (string)ToolReply.Field(row, "call_site")!, To: (string)ToolReply.Field(row, "symbol_address")!)).Order());
+            Assert.DoesNotContain(references, r => r.ToAddress == import.ExternalAddress);
+        }
+    }
+
+    private const string DirectCall = "UNCONDITIONAL_CALL";
+
+    private static string AddressPlus(string address, int offset) =>
+        (Convert.ToUInt64(address, 16) + (ulong)offset).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
 
     // Analysis is what turns a PE's imports into functions, and McpSessionTests holds the count against that
     // on a real one. This is the other path to the count, the one that opens a saved project.
@@ -504,6 +594,19 @@ public sealed class McpToolRepliesTests
     private static string HashOf(string text) =>
         "v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
 
+    private static GhidraServerOptions RealEngine()
+    {
+        var argFile = RepoLayout.ArgFile;
+        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
+        Prerequisite.Require(
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
+                && !string.IsNullOrEmpty(ghidra)
+                && argFile is not null
+                && File.Exists(argFile),
+            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+        return new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra };
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _imagePath;
@@ -532,14 +635,7 @@ public sealed class McpToolRepliesTests
 
         public static async Task<Bench> OpenAsync(byte[] image, bool writable, string? baseAddress = Base, string? language = Language)
         {
-            var argFile = RepoLayout.ArgFile;
-            var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-            Prerequisite.Require(
-                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
-                    && !string.IsNullOrEmpty(ghidra)
-                    && argFile is not null
-                    && File.Exists(argFile),
-                "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+            var engine = RealEngine();
 
             var work = Directory.CreateTempSubdirectory("ghs_replies_").FullName;
             var path = Path.Combine(work, "image.bin");
@@ -547,7 +643,7 @@ public sealed class McpToolRepliesTests
 
             var sessions = new SessionManager(
                 2,
-                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra },
+                engine,
                 new PersistStore(Path.Combine(work, "store")),
                 new DirectoryProgramResolver(Path.GetTempPath()));
             var session = await sessions.OpenAsync(

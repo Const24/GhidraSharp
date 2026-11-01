@@ -1229,3 +1229,34 @@ values, because the binding it stands in front of is exact: `Detail` accepted he
 `tools/list` says the same, with `additionalProperties: false` on each schema, written by a list filter because no
 `WithTools` overload takes schema options. It is checked by reading `tools/list` from a real server process, for D32's
 reason.
+
+## D39 — an import's references include those that reach it through a stub
+
+**Accepted (makes D2's claim true on an ELF; D21 measured a PE).** D2 says `GetReferencesTo` takes an import's external
+address to its call sites, and the proto, `Model.cs`, the README and `imports` repeat it. On an ELF nothing refers to that
+address. A call reaches a PLT stub, the stub jumps through the loader's placeholder, and each is a thunk of the next, so
+`xrefs` on `xref_address` returned nothing for every import.
+
+The stub's symbol has the import's short name, which hid this from `anchors` for a flat import. D35 took that cover away:
+a namespaced import is now listed as `std::__throw_bad_alloc`, a name only its own row carries, so `anchors` matched the
+import and returned no rows, which reads as nothing calling it.
+
+With Ghidra 12.2 on 2026-11-01, through a real server, feeding each `name` from `imports` to `anchors` and each
+`xref_address` to `xrefs`:
+
+| | `xrefs` has rows | `anchors` has rows |
+|---|---|---|
+| Linux `decompile`, before | 0 of 124 | 42 of 124 |
+| Linux `decompile`, after | 124 of 124 | 124 of 124 |
+| `decompile.exe`, after | 82 of 82 | 82 of 82 |
+
+So the engine asks an imported function for `getFunctionThunkAddresses(true)` and adds the references to each. The wire
+format stays, and what D2 and those documents say becomes true. Each row keeps the address the reference names, the stub,
+in `to`. `anchors` and the batch's `.anchors.tsv` now take their address from there, so a flat import's rows read as they
+did. On `decompile.exe` 8 of the 82 have a thunk and gain its references.
+
+Not by the last word of the name: `Foo::baz` and `Foo::Bar::baz` both have a stub named `baz`, and going by that word gives
+each the other's callers.
+
+The cost is that a caller walking symbols finds a reference twice, under the import and under its stub's symbol. `anchors`
+and `BatchExtractor` give each reference once, and the changelog tells a library caller to do the same.

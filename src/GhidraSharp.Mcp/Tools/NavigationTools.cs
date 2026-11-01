@@ -236,9 +236,9 @@ public sealed class NavigationTools
     [McpServerTool(Name = "imports", ReadOnly = true)]
     [Description(
         "List imported functions/symbols with their library attribution; optionally filtered by library. " +
-        "Paginated. To reach an import's CALL SITES use xref_address — call sites reference the import " +
-        "through Ghidra's EXTERNAL space, so xrefs on the IAT slot returns nothing. For 'who calls this " +
-        "API' in one step, anchors takes the name and returns the call sites with their functions.")]
+        "Paginated. To reach an import's CALL SITES give xrefs its xref_address, which also finds calls " +
+        "that go through a stub such as a PLT entry; xrefs on the IAT slot returns nothing. For 'who calls " +
+        "this API' in one step, anchors takes the name and returns the call sites with their functions.")]
     public static async Task<object> Imports(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -316,8 +316,9 @@ public sealed class NavigationTools
     [Description(
         "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +
         "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +
-        "xref_address from imports — its IAT slot has no incoming references — or use anchors, which " +
-        "does the lookup by name and names the calling function.")]
+        "xref_address from imports — its IAT slot has no incoming references; a call through a stub such " +
+        "as a PLT entry comes back with the stub in 'to' — or use anchors, which does the lookup by name " +
+        "and names the calling function.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
