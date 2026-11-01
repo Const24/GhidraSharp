@@ -294,7 +294,8 @@ public sealed partial class GraphTools
             {
                 block_count = blocks.Count,
                 initialized_bytes = TotalSize(blocks.Where(b => b.Initialized)),
-                executable_bytes = TotalSize(blocks.Where(b => b.Execute)),
+                // Not on the flag alone: a language's default blocks are mapped, empty and flagged execute.
+                executable_bytes = TotalSize(blocks.Where(b => b.Initialized && b.Execute)),
                 // Null, which the transport drops, when no block has the name. A raw image's one block is
                 // "ram", and 0 here would say it holds no code.
                 text_bytes = SizeOfNamed(blocks, ".text"),

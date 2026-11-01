@@ -26,8 +26,8 @@ public sealed class GraphToolsTests
 
         Assert.Null(Memory(survey, "text_bytes"));
         Assert.Null(Memory(survey, "data_bytes"));
-        Assert.Equal(2, Memory(survey, "block_count"));
-        // The block that holds nothing is why these are summed by flag: it counts toward neither.
+        Assert.Equal(3, Memory(survey, "block_count"));
+        // A region mapped with nothing in it counts toward neither, even when flagged execute.
         Assert.Equal(RawImageSurveyFake.ImageSize, Memory(survey, "initialized_bytes"));
         Assert.Equal(RawImageSurveyFake.ImageSize, Memory(survey, "executable_bytes"));
     }
@@ -120,7 +120,7 @@ internal abstract class SurveyFake : ProtoSvc.GhidraSharpServiceBase
         });
 }
 
-/// <summary>Named as a raw loader names things: one image, and a mapped region with nothing in it.</summary>
+/// <summary>Named as a raw loader names things: one image, and mapped regions with nothing in them.</summary>
 internal sealed class RawImageSurveyFake : SurveyFake
 {
     public const ulong ImageSize = 524288;
@@ -129,6 +129,7 @@ internal sealed class RawImageSurveyFake : SurveyFake
     [
         new() { Name = "ram", Size = ImageSize, Initialized = true, Execute = true },
         new() { Name = "io", Size = 4096, Initialized = false, Execute = false },
+        new() { Name = "codebyte", Size = 65536, Initialized = false, Execute = true },
     ];
 }
 

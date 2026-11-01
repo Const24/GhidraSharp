@@ -169,7 +169,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   list, used to land on some real comment slot. ([D32](docs/mcp/decisions.md))
 - **`survey_program` gives `initialized_bytes` and `executable_bytes`, and drops `text_bytes` and `data_bytes`
   when no block has that name.** They used to say 0, which on a raw image reads as a program with no code.
-  ([D31](docs/mcp/decisions.md))
+  `executable_bytes` counts only blocks holding bytes: a language's default blocks are mapped, empty and flagged
+  execute. ([D31](docs/mcp/decisions.md))
 - **`imports` lists an import that sits in a namespace, and `external_functions` and `external_function_count` count
   it.** Demangling puts C++ imports there, so a C++ binary used to lose most of them. Its `name` carries the
   namespaces, `std::ostream::put`. `GhidraClient.ListImportsAsync` changes the same way. ([D35](docs/mcp/decisions.md))

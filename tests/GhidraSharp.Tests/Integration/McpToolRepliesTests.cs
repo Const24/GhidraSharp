@@ -136,6 +136,23 @@ public sealed class McpToolRepliesTests
         Assert.Null(ToolReply.Field(memory, "data_bytes"));
     }
 
+    // A language's own default blocks come mapped, empty and flagged execute, so an image could report far
+    // more executable bytes than it has bytes.
+    [Fact]
+    public async Task A_language_default_block_with_nothing_in_it_is_not_executable_bytes()
+    {
+        var image = new byte[512];
+        await using var bench = await Bench.OpenAsync(image, writable: false, "0x0", "avr8:LE:16:default");
+
+        var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "memory")!;
+        var blocks = await bench.ClientCallAsync(c => c.ListMemoryBlocksAsync(Ct));
+
+        // The control: the shape is really there on this language.
+        Assert.Contains(blocks, b => b.Execute && !b.Initialized);
+        Assert.Equal((ulong)image.Length, ToolReply.Field(memory, "initialized_bytes"));
+        Assert.Equal((ulong)image.Length, ToolReply.Field(memory, "executable_bytes"));
+    }
+
     private const string AddImportAndFunction = """
         import ghidra.app.script.GhidraScript;
         import ghidra.program.model.symbol.SourceType;
