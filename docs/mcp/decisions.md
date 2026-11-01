@@ -779,3 +779,44 @@ where the import line is written; `cancelled`, and "how the run ended", on `scri
 
 `old` on a `set_type` line changes with `replaced` on the bridge, and a type that cannot be placed no longer reaches
 the clear: [B20](../bridge/decisions.md).
+
+## D42 — one write at a time reaches the engine, and keeps its turn until its line is down
+
+**Accepted (supersedes in D41: "the tool now waits for the edit", "cancelling can still stop what has not been sent",
+and "the cost is a call that outlives its cancel for as long as the engine is busy"; in D12, that a leased session
+cannot be disposed, for a forced close over writes).** An attack on D41 through the real server found two defects
+with one cure, and `ClientDepartureTests` and `JournalIntegrationTests` reproduce them.
+
+- **D41 wedged the server.** With the caller's token gone from the RPC, a cancelled edit sent behind a script that
+  never ends held its lease for good. `close_program` with force, the way out of a runaway script, answered "busy, retry
+  once it finishes". After the client left, the process stayed, and its JVM kept the project lock from the next server.
+- **A save line could vouch for edits it did not reach.** A line landed in reply order. If a save reached the engine
+  first and edits landed just after it, their lines could land above it, so `prior_markup` reported nothing unsaved for
+  edits that were not in the project, and the save's clean flag could be set last, over changes the engine held.
+
+The two share a cause: writes queued where nothing here could see or stop them, inside the engine. So the queue moves
+out of it, to a per-session turn in this server. A write, a save or a script takes the turn before it is sent, and
+keeps it across the RPC and its line. Line order is then engine order, because only one is ever on its way, and a
+cancel while waiting for the turn means the write was never sent, did not happen, and has no line. Decisions inside it:
+
+- **A script keeps the turn until it really ends, not until its caller leaves.** Nothing stops a script, and a write
+  sent behind one would wait where no cancel reaches, which is the wedge again. So the RPC stays open without its caller,
+  which also keeps its scratch folder until the script is done with it. A script waiting for the turn has reached nothing
+  and leaves no line, and one that got it writes `run_script` first as before.
+- **Once sent, an edit still outlives its caller.** D41's reason stands: the engine does it anyway, and the line must
+  follow. What it can wait behind now is a read, which ends, so its cancel costs only that wait. A read that never ends
+  would hold it until a forced close or the client's going, which end it as below.
+- **A forced close gives way to nobody but a read and a running script.** A write it ends was waiting on the JVM the close
+  is about to kill, so there is nothing to protect. The caller is told, and no line is written for an edit that is gone
+  either way. A read ends by itself, and a script with a caller still waiting is that caller's to cancel: the refusal
+  says so. This is the one exception to D12, and only because the caller is told rather than left with a false "could not
+  reach a server".
+- **The host stops when the transport ends.** The SDK waits for running handlers when its client goes, and does not tell
+  them, so one call that never ends kept the process, with or without a cancel, and this predates D41. Stopping the host
+  is what cancels those calls. Exit takes up to the ten seconds `GhidraServer` gives a busy JVM to release its project.
+
+A line appended under the turn makes the journal's retry part of what holds the queue, so the retry now runs to five
+seconds, since what it protects is the only record of an edit that has already landed.
+
+Not built: stopping the script. A kill of one thread in a shared JVM is not on offer, and killing the JVM is what a
+forced close is for. Nor ordering reads against writes: a read reports the engine as it stood, and writes no line.

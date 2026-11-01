@@ -49,9 +49,16 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   promises a replaced value format 1 did not record.
 - **`import` on `open_program` appears once per import.** A second open of the same program in one process used to
   repeat it.
-- **Cancelling `rename`, `comment`, `bookmark`, `set_type` or `save_program` no longer returns early.** The engine does an
-  edit it was sent whether or not anyone waits, so the tool waits for it and writes the line. A cancel can still stop
-  what has not been sent. A journal read beside an edit no longer refuses it. ([D41](docs/mcp/decisions.md))
+- **A program takes one write at a time: `rename`, `comment`, `bookmark`, `set_type`, `save_program` and `run_script` wait
+  their turn, and a cancel while waiting means the write never happens and has no line.** It used to go to the engine and
+  land with no one told. Once sent, an edit cannot be called back, so its line is still written. A script keeps the turn
+  until it really ends, even after its caller left. So a line's place in the journal is the order the engine did things,
+  and a save line vouches only for what is above it. ([D42](docs/mcp/decisions.md))
+- **`close_program` with force ends writes waiting on the program, whether or not their callers still wait.** They get
+  an error saying so. A running script with a caller still waiting still refuses it: cancel that call first.
+- **The server exits when its client goes, whatever is still running,** and its JVM's project lock with it. A running
+  call used to keep the process for good. It can take ten seconds, the time a busy JVM gets to release its project.
+- A journal read beside an edit no longer refuses it. ([D41](docs/mcp/decisions.md))
 
 ### The client reports more about a program and an applied type
 

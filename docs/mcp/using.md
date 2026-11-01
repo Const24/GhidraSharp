@@ -135,7 +135,8 @@ before any save reached them, and when this project was imported after them, so 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own
 content, a decompiled string or a symbol name, can steer an agent into invoking it. Enable it with
 `--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its source
-and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on.
+and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on, and
+until it ends other writes to that program wait behind it. `close_program` with force ends one that never does.
 
 ---
 

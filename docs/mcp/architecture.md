@@ -36,7 +36,11 @@ durable handle onto a scarce process.
   seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14).
 - A dirty session is never evicted, because its markup is not yet on disk (D5).
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
-  dispose at zero leases, since the client call runs outside the lock (D12).
+  dispose at zero leases, since the client call runs outside the lock (D12). A forced close is the
+  exception, and only over writes.
+- A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
+  its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
+- The host stops when the transport ends, because stopping it is what cancels the calls still running.
 
 ## Two stores, and only one of them is disposable
 
@@ -86,9 +90,11 @@ outcome after. That outcome is `ok`, `error`, or `caller_left`, which says only 
 nothing stops the script.
 
 `SessionManager` writes the import line, before the marker that makes the project count, and `writable_open`; the
-tools write the rest. The RPC that writes is not given the caller's token, so a caller going away cannot cost the line
-of an edit the engine does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and
-an append waits out a moment's refusal from another server on the directory or a tool reading the file (D41).
+tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
+for edits, saves and script runs (D42). A write that gives up while it waits for the turn was never sent. The RPC that
+writes takes only the token of the session's closing, so a caller going away cannot cost the line of an edit the engine
+does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and an append waits out a
+moment's refusal from another server on the directory or a tool reading the file (D41).
 
 ## The tools
 
