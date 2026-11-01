@@ -20,6 +20,7 @@ public sealed class CallEdgesTests
         Name = self.Name,
         EntryPoint = self.Entry,
         Size = 16,
+        Body = [],
         ParameterCount = 0,
         IsThunk = false,
         Calls = [.. calls.Select(c => c.Name)],

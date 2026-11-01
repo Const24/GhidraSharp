@@ -1011,6 +1011,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Name = f.Name,
             EntryPoint = f.EntryAddress,
             Size = f.Size,
+            Body = [.. f.Body.Select(r => new AddressRange { Start = r.Start, End = r.End })],
             ParameterCount = f.ParameterCount,
             IsThunk = f.IsThunk,
             // Null when they were not asked for, so a caller cannot mistake "not requested" for "a leaf".

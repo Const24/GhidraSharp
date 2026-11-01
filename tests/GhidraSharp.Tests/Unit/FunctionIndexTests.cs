@@ -1,5 +1,3 @@
-using Const24.GhidraSharp.Mcp.Tools;
-
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
@@ -9,11 +7,12 @@ namespace Const24.GhidraSharp.Tests.Unit;
 /// </summary>
 public sealed class FunctionIndexTests
 {
-    private static GhidraFunction Fn(string name, string entry, ulong size) => new()
+    private static GhidraFunction Fn(string name, string entry, params (string Start, string End)[] body) => new()
     {
         Name = name,
         EntryPoint = entry,
-        Size = size,
+        Size = 0,
+        Body = [.. body.Select(r => new AddressRange { Start = r.Start, End = r.End })],
         ParameterCount = 0,
         IsThunk = false,
         Calls = null,
@@ -24,8 +23,8 @@ public sealed class FunctionIndexTests
 
     private static readonly FunctionIndex Index = FunctionIndex.Of(
     [
-        Fn("first", "00001000", 0x20),    // 1000..101f
-        Fn("second", "00002000", 0x10),   // 2000..200f
+        Fn("first", "00001000", ("00001000", "0000101f")),
+        Fn("second", "00002000", ("00002000", "0000200f")),
     ]);
 
     [Theory]
@@ -52,12 +51,34 @@ public sealed class FunctionIndexTests
     {
         // On a Harvard target a data-space address can fall numerically inside a code-space function.
         // Naming that function would be a plausible wrong answer, which is worse than none.
-        var index = FunctionIndex.Of([Fn("code", "ram:00001000", 0x20)]);
+        var index = FunctionIndex.Of([Fn("code", "ram:00001000", ("ram:00001000", "ram:0000101f"))]);
         Assert.Equal("code", index.Containing("ram:00001008")?.Name);
         Assert.Null(index.Containing("mem:00001008"));
+    }
+
+    // Entry plus size overshoots a split body, and reads as the code of whatever function lies there.
+    [Theory]
+    [InlineData("00001020", "split")]   // the far run, past the entry
+    [InlineData("00000f00", "split")]   // a run below the entry
+    [InlineData("00001010", "other")]   // between its runs and past where its entry and size would end
+    [InlineData("0000100f", null)]      // in no run of either
+    public void A_split_body_holds_the_addresses_of_its_runs_and_no_others(string address, string? expected)
+    {
+        var index = FunctionIndex.Of(
+        [
+            Fn("split", "00001000", ("00000f00", "00000f0f"), ("00001000", "00001007"), ("00001020", "0000103f")),
+            Fn("other", "00001010", ("00001010", "0000101f")),
+        ]);
+
+        Assert.Equal(expected, index.Containing(address)?.Name);
     }
 
     [Fact]
     public void An_empty_program_answers_nothing_rather_than_throwing() =>
         Assert.Null(FunctionIndex.Of([]).Containing("00001000"));
+
+    // Indexing what such a server sends would say "in no function" of every call site, as a plain answer.
+    [Fact]
+    public void A_list_with_no_bodies_from_an_older_server_is_refused() =>
+        Assert.Throws<GhidraException>(() => FunctionIndex.Of([Fn("old", "00001000")]));
 }

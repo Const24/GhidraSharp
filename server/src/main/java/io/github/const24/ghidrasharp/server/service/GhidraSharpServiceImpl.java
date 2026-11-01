@@ -1,5 +1,6 @@
 package io.github.const24.ghidrasharp.server.service;
 
+import io.github.const24.ghidrasharp.proto.AddressRange;
 import io.github.const24.ghidrasharp.proto.DecompileFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.DecompileReply;
 import io.github.const24.ghidrasharp.proto.DecompileRequest;
@@ -191,7 +192,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setError(nullToEmpty(r.error()));
 
         for (GhidraEngine.FunctionSummary fn : r.functions()) {
-            reply.addFunctions(FunctionInfo.newBuilder()
+            FunctionInfo.Builder info = FunctionInfo.newBuilder()
                     .setName(nullToEmpty(fn.name()))
                     .setEntryAddress(nullToEmpty(fn.entryAddress()))
                     .setSize(fn.size())
@@ -200,8 +201,11 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .addAllCalls(fn.calls())
                     .addAllCallEntries(fn.callEntries())
                     .setThunkTargetName(nullToEmpty(fn.thunkTargetName()))
-                    .setThunkTargetEntry(nullToEmpty(fn.thunkTargetEntry()))
-                    .build());
+                    .setThunkTargetEntry(nullToEmpty(fn.thunkTargetEntry()));
+            for (GhidraEngine.BodyRange range : fn.body()) {
+                info.addBody(AddressRange.newBuilder().setStart(range.start()).setEnd(range.end()));
+            }
+            reply.addFunctions(info);
         }
 
         responseObserver.onNext(reply.build());

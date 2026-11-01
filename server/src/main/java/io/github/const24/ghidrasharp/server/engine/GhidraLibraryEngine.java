@@ -16,6 +16,7 @@ import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.base.project.GhidraProject;
 import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.data.Composite;
@@ -364,7 +365,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             calls,
                             callEntries,
                             thunkTarget == null ? "" : thunkTarget.getName(),
-                            thunkTarget == null ? "" : thunkTarget.getEntryPoint().toString()));
+                            thunkTarget == null ? "" : thunkTarget.getEntryPoint().toString(),
+                            bodyRanges(fn)));
                 }
                 return new ListResult(true, out, "");
             }
@@ -1109,6 +1111,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      */
     private static Function edgeEnd(Program p, Function fn) {
         return isImportPlaceholder(p, fn) ? fn.getThunkedFunction(true) : fn;
+    }
+
+    private static List<BodyRange> bodyRanges(Function fn) {
+        List<BodyRange> ranges = new ArrayList<>(1);
+        for (AddressRange range : fn.getBody().getAddressRanges()) {
+            ranges.add(new BodyRange(range.getMinAddress().toString(), range.getMaxAddress().toString()));
+        }
+        return ranges;
     }
 
     /** What a thunk forwards to, one hop on; null if it is not a thunk. */

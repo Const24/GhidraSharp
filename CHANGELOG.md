@@ -36,6 +36,15 @@ in [`docs/`](docs/) — this file states, and links.
 - **`ListFunctionsAsync(includeCalls: true)` refuses a server older than the client**, which names callees and gives no
   entries. Update the server with the client.
 
+### A function says where its body is
+
+- **`GhidraFunction` gains `Body`, the runs of addresses it is made of, and there is a public `FunctionIndex`.** `Size` is a count, so
+  `EntryPoint + Size` is not where a function ends: a split body, which is 4,045 of the 9,380 functions of an ordinary C++ binary, can lie on
+  both sides of its entry and around other functions. Stop using it as an extent, and ask `FunctionIndex.Of(functions).Containing(address)`.
+  Breaking only for code that constructs the record, because the member is `required`. ([B15](docs/bridge/decisions.md))
+- **`containing_fn` in `.anchors.tsv` and `containing_function` in `anchors` follow the real body.** A call from a split body used to come
+  back blank or name another function. Rerun what you kept: on that binary 419 of the 738 rows for `__cxa_throw` change.
+
 ### A name several functions have is refused
 
 - **Breaking: `DecompileByNameAsync` and `GetFunctionByNameAsync` throw `AmbiguousFunctionNameException`, a

@@ -336,3 +336,30 @@ The message shows at most 20 candidates, because one error can otherwise fill a 
 285 functions and `applyOp` 163. `Entries` has them all, and the message says a list shows the rest.
 
 `RenameSymbolByNameAsync` still takes the first symbol of a name. It is not a function lookup and has its own step to take.
+
+## B15 — a function's body is a list of runs, and its size is only their total
+
+**Accepted.** `size` is `getBody().getNumAddresses()`, a count. Both places that answered "which function is this address in", the MCP
+server's `FunctionIndex` and `BatchExtractor`, read it as an extent, `[entry, entry + size)`. That fits a contiguous body starting at its
+entry and nothing else. On Ghidra's own Linux `decompile`, 4,045 of 9,380 functions have a split body, 20,900 runs in all, and 310 have a
+run below the entry, measured on 2026-11-01 with Ghidra 12.2 by counting `GhidraFunction.Body` over one `ListFunctionsAsync`.
+
+An address in a far run found no function, or found the one whose count happened to reach that far. `anchors` on `__cxa_throw` gives 736
+calls and 2 data rows. Before, 658 of the calls had no `containing_function`, which the description said meant the import's table entry and
+not a caller. After, 407 of those have their function and 12 others stopped naming the wrong one. All 738 rows agree with `function` at
+their `call_site`, which is `getFunctionContaining`, and that is why the 251 left are not a defect: they are calls from code no function
+covers. D59 has what that means for the tool's description.
+
+So `FunctionInfo.body` carries the runs. Decisions inside it:
+
+- **Always sent, rather than opt-in like `include_calls`.** The engine reads the body for `size` anyway, so it adds no pass. It adds bytes:
+  about 460 KB to a reply of about 356 KB on that binary, a little over double, and on a loopback connection that showed no cost in time: 234
+  to 287 ms through `list_functions` afterwards, against one sample of 436 before. An opt-in would need an argument on a method called
+  `ListFunctionsAsync(false, ct)`, and a null `Body` for every caller who forgot it, for the same mistake to be available again.
+- **A message per run, where B13 chose parallel lists.** B13's reason was an older server showing as a count that disagrees. Here it shows
+  as no runs, and every function holds at least its entry, so `FunctionIndex.Of` refuses that rather than answering "in no function" for
+  every address.
+- **`FunctionIndex` moved into the client and is public**, because there were two copies of this lookup with one defect, and a library caller
+  holding `Body` has the same question. Runs are kept per address space, since the old search picked its candidate by number across spaces
+  and then gave up on a mismatch, so a function in another space could hide the right one. That part is from reading the code; nothing here
+  has been measured on a Harvard target.

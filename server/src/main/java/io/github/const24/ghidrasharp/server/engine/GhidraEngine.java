@@ -189,7 +189,12 @@ public interface GhidraEngine {
             List<String> calls,
             List<String> callEntries,
             String thunkTargetName,
-            String thunkTargetEntry) {
+            String thunkTargetEntry,
+            List<BodyRange> body) {
+    }
+
+    /** One run of addresses in a function's body, with both ends inside it. */
+    record BodyRange(String start, String end) {
     }
 
     /** Result of listing functions. */

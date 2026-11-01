@@ -374,7 +374,8 @@ public sealed partial class GraphTools
         "reference with the function it sits in — the one-step answer for 'which code uses CryptHashData', " +
         "where xrefs needs the address and leaves naming the caller to you. A row's symbol_address is what " +
         "the reference points at, which for a call through a stub such as a PLT entry is the stub. " +
-        "A row with no containing_function is the import's own table entry, not a caller.")]
+        "A row with no containing_function comes from outside every function: an import's own table entry, " +
+        "or a call from code no function covers, and reference_type says which.")]
     public static async Task<object> Anchors(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -395,7 +396,7 @@ public sealed partial class GraphTools
         // reader still has to resolve every call site to the function it sits in. Fetched once and
         // searched locally rather than a round trip per row.
         var functions = await s.Client.ListFunctionsAsync(ct: ct).ConfigureAwait(false);
-        var byEntry = FunctionIndex.Of(functions);
+        var index = FunctionIndex.Of(functions);
 
         var targets = new List<(string Name, string Address)>();
         targets.AddRange(imports
@@ -446,9 +447,7 @@ public sealed partial class GraphTools
                     // What the reference points at: a stub, for a call that reaches an import through one.
                     symbol_address = r.ToAddress,
                     call_site = r.FromAddress,
-                    // Null means the reference is not inside any function — typically the import's own
-                    // IAT slot referring to itself. Those rows are the table, not a caller.
-                    containing_function = byEntry.Containing(r.FromAddress)?.Name,
+                    containing_function = index.Containing(r.FromAddress)?.Name,
                     reference_type = r.ReferenceType,
                 });
             }

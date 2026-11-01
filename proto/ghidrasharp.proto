@@ -231,6 +231,13 @@ message FunctionInfo {
   repeated string call_entries = 7;  // entry of each function in calls, at the same index
   string thunk_target_name = 8;      // what a thunk forwards to (when include_calls); empty if not a thunk
   string thunk_target_entry = 9;
+  repeated AddressRange body = 10;   // the runs of addresses in the body, ascending; size is their total
+}
+
+// A run of addresses, with both ends inside it.
+message AddressRange {
+  string start = 1;
+  string end = 2;
 }
 
 message ListFunctionsReply {

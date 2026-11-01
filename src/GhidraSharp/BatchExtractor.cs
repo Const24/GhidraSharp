@@ -203,13 +203,7 @@ public static class BatchExtractor
             var anchorHits = 0;
             if (options.Anchors.Enabled)
             {
-                var ordered = funcs
-                    .Select(f => (Entry: AddressText.Offset(f.EntryPoint), Space: AddressText.Space(f.EntryPoint), f.Name, f.Size))
-                    .Where(t => t.Entry.HasValue)
-                    .Select(t => (Entry: t.Entry!.Value, t.Space, t.Name, t.Size))
-                    .OrderBy(t => t.Entry)
-                    .ToList();
-
+                var index = FunctionIndex.Of(funcs);
                 var sb = new StringBuilder("api\tapi_addr\tcall_site\tcontaining_fn\n");
                 // An import's references include its stub's, and each has a symbol under the same short name.
                 var written = new HashSet<(string Api, string From, string To)>();
@@ -231,10 +225,8 @@ public static class BatchExtractor
                         {
                             continue;
                         }
-                        var from = AddressText.Offset(r.FromAddress);
-                        var fromSpace = AddressText.Space(r.FromAddress);
                         sb.Append(s.Name).Append('\t').Append(r.ToAddress).Append('\t').Append(r.FromAddress).Append('\t')
-                          .Append(from.HasValue ? ContainingFunction(ordered, from.Value, fromSpace) : "").Append('\n');
+                          .Append(index.Containing(r.FromAddress)?.Name ?? "").Append('\n');
                         anchorHits++;
                     }
                 }
@@ -250,36 +242,6 @@ public static class BatchExtractor
             using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             try { await client.CloseProgramAsync(closeCts.Token).ConfigureAwait(false); } catch { /* best effort */ }
         }
-    }
-
-    private static string ContainingFunction(
-        List<(ulong Entry, string Space, string Name, ulong Size)> ordered, ulong addr, string space)
-    {
-        // ordered ascending by Entry, bodies assumed non-overlapping: the candidate is the
-        // function with the greatest Entry <= addr — it either covers addr or nothing does.
-        int lo = 0, hi = ordered.Count - 1, candidate = -1;
-        while (lo <= hi)
-        {
-            var mid = lo + ((hi - lo) >> 1);
-            if (ordered[mid].Entry <= addr)
-            {
-                candidate = mid;
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
-        }
-        if (candidate < 0)
-        {
-            return "";
-        }
-        var (entry, entrySpace, name, size) = ordered[candidate];
-        // Offsets from different address spaces are not comparable: on a Harvard target a data-space
-        // reference can fall numerically inside a code-space function and name it as the call site.
-        // Blank is the honest answer — a plausible wrong name is worse than none.
-        return string.Equals(entrySpace, space, StringComparison.Ordinal) && addr < entry + size ? name : "";
     }
 
     private static string ShortHash(string s) =>

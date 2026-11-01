@@ -105,8 +105,18 @@ public sealed record GhidraFunction
     /// <summary>The entry-point address as hex (Ghidra's <c>Function.getEntryPoint()</c>), e.g. <c>"00002730"</c>.</summary>
     public required string EntryPoint { get; init; }
 
-    /// <summary>Size of the function body in addresses/bytes (Ghidra's <c>getBody().getNumAddresses()</c>).</summary>
+    /// <summary>
+    /// How many addresses the body holds (Ghidra's <c>getBody().getNumAddresses()</c>). A count, not an
+    /// extent: <see cref="Body"/> says where they are.
+    /// </summary>
     public required ulong Size { get; init; }
+
+    /// <summary>
+    /// The runs of addresses the body is made of, ascending. A split body has several, and one of them can
+    /// lie below the entry, so <c>EntryPoint + Size</c> is not where the function ends.
+    /// <see cref="FunctionIndex"/> answers which function holds an address.
+    /// </summary>
+    public required IReadOnlyList<AddressRange> Body { get; init; }
 
     /// <summary>Number of parameters Ghidra has inferred for the function.</summary>
     public required int ParameterCount { get; init; }
@@ -139,6 +149,16 @@ public sealed record GhidraFunction
 
     /// <summary>The entry point of <see cref="ThunkTargetName"/>, addressed as in <see cref="CallEntries"/>.</summary>
     public required string? ThunkTargetEntry { get; init; }
+}
+
+/// <summary>A run of addresses.</summary>
+public sealed record AddressRange
+{
+    /// <summary>The first address, as hex.</summary>
+    public required string Start { get; init; }
+
+    /// <summary>The last address (inclusive), as hex.</summary>
+    public required string End { get; init; }
 }
 
 /// <summary>

@@ -1378,3 +1378,13 @@ goes through as it is, with the qualified names only it has.
 Measured on 2026-11-01 with Ghidra 12.2, by giving `call_graph` each name `imports` lists. `decompile.exe`: 82 of 82 names set out for the
 import, and all 76 function imports with a direct caller are reached from it. Linux `decompile`: 113 names, of which 104 set out for the import
 and 9 are refused, each one being 2 or 3 imports with one name. The cost is one more `ListImports` per search, where a miss used to pay it.
+
+## D59 — a row with no containing function can be a caller
+
+**Accepted (supersedes D21's "null for a reference outside any function, which is what the IAT slot is").** D21 measured three rows on a PE,
+where the one with no function was the table entry, and the description came to say that such a row is "not a caller". With B15 fixed, 251 of
+the 736 calls to `__cxa_throw` on Ghidra's own Linux `decompile` still have no function, and all 738 rows agree with `function` at their
+`call_site`, measured on 2026-11-01 with Ghidra 12.2 through the tools. Those 251 are real calls, from code no function covers, the part of a
+caller most likely to be its error path. An agent told to skip them loses a third of the answer.
+
+So a row says it came from outside every function, and `reference_type` says whether that is a table entry or a call.

@@ -61,7 +61,8 @@ final class FakeEngine implements GhidraEngine {
     public ListResult listFunctions(boolean includeCalls) {
         return new ListResult(true,
                 List.of(new FunctionSummary("fn1", "00001000", 20L, 2, true, List.of("callee_a", "callee_b"),
-                        List.of("00002000", "EXTERNAL:00000001"), "callee_a", "00002000")), "");
+                        List.of("00002000", "EXTERNAL:00000001"), "callee_a", "00002000",
+                        List.of(new BodyRange("00000f00", "00000f03"), new BodyRange("00001000", "0000100f")))), "");
     }
 
     @Override
