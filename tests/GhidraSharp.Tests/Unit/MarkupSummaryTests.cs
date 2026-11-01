@@ -22,6 +22,7 @@ public sealed class MarkupSummaryTests
         var summary = MarkupSummary.Of(
         [
             Line("import"),
+            Line("writable_open"),
             Line("save"),
             Line("script_result"),
             Line("correction", actor: "migration"),
@@ -64,6 +65,50 @@ public sealed class MarkupSummaryTests
 
         Assert.Equal(3, summary.Edits);
         Assert.Equal(1, summary.Unsaved);
+    }
+
+    [Fact]
+    public void A_save_vouches_only_for_edits_made_since_a_JVM_took_the_project_from_disk()
+    {
+        // The edits died with their JVM, unseen by the log: a forced close, a kill, a dead process. The
+        // save after the next open has nothing to do, and it must not read as having saved them.
+        var summary = MarkupSummary.Of(
+            [Line("writable_open"), Edit(), Edit(), Line("writable_open"), Line("save"), Edit(), Line("save")]);
+
+        Assert.Equal(3, summary.Edits);
+        Assert.Equal(2, summary.Lost);
+        Assert.Equal(0, summary.Unsaved);
+        Assert.Contains("Edits that no save reached before the JVM holding them went away, so they are not in this project: 2.", summary.Note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_open_loses_nothing_a_save_already_reached()
+    {
+        var summary = MarkupSummary.Of([Line("writable_open"), Edit(), Line("save"), Line("writable_open"), Edit()]);
+
+        Assert.Equal(0, summary.Lost);
+        Assert.Equal(1, summary.Unsaved);
+    }
+
+    [Fact]
+    public void An_import_after_lost_edits_counts_them_only_as_before_it()
+    {
+        var summary = MarkupSummary.Of([Line("writable_open"), Edit(), Line("writable_open"), Edit(), Line("import"), Line("writable_open")]);
+
+        Assert.Equal(2, summary.BeforeLastImport);
+        Assert.True(summary.FreshlyImported);
+        Assert.Equal(0, summary.Lost);
+        Assert.Equal(0, summary.Unsaved);
+    }
+
+    [Fact]
+    public void An_open_says_nothing_of_format_1_edits_either()
+    {
+        // Those sessions may have saved, and the format never said.
+        var summary = MarkupSummary.Of([Edit(version: 1), Line("writable_open")]);
+
+        Assert.Equal(1, summary.SaveUnknown);
+        Assert.Equal(0, summary.Lost);
     }
 
     [Fact]

@@ -128,6 +128,17 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task A_writable_open_is_a_line_with_nothing_to_add()
+    {
+        using var journal = NewJournal();
+        await journal.AppendWritableOpenAsync(Sha);
+
+        var line = OnlyLine();
+        AssertFields(line, "v", "ts", "kind", "actor");
+        Assert.Equal("writable_open", line.GetProperty("kind").GetString());
+    }
+
+    [Fact]
     public async Task An_import_records_the_placement_a_wiped_store_would_otherwise_take_with_it()
     {
         using var journal = NewJournal();

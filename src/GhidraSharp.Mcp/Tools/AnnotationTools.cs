@@ -10,7 +10,8 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 /// <summary>
 /// Markup that records findings back onto the program. Every mutation marks the session dirty and is
 /// journaled with what it replaced; all require a program opened with writable:true. A save is
-/// journaled too: without that line the log cannot say which of its edits reached the project.
+/// journaled too: without that line the log cannot say which of its edits reached the project. It
+/// speaks only for edits since the last writable open, because a JVM can end with edits unsaved.
 /// </summary>
 /// <remarks>
 /// Journaled AFTER the write succeeds, not before. An entry for an edit that never happened actively
@@ -166,8 +167,9 @@ public sealed class AnnotationTools
 
     [McpServerTool(Name = "save_program")]
     [Description(
-        "Persist the program's markup to its project on disk; needs a writable program. Journaled: that line " +
-        "is what separates edits that reached the project from edits that did not.")]
+        "Persist what this program's JVM holds to its project on disk; needs a writable program. Journaled: " +
+        "that line says the edits since the last writable_open line reached the project, and says nothing " +
+        "of edits above that line, which went with the JVM that held them if no save came first.")]
     public static async Task<string> SaveProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -187,8 +189,10 @@ public sealed class AnnotationTools
     [McpServerTool(Name = "markup_history", ReadOnly = true)]
     [Description(
         "The append-only journal of this program, oldest first and paginated: each edit with what it replaced, " +
-        "each script run and its outcome, each import and save. An edit above the last import is not in this " +
-        "project, and one below the last save may be lost. A row with v:1 comes from an earlier format: " +
+        "each script run and its outcome, each import, writable_open and save. A writable_open is a new JVM " +
+        "taking the project from disk. An edit above the last import is not in this project, an edit with no " +
+        "save between it and the next writable_open is lost, and one below the last save may be. A row with " +
+        "v:1 comes from an earlier format: " +
         "old_captured:false there means the replaced value was not recorded, not that nothing was there.")]
     public static async Task<object> MarkupHistory(
         SessionManager sessions,

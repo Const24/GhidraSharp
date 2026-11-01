@@ -19,6 +19,7 @@ public sealed record MarkupEntry
     internal const string Agent = "agent";
     internal const string ImportKind = "import";
     internal const string SaveKind = "save";
+    internal const string WritableOpenKind = "writable_open";
     internal const string RunScriptKind = "run_script";
     internal const string DamagedKind = "damaged_line";
     internal const string DamagedActor = "unreadable";
@@ -29,7 +30,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, save.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; anything else records an old fact.</summary>
@@ -67,7 +68,7 @@ public sealed record MarkupEntry
 
 /// <summary>
 /// Append-only log of what happened to one program through this server: every edit, every script run
-/// and how it ended, each import and each save. Kept apart from the persist store, so wiping the
+/// and how it ended, each import, each writable open and each save. Kept apart from the persist store, so wiping the
 /// project cache does not touch it. No tool writes to it except by doing the thing it records.
 /// </summary>
 public sealed partial class MarkupJournal(string baseDir) : IDisposable
@@ -151,7 +152,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             @new,
         });
 
-    /// <summary>Record a save: edits above it reached the project, and edits below it have not, whatever ends the session.</summary>
+    /// <summary>Record a save: the edits between it and the writable open above it reached the project.</summary>
     public Task AppendSaveAsync(string sha256, string engineVersion) =>
         AppendLineAsync(sha256, new
         {
@@ -160,6 +161,19 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             kind = MarkupEntry.SaveKind,
             actor = MarkupEntry.Agent,
             engineVersion = NullIfEmpty(engineVersion),
+        });
+
+    /// <summary>
+    /// Record that a writable JVM took the project from disk, whether a first open or a resume. Whatever
+    /// an earlier JVM held and did not save is gone from here on, and a later save says nothing about it.
+    /// </summary>
+    public Task AppendWritableOpenAsync(string sha256) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.WritableOpenKind,
+            actor = MarkupEntry.Agent,
         });
 
     /// <summary>Record an import. It starts a new project, and its placement outlives a wiped store here and nowhere else.</summary>

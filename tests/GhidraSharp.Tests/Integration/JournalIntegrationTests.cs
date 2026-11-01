@@ -72,8 +72,9 @@ public sealed class JournalIntegrationTests
         Assert.NotNull(Field(opened, "import"));
         Assert.Null(Field(opened, "prior_markup"));
 
-        var import = Assert.Single(await journal.ReadAsync(sha, ct));
-        Assert.Equal("import", import.Kind);
+        var firstLines = await journal.ReadAsync(sha, ct);
+        Assert.Equal(["import", "writable_open"], firstLines.Select(l => l.Kind));
+        var import = firstLines[0];
         Assert.Equal(2, import.Version);
         Assert.Equal("agent", import.Actor);
         Assert.Equal(sha, import.Detail("sha256"));
@@ -85,10 +86,10 @@ public sealed class JournalIntegrationTests
         Assert.False(string.IsNullOrEmpty(import.Detail("engineVersion")));
         Assert.True(import.Details!["functions"].GetInt32() >= 1);
 
-        // Opening it again is not another import: one line, and the reply does not claim one.
+        // Opening it again is not another import, and starts no JVM: nothing new, and no claim in the reply.
         var again = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct);
         Assert.Null(Field(again, "import"));
-        Assert.Single(await journal.ReadAsync(sha, ct));
+        Assert.Equal(2, (await journal.ReadAsync(sha, ct)).Count);
 
         // A comment names its slot, and reaches the journal in one spelling whichever reached the tool.
         await AnnotationTools.Comment(sessions, journal, id, "0x00001000", "first reading", "plate", ct);
@@ -107,7 +108,7 @@ public sealed class JournalIntegrationTests
 
         await AnnotationTools.Rename(sessions, journal, id, "0x00001000", "named_entry", ct);
 
-        var lines = (await journal.ReadAsync(sha, ct)).Skip(1).ToList();
+        var lines = (await journal.ReadAsync(sha, ct)).Skip(2).ToList();
         Assert.All(lines, l => Assert.Equal(2, l.Version));
         Assert.All(lines, l => Assert.Equal("agent", l.Actor));
         Assert.All(lines, l => Assert.False(string.IsNullOrEmpty(l.Timestamp)));
@@ -227,6 +228,112 @@ public sealed class JournalIntegrationTests
         }
 
         Assert.Equal(2, (await journal.ReadAsync(sha, ct)).Count(l => l.Kind == "import"));
+    }
+
+    [Fact]
+    public async Task A_save_does_not_vouch_for_edits_that_died_before_it()
+    {
+        // Each of these ends a JVM holding unsaved edits, and each is followed by a save with nothing
+        // to do: that used to clear them, so the journal called edits saved that no script can find.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_lost_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        string id;
+
+        await using (var sessions = Sessions(root, "store", options, journal))
+        {
+            var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+            id = (string)Field(opened, "program_id")!;
+
+            // A forced close, which the caller asked for and may forget.
+            await AnnotationTools.Comment(sessions, journal, id, "1000", "forced away", "Plate", ct);
+            await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct);
+
+            var reopened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct);
+            id = (string)Field(reopened, "program_id")!;
+            AssertLost(reopened, 1);
+            await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+            AssertLost(await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct), 1);
+            await AssertNoPlateAsync(sessions, id, "1000");
+
+            // A JVM that dies under the same handle: the session that made the edits is still open.
+            await AnnotationTools.Comment(sessions, journal, id, "1002", "died with the first JVM", "Plate", ct);
+            await KillJvmAsync(sessions, id);
+            AssertLost(await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct), 2);
+            Assert.False(sessions.OpenSessions().Single(s => s.ProgramId == id).IsDirty);
+
+            // The same, with a save the first call to reach the new JVM.
+            await AnnotationTools.Rename(sessions, journal, id, "0x1000", "died_with_the_second_JVM", ct);
+            await KillJvmAsync(sessions, id);
+            await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+            AssertLost(await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct), 3);
+            await AssertNoPlateAsync(sessions, id, "1002");
+
+            // A server that goes away, which disposing it stands in for: no save, no close of its own.
+            await AnnotationTools.Comment(sessions, journal, id, "1004", "died with the server", "Plate", ct);
+        }
+
+        await using (var sessions = Sessions(root, "store", options, journal))
+        {
+            id = (string)Field(await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct), "program_id")!;
+            await AnnotationTools.Comment(sessions, journal, id, "1006", "saved by the new server", "Plate", ct);
+            await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+
+            var last = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct);
+            Assert.Equal(5, Field(Field(last, "prior_markup")!, "edits"));
+            AssertLost(last, 4);
+            await AssertNoPlateAsync(sessions, id, "1004");
+
+            using var lease = await sessions.LeaseAsync(id, ct);
+            Assert.Equal("saved by the new server", (await lease.Session.Client.GetCommentsAsync("1006", ct)).Plate);
+        }
+
+        static void AssertLost(object reply, int lost)
+        {
+            var prior = Field(reply, "prior_markup");
+            Assert.NotNull(prior);
+            Assert.Equal(lost, Field(prior, "lost"));
+            Assert.Null(Field(prior, "unsaved"));
+            Assert.Contains("not in this project", (string)Field(prior, "note")!, StringComparison.Ordinal);
+        }
+
+        async Task AssertNoPlateAsync(SessionManager sessions, string programId, string address)
+        {
+            using var lease = await sessions.LeaseAsync(programId, ct);
+            Assert.True(string.IsNullOrEmpty((await lease.Session.Client.GetCommentsAsync(address, ct)).Plate));
+        }
+
+        async Task KillJvmAsync(SessionManager sessions, string programId)
+        {
+            var server = sessions.OpenSessions().Single(s => s.ProgramId == programId).Server!;
+            server.Kill();
+            while (!server.HasExited)
+            {
+                await Task.Delay(10, ct);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_read_only_JVM_writes_no_line_because_it_cannot_save()
+    {
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_readonly_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
+        var sha = (string)Field(opened, "sha")!;
+        Assert.Equal(["import"], (await journal.ReadAsync(sha, ct)).Select(l => l.Kind));
+
+        // Flipping it to writable is a new JVM, under the same handle.
+        var flipped = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, ct: ct);
+        Assert.Equal(Field(opened, "program_id"), Field(flipped, "program_id"));
+        Assert.Equal(["import", "writable_open"], (await journal.ReadAsync(sha, ct)).Select(l => l.Kind));
     }
 
     [Fact]

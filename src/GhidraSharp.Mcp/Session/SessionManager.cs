@@ -536,6 +536,7 @@ public sealed class SessionManager(
             var opened = await server.Client
                 .OpenProgramAsync(name, projectPath: store.GprPathFor(sha), writable: writable, ct: ct)
                 .ConfigureAwait(false);
+            await RecordOpenAsync(sha, writable).ConfigureAwait(false);
             return (server, name, opened.FunctionCount, imported);
         }
         catch
@@ -544,6 +545,11 @@ public sealed class SessionManager(
             throw;
         }
     }
+
+    // Before any caller can reach this JVM, so no edit of its own lands above the line. A read-only JVM
+    // cannot save, so nothing that follows it can vouch for anything and it has nothing to separate.
+    private Task RecordOpenAsync(string sha, bool writable) =>
+        writable ? journal.AppendWritableOpenAsync(sha) : Task.CompletedTask;
 
     /// <summary>
     /// Make sure a session has a live JVM behind it, starting one if it was suspended or died. The
@@ -612,6 +618,7 @@ public sealed class SessionManager(
                 await server.Client
                     .OpenProgramAsync(session.ProgramName, projectPath: session.GprPath, writable: session.Writable, ct: ct)
                     .ConfigureAwait(false);
+                await RecordOpenAsync(session.Sha256, session.Writable).ConfigureAwait(false);
             }
             catch
             {

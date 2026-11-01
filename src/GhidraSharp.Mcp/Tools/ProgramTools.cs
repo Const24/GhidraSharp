@@ -78,6 +78,7 @@ public sealed class ProgramTools
                 scripts = NullIfZero(prior.Scripts),
                 last = prior.Last,
                 unsaved = NullIfZero(prior.Unsaved),
+                lost = NullIfZero(prior.Lost),
                 save_unknown = NullIfZero(prior.SaveUnknown),
                 before_last_import = NullIfZero(prior.BeforeLastImport),
                 freshly_imported = prior.FreshlyImported ? true : (bool?)null,

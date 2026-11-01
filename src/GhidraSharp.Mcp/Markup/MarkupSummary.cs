@@ -5,13 +5,15 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 
 /// <summary>
 /// What a program's journal says about the markup its project may hold. An import line starts a new
-/// project, so what came before it cannot be in this one; a save line vouches for the edits above it.
-/// A line another actor wrote records an old fact, and is neither.
+/// project, so what came before it cannot be in this one. A writable open means a new JVM took the
+/// project from disk, so a save vouches only for the edits between it and the writable open above it.
+/// A line another actor wrote records an old fact, and is none of these.
 /// </summary>
 /// <param name="Edits">Typed edits on record, across every import.</param>
 /// <param name="Scripts">Script runs on record. Apart from the edits: what a script changed is not recorded.</param>
 /// <param name="Last">When the newest edit or script run happened.</param>
-/// <param name="Unsaved">Edits since the last import with no save after them.</param>
+/// <param name="Unsaved">Edits since the last writable open with no save after them.</param>
+/// <param name="Lost">Edits since the last import that no save reached before the next writable open.</param>
 /// <param name="SaveUnknown">Format 1 edits since the last import: that format recorded no saves.</param>
 /// <param name="BeforeLastImport">Edits above the last import, which this project cannot hold.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
@@ -22,6 +24,7 @@ internal sealed record MarkupSummary(
     int Scripts,
     string? Last,
     int Unsaved,
+    int Lost,
     int SaveUnknown,
     int BeforeLastImport,
     bool FreshlyImported,
@@ -33,7 +36,7 @@ internal sealed record MarkupSummary(
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
     {
         int edits = 0, scripts = 0, damaged = 0, format1Edits = 0;
-        int unsaved = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
+        int unsaved = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
         var imported = false;
         string? last = null;
 
@@ -72,24 +75,30 @@ internal sealed record MarkupSummary(
             {
                 unsaved = 0;
             }
+            else if (entry.Kind == MarkupEntry.WritableOpenKind)
+            {
+                lost += unsaved;
+                unsaved = 0;
+            }
             else if (entry.Kind == MarkupEntry.ImportKind)
             {
                 imported = true;
                 beforeImport = edits;
                 sinceImport = 0;
                 unsaved = 0;
+                lost = 0;
                 saveUnknown = 0;
             }
         }
 
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
-            edits, scripts, last, unsaved, saveUnknown, beforeImport, fresh, damaged,
-            Describe(edits, format1Edits, scripts, unsaved, saveUnknown, beforeImport, fresh, damaged));
+            edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, fresh, damaged,
+            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, fresh, damaged));
     }
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int unsaved, int saveUnknown, int beforeImport, bool fresh, int damaged)
+        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, bool fresh, int damaged)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (edits > format1Edits)
@@ -111,6 +120,10 @@ internal sealed record MarkupSummary(
         if (unsaved > 0)
         {
             Count(note, "Edits with no save after them, lost unless the session that made them is still open", unsaved);
+        }
+        if (lost > 0)
+        {
+            Count(note, "Edits that no save reached before the JVM holding them went away, so they are not in this project", lost);
         }
         if (saveUnknown > 0)
         {
