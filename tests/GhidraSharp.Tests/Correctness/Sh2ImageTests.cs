@@ -427,6 +427,19 @@ public sealed class Sh2ImageTests
         Assert.Equal("not_applicable", ToolReply.Field(reply, "verdict"));
     }
 
+    // The file's own loader runs whatever language is stated, so a stated language does not make a program raw.
+    [Fact]
+    public async Task A_language_stated_for_a_container_leaves_it_a_container()
+    {
+        await using var bench = Bench.Create();
+        var (elf, _) = ElfWithImports.Build();
+
+        var opened = await bench.OpenAsync(elf, entry: null, "x86:LE:64:default", baseAddress: null);
+
+        Assert.Null(ToolReply.Field(ToolReply.Field(opened, "import")!, "entry"));
+        Assert.Equal("not_applicable", ToolReply.Field(await bench.VerifyAsync(), "verdict"));
+    }
+
     [Fact]
     public async Task Call_edges_bodies_references_and_instructions_are_exact()
     {

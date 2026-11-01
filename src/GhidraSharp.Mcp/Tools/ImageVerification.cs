@@ -12,7 +12,7 @@ internal static class ImageVerification
 
     public static async Task<object> VerifyAsync(ProgramSession s, CancellationToken ct)
     {
-        if (s.Import?.LanguageId is null)
+        if (!s.RawImage || s.Import is null)
         {
             return new { verdict = "not_applicable", reason = "a container placed this program, and it maps its file in pieces" };
         }

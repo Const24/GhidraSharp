@@ -195,6 +195,10 @@ message OpenProgramReply {
 
   // What an import's entry came to; absent on a reopen and on an image nothing placed.
   PlacedEntry entry = 11;
+
+  // The raw loader placed this program, so no container says where anything goes. A stated language does not
+  // say this: a file with a format of its own goes through that format's loader whatever language is named.
+  bool raw_image = 12;
 }
 
 message PlacedEntry {

@@ -82,6 +82,11 @@ in [`docs/`](docs/) — this file states, and links.
   its own permissions, and `memory_map` and `GhidraMemoryBlock.FileBacked` say which is which.
 - **`open_program` says `import.entry`** (`address`, `stated`, `decoded`, `function_created`) **and `compiler_spec`**; on
   the client, `ProgramInfo.Entry` and `ProgramInfo.CompilerSpec`. ([D67](docs/mcp/decisions.md))
+- **A language stated for a file with a format of its own no longer makes it a raw import.** That file's own loader
+  always ran, and the import then treated the result as headerless: it marked every block holding the file executable and tried
+  to decode at the image base. It does neither now, and `import.entry` is absent unless an entry was stated. Projects
+  imported before this keep what was done to them. `ProgramInfo.RawImage` says which loader placed a program.
+  ([D75](docs/mcp/decisions.md))
 
 ### Publishing the MCP server from source now builds the Java server
 

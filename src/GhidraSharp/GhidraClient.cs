@@ -280,6 +280,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         Analyzed = reply.Analyzed,
         FunctionsBeforeAnalysis = checked((int)reply.FunctionsBeforeAnalysis),
         CompilerSpec = reply.CompilerSpec,
+        RawImage = reply.RawImage,
         Entry = reply.Entry is not { } entry ? null : new PlacedEntry
         {
             Address = entry.Address,

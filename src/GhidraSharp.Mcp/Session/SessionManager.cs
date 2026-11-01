@@ -439,6 +439,7 @@ public sealed class SessionManager(
                     // is empty and the store holds what the binary was actually imported as.
                     Import = store.ReadImport(sha),
                     Functions = opened.FunctionCount,
+                    RawImage = opened.RawImage,
                     Language = opened.LanguageId,
                     CompilerSpec = opened.CompilerSpec,
                     CreatedWith = opened.CreatedWith,

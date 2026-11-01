@@ -149,6 +149,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setAnalyzed(r.analyzed())
                 .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
                 .setCompilerSpec(nullToEmpty(r.compilerSpec()))
+                .setRawImage(r.rawImage())
                 .setError(nullToEmpty(r.error()));
 
         responseObserver.onNext(reply.build());
@@ -684,6 +685,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setAnalyzed(r.analyzed())
                 .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
                 .setCompilerSpec(nullToEmpty(r.compilerSpec()))
+                .setRawImage(r.rawImage())
                 .setError(nullToEmpty(r.error()));
         if (r.entry() != null) {
             reply.setEntry(PlacedEntry.newBuilder()

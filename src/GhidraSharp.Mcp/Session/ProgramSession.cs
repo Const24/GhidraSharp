@@ -50,6 +50,9 @@ public sealed class ProgramSession
     /// <summary>Functions in the program when this session opened it.</summary>
     public required int Functions { get; init; }
 
+    /// <summary>Whether the raw loader placed this program, read from the program rather than from a stated language.</summary>
+    public bool RawImage { get; init; }
+
     /// <summary>What the import found, or <c>null</c> when this session opened an already-imported
     /// project — the analysis it reports on ran at some earlier open, not here.</summary>
     public ImportOutcome? Imported { get; init; }

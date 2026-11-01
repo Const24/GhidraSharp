@@ -49,6 +49,7 @@ import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.scalar.Scalar;
+import ghidra.app.util.opinion.BinaryLoader;
 import ghidra.framework.Application;
 import ghidra.framework.HeadlessGhidraApplicationConfiguration;
 import ghidra.framework.model.DomainFile;
@@ -220,7 +221,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             analysed ? before : count,
                             compilerSpecOf(program),
                             createdWith(program),
-                            null);
+                            null,
+                            isRawImage(program));
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -1041,7 +1043,6 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (!file.isFile()) {
                     return OpenResult.failure("binary not found: " + binaryPath);
                 }
-                boolean raw = languageId != null && !languageId.isBlank();
 
                 GhidraProject created = GhidraProject.createProject(projectLocation, projectName, false);
                 boolean opened = false;
@@ -1055,7 +1056,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         imported = results.getPrimaryDomainObject(this);
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
-                        Address start = prepareRawImage(imported, raw, baseAddress, entryPoint);
+                        Address start = prepareRawImage(imported, isRawImage(imported), baseAddress, entryPoint);
                         importedFunctionsBeforeAnalysis = definedFunctionCount(imported);
                         if (analyze) {
                             analyzeInTransaction(imported);
@@ -1090,7 +1091,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             importedFunctionsBeforeAnalysis,
                             compilerSpecOf(program),
                             createdWith(program),
-                            placed);
+                            placed,
+                            isRawImage(program));
                 } finally {
                     if (!opened) {
                         try {
@@ -1499,6 +1501,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } finally {
             p.endTransaction(tx, true);
         }
+    }
+
+    // By the loader that ran, not by whether a language was stated: naming one does not stop an ELF's loader from running.
+    private static boolean isRawImage(Program p) {
+        return BinaryLoader.BINARY_NAME.equals(p.getExecutableFormat());
     }
 
     private static boolean holdsFileBytes(MemoryBlock block) {

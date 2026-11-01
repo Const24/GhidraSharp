@@ -97,6 +97,12 @@ public sealed record ProgramInfo
 
     /// <summary>What this import's entry came to; <c>null</c> on a reopen and on an image nothing placed.</summary>
     public PlacedEntry? Entry { get; init; }
+
+    /// <summary>
+    /// Whether the raw loader placed this program. A stated language does not say so: a file with a format of its
+    /// own goes through that format's loader whatever language is named.
+    /// </summary>
+    public bool RawImage { get; init; }
 }
 
 /// <summary>
