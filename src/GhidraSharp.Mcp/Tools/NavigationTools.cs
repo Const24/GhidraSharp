@@ -12,6 +12,11 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed class NavigationTools
 {
     private const int MaxStringScan = 16384;
+    private const int MaxReadBytes = 16384;
+
+    // Dump and hex together stay under Truncate.SoftCapChars up to about 5,600 bytes, and this is the size a caller
+    // copying bytes exactly is likely to ask for (D63).
+    private const int MaxHexBytes = 4096;
 
     private const string StringsScope =
         "only what Ghidra defined as a string: bytes it did not define as one were not searched, so this does not prove the text is absent.";
@@ -390,25 +395,46 @@ public sealed class NavigationTools
     [McpServerTool(Name = "read_bytes", ReadOnly = true)]
     [Description(
         "Read raw program memory as a classic hexdump: offset, hex, and the decoded-text column. " +
-        "Read text out of the text column — never transcribe it from the hex yourself. Length is " +
-        "clamped to 16384 bytes and may come back short at a block boundary.")]
+        "Read text out of the text column — never transcribe it from the hex yourself. hex gives the same " +
+        "bytes as one unbroken string, for copying them exactly, and is left out above 4096 bytes, with " +
+        "hex_omitted true. A read gives at most 16384 bytes, and stopped_by says why it came back short of " +
+        "requested_length: length_ceiling, or end_of_memory at a block boundary.")]
     public static async Task<object> ReadBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Start address (hex).")] string address,
-        [Description("Number of bytes to read (clamped to 1..16384).")] int length = 256,
+        [Description("Number of bytes to read, at most 16384.")] int length = 256,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        length = Math.Clamp(length, 1, 16384);
-        var bytes = await s.Client.ReadBytesAsync(address, length, ct).ConfigureAwait(false);
+        return await ReadBytesOf(lease.Session.Client, address, length, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> ReadBytesOf(GhidraClient client, string address, int length, CancellationToken ct)
+    {
+        var asked = Math.Clamp(length, 1, MaxReadBytes);
+        var bytes = await client.ReadBytesAsync(address, asked, ct).ConfigureAwait(false);
+        var stoppedBy = bytes.Length < asked ? "end_of_memory" : asked < length ? "length_ceiling" : null;
+        var hexFits = bytes.Length <= MaxHexBytes;
+        var stopNotice = stoppedBy switch
+        {
+            "end_of_memory" => $"readable memory ended after {bytes.Length} bytes.",
+            "length_ceiling" => $"one read gives at most {MaxReadBytes} bytes; read on from {bytes.Length} bytes past this address.",
+            _ => null,
+        };
+        var hexNotice = hexFits
+            ? null
+            : $"hex is left out above {MaxHexBytes} bytes, since dump holds the same bytes; read at most {MaxHexBytes} at a time to copy them as one unbroken string.";
         return new
         {
             address,
             length = bytes.Length,
+            requested_length = length,
+            stopped_by = stoppedBy,
             dump = HexDump(bytes),
-            hex = Convert.ToHexString(bytes),
+            hex = hexFits ? Convert.ToHexString(bytes) : null,
+            hex_omitted = hexFits ? (bool?)null : true,
+            notice = stopNotice is null || hexNotice is null ? stopNotice ?? hexNotice : stopNotice + " " + hexNotice,
         };
     }
 

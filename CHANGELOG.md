@@ -287,6 +287,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   where an earlier name in the reply gave them. `matched_targets` is now how many matched, where it used to stop at 200. `targetOffset` and
   `next_target_offset` go past 200 targets, a target short of its references is paged with `xrefs` on its `xref_address`, and a row gains `is_call`.
   Narrowing the fragments is no longer the only way on. ([D62](docs/mcp/decisions.md))
+- **Breaking: `read_bytes` leaves `hex` out above 4,096 bytes, with `hex_omitted` true.** `dump` still has every byte, and a read of at most 4,096 has
+  `hex` as before: read in pieces of that size if you need the unbroken string. Every reply gains `requested_length`, and a short one says why in
+  `stopped_by`, `length_ceiling` or `end_of_memory`. ([D63](docs/mcp/decisions.md))
 - `read_string` says why it stopped short, in `stopped_by`, and how to read on. `terminated` is no longer true
   for a read that ended mid-character with no terminator in it. A scan that stops inside a character gives back only
   whole ones, so `byte_length` can be up to 3 short of the scan, and reading on from it starts on a character.

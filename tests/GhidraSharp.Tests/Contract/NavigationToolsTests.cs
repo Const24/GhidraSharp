@@ -36,6 +36,52 @@ public sealed class NavigationToolsTests
         Assert.Null(ToolReply.Field(page, nameof(Page<>.Notice)));
     }
 
+    // Hex is the one unbroken form, for copying bytes exactly, so a read small enough to afford it keeps it.
+    [Fact]
+    public async Task A_read_up_to_4096_bytes_comes_with_hex()
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadBytesOf(server.Client, TextMemoryFake.LongRun, 4096, Ct);
+
+        Assert.Equal(8192, ((string)ToolReply.Field(reply, "hex")!).Length);
+        Assert.Null(ToolReply.Field(reply, "hex_omitted"));
+        Assert.Null(ToolReply.Field(reply, "stopped_by"));
+        Assert.Equal(4096, ToolReply.Field(reply, "requested_length"));
+    }
+
+    // Above that the dump still has every byte, and the reply says hex is gone rather than leaving a caller
+    // to find no field, and says how to get it.
+    [Fact]
+    public async Task A_larger_read_leaves_hex_out_and_says_so()
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadBytesOf(server.Client, TextMemoryFake.LongRun, 4097, Ct);
+
+        Assert.Equal(4097, ToolReply.Field(reply, "length"));
+        Assert.Equal(NavigationTools.HexDump([.. Enumerable.Repeat((byte)'a', 4097)]), ToolReply.Field(reply, "dump"));
+        Assert.Null(ToolReply.Field(reply, "hex"));
+        Assert.Equal(true, ToolReply.Field(reply, "hex_omitted"));
+        Assert.NotNull(ToolReply.Field(reply, "notice"));
+    }
+
+    // Clamped and short looked alike: length alone, smaller than what was asked.
+    [Theory]
+    [InlineData(TextMemoryFake.LongRun, 20000, 16384, "length_ceiling")]
+    [InlineData(TextMemoryFake.AtBlockEnd, 64, 4, "end_of_memory")]
+    public async Task A_short_read_says_what_was_asked_and_what_stopped_it(string address, int asked, int length, string stoppedBy)
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadBytesOf(server.Client, address, asked, Ct);
+
+        Assert.Equal(length, ToolReply.Field(reply, "length"));
+        Assert.Equal(asked, ToolReply.Field(reply, "requested_length"));
+        Assert.Equal(stoppedBy, ToolReply.Field(reply, "stopped_by"));
+        Assert.NotNull(ToolReply.Field(reply, "notice"));
+    }
+
     [Fact]
     public async Task A_terminated_string_did_not_stop_early()
     {

@@ -1465,3 +1465,25 @@ target of that size is usually read for a sample first, so it is left there unti
 
 The row cap's size is still an estimate. At 1,000 rows a reply runs to about 200,000 characters, five times `SoftCapChars`, and nothing has measured whether
 the consumer's host takes that. Lowering it loses nothing now that the reply says what lies past it, and it should follow that measurement.
+
+## D63 — `read_bytes` leaves hex out above 4,096 bytes, and says why a read came back short
+
+**Accepted.** A reply ran far past the budget the server sets itself for text. Measured on 2026-11-01 with Ghidra 12.2 through the tool, from the start of
+`.text` of Ghidra's own Linux `decompile`, as the length of the reply's text:
+
+| `length` | Before, `dump` and `hex` | Now |
+|---|---|---|
+| 256 | 1,866 | 1,889 |
+| 1,024 | 7,339 | 7,363 |
+| 4,096 | 29,318 | 29,342 |
+| 4,097 | | 21,368 |
+| 8,192 | 58,398 | 42,191 |
+| 16,384 | 115,946 | 83,356 |
+
+That is about 7 characters a byte: 5 for the dump, whose 16-byte line is 79 characters and an escaped newline, and 2 for hex.
+
+`hex` goes, because it repeats the bytes `dump` holds, and D13 needs the text column. It is not free to lose: it is the one unbroken form, for copying bytes exactly. So it stays while it fits. With both, a reply passes `SoftCapChars` at about 5,600 bytes, and 4,096 is the last round size under that, leaving room for what the reply carries beside them. The reply says hex was left out and how to get it, because a missing field reads as a server with no such field.
+
+The dump alone still passes `SoftCapChars` at about 7,800 bytes, and a read at the ceiling is about twice it. The ceiling stays, because `SoftCapChars` is an estimate (D31) and the consumer's host has not been measured, so nothing says 83,356 characters is too many or that 40,000 is not. Lowering it loses nothing, since a read further on recovers the rest, and that measurement should decide it.
+
+A clamped read and a short one looked alike, a `length` smaller than what was asked. `requested_length` echoes the ask, and `stopped_by` says `length_ceiling` or `end_of_memory`, which is `read_string`'s word for it.
