@@ -465,7 +465,9 @@ message ApplyDataTypeReply {
   bool success = 1;
   DataItem data = 2;
   string error = 3;
-  string replaced = 4;  // the data type that was applied here before, if any
+  // The defined data the clear took: a type's name, with " at <address>" where it did not start at this
+  // address, ", " between several and " and N more" past the first few. Empty when it took none.
+  string replaced = 4;
   string resolved = 5;  // the full path of the type that landed, e.g. "/MyStructs/Header"
   string displaced = 6; // what its bytes held: "instruction", "data" or "none"
 }

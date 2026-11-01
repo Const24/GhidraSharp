@@ -224,6 +224,65 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
+    public async Task A_type_names_what_its_clear_took_wherever_that_started()
+    {
+        // The clear widens to a unit straddling the start and runs the type's whole length, and the name
+        // of what it took is gone after this. A bare name would say it sat at the address asked about.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_replaced_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        var reply = "";
+        async Task<MarkupEntry> Apply(string address, string type)
+        {
+            reply = await AnnotationTools.SetType(sessions, journal, id, address, type, ct);
+            return (await journal.ReadAsync(sha, ct))[^1];
+        }
+
+        // Started before the address.
+        await Apply("1100", "int");
+        var inside = await Apply("1102", "byte");
+        Assert.Equal("int at 1100", inside.Old);
+        Assert.Equal("data", inside.Detail("displaced"));
+        Assert.Equal("type applied (was int at 1100)", reply);
+
+        // Overrun by the type's length.
+        await Apply("1200", "int");
+        var overrun = await Apply("11fe", "longlong");
+        Assert.Equal("int at 1200", overrun.Old);
+
+        // At the address itself it needs no address, and several are all named.
+        await Apply("1300", "int");
+        await Apply("1304", "int");
+        await Apply("1308", "short");
+        var several = await Apply("1300", "char[12]");
+        Assert.Equal("int, int at 1304, short at 1308", several.Old);
+
+        // A long table laid over is counted past the names.
+        for (var address = 0x1380; address < 0x138a; address++)
+        {
+            await Apply(address.ToString("x", System.Globalization.CultureInfo.InvariantCulture), "byte");
+        }
+        var table = await Apply("1380", "byte[10]");
+        Assert.Equal(
+            "byte, byte at 1381, byte at 1382, byte at 1383, byte at 1384, byte at 1385, byte at 1386, byte at 1387 and 2 more",
+            table.Old);
+
+        // Over bytes that held nothing, it is still nothing.
+        var nothing = await Apply("13c0", "int");
+        Assert.Null(nothing.Old);
+        Assert.Equal("none", nothing.Detail("displaced"));
+        Assert.Equal("type applied", reply);
+    }
+
+    [Fact]
     public async Task An_open_says_what_became_of_earlier_edits()
     {
         var (_, options) = RequireServer();

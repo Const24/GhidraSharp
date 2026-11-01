@@ -344,7 +344,11 @@ public sealed record AppliedDataType
     /// <summary>The data now defined at the address.</summary>
     public required DataItem Data { get; init; }
 
-    /// <summary>The type that was applied there before, or <c>null</c> if the address was undefined.</summary>
+    /// <summary>
+    /// The defined data this took, wherever it started: a type's name, with <c> at &lt;address&gt;</c> where it
+    /// did not start at this address, <c>, </c> between several and <c> and N more</c> past the first few.
+    /// <c>null</c> if it took none.
+    /// </summary>
     public string? Replaced { get; init; }
 
     /// <summary>
@@ -355,7 +359,7 @@ public sealed record AppliedDataType
 
     /// <summary>
     /// What the bytes the type now covers held: <c>instruction</c>, <c>data</c> or <c>none</c>.
-    /// <see cref="Replaced"/> names a data type at the address and has nothing to say about code.
+    /// <see cref="Replaced"/> names data and has nothing to say about code.
     /// </summary>
     public required string Displaced { get; init; }
 }

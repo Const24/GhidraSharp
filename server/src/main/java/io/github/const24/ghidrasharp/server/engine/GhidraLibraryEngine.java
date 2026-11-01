@@ -102,6 +102,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // is the one lever that bounds a single function's peak: the decompiler bails early past the cap. 50k spares all
     // legit functions (<~10-20k instructions); a bailed monster (garbage decompile anyway) returns a failure result.
     private static final int DECOMP_MAX_INSTRUCTIONS = 50_000;
+    // A byte array laid over a table can take thousands of items, and this text goes in a reply and a journal line.
+    private static final int CLEARED_NAMED_AT_MOST = 8;
 
     private final Object lock = new Object();
     private final String installDir;
@@ -1450,12 +1452,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
                 }
 
-                // The type being displaced is almost always the analyzer's, never the agent's — so
-                // unlike a rename it is in no journal entry anywhere, and this is its last moment.
-                // getDataAt also answers for undefined bytes, and those held no type to displace.
-                Data existing = program.getListing().getDataAt(addr);
-                String previous = existing == null || !existing.isDefined() ? "" : nz(existing.getDataType().getName());
-                String displaced = displacedBetween(addr, last);
+                // What the clear takes is almost always the analyzer's, never the agent's — so unlike a
+                // rename it is in no journal entry anywhere, and this is its last moment.
+                ClearedUnits cleared = clearedBetween(addr, last);
 
                 // The only multi-step mutation here, and nothing known fails past the checks above. What
                 // did would leave the whole range cleared and untyped, the cost of never aborting: see mutate().
@@ -1464,7 +1463,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return program.getListing().createData(addr, dt);
                 });
                 return new ApplyDataTypeResult(
-                        true, toDataItem(data), "", previous, nz(data.getDataType().getPathName()), displaced);
+                        true, toDataItem(data), "", cleared.replaced(), nz(data.getDataType().getPathName()), cleared.displaced());
             }
         } catch (Exception e) {
             return ApplyDataTypeResult.failure(describe(e));
@@ -1513,22 +1512,27 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
+    private record ClearedUnits(String replaced, String displaced) {}
+
     // What clearing this range takes with it, and a type's length can run past the unit at its start.
     // The clear also widens to a unit straddling either end, so the walk starts from the containing one.
-    private String displacedBetween(Address first, Address last) {
+    private ClearedUnits clearedBetween(Address first, Address last) {
         Listing listing = program.getListing();
         CodeUnit straddling = listing.getCodeUnitContaining(first);
-        Address from = straddling == null ? first : straddling.getMinAddress();
-        String displaced = "none";
-        for (CodeUnit unit : listing.getCodeUnits(new AddressSet(from, last), true)) {
-            if (unit instanceof Instruction) {
-                return "instruction";
-            }
-            if (unit instanceof Data data && data.isDefined()) {
-                displaced = "data";
+        AddressSet range = new AddressSet(straddling == null ? first : straddling.getMinAddress(), last);
+
+        List<String> named = new ArrayList<>();
+        int taken = 0;
+        for (Data data : listing.getDefinedData(range, true)) {
+            if (++taken <= CLEARED_NAMED_AT_MOST) {
+                // A bare name would say it sat at the address asked about.
+                String name = nz(data.getDataType().getName());
+                named.add(data.getAddress().equals(first) ? name : name + " at " + data.getAddress().toString(false, 1));
             }
         }
-        return displaced;
+        String more = taken > CLEARED_NAMED_AT_MOST ? " and " + (taken - CLEARED_NAMED_AT_MOST) + " more" : "";
+        String displaced = listing.getInstructions(range, true).hasNext() ? "instruction" : taken > 0 ? "data" : "none";
+        return new ClearedUnits(String.join(", ", named) + more, displaced);
     }
 
     private DataType resolveDataType(String name) {

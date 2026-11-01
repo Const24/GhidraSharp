@@ -405,8 +405,8 @@ public interface GhidraEngine {
     }
 
     /**
-     * A data type applied, plus the one it displaced — analyzer-authored, so unrecoverable otherwise.
-     * {@code resolved} is the full path of the type that landed, because a name means only what the
+     * A data type applied, plus the data its clear took, in {@code replaced} — analyzer-authored, so
+     * unrecoverable otherwise. {@code resolved} is the full path of the type that landed, because a name means only what the
      * program's types happened to make of it; {@code displaced} is what its bytes held: "instruction",
      * "data" or "none".
      */
