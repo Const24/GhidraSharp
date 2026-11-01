@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using Const24.GhidraSharp.Mcp.Session;
 
@@ -32,8 +31,10 @@ internal static class ImageVerification
                 return new { verdict = "not_applicable", reason = $"block {gap} does not start where the one before it ends" };
             }
 
-            // A raw import with no stated base stays where the raw loader put it, at 0.
-            var baseMatched = Number(s.Import.BaseAddress ?? "0") == Number(placed[0].Start);
+            // A raw import with no stated base stays where the raw loader put it, at 0. The server reads the record as it
+            // read it at the import, so the two print alike only where they are one place, whatever form the caller stated.
+            var recordedBase = await s.Client.DescribeAddressAsync(s.Import.BaseAddress ?? "0", ct).ConfigureAwait(false);
+            var baseMatched = recordedBase.Address == placed[0].Start;
             var bytesMatched = string.Equals(walk.Sha256, s.Sha256, StringComparison.OrdinalIgnoreCase);
             return new
             {
@@ -160,24 +161,8 @@ internal static class ImageVerification
             address = described.Address,
             stated = stated is not null,
             decoded,
-            function = Number(described.FunctionEntry) == Number(described.Address) ? described.FunctionName : null,
+            function = described.FunctionEntry == described.Address ? described.FunctionName : null,
         };
-    }
-
-    // By the number denoted, so "0x2000", "00002000" and "ram:00002000" are the same place.
-    private static ulong? Number(string? address)
-    {
-        if (string.IsNullOrWhiteSpace(address))
-        {
-            return null;
-        }
-        var text = address.Trim();
-        text = text[(text.LastIndexOf(':') + 1)..];
-        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-        {
-            text = text[2..];
-        }
-        return ulong.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var number) ? number : null;
     }
 
     private sealed class Difference

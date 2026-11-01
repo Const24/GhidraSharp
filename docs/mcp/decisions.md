@@ -1590,3 +1590,9 @@ Demand for this was thin, one of the consumer's 26 scripts, and the study behind
 **Accepted (corrects D67 and D71 on what they took a raw import to be).** Both took a stated language to mean raw, and `ProgramLoader.builder().language(id)` picks the file's own loader regardless, so an ELF opened with its language named went through the ELF loader and was then treated as a headerless image. `verify_image` said `differs` on an untouched program, because the recorded base was null and read as 0, against the `00400000` the ELF chose. `import.entry` reported the image base as a defaulted entry on a file that states its own, and D67's preparation marked its blocks executable and tried to decode there.
 
 The program says which loader ran: `getExecutableFormat()` is `BinaryLoader.BINARY_NAME` on a raw import and the format's own name otherwise. `OpenProgramReply.raw_image` reads it on every open, so a project imported before this still answers correctly, and it needs no new line in `.import`. It is a boolean rather than the format's name because the literal stays on the side that links Ghidra.
+
+## D76 — `verify_image` compares bases as the server prints them
+
+**Accepted (supersedes D71's "compared by the number denoted").** There is no one number in a segmented address. Keeping what follows the last `:` read `1000:0000` as 0, so on `x86:LE:16:Real Mode` a fresh image at `0x10000` said `differs`, and one moved from `1000:0000` to `2000:0000` said `matched` with both values printed beside it.
+
+So the server reads the recorded base as it read it at the import, and that text is compared with the first block's start. Ghidra refuses a segmented base with a non-zero offset, so one place cannot reach this in two spellings. Where addresses count words, the printed form was already the only one a client could trust (B16, B17).

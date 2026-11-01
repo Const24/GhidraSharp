@@ -440,6 +440,23 @@ public sealed class Sh2ImageTests
         Assert.Equal("not_applicable", ToolReply.Field(await bench.VerifyAsync(), "verdict"));
     }
 
+    // A segmented address is a place in both its numbers, and a base stated as one number lands in that form.
+    [Theory]
+    [InlineData("0x10000")]
+    [InlineData("1000:0000")]
+    public async Task A_segmented_base_is_compared_as_the_place_it_is(string stated)
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(new byte[0x100], entry: null, "x86:LE:16:Real Mode", stated, writable: true);
+
+        Assert.Equal("matched", ToolReply.Field(await bench.VerifyAsync(), "verdict"));
+
+        await bench.ScriptAsync("Rebase", """currentProgram.setImageBase(toAddr("2000:0000"), true);""");
+        var moved = await bench.VerifyAsync();
+        Assert.Equal("differs", ToolReply.Field(moved, "verdict"));
+        Assert.Equal(false, ToolReply.Field(ToolReply.Field(moved, "base_address")!, "matched"));
+    }
+
     [Fact]
     public async Task Call_edges_bodies_references_and_instructions_are_exact()
     {
