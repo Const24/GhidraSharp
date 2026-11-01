@@ -277,7 +277,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   no longer claims the same code, and what a masked operand points at is not compared. ([D34](docs/mcp/decisions.md))
 - **`listing` says why its read ended, in `stopped_by`.** Outside any function with no `count` it still reads 64 instructions, and now says
   `default_window` and that a `count` reads further, where it used to look like all there was. A `count` that runs out of instructions says
-  `end_of_listing`, and one it stopped at says `count`. ([D60](docs/mcp/decisions.md))
+  `end_of_listing`, and one it stopped at says `count`. A function with nothing disassembled says `not_disassembled`, and an import or its
+  placeholder says `imported`. ([D60](docs/mcp/decisions.md), [D65](docs/mcp/decisions.md))
 - **`xrefs` with no rows carries `absence`**: `address`, `address_in_memory`, `containing_function`, `function_entry` and `scope`, so an address off the map,
   one inside a function and one nothing refers to are three answers. A reply with rows does not change. ([D60](docs/mcp/decisions.md))
 - **Breaking: `find_strings` pages, and says `has_more` where it said `truncated`.** It takes `offset` and gives `next_offset`, so anything past

@@ -951,6 +951,23 @@ public sealed class McpToolRepliesTests
         Assert.Equal("not_disassembled", ToolReply.Field(page, "StoppedBy"));
     }
 
+    // Nothing could be disassembled in either, and saying that it is not reads as something to fix.
+    [Fact]
+    public async Task Listing_an_import_or_its_placeholder_says_it_is_imported()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddPlaceholderAndUnbackedFunction", AddPlaceholderAndUnbackedFunction);
+        var import = Assert.Single(await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct)));
+
+        foreach (var address in new[] { import.ExternalAddress, Placeholder })
+        {
+            var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, address, ct: Ct);
+
+            Assert.Equal(0, ToolReply.Field(page, "Total"));
+            Assert.Equal("imported", ToolReply.Field(page, "StoppedBy"));
+        }
+    }
+
     // total 0 was one answer for an address off the map, one inside a function that nothing names, and one
     // nothing refers to. address_in_memory and the function tell them apart, and the entry is where to ask next.
     // The address comes back as the server read it, which is what shows a bare number went to the default space.

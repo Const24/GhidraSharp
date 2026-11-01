@@ -116,9 +116,10 @@ public sealed class CodeTools
         "Disassembly listing at an address, in address order. With no count it reads the whole function holding " +
         "the address, or, where no function holds it, the 64 instructions from there. With a count it reads that " +
         "many from the address, on across functions and over whatever lies between them. Paginated. stopped_by " +
-        "says why the read ended: function_end, count, end_of_listing, default_window, or not_disassembled for a " +
-        "function with no instructions. Read each row's address: the first can be below the address, as a function's " +
-        "body can start there, and with a count or a window it is the next instruction at or after it, however far on.")]
+        "says why the read ended: function_end, count, end_of_listing, default_window, not_disassembled for a " +
+        "function with no instructions, or imported for one whose code is not in this program. Read each row's " +
+        "address: the first can be below the address, as a function's body can start there, and with a count or " +
+        "a window it is the next instruction at or after it, however far on.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -130,7 +131,8 @@ public sealed class CodeTools
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var client = lease.Session.Client;
-        var holdingFunction = count > 0 ? null : (await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).FunctionName;
+        var holding = count > 0 ? null : await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+        var holdingFunction = holding?.FunctionName;
         var bound = count > 0 ? count : DefaultWindow;
         // One past the bound, which is the only way to tell stopping at it from running out exactly there.
         var asked = holdingFunction is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
@@ -145,12 +147,13 @@ public sealed class CodeTools
         }).ToList();
 
         var stoppedBy = holdingFunction is not null
-            ? rows.Count > 0 ? "function_end" : "not_disassembled"
+            ? rows.Count > 0 ? "function_end" : await WhyNoCodeAsync(client, holding?.FunctionEntry, ct).ConfigureAwait(false)
             : read.Count <= bound ? "end_of_listing" : count > 0 ? "count" : "default_window";
         var notice = stoppedBy switch
         {
             "default_window" => $"no function holds this address, so this read the {DefaultWindow} instructions from it. A count reads further.",
             "not_disassembled" => $"nothing in the body of '{holdingFunction}' is disassembled.",
+            "imported" => $"'{holdingFunction}' is imported: its code is not in this program, so there is nothing to list. call_graph with direction 'up' walks its callers.",
             "end_of_listing" when rows.Count == 0 => "nothing is disassembled at or after this address.",
             _ => null,
         };
@@ -158,6 +161,14 @@ public sealed class CodeTools
         // the biggest ones — so this default is exactly where an unpaged dump would hurt.
         var page = Paginate.Of(rows, offset, limit);
         return page with { StoppedBy = stoppedBy, Notice = page.Notice ?? notice };
+    }
+
+    // Only an empty read pays this call. The lookup by address also finds an imported function or its
+    // placeholder, and the list of what this program defines holds neither.
+    private static async Task<string> WhyNoCodeAsync(GhidraClient client, string? entry, CancellationToken ct)
+    {
+        var functions = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        return functions.Any(f => f.EntryPoint == entry) ? "not_disassembled" : "imported";
     }
 
     // Resolve an argument that may be either a name or an address. A name of pure hex characters is
