@@ -1074,9 +1074,10 @@ public sealed class McpToolRepliesTests
         Assert.Equal(offset > 0, ToolReply.Field(page, "notice") is not null);
     }
 
-    // Three functions whose cold paths lie apart from their entries, and two calls to one function from those
+    // Three functions whose cold paths lie apart from their entries, and a call to one function from each of those
     // paths. FUN_00401100's far run makes its size reach past 0x180, where FUN_00401300's cold path is, so entry
-    // plus size names the wrong function there. At 0x600 it finds none, which read as the import's own table entry.
+    // plus size names the wrong function there. At 0x600 it finds none. Its own call is in the run above its lowest,
+    // so a body cut down to one run loses it, and the other two are below their entries, where entry and size miss.
     private static byte[] CallsFromColdPaths()
     {
         var image = new byte[0x1000];
@@ -1107,7 +1108,8 @@ public sealed class McpToolRepliesTests
             image[at] = 0x40;
             image[at + 1] = 0x48;
         }
-        Rel32(0x590, 0xE9, 0x10D);
+        Rel32(0x590, 0xE8, 0x400);
+        Rel32(0x595, 0xE9, 0x10D);
 
         HotPath(0x300, 0x180);
         Rel32(0x180, 0xE8, 0x400);
@@ -1140,7 +1142,7 @@ public sealed class McpToolRepliesTests
             await GraphTools.Anchors(bench.Sessions, bench.ProgramId, ["called_api"], ct: Ct), "matches")!;
 
         Assert.Equal(
-            [("00401180", "FUN_00401300"), ("00401600", "FUN_00401680")],
+            [("00401180", "FUN_00401300"), ("00401590", "FUN_00401100"), ("00401600", "FUN_00401680")],
             rows.Select(row => ((string)ToolReply.Field(row, "call_site")!, (string?)ToolReply.Field(row, "containing_function")))
                 .OrderBy(row => row.Item1, StringComparer.Ordinal));
     }
