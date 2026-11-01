@@ -922,3 +922,20 @@ script from a stuck one is not something this server can do, and being wrong cos
 
 Not built: a limit per call chosen by the caller. A caller that wants to wait less can cancel, and a limit tighter than the
 server's would be the caller killing a JVM that other calls share.
+
+## D48 — a lock is only a live owner if it stays held
+
+**Accepted (supersedes in D10: "refused ⇒ a live process owns the project", for a lock that goes within seconds, and for a
+refused delete).** A close followed at once by an open failed under load, once in two runs of the whole suite with the machine
+at 100%: `Heal` read a live owner, left the damaged entry in place, and the open stopped on a program-name marker that would never
+come back. A normal close leaves no lock files at all, measured over 16 opens, so that close's request to release its project had
+failed before the kill. Which of two things then answered `Heal` was not caught: a JVM not yet finished dying, or a file open
+with no share-delete. Both read as an owner, and neither is one.
+
+So a held lock gets five seconds to go before it counts, and only the lock counts: once it has been taken, a refused delete says
+something has the file open, and that is not a claim on the project. Ghidra takes a free lock over an old file (D10). The price
+falls on a real live owner, whose project an open then waits five seconds to leave alone. That open was going to fail on the lock
+in any case.
+
+Not built: waiting for the process at the end of `GhidraServer.DisposeAsync`. Its handle read as exited straight after every kill
+measured, with 2 GB of heap touched, so no test could show that it does anything.

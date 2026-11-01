@@ -73,24 +73,44 @@ public sealed class PersistStore(string baseDir)
         {
             return true;
         }
-        try
+        if (File.Exists(channelLock) && LockStaysHeld(channelLock))
         {
-            if (File.Exists(channelLock))
-            {
-                using (var probe = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
-                {
-                    probe.Lock(0, long.MaxValue);
-                    probe.Unlock(0, long.MaxValue);
-                }
-                File.Delete(channelLock);
-            }
-            File.Delete(lockFile);
-            return false;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        {
-            // Held by a live owner (or unprobeable): leave the project alone.
             return true;
+        }
+        // The lock was free, so nobody owns this. A refused delete says only that something has the file open,
+        // and Ghidra takes a free lock over an old file.
+        TryDelete(() => File.Delete(channelLock));
+        TryDelete(() => File.Delete(lockFile));
+        return false;
+    }
+
+    // The owner it points at may be a JVM on its way out: a kill only starts that, and its handles close last.
+    [System.Runtime.Versioning.UnsupportedOSPlatform("macos")]
+    private static bool LockStaysHeld(string channelLock)
+    {
+        var giveUp = Environment.TickCount64 + (long)LockSettleTime.TotalMilliseconds;
+        while (true)
+        {
+            try
+            {
+                using var probe = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+                probe.Lock(0, long.MaxValue);
+                probe.Unlock(0, long.MaxValue);
+                return false;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+            catch (IOException) when (Environment.TickCount64 < giveUp)
+            {
+                Thread.Sleep(LockProbeInterval);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                // Held by a live owner (or unprobeable): leave the project alone.
+                return true;
+            }
         }
     }
 
@@ -262,6 +282,8 @@ public sealed class PersistStore(string baseDir)
 
     private const string ImportMarker = ".import";
     private const string QuarantineFolder = "quarantine";
+    private static readonly TimeSpan LockSettleTime = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LockProbeInterval = TimeSpan.FromMilliseconds(100);
 
     // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
     private static readonly string[] EntryFiles =

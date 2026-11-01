@@ -102,6 +102,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - The refusal of an unsaved close no longer mentions `force`, and that of a placement mismatch no longer gives a path to
   delete. The first still has `force` in the tool's description, and the second is in `using.md`.
   ([D46](docs/mcp/decisions.md))
+- An open that finds a project lock held waits up to five seconds for it to go before it reads as another server's, and a
+  lock file something merely has open no longer does. A close followed at once by an open could fail for good on a damaged
+  entry. ([D48](docs/mcp/decisions.md))
 - `run_script` on a read-only program no longer marks it as holding unsaved changes. A read-only JVM cannot save, so the
   mark could never clear: nothing could evict it, and closing it took force.
 - `list_languages` keeps only an answer. A first fetch that failed, or a first caller that left, used to be the answer

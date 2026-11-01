@@ -135,6 +135,55 @@ public sealed class PersistStoreHealTests : IDisposable
     // Byte-range locks — what this asserts about — do not exist on macOS.
     [Fact]
     [UnsupportedOSPlatform("macos")]
+    public async Task A_lock_whose_owner_is_on_its_way_out_does_not_leave_a_damaged_project_in_place()
+    {
+        // A kill only starts a JVM going, and its handles close last. Taken for a live owner, the entry stayed,
+        // and the open after it failed for good on a marker that would never come back.
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "byte-range locks are unavailable on macOS");
+        var ct = TestContext.Current.CancellationToken;
+        MakeProject(healthy: false);
+        var store = NewStore();
+        var channelLock = Path.Combine(store.DirectoryFor(Sha), "prog.lock~");
+        await File.WriteAllTextAsync(channelLock, "", ct);
+
+        var held = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        held.Lock(0, long.MaxValue);
+        var dying = Task.Run(
+            async () =>
+            {
+                await Task.Delay(1000, ct);
+                await held.DisposeAsync();
+            },
+            ct);
+
+        store.Heal(Sha);
+        await dying;
+
+        Assert.False(store.IsAnalyzed(Sha));
+    }
+
+    // Byte-range locks — what this asserts about — do not exist on macOS.
+    [Fact]
+    [UnsupportedOSPlatform("macos")]
+    public void A_free_lock_something_else_has_open_is_not_a_live_owner()
+    {
+        // The lock is what says a project is owned. A scanner holding the file for a moment refuses its
+        // deletion, which said the same as a held lock, and the damaged entry stayed.
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "byte-range locks are unavailable on macOS");
+        MakeProject(healthy: false);
+        var store = NewStore();
+        var channelLock = Path.Combine(store.DirectoryFor(Sha), "prog.lock~");
+        File.WriteAllText(channelLock, "");
+
+        using var scanner = new FileStream(channelLock, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        store.Heal(Sha);
+
+        Assert.False(store.IsAnalyzed(Sha));
+    }
+
+    // Byte-range locks — what this asserts about — do not exist on macOS.
+    [Fact]
+    [UnsupportedOSPlatform("macos")]
     public void A_project_that_looks_damaged_under_a_live_owner_is_left_alone()
     {
         // Another server on this store can be rewriting the index when this one looks, and an empty
