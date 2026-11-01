@@ -34,6 +34,26 @@ public sealed class ServerResolutionTests
     }
 
     [Fact]
+    public void One_server_reached_two_ways_is_not_passed_over()
+    {
+        // A flag naming the folder the launch would find anyway: the report said a server had lost when none had.
+        var tmp = Directory.CreateTempSubdirectory("ghs_srv_").FullName;
+        Directory.CreateDirectory(Path.Combine(tmp, "lib"));
+        try
+        {
+            using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", tmp);
+            var spelledOtherwise = (OperatingSystem.IsWindows() ? tmp.ToUpperInvariant() : tmp) + Path.DirectorySeparatorChar;
+
+            Assert.Empty(GhidraServer.Locate(new GhidraServerOptions { ServerDirectory = spelledOtherwise }).PassedOver);
+            Assert.Empty(GhidraServer.Locate(new GhidraServerOptions { ArgFile = Path.Combine(tmp, "ghidrasharp-java.args") }).PassedOver);
+        }
+        finally
+        {
+            Directory.Delete(tmp, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_Ghidra_folder_with_no_Ghidra_in_it_fails_the_launch()
     {
         // It passed, gave an empty list of jars, and the JVM then failed on a class it could not name a reason for.

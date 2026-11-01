@@ -38,7 +38,7 @@ public enum ServerSource
 /// <summary>Which server a launch would run and why. Nothing else says so: the losers are passed over without a word.</summary>
 /// <param name="Source">What made this the one.</param>
 /// <param name="Path">The server directory or argfile, or <c>null</c> when none was found.</param>
-/// <param name="PassedOver">Every other server that was on offer, strongest first.</param>
+/// <param name="PassedOver">Every other server that was on offer, strongest first. One folder reached two ways is one server.</param>
 public sealed record ServerLocation(ServerSource Source, string? Path, IReadOnlyList<string> PassedOver);
 
 /// <summary>

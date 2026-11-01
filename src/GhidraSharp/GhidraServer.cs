@@ -404,9 +404,15 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
         {
             offered.Add((ServerSource.BesideApp, beside));
         }
-        return offered.Count == 0
+        // A flag naming the folder a launch would find anyway is the published copy's own launch: nothing lost to it.
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var servers = offered.Where(o => seen.Add(FolderOf(o.Source, o.Path))).ToList();
+        return servers.Count == 0
             ? new ServerLocation(ServerSource.NotFound, null, [])
-            : new ServerLocation(offered[0].Source, offered[0].Path, [.. offered.Skip(1).Select(o => o.Path)]);
+            : new ServerLocation(servers[0].Source, servers[0].Path, [.. servers.Skip(1).Select(o => o.Path)]);
+
+        static string FolderOf(ServerSource source, string path) => Path.TrimEndingDirectorySeparator(
+            source == ServerSource.ArgFileOption ? Path.GetDirectoryName(path) ?? path : path);
     }
 
     internal static string ResolveJava(string? javaExe)

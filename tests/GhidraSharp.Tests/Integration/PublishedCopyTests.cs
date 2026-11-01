@@ -96,6 +96,35 @@ public sealed class PublishedCopyTests
     }
 
     [Fact]
+    public async Task A_published_copy_that_names_its_own_server_is_told_nothing_was_passed_over()
+    {
+        // The launch the docs recommend names the folder the copy would find beside itself anyway. The report that
+        // exists to show a stale server winning said a server had lost, on every such launch.
+        var (repo, project, ghidra) = RequireBuiltCheckout();
+
+        var work = Directory.CreateTempSubdirectory("ghs_published_").FullName;
+        var copy = Path.Combine(work, $"copy-{Guid.NewGuid():N}");
+        try
+        {
+            var argFile = await PublishAsync(repo, project, copy);
+            var ownServer = Path.Combine(copy, "ghidrasharp-server");
+
+            Assert.Empty(await PassedOverAsync(work, copy, ["--server-dir", ownServer, "--ghidra", ghidra]));
+            Assert.Empty(await PassedOverAsync(work, copy, ["--server-dir", ownServer + "/", "--ghidra", ghidra]));
+            Assert.Empty(await PassedOverAsync(work, copy, ["--argfile", argFile, "--ghidra", ghidra]));
+            Assert.Empty(await PassedOverAsync(work, copy, ["--ghidra", ghidra], serverDirVariable: ownServer));
+
+            // The control that this reply can name a loser: a server elsewhere still beats the one beside the dll.
+            var other = Directory.CreateDirectory(Path.Combine(work, "other", "lib")).Parent!.FullName;
+            Assert.Equal([ownServer], await PassedOverAsync(work, copy, ["--ghidra", ghidra], serverDirVariable: other));
+        }
+        finally
+        {
+            TryDelete(work);
+        }
+    }
+
+    [Fact]
     public async Task The_tool_package_stays_without_a_java_server_even_after_a_publish_to_the_default_folder()
     {
         // Packing a tool runs the Publish target and then packs all of PublishDir, so what the publish
@@ -209,6 +238,22 @@ public sealed class PublishedCopyTests
 
         // Each JVM wrote its own log.
         return [.. Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
+    }
+
+    // What the copy's own server_info says it passed over. That call starts no JVM.
+    private static async Task<List<string?>> PassedOverAsync(string work, string copy, string[] locator, string? serverDirVariable = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var transport = new StdioClientTransport(new StdioClientTransportOptions
+        {
+            Command = "dotnet",
+            Arguments = [Path.Combine(copy, Dll), .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}")],
+            WorkingDirectory = work,
+            EnvironmentVariables = new Dictionary<string, string?> { ["GHIDRASHARP_SERVER_DIR"] = serverDirVariable },
+        });
+        await using var client = await McpClient.CreateAsync(transport, cancellationToken: ct);
+        var info = JsonSerializer.Deserialize<JsonElement>(await CallAsync(client, "server_info", []));
+        return [.. info.GetProperty("server").GetProperty("passed_over").EnumerateArray().Select(p => p.GetString())];
     }
 
     private static void AssertRanOnlyFrom(string serverFolder, string devTree, List<string> sources)
