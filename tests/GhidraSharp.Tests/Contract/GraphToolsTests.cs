@@ -39,7 +39,7 @@ public sealed class GraphToolsTests
     }
 
     // The cap used to end the answer: matched_targets said 200 of an unknown number, and the rest could only be
-    // found by guessing narrower fragments.
+    // found by guessing narrower fragments. The cap still bounds a reply, as a caller sizing one relies on.
     [Fact]
     public async Task Every_target_past_the_cap_is_reached_by_paging_and_the_total_is_known_at_once()
     {
@@ -51,11 +51,24 @@ public sealed class GraphToolsTests
         {
             var reply = await GraphTools.AnchorsOf(server.Client, ["many_"], offset, Ct);
             Assert.Equal(AnchorsFake.Many, ToolReply.Field(reply, "matched_targets"));
+            Assert.InRange(Ledger(reply).Count, 1, 200);
             seen.AddRange(Ledger(reply).Select(t => (string)ToolReply.Field(t, "symbol")!));
             next = (int?)ToolReply.Field(reply, "next_target_offset");
         }
 
         Assert.Equal(Enumerable.Range(0, AnchorsFake.Many).Select(AnchorsFake.ManyName), seen);
+    }
+
+    // Each list names the symbol, an import's own too, so without this every import counts and queries twice.
+    [Fact]
+    public async Task An_import_its_symbol_also_names_is_one_target()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var reply = await GraphTools.AnchorsOf(server.Client, ["twin"], 0, Ct);
+
+        Assert.Equal(1, ToolReply.Field(reply, "matched_targets"));
+        Assert.Single(Ledger(reply));
     }
 
     // The row cap used to cut one target mid-list without naming it, and to lose the targets after it.
@@ -79,6 +92,21 @@ public sealed class GraphToolsTests
         Assert.Equal("one", ToolReply.Field(one, "symbol"));
         Assert.Equal(1, ToolReply.Field(one, "references_returned"));
         Assert.Null(ToolReply.Field(second, "next_target_offset"));
+    }
+
+    // Two targets, neither over the cap alone: the cap is on what one reply holds, not on what one target gives it.
+    [Fact]
+    public async Task A_reply_holds_at_most_the_row_cap_across_all_its_targets()
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var reply = await GraphTools.AnchorsOf(server.Client, ["half_"], 0, Ct);
+
+        Assert.Equal(1000, Matches(reply).Count);
+        var targets = Ledger(reply);
+        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(targets[0], "references_returned"));
+        Assert.Equal(1000 - AnchorsFake.HalfReferences, ToolReply.Field(targets[1], "references_returned"));
+        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(targets[1], "references"));
     }
 
     // An import and its stub's symbol find one reference, and it is one row. Without the count, a target short
@@ -712,11 +740,15 @@ internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
 {
     public const int Many = 250;
     public const int BigReferences = 1500;
+    public const int HalfReferences = 600;
     public const string Quiet = "EXTERNAL:00000001";
     public const string Big = "EXTERNAL:00000002";
     public const string One = "EXTERNAL:00000003";
     private const string Dup = "EXTERNAL:00000004";
     private const string DupStub = "00009000";
+    private const string Twin = "EXTERNAL:00000005";
+    private const string HalfA = "EXTERNAL:00000006";
+    private const string HalfB = "EXTERNAL:00000007";
 
     public static string ManyName(int i) => "many_" + i.ToString("d3", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -729,12 +761,23 @@ internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
         reply.Imports.Add(new ImportInfo { Name = "big", ExternalAddress = Big, IsFunction = true });
         reply.Imports.Add(new ImportInfo { Name = "one", ExternalAddress = One, IsFunction = true });
         reply.Imports.Add(new ImportInfo { Name = "dup", ExternalAddress = Dup, IsFunction = true });
+        reply.Imports.Add(new ImportInfo { Name = "twin", ExternalAddress = Twin, IsFunction = true });
+        reply.Imports.Add(new ImportInfo { Name = "half_a", ExternalAddress = HalfA, IsFunction = true });
+        reply.Imports.Add(new ImportInfo { Name = "half_b", ExternalAddress = HalfB, IsFunction = true });
         reply.Imports.Add(Enumerable.Range(0, Many).Select(i => new ImportInfo { Name = ManyName(i), ExternalAddress = ManyAddress(i), IsFunction = true }));
         return Task.FromResult(reply);
     }
 
     public override Task<ListSymbolsReply> ListSymbols(ListSymbolsRequest request, ServerCallContext context) =>
-        Task.FromResult(new ListSymbolsReply { Success = true, Symbols = { new Protocol.GhidraSymbol { Name = "dup_stub", Address = DupStub } } });
+        Task.FromResult(new ListSymbolsReply
+        {
+            Success = true,
+            Symbols =
+            {
+                new Protocol.GhidraSymbol { Name = "dup_stub", Address = DupStub },
+                new Protocol.GhidraSymbol { Name = "twin", Address = Twin },
+            },
+        });
 
     public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListFunctionsReply
@@ -750,6 +793,7 @@ internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
             Big => BigReferences,
             One => 1,
             Dup or DupStub => 2,
+            HalfA or HalfB => HalfReferences,
             _ => 0,
         };
         // A stub is what an import's references point at, so both targets name one address.
