@@ -93,6 +93,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             "decompiler unavailable: its native process could not be respawned; close and reopen the program";
     private static final String PROGRAM_CONTENT_TYPE = "Program";
     private static final int MAX_READ_BYTES = 1 << 20;       // 1 MiB cap per ReadBytes
+    private static final int AMBIGUOUS_NAMES_SHOWN = 20;
     private static final int DEFAULT_INSTRUCTIONS = 64;       // when no count and not inside a function
     // Recycle the native decompiler process every N functions during a whole-program decompile. A single
     // DecompInterface owns one decompile.exe whose resident memory only GROWS across a run (it does not shrink
@@ -248,6 +249,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 countAndMaybeRecycle();
                 return result;
             }
+        } catch (AmbiguousNameException e) {
+            return DecompileResult.ambiguous(e.getMessage(), e.entries());
         } catch (Exception e) {
             return DecompileResult.failure(describe(e));
         }
@@ -1234,6 +1237,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         fn.isThunk() ? thunkTarget(program, fn).getEntryPoint().toString() : "");
                 return new FunctionDetailResult(true, info, "");
             }
+        } catch (AmbiguousNameException e) {
+            return FunctionDetailResult.ambiguous(e.getMessage(), e.entries());
         } catch (Exception e) {
             return FunctionDetailResult.failure(describe(e));
         }
@@ -1720,14 +1725,59 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             // Containing, not entry-only: a mid-function address resolves to its function.
             return at == null ? null : program.getFunctionManager().getFunctionContaining(at);
         }
-        if (name != null && !name.isBlank()) {
-            for (Function fn : program.getFunctionManager().getFunctions(true)) {
-                if (fn.getName().equals(name)) {
-                    return fn;
+        return name == null || name.isBlank() ? null : functionNamed(name);
+    }
+
+    /**
+     * The one function with this name, or null if there is none. Several is refused rather than answered
+     * with the first: about half the functions of a C++ binary share a name (B14). An ELF import's stub and
+     * its placeholder have one name, and the placeholder is the import over again, so it answers only
+     * where nothing else has the name.
+     */
+    private Function functionNamed(String name) {
+        List<Function> named = new ArrayList<>();
+        List<Function> defined = new ArrayList<>();
+        for (Function fn : program.getFunctionManager().getFunctions(true)) {
+            if (fn.getName().equals(name)) {
+                named.add(fn);
+                if (!isImportPlaceholder(program, fn)) {
+                    defined.add(fn);
                 }
             }
         }
-        return null;
+        List<Function> matches = defined.isEmpty() ? named : defined;
+        if (matches.size() > 1) {
+            throw new AmbiguousNameException(name, matches);
+        }
+        return matches.isEmpty() ? null : matches.get(0);
+    }
+
+    private static final class AmbiguousNameException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private final transient List<String> entries;
+
+        AmbiguousNameException(String name, List<Function> functions) {
+            super(message(name, functions));
+            entries = functions.stream().map(fn -> fn.getEntryPoint().toString()).toList();
+        }
+
+        List<String> entries() {
+            return entries;
+        }
+
+        // The list is what corrects the next call, and a qualified name is how a reader picks from it.
+        private static String message(String name, List<Function> functions) {
+            StringBuilder text = new StringBuilder()
+                    .append(functions.size()).append(" functions are named '").append(name).append("':");
+            functions.stream().limit(AMBIGUOUS_NAMES_SHOWN).forEach(fn ->
+                    text.append(' ').append(fn.getName(true)).append(" at ").append(fn.getEntryPoint()).append(','));
+            if (functions.size() > AMBIGUOUS_NAMES_SHOWN) {
+                text.append(" and ").append(functions.size() - AMBIGUOUS_NAMES_SHOWN)
+                        .append(" more, which a list of functions shows,");
+            }
+            return text.append(" so ask for one by its entry address").toString();
+        }
     }
 
     private Address parseAddress(String address) {

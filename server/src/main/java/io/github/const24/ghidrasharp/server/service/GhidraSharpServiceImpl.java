@@ -178,6 +178,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setSignature(nullToEmpty(r.signature()))
                 .setEntryAddress(nullToEmpty(r.entryAddress()))
                 .setError(nullToEmpty(r.error()))
+                .addAllAmbiguousEntries(r.ambiguousEntries())
                 .build();
     }
 
@@ -329,7 +330,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
         FunctionDetailReply.Builder reply = FunctionDetailReply.newBuilder()
                 .setSuccess(r.success())
-                .setError(nullToEmpty(r.error()));
+                .setError(nullToEmpty(r.error()))
+                .addAllAmbiguousEntries(r.ambiguousEntries());
 
         if (r.success() && r.function() != null) {
             GhidraEngine.FunctionDetailInfo f = r.function();

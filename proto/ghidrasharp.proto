@@ -201,6 +201,7 @@ message DecompileReply {
   string signature = 3;
   string entry_address = 4;
   string error = 5;
+  repeated string ambiguous_entries = 6;  // the name asked for belongs to each of these; none was chosen
 }
 
 message DecompileFunctionsRequest {
@@ -366,6 +367,7 @@ message FunctionDetailReply {
   bool success = 1;
   FunctionDetail function = 2;
   string error = 3;
+  repeated string ambiguous_entries = 4;  // the name asked for belongs to each of these; none was chosen
 }
 
 message DataAtRequest {

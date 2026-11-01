@@ -20,16 +20,18 @@ public sealed class CodeTools
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function name (e.g. FUN_00401000) or an entry address (e.g. 0x401000).")] string nameOrAddress,
+        [Description("A function name (e.g. FUN_00401000) or an address in it (e.g. 0x401000). A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
         [Description("Character offset to resume a previously truncated decompilation.")] int offset = 0,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var d = await ByNameOrAddressAsync(
-            nameOrAddress,
-            name => s.Client.DecompileByNameAsync(name, ct: ct),
-            addr => s.Client.DecompileAtAsync(addr, ct: ct)).ConfigureAwait(false);
+        return await DecompileOf(lease.Session.Client, nameOrAddress, offset, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> DecompileOf(GhidraClient client, string nameOrAddress, int offset, CancellationToken ct)
+    {
+        var function = await ResolveFunctionAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        var d = await client.DecompileAtAsync(function.EntryPoint, ct: ct).ConfigureAwait(false);
         return new
         {
             signature = d.Signature,
@@ -50,7 +52,7 @@ public sealed class CodeTools
     public static async Task<object> Function(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function name or entry address.")] string nameOrAddress,
+        [Description("A function name or an address in it. A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
         [Description("'summary' (default) or 'full'."), AllowedValues("summary", "full")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         CancellationToken ct = default)
@@ -72,10 +74,7 @@ public sealed class CodeTools
     internal static async Task<object> FunctionOf(
         GhidraClient client, string nameOrAddress, bool full, int offset, CancellationToken ct)
     {
-        var fd = await ByNameOrAddressAsync(
-            nameOrAddress,
-            name => client.GetFunctionByNameAsync(name, full, ct),
-            addr => client.GetFunctionAtAsync(addr, full, ct)).ConfigureAwait(false);
+        var fd = await ResolveFunctionAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
 
         if (!full)
         {
@@ -89,8 +88,7 @@ public sealed class CodeTools
             };
         }
 
-        // By entry, not by name: two functions can share a name, and the engine answers a name with the
-        // first it meets, which put one function's code beside another's signature.
+        // By entry, so nothing can put one function's code beside another's signature.
         var dc = await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false);
         return new
         {
@@ -139,39 +137,32 @@ public sealed class CodeTools
 
     // Resolve an argument that may be either a name or an address. A name of pure hex characters is
     // legal and real (dead, beef, cafe are applied names an analyst writes), so a syntactic guess
-    // would silently decompile address 0xdead instead of the function called "dead". Try the name
-    // first and fall back to the address: one extra round trip, only on the ambiguous input.
-    private static async Task<T> ByNameOrAddressAsync<T>(
-        string nameOrAddress, Func<string, Task<T>> byName, Func<string, Task<T>> byAddress)
+    // would silently read address 0xdead instead of the function called "dead". Try the name first
+    // and fall back to the address: one extra round trip, only on input that could be either. A name
+    // several functions have is an answer, and not a reason to try it as an address.
+    internal static async Task<FunctionDetail> ResolveFunctionAsync(
+        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct)
     {
-        var looksNumeric = nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
-        if (looksNumeric)
+        if (nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
         {
-            return await byAddress(nameOrAddress).ConfigureAwait(false);
+            return await client.GetFunctionAtAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
         }
         try
         {
-            return await byName(nameOrAddress).ConfigureAwait(false);
+            return await client.GetFunctionByNameAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
         }
-        catch (GhidraException) when (IsHexOnly(nameOrAddress))
+        catch (GhidraException e) when (e is not AmbiguousFunctionNameException && CouldBeAnAddress(nameOrAddress))
         {
-            return await byAddress(nameOrAddress).ConfigureAwait(false);
+            return await client.GetFunctionAtAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
         }
     }
 
-    private static bool IsHexOnly(string value)
+    // Bare hex, or as a tool prints one in a space of its own: ram:00401000, EXTERNAL:00000001. A qualified
+    // name has two colons together, so Foo::bad is not one.
+    private static bool CouldBeAnAddress(string value)
     {
-        if (value.Length == 0)
-        {
-            return false;
-        }
-        foreach (var c in value)
-        {
-            if (!Uri.IsHexDigit(c))
-            {
-                return false;
-            }
-        }
-        return true;
+        var colon = value.IndexOf(':', StringComparison.Ordinal);
+        var digits = colon >= 0 && colon == value.LastIndexOf(':') ? value[(colon + 1)..] : value;
+        return digits.Length > 0 && digits.All(Uri.IsHexDigit);
     }
 }

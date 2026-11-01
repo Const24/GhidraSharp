@@ -44,6 +44,9 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public DecompileResult decompile(String address, String name, int timeoutSeconds) {
+        if ("shared".equals(name)) {
+            return DecompileResult.ambiguous("two functions", List.of("00001000", "00002000"));
+        }
         return new DecompileResult(true, "void fn(void) { return; }", "void fn(void)", "00001000", "");
     }
 
@@ -114,6 +117,9 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public FunctionDetailResult getFunction(String address, String name, boolean includeCallers) {
+        if ("shared".equals(name)) {
+            return FunctionDetailResult.ambiguous("two functions", List.of("00001000", "00002000"));
+        }
         return new FunctionDetailResult(true,
                 new FunctionDetailInfo("fn1", "00001000", "int fn1(int p)", "int", "__stdcall", false, false, false, 20L,
                         List.of(new VariableInfo("p", "int", "r4:4")),

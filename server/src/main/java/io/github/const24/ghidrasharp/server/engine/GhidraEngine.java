@@ -154,7 +154,17 @@ public interface GhidraEngine {
             String cCode,
             String signature,
             String entryAddress,
-            String error) {
+            String error,
+            List<String> ambiguousEntries) {
+
+        public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error) {
+            this(success, cCode, signature, entryAddress, error, List.of());
+        }
+
+        /** Asked for by a name several functions have, so none was decompiled. */
+        public static DecompileResult ambiguous(String error, List<String> entries) {
+            return new DecompileResult(false, "", "", "", error, entries);
+        }
 
         public static DecompileResult failure(String error) {
             return new DecompileResult(false, "", "", "", error);
@@ -283,7 +293,16 @@ public interface GhidraEngine {
     }
 
     /** Result of a function-detail query. */
-    record FunctionDetailResult(boolean success, FunctionDetailInfo function, String error) {
+    record FunctionDetailResult(boolean success, FunctionDetailInfo function, String error, List<String> ambiguousEntries) {
+
+        public FunctionDetailResult(boolean success, FunctionDetailInfo function, String error) {
+            this(success, function, error, List.of());
+        }
+
+        /** Asked for by a name several functions have, so none was read. */
+        public static FunctionDetailResult ambiguous(String error, List<String> entries) {
+            return new FunctionDetailResult(false, null, error, entries);
+        }
 
         public static FunctionDetailResult failure(String error) {
             return new FunctionDetailResult(false, null, error);

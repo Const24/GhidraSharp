@@ -292,6 +292,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="name">Function name (e.g. <c>FUN_000021e0</c> or a user-applied name).</param>
     /// <param name="timeoutSeconds">Decompiler timeout; 0 uses the server default.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="AmbiguousFunctionNameException">Several functions have that name.</exception>
     public Task<Decompilation> DecompileByNameAsync(string name, int timeoutSeconds = 0, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -299,7 +300,14 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     }
 
     private async Task<Decompilation> DecompileAsync(DecompileRequest request, CancellationToken ct)
-        => ToDecompilation(await _client.DecompileFunctionAsync(request, cancellationToken: ct));
+    {
+        var reply = await _client.DecompileFunctionAsync(request, cancellationToken: ct);
+        if (reply.AmbiguousEntries.Count > 0)
+        {
+            throw new AmbiguousFunctionNameException(request.Name, [.. reply.AmbiguousEntries], reply.Error);
+        }
+        return ToDecompilation(reply);
+    }
 
     /// <summary>
     /// List the functions the current program defines: not imported functions, nor the placeholder a
@@ -606,6 +614,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// <param name="includeCallers">Populate <see cref="FunctionDetail.Callers"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, or no such function.</exception>
+    /// <exception cref="AmbiguousFunctionNameException">Several functions have that name.</exception>
     public Task<FunctionDetail> GetFunctionByNameAsync(string name, bool includeCallers = true, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -615,6 +624,10 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     private async Task<FunctionDetail> GetFunctionAsync(FunctionRequest request, CancellationToken ct)
     {
         var reply = await _client.GetFunctionAsync(request, cancellationToken: ct);
+        if (reply.AmbiguousEntries.Count > 0)
+        {
+            throw new AmbiguousFunctionNameException(request.Name, [.. reply.AmbiguousEntries], reply.Error);
+        }
         if (!reply.Success || reply.Function is null)
         {
             throw new GhidraException($"GetFunction failed: {reply.Error}");

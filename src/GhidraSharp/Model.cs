@@ -789,3 +789,20 @@ public sealed class GhidraServerDiedException : GhidraException
             (output.Length == 0 ? "" : $"{Environment.NewLine}Its last output:{Environment.NewLine}{output}");
     }
 }
+
+/// <summary>
+/// A function was asked for by a name several functions have, which is common: on a C++ binary about half
+/// the functions share one. None was chosen, because the first of them is as likely to be wrong as right.
+/// </summary>
+/// <param name="name">The name that was asked for.</param>
+/// <param name="entries">The entry point of every function with that name.</param>
+/// <param name="message">The server's message.</param>
+public sealed class AmbiguousFunctionNameException(string name, IReadOnlyList<string> entries, string message)
+    : GhidraException(message)
+{
+    /// <summary>The name that was asked for.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>The entry point of every function with that name. Any of them identifies one.</summary>
+    public IReadOnlyList<string> Entries { get; } = entries;
+}

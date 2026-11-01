@@ -97,6 +97,46 @@ public sealed class CodeToolsTests
         Assert.Contains("xrefs", (string)ToolReply.Field(reply, "callers_scope")!, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("shared")]
+    [InlineData("dead")]   // could be an address, and a shared name still is not one
+    public async Task A_name_several_functions_have_is_refused_with_their_entries(string name)
+    {
+        await using var server = await FakeServer.StartAsync<AmbiguousNameFake>();
+
+        foreach (var read in new Func<Task<object>>[]
+        {
+            () => CodeTools.FunctionOf(server.Client, name, full: false, offset: 0, Ct),
+            () => CodeTools.DecompileOf(server.Client, name, offset: 0, Ct),
+        })
+        {
+            var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(read);
+            Assert.Equal(name, refused.Name);
+            Assert.Equal(AmbiguousNameFake.Entries, refused.Entries);
+        }
+    }
+
+    // What list_functions and imports print for an entry. Asked for as a name, each finds nothing.
+    [Theory]
+    [InlineData("00001000")]
+    [InlineData("ram:00001000")]
+    [InlineData("EXTERNAL:00000001")]
+    public async Task Decompile_and_function_take_an_address_as_the_lists_print_it(string address)
+    {
+        await using var server = await FakeServer.StartAsync<AddressOnlyFake>();
+
+        Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.DecompileOf(server.Client, address, offset: 0, Ct), "entry"));
+        Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.FunctionOf(server.Client, address, full: false, offset: 0, Ct), "entry"));
+    }
+
+    [Fact]
+    public async Task A_name_that_finds_nothing_is_refused_and_not_read_as_an_address()
+    {
+        await using var server = await FakeServer.StartAsync<AddressOnlyFake>();
+
+        await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, "Foo::bad", full: false, offset: 0, Ct));
+    }
+
     [Fact]
     public async Task A_listed_caller_needs_no_caveat()
     {
@@ -107,6 +147,42 @@ public sealed class CodeToolsTests
         Assert.Equal(["caller_a"], (IEnumerable<string>)ToolReply.Field(reply, "callers")!);
         Assert.Null(ToolReply.Field(reply, "callers_scope"));
     }
+}
+
+/// <summary>The engine's answer to a name two functions have: failure, and every entry it could have meant.</summary>
+internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public static readonly string[] Entries = ["00001000", "00002000"];
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Name.Length > 0
+            ? new FunctionDetailReply { Success = false, Error = "shared", AmbiguousEntries = { Entries } }
+            : new FunctionDetailReply
+            {
+                Success = true,
+                Function = new Protocol.FunctionDetail { Name = "at_that_address", EntryAddress = request.Address },
+            });
+
+    public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
+        Task.FromResult(new DecompileReply { Success = true, CCode = "the wrong function", EntryAddress = request.Address });
+}
+
+/// <summary>No name finds anything here, and any address finds one function, as the engine answers both.</summary>
+internal sealed class AddressOnlyFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const string Entry = "00001000";
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Name.Length > 0
+            ? new FunctionDetailReply { Success = false, Error = "no function found at name " + request.Name }
+            : new FunctionDetailReply
+            {
+                Success = true,
+                Function = new Protocol.FunctionDetail { Name = "fn", EntryAddress = Entry, Signature = "void fn(void)" },
+            });
+
+    public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
+        Task.FromResult(new DecompileReply { Success = request.Address == Entry, EntryAddress = request.Address });
 }
 
 /// <summary>A function whose decompile comes back as a failure, the way the engine reports one: returned, not thrown.</summary>

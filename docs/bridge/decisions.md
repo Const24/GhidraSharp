@@ -314,3 +314,25 @@ The two facts behind the shape, from the same script:
 Parallel lists rather than a message per callee, because a new message would leave an older client reading an empty `calls`
 and a newer one reading an empty list from an older server, and either reads as every function being a leaf. With parallel
 lists an older server shows as a count that disagrees, and the client refuses it.
+
+## B14 — a name several functions have is refused, with every entry
+
+**Accepted.** `resolveFunction` answered a name with the first function in address order. B13 gives the size of that: 4,481
+of the 9,380 functions of a C++ binary have a name another function has too, so a by-name read of one of them returned some
+other function about as often as not, and said nothing. D26 fixed this for writes, and reads kept it.
+
+The refusal is an error with data, not only a message: `ambiguous_entries` on the reply becomes
+`AmbiguousFunctionNameException.Entries` in the client. A caller has to be able to act on it without parsing text, and the MCP
+layer has to tell it from "no such function", because it falls back from a name that could be an address to that address. A
+shared name `dead` read as address `0xdead` would be this bug again.
+
+A thunk and its target count as two. A thunk holds 7 of the 16 shared names of `decompile.exe`. Answering with the target would
+hide a real choice: they are different addresses with different callers, and the refusal costs one turn.
+
+The loader's placeholder does not count when anything else has the name. A PLT stub and its placeholder have one name on every
+import of every ELF, so counting it would refuse them all, for a row D36 already says is the import over again.
+
+The message shows at most 20 candidates, because one error can otherwise fill a context window: on the Linux binary `clone` has
+285 functions and `applyOp` 163. `Entries` has them all, and the message says a list shows the rest.
+
+`RenameSymbolByNameAsync` still takes the first symbol of a name. It is not a function lookup and has its own step to take.

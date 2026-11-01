@@ -31,6 +31,13 @@ in [`docs/`](docs/) — this file states, and links.
 - **`ListFunctionsAsync(includeCalls: true)` refuses a server older than the client**, which names callees and gives no
   entries. Update the server with the client.
 
+### A name several functions have is refused
+
+- **Breaking: `DecompileByNameAsync` and `GetFunctionByNameAsync` throw `AmbiguousFunctionNameException`, a
+  `GhidraException` carrying `Name` and `Entries`, when several functions have the name.** They used to answer with the
+  first in address order, which on a C++ binary is usually some other function. Catch it and pick an entry, or ask by
+  address. `GhidraException` is no longer sealed. ([B14](docs/bridge/decisions.md))
+
 ### Publishing the MCP server from source now builds the Java server
 
 - **`dotnet publish src/GhidraSharp.Mcp` needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`, and fails without
@@ -167,6 +174,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
 ### MCP replies that changed: you may have to adjust what reads them
 
+- **Breaking: `function` and `decompile` refuse a name several functions have, and list each with its entry.** They used
+  to answer with the first. `decompile` also fails as a tool error when no function answers, where it used to reply with
+  `is_success` false, and now takes an address as `list_functions` and `imports` print it, `00401000` or
+  `EXTERNAL:00000001`, which it used to look up as a name and not find. `function` takes the second form too.
+  ([B14](docs/bridge/decisions.md))
 - **Breaking: every paged reply says `has_more` and `next_offset`, and `decompile` and `function` say
   `returned_chars`, `total_chars` and `next_offset`.** They were `hasMore`, `nextOffset`, `returnedChars` and
   `totalChars`, the only camelCase in any reply. Read the new names. ([D55](docs/mcp/decisions.md))

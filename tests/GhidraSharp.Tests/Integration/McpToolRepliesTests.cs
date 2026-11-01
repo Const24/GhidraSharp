@@ -76,10 +76,45 @@ public sealed class McpToolRepliesTests
         Assert.Equal(ReturnsTwo, ToolReply.Field(reply, "entry"));
         var code = Assert.IsType<TextBlock>(ToolReply.Field(reply, "decompilation"));
         Assert.Contains("return 2", code.Text, StringComparison.Ordinal);
+    }
 
-        // The control: asked by that name, the engine does answer with the other function.
-        var byName = await bench.ClientCallAsync(c => c.DecompileByNameAsync("same_name", ct: Ct));
-        Assert.Contains("return 1", byName.CCode, StringComparison.Ordinal);
+    [Fact]
+    public async Task A_name_two_functions_have_is_refused_and_each_entry_given()
+    {
+        await using var bench = await Bench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("ShareAName", ShareAName);
+        string[] both = [ReturnsOne, ReturnsTwo];
+
+        var function = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
+            () => CodeTools.Function(bench.Sessions, bench.ProgramId, "same_name", ct: Ct));
+        var decompile = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
+            () => CodeTools.Decompile(bench.Sessions, bench.ProgramId, "same_name", ct: Ct));
+        var library = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
+            () => bench.ClientCallAsync(c => c.DecompileByNameAsync("same_name", ct: Ct)));
+
+        Assert.Equal(both, function.Entries);
+        Assert.Equal(both, decompile.Entries);
+        Assert.Equal(both, library.Entries);
+        Assert.All(both, entry => Assert.Contains(entry, function.Message, StringComparison.Ordinal));
+
+        // Each entry it gave does answer, and with its own function.
+        var second = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, ReturnsTwo, ct: Ct);
+        Assert.Contains("return 2", ((TextBlock)ToolReply.Field(second, "code")!).Text, StringComparison.Ordinal);
+    }
+
+    // A stub and the loader's placeholder behind it have one name, on every import of every ELF. Counting the
+    // placeholder would refuse them all.
+    [Fact]
+    public async Task An_imports_stub_answers_to_its_name_though_its_placeholder_has_it_too()
+    {
+        var (image, _) = ElfWithImports.Build();
+        await using var bench = await Bench.OpenAsync(image, writable: false, baseAddress: null, language: null);
+
+        var stub = (await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct))).Single(f => f.IsThunk && f.Name == "plain_import");
+
+        var answer = await CodeTools.Function(bench.Sessions, bench.ProgramId, "plain_import", ct: Ct);
+
+        Assert.Equal(stub.EntryPoint, ToolReply.Field(answer, "entry"));
     }
 
     [Fact]

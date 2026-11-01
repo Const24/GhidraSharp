@@ -79,6 +79,17 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void a_name_several_functions_have_comes_back_with_every_entry() {
+        FunctionDetailReply function = stub.getFunction(FunctionRequest.newBuilder().setName("shared").build());
+        assertFalse(function.getSuccess());
+        assertEquals(List.of("00001000", "00002000"), function.getAmbiguousEntriesList());
+
+        DecompileReply decompile = stub.decompileFunction(DecompileRequest.newBuilder().setName("shared").build());
+        assertFalse(decompile.getSuccess());
+        assertEquals(List.of("00001000", "00002000"), decompile.getAmbiguousEntriesList());
+    }
+
+    @Test
     void getReferencesTo_maps_xref() {
         ReferencesReply r = stub.getReferencesTo(ReferencesRequest.newBuilder().setAddress("00001000").build());
         Reference ref = r.getReferences(0);
