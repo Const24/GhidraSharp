@@ -644,7 +644,7 @@ message FindStringsReply {
   bool success = 1;
   repeated FoundStringInfo strings = 2;
   string error = 3;
-  // True when the scan stopped at the limit and more matches exist. Without it a caller
+  // True when another match exists past the limit. Without it a caller
   // cannot tell a complete result from a capped one, and a survey silently misses strings.
   bool truncated = 4;
 }

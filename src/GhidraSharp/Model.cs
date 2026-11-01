@@ -415,7 +415,7 @@ public sealed record StringSearch
     /// <summary>The matching strings, in address order.</summary>
     public required IReadOnlyList<FoundString> Matches { get; init; }
 
-    /// <summary>True when the scan stopped at the limit and more matches exist; raise the limit or narrow the search.</summary>
+    /// <summary>True when another match exists past the limit; raise the limit or narrow the search.</summary>
     public required bool Truncated { get; init; }
 }
 

@@ -1417,3 +1417,24 @@ so the description says so and `containing_function` names the import.
   targets, made one layer up.
 
 `is_function_entry`, in the same proposal, is left out: `function_entry` says it and also says where to ask next.
+
+## D61 — `find_strings` pages, and a search says it was cut short only when it was
+
+**Accepted (supersedes D31's row for `find_strings`).** A limit of 1,000 with no offset put anything past the first 1,000 strings out of reach,
+short of guessing a narrower substring. On Ghidra's own Linux `decompile` that is 13,883 of its 14,883 defined strings.
+
+So `find_strings` takes `offset` and gives `next_offset`. It says `has_more` rather than `truncated`, because a paged reply says that everywhere else
+(D55). It has no `total`: the search stops at the first match past the page, and a total would walk every string on every page for a number nobody
+asked for.
+
+The engine checked its cap before its filter, so `truncated` came true if any defined string lay past the limit, matching or not, and a search
+that had found everything could say it was cut short. B6 promised the other thing, and the check now follows the filter. Paging leans on it, and so
+does a library caller of `FindStringsAsync`.
+
+Paging stays in this layer with no proto change, because the proposal's worry about it did not survive a measurement. Each call walks from the start and
+reads the references of every row it then skips, and on that binary the pages of 1,000 took 88 ms for the first and at worst 444 ms, measured on
+2026-11-01 with Ghidra 12.2 by walking `next_offset` to the end through the tool. Rows can move if a script defines a string between pages, as they
+can in any list here.
+
+Per D31's second rule, `absence` carries the scope only when nothing matched, because that is where "not found" reads as "not in the program". An offset
+past matches that do exist says that instead, and not the scope, which would be false there.

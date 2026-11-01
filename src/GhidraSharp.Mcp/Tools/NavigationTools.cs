@@ -13,6 +13,9 @@ public sealed class NavigationTools
 {
     private const int MaxStringScan = 16384;
 
+    private const string StringsScope =
+        "only what Ghidra defined as a string: bytes it did not define as one were not searched, so this does not prove the text is absent.";
+
     private const string ReferencesScope =
         "only references analysis recorded: an indirect call or jump it did not resolve leaves none, so this does not prove nothing does.";
 
@@ -286,32 +289,44 @@ public sealed class NavigationTools
     }
 
     [McpServerTool(Name = "find_strings", ReadOnly = true)]
-    [Description("Find defined strings whose text contains a substring (null = all), each with the addresses that reference it.")]
+    [Description(
+        "Find defined strings whose text contains a substring (null = all), each with the addresses that " +
+        "reference it. Paginated by has_more and next_offset, with no total, because the search stops once it " +
+        "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
+        "mean the text is not in the program.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring of the decoded text; null returns all.")] string? substring = null,
-        [Description("Maximum strings to return, at most 1000; a null substring on a large binary is the whole string table.")] int limit = 100,
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
+        offset = Math.Max(0, offset);
         // Every row carries its text and its full xref list, so an unclamped limit is the one call
         // that can put a whole program's string table into a context window.
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
-        var found = await s.Client.FindStringsAsync(substring, limit, ct).ConfigureAwait(false);
+        var end = (int)Math.Min((long)offset + limit, int.MaxValue);
+        var found = await lease.Session.Client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
+        var rows = found.Matches.Skip(offset).Select(f => new
+        {
+            address = f.Address,
+            text = f.Text,
+            is_unicode = f.IsUnicode,
+            xref_from = f.XrefFrom,
+        }).ToList();
         return new
         {
+            strings = rows,
+            offset,
+            limit,
             // Say when the list was cut short: an agent that reads a capped result as the whole
             // answer concludes a string is absent from the binary.
-            truncated = found.Truncated,
-            strings = found.Matches.Select(f => new
-            {
-                address = f.Address,
-                text = f.Text,
-                is_unicode = f.IsUnicode,
-                xref_from = f.XrefFrom,
-            }).ToList(),
+            has_more = found.Truncated,
+            next_offset = found.Truncated ? end : (int?)null,
+            notice = rows.Count == 0 && found.Matches.Count > 0 ? "offset is past the end" : null,
+            absence = found.Matches.Count == 0 ? new { scope = StringsScope } : null,
         };
     }
 

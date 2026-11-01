@@ -1451,12 +1451,6 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 // Iterate the program's DEFINED strings and match on the actual decoded text
                 // (not the sanitized s_/u_ label), so multi-word / renamed / imported strings are found.
                 for (Data data : DefinedDataIterator.byDataInstance(program, StringDataInstance::isString)) {
-                    if (out.size() >= cap) {
-                        // Say so rather than just stopping: "exactly cap matches" and "capped" are
-                        // different answers, and a survey that cannot tell them apart misses strings.
-                        truncated = true;
-                        break;
-                    }
                     StringDataInstance sdi = StringDataInstance.getStringDataInstance(data);
                     String text = sdi.getStringValue();
                     if (text == null) {
@@ -1464,6 +1458,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
                     if (!filter.isEmpty() && !text.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
+                    }
+                    // After the filter, so it means another match exists, not another string. Said rather than
+                    // just stopping: "exactly cap matches" and "capped" are different answers, and a survey
+                    // that cannot tell them apart misses strings.
+                    if (out.size() >= cap) {
+                        truncated = true;
+                        break;
                     }
                     boolean unicode = data.getDataType().getName().toLowerCase(Locale.ROOT).contains("unicode");
                     LinkedHashSet<String> xrefs = new LinkedHashSet<>();
