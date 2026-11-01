@@ -17,9 +17,11 @@ public sealed class PersistStoreEntriesTests
         store.SaveImport(ShaA, new PersistStore.ImportSpec("SuperH:BE:32:SH-2", "1000", null), analyzedByServer: "9.9.9");
         Import(store, ShaB);
         store.SaveProgramName(ShaB, "other.bin");
-        // A damaged project set aside, and a folder an import left with no project in it, are not programs to open.
+        // A damaged project set aside, a folder an import left with no project in it, and the project a failed
+        // import leaves, which never gets its program name, are not programs to open.
         Directory.CreateDirectory(Path.Combine(root, "quarantine", ShaA + ".20260101T000000000Z"));
         Directory.CreateDirectory(store.DirectoryFor(new string('c', 64)));
+        Import(store, new string('d', 64));
 
         var entries = store.Entries().OrderBy(e => e.Sha256).ToList();
 

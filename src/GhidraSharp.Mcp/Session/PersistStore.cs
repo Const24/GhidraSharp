@@ -298,10 +298,10 @@ public sealed class PersistStore(string baseDir)
 
     /// <summary>A binary in the cache, open or not: what <c>open_program(sha)</c> would open.</summary>
     /// <param name="Sha256">Its content address.</param>
-    /// <param name="ProgramName">Its name in the project, or <c>null</c> if its import did not get that far.</param>
+    /// <param name="ProgramName">Its name in the project.</param>
     /// <param name="Import">How it was placed, every field null if its container said.</param>
     /// <param name="AnalyzedByServer">The GhidraSharp server version that imported it, or <c>null</c> if that was not recorded.</param>
-    public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer);
+    public sealed record StoreEntry(string Sha256, string ProgramName, ImportSpec Import, string? AnalyzedByServer);
 
     /// <summary>Every binary in the cache. Nothing else can say: a session only knows what it opened.</summary>
     public IReadOnlyList<StoreEntry> Entries()
@@ -316,9 +316,10 @@ public sealed class PersistStore(string baseDir)
         {
             foreach (var sha in Directory.EnumerateDirectories(fan).Select(Path.GetFileName).OfType<string>())
             {
-                if (sha.Length == 64 && IsAnalyzed(sha))
+                // The name as well as the .gpr: a failed import leaves the project, and only a finished one gets a name.
+                if (sha.Length == 64 && IsAnalyzed(sha) && ReadProgramName(sha) is { } program)
                 {
-                    entries.Add(new StoreEntry(sha, ReadProgramName(sha), ReadImport(sha), ReadAnalyzedByServer(sha)));
+                    entries.Add(new StoreEntry(sha, program, ReadImport(sha), ReadAnalyzedByServer(sha)));
                 }
             }
         }
