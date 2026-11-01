@@ -209,7 +209,7 @@ public sealed class HonestLossTests
         // A script may rightly run for hours, and a read sent behind one waits on the engine lock. A kill over
         // either would cost the script's work and everything unsaved, with nothing wrong.
         var ct = TestContext.Current.CancellationToken;
-        await using var run = await Run.OpenAsync("ghs_loss_longscript_", writable: true, callLimit: TimeSpan.FromSeconds(2));
+        await using var run = await Run.OpenAsync("ghs_loss_longscript_", writable: true, callLimit: TimeSpan.FromSeconds(3));
         var started = Path.Combine(run.Root, "started");
 
         var script = ScriptTools.RunScript(

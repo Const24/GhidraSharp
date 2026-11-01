@@ -232,6 +232,7 @@ public sealed class SessionManager(
     /// Borrow the session for <paramref name="programId"/> for the duration of one call. A program
     /// that was suspended to free memory, or whose JVM died, is brought back from the persist store
     /// first (cached, so seconds rather than a re-analysis). Dispose the lease when the call completes.
+    /// A JVM that died holding unsaved work refuses this one call, once, saying what went.
     /// </summary>
     public async Task<ProgramLease> LeaseAsync(string programId, CancellationToken ct)
     {

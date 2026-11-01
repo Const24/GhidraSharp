@@ -185,7 +185,7 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsLost, i
         }
     }
 
-    private static string Where => "None of it is in the project. markup_history shows the edits, above the latest writable_open.";
+    private static string Where => "None of it is in the project. markup_history lists the edits: those with no save between them and the next writable_open.";
 
     private string LastWords => LastOutput.Length == 0 ? "" : $"\nIts last output:\n{LastOutput}";
 

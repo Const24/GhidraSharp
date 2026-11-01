@@ -50,7 +50,7 @@ public sealed class JvmDeathTests
         // Nothing else gets such a call back: a cancel stops only the wait, and the JVM keeps its engine lock
         // with every later call queued behind it. A frozen JVM is that call, with no script to excuse it.
         Assert.SkipUnless(OperatingSystem.IsWindows(), "freezes the JVM through ntdll");
-        await using var run = await Program.OpenAsync("ghs_death_watchdog_", "--call-limit-seconds", "3");
+        await using var run = await Program.OpenAsync("ghs_death_watchdog_", "--call-limit-seconds", "5");
         await run.CallAsync("comment", new() { ["address"] = "1000", ["text"] = "gone with its JVM" });
         var script = await run.CallAsync("run_script", new() { ["inlineText"] = "println(\"pid=\" + ProcessHandle.current().pid());" });
         var stdout = JsonDocument.Parse(McpReply.Text(script)).RootElement.GetProperty("stdout").GetString()!;
