@@ -98,4 +98,48 @@ public sealed class HonestLossTests
         Assert.NotEqual(run.Id, Field(other, "program_id"));
         Assert.DoesNotContain(run.Sessions.OpenSessions(), s => s.IsDirty);
     }
+
+    [Fact]
+    public async Task A_failed_language_fetch_is_not_the_answer_for_the_rest_of_the_process()
+    {
+        // The failed task itself was the cache, so one missing file at the first call meant list_languages
+        // failed until the server restarted, however long ago the cause had gone.
+        var options = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_loss_languages_").FullName;
+        var argFile = Path.Combine(root, "server.args");
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = new SessionManager(
+            1,
+            new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = options.GhidraInstallDir },
+            new PersistStore(Path.Combine(root, "store")),
+            new DirectoryProgramResolver(Path.GetTempPath()),
+            journal);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => sessions.LanguagesAsync(ct));
+
+        File.Copy(options.ArgFile!, argFile);
+        Assert.Contains(await sessions.LanguagesAsync(ct), l => l.Id == Sh2);
+    }
+
+    [Fact]
+    public async Task A_caller_leaving_the_first_language_fetch_costs_nobody_else_the_answer()
+    {
+        // The fetch ran on the first caller's token and every later caller waited on that one task, so a
+        // host timing out the first call cancelled every call there would ever be.
+        var options = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_loss_languages_left_").FullName;
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = new SessionManager(
+            1, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+
+        using var leaving = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = sessions.LanguagesAsync(leaving.Token);
+        var second = sessions.LanguagesAsync(ct);
+        await leaving.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Contains(await second, l => l.Id == Sh2);
+    }
 }

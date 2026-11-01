@@ -86,6 +86,7 @@ public sealed class SessionManager(
     private readonly Dictionary<string, Task<ProgramSession>> _opening = [];
     private readonly Dictionary<string, Task> _resuming = [];
     private readonly Lock _languagesGate = new();
+    private readonly CancellationTokenSource _stopping = new();
     private Task<IReadOnlyList<GhidraLanguage>>? _languages;
     private int _counter;
     private bool _disposed;
@@ -309,12 +310,29 @@ public sealed class SessionManager(
     /// catalogue cannot change while the install does not, so it is fetched once per process: the
     /// first call pays for a short-lived JVM, later calls are free.
     /// </summary>
-    public Task<IReadOnlyList<GhidraLanguage>> LanguagesAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<GhidraLanguage>> LanguagesAsync(CancellationToken ct)
     {
-        // Lazily, and once even under concurrent callers: the task itself is the cache.
+        // Once even under concurrent callers, so the fetch cannot run on any one caller's token: every
+        // other caller waits on this same task. Only an answer is kept, or one failure lasts the process.
+        Task<IReadOnlyList<GhidraLanguage>> fetch;
         lock (_languagesGate)
         {
-            return _languages ??= FetchLanguagesAsync(ct);
+            fetch = _languages ??= FetchLanguagesAsync(_stopping.Token);
+        }
+        try
+        {
+            return await fetch.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (fetch.IsFaulted || fetch.IsCanceled)
+        {
+            lock (_languagesGate)
+            {
+                if (ReferenceEquals(_languages, fetch))
+                {
+                    _languages = null;
+                }
+            }
+            throw;
         }
     }
 
@@ -770,6 +788,7 @@ public sealed class SessionManager(
                 return;
             }
             _disposed = true;
+            _stopping.Cancel();
             open = [.. _byId.Values];
             _byId.Clear();
             _shaToId.Clear();
@@ -784,5 +803,6 @@ public sealed class SessionManager(
             await SafeDisposeAsync(session.Server).ConfigureAwait(false);
         }
         _gate.Dispose();
+        _stopping.Dispose();
     }
 }

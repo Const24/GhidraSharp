@@ -76,6 +76,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 
 - `run_script` on a read-only program no longer marks it as holding unsaved changes. A read-only JVM cannot save, so the
   mark could never clear: nothing could evict it, and closing it took force.
+- `list_languages` keeps only an answer. A first fetch that failed, or a first caller that left, used to be the answer
+  for every later call until the server restarted.
 
 ### Under the hood
 
