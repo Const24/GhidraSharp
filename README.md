@@ -86,7 +86,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 **Code**
 
 - `DecompileFunction` / `DecompileFunctions` — function → C; the second streams a whole program
-- `ListFunctions` — every function and its callees, built to query client-side with LINQ
+- `ListFunctions` — every function the program defines, and its callees, built to query client-side with LINQ
 - `GetFunction` — one function in full: typed signature, parameters, locals, callers
 - `GetInstructions` — the disassembly listing: mnemonic, operands, bytes
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
