@@ -170,13 +170,16 @@ public sealed record AddressDescription
     public required string? FunctionEntry { get; init; }
 }
 
-/// <summary>A run of addresses.</summary>
+/// <summary>
+/// A run of addresses, each as the server prints it. Where addresses count words that is not plain hex:
+/// <c>code:0002.1</c> is byte 1 of word 2, and a run usually ends in a form like it.
+/// </summary>
 public sealed record AddressRange
 {
-    /// <summary>The first address, as hex.</summary>
+    /// <summary>The first address.</summary>
     public required string Start { get; init; }
 
-    /// <summary>The last address (inclusive), as hex.</summary>
+    /// <summary>The last address, inclusive.</summary>
     public required string End { get; init; }
 }
 

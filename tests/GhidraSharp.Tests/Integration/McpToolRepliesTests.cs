@@ -1164,6 +1164,52 @@ public sealed class McpToolRepliesTests
                 .OrderBy(row => row.Item1, StringComparer.Ordinal));
     }
 
+    private const string WordAddressed = "avr8:LE:16:default";
+
+    // RET in every word, so the vectors the language defines each stop at once, and two functions calling a third.
+    private static byte[] CallsWhereAddressesCountWords()
+    {
+        var image = new byte[0x100];
+        void Word(int at, int value) => BitConverter.TryWriteBytes(image.AsSpan(at * 2), (ushort)value);
+        for (var at = 0; at < image.Length / 2; at++)
+        {
+            Word(at, 0x9508);
+        }
+        void RelativeCall(int at, int target) => Word(at, 0xD000 | (target - at - 1));
+        RelativeCall(0x40, 0x60);
+        RelativeCall(0x50, 0x60);
+        return image;
+    }
+
+    // Every body here ends in a word's last byte, which the server prints as code:0041.1. The index could not read
+    // that, so it held no function at all, and every caller read as code no function covers.
+    [Fact]
+    public async Task Anchors_names_the_caller_where_addresses_count_words()
+    {
+        await using var bench = await Bench.OpenAsync(CallsWhereAddressesCountWords(), writable: true, "0x0", WordAddressed);
+        await bench.RunScriptAsync("DefineThreeFunctions", """
+            import ghidra.app.script.GhidraScript;
+
+            public class DefineThreeFunctions extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    String[][] functions = { { "code:0060", "called_api" }, { "code:0040", "first_caller" }, { "code:0050", "second_caller" } };
+                    for (String[] function : functions) {
+                        disassemble(toAddr(function[0]));
+                        createFunction(toAddr(function[0]), function[1]);
+                    }
+                }
+            }
+            """);
+
+        var rows = (IEnumerable<object>)ToolReply.Field(
+            await GraphTools.Anchors(bench.Sessions, bench.ProgramId, ["called_api"], ct: Ct), "matches")!;
+
+        Assert.Equal(
+            [("code:0040", "first_caller"), ("code:0050", "second_caller")],
+            rows.Select(row => ((string)ToolReply.Field(row, "call_site")!, (string?)ToolReply.Field(row, "containing_function")))
+                .OrderBy(row => row.Item1, StringComparer.Ordinal));
+    }
+
     private static string CodeHash(object fingerprint) => (string)ToolReply.Field(fingerprint, "code_hash")!;
 
     private static string HashOf(string text) =>

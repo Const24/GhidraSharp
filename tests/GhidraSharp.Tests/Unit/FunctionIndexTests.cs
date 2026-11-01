@@ -73,6 +73,27 @@ public sealed class FunctionIndexTests
         Assert.Equal(expected, index.Containing(address)?.Name);
     }
 
+    // Where addresses count words, the server prints a word's later bytes after a dot, so every body ends in one.
+    [Theory]
+    [InlineData("code:0002", "words")]
+    [InlineData("code:0002.1", "words")]   // the last byte
+    [InlineData("code:0003", "next")]
+    [InlineData("code:0004", null)]
+    [InlineData("code:0004.1", "cut")]     // a run can start inside a word
+    [InlineData("code:0005", "cut")]
+    [InlineData("code:0005.1", null)]      // and end inside one
+    public void A_body_where_addresses_count_words_holds_each_byte_of_its_runs(string address, string? expected)
+    {
+        var index = FunctionIndex.Of(
+        [
+            Fn("words", "code:0000", ("code:0000", "code:0002.1")),
+            Fn("next", "code:0003", ("code:0003", "code:0003.1")),
+            Fn("cut", "code:0004.1", ("code:0004.1", "code:0005")),
+        ]);
+
+        Assert.Equal(expected, index.Containing(address)?.Name);
+    }
+
     [Fact]
     public void An_empty_program_answers_nothing_rather_than_throwing() =>
         Assert.Null(FunctionIndex.Of([]).Containing("00001000"));
@@ -81,4 +102,9 @@ public sealed class FunctionIndexTests
     [Fact]
     public void A_list_with_no_bodies_from_an_older_server_is_refused() =>
         Assert.Throws<GhidraException>(() => FunctionIndex.Of([Fn("old", "00001000")]));
+
+    // The same false answer, from a shape of address this client cannot read yet, as words were once.
+    [Fact]
+    public void A_body_this_client_cannot_read_is_refused() =>
+        Assert.Throws<GhidraException>(() => FunctionIndex.Of([Fn("odd", "00001000", ("00001000", "0000~1"))]));
 }

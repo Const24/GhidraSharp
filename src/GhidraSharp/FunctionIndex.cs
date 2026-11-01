@@ -1,3 +1,5 @@
+using Position = (ulong Offset, ulong ByteInWord);
+
 namespace Const24.GhidraSharp;
 
 /// <summary>
@@ -8,21 +10,21 @@ public sealed class FunctionIndex
 {
     // Ascending, and one run per array slot rather than one function: a body can be split, so neither its
     // entry nor its size says where it lies.
-    private readonly Dictionary<string, (ulong Start, ulong End, GhidraFunction Function)[]> _runsBySpace;
+    private readonly Dictionary<string, (Position Start, Position End, GhidraFunction Function)[]> _runsBySpace;
 
-    private FunctionIndex(Dictionary<string, (ulong Start, ulong End, GhidraFunction Function)[]> runsBySpace)
+    private FunctionIndex(Dictionary<string, (Position Start, Position End, GhidraFunction Function)[]> runsBySpace)
     {
         _runsBySpace = runsBySpace;
     }
 
     /// <summary>Index <paramref name="functions"/> by the addresses of their bodies.</summary>
     /// <param name="functions">The list <see cref="GhidraClient.ListFunctionsAsync"/> returned.</param>
-    /// <exception cref="GhidraException">The list came from a server older than this client, which gives no bodies.</exception>
+    /// <exception cref="GhidraException">The list came from a server older than this client, which gives no bodies, or holds an address this client cannot read.</exception>
     public static FunctionIndex Of(IReadOnlyList<GhidraFunction> functions)
     {
         ArgumentNullException.ThrowIfNull(functions);
 
-        var runs = new List<(string Space, ulong Start, ulong End, GhidraFunction Function)>();
+        var runs = new List<(string Space, Position Start, Position End, GhidraFunction Function)>();
         foreach (var function in functions)
         {
             // Every function holds at least its entry. Indexing none would answer "in no function" for every address.
@@ -33,10 +35,13 @@ public sealed class FunctionIndex
             }
             foreach (var range in function.Body)
             {
-                if (AddressText.Offset(range.Start) is { } start && AddressText.Offset(range.End) is { } end)
+                // Skipping it would answer "in no function" for its addresses in the same way, one run at a time.
+                if (AddressText.Position(range.Start) is not { } start || AddressText.Position(range.End) is not { } end)
                 {
-                    runs.Add((AddressText.Space(range.Start), start, end, function));
+                    throw new GhidraException(
+                        $"the server gave '{function.Name}' a body of {range.Start} to {range.End}, and this client cannot read those as addresses");
                 }
+                runs.Add((AddressText.Space(range.Start), start, end, function));
             }
         }
         return new FunctionIndex(runs
@@ -53,7 +58,7 @@ public sealed class FunctionIndex
     {
         // Offsets from different address spaces are not comparable: on a Harvard target a data-space address
         // can fall numerically inside a code-space function and name it wrongly.
-        if (AddressText.Offset(address) is not { } offset
+        if (AddressText.Position(address) is not { } position
             || !_runsBySpace.TryGetValue(AddressText.Space(address), out var runs))
         {
             return null;
@@ -65,7 +70,7 @@ public sealed class FunctionIndex
         while (lo <= hi)
         {
             var mid = lo + ((hi - lo) >> 1);
-            if (runs[mid].Start <= offset)
+            if (runs[mid].Start.CompareTo(position) <= 0)
             {
                 candidate = mid;
                 lo = mid + 1;
@@ -75,6 +80,6 @@ public sealed class FunctionIndex
                 hi = mid - 1;
             }
         }
-        return candidate >= 0 && offset <= runs[candidate].End ? runs[candidate].Function : null;
+        return candidate >= 0 && position.CompareTo(runs[candidate].End) <= 0 ? runs[candidate].Function : null;
     }
 }

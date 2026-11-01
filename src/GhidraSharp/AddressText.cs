@@ -3,18 +3,31 @@ using System.Globalization;
 namespace Const24.GhidraSharp;
 
 /// <summary>
-/// Arithmetic on Ghidra's textual addresses. They come in three shapes — <c>00001000</c>,
-/// <c>0x1000</c>, and space-qualified <c>ram:00001000</c> (Harvard and JVM targets) — and code that
-/// handles only the first silently drops the third: it parses nothing and reports no match.
+/// Reads Ghidra's textual addresses. They come in four shapes — <c>00001000</c>, <c>0x1000</c>,
+/// space-qualified <c>ram:00001000</c> (Harvard and JVM targets), and <c>code:0002.1</c> where addresses count
+/// words, which is byte 1 of word 2 — and code that handles only some silently drops the rest: it parses nothing
+/// and reports no match.
 /// </summary>
 internal static class AddressText
 {
-    /// <summary>The offset an address text denotes, or <c>null</c> if it is not one.</summary>
-    internal static ulong? Offset(string? address) =>
-        TrySplit(address, out _, out var digits) &&
-        ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)
-            ? value
+    /// <summary>
+    /// Where an address text falls in its space, ordered the way the addresses are, or <c>null</c> if it is not
+    /// an address. It stays in two parts, because the text does not say how many bytes make a word (B16).
+    /// </summary>
+    internal static (ulong Offset, ulong ByteInWord)? Position(string? address)
+    {
+        if (!TrySplit(address, out _, out var digits))
+        {
+            return null;
+        }
+        var dot = digits.IndexOf('.');
+        var offset = dot < 0 ? digits : digits[..dot];
+        var byteInWord = dot < 0 ? "0" : digits[(dot + 1)..];
+        return ulong.TryParse(offset, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var word) &&
+               ulong.TryParse(byteInWord, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var inWord)
+            ? (word, inWord)
             : null;
+    }
 
     /// <summary>
     /// The address space an address text names (<c>ram</c> in <c>ram:00001000</c>), or the empty

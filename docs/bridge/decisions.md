@@ -363,3 +363,18 @@ So `FunctionInfo.body` carries the runs. Decisions inside it:
   holding `Body` has the same question. Runs are kept per address space, since the old search picked its candidate by number across spaces
   and then gave up on a mismatch, so a function in another space could hide the right one. That part is from reading the code; nothing here
   has been measured on a Harvard target.
+
+## B16 — where addresses count words, an address is a word and a byte in it
+
+**Accepted (corrects B15's "nothing here has been measured on a Harvard target").** Ghidra prints an address in a space whose unit is wider than a
+byte as the word, then the byte in it after a dot if that is not the first: `code:0002.1`. So where a language's code counts 16-bit words, every
+body ends in that form. `AddressText` had no such shape, `FunctionIndex.Of` dropped each run it could not read, and `Body.Count` above zero meant its
+refusal did not fire. On `avr8:LE:16:default` every function had no runs, and `anchors` named no caller, where before B15 it named them all. Its
+description said such a row is a call from code no function covers, which was false.
+
+So the text reads as two parts, the number and the byte in the word, compared in that order. They stay apart because the text does not say how many bytes make
+a word, so nothing here could add them into one number. And a run the client cannot read is now refused, as a list with no bodies is, because dropping it
+gives the same false answer one run at a time.
+
+Measured on 2026-11-01 with Ghidra 12.2, through `anchors` on a written fixture (`Anchors_names_the_caller_where_addresses_count_words`). `.anchors.tsv` goes
+through the same index and was not run on such a target, as `BatchExtractor` takes no language and it would need an ELF for that processor.
