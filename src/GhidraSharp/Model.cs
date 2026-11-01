@@ -705,6 +705,7 @@ public sealed class GhidraServerDiedException : GhidraException
         Server = server;
         ExitCode = server.ExitCode;
         LastOutput = server.LastOutput;
+        KilledFor = server.KilledFor;
     }
 
     /// <summary>The server that died.</summary>
@@ -716,11 +717,17 @@ public sealed class GhidraServerDiedException : GhidraException
     /// <summary>The last lines its JVM printed, which is the only account of why.</summary>
     public string LastOutput { get; }
 
+    /// <summary>Which call this client killed it over, or <c>null</c> if it died by itself.</summary>
+    public string? KilledFor { get; }
+
     private static string Describe(GhidraServer server, string method)
     {
         var exit = server.ExitCode is { } code ? code.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown";
         var output = server.LastOutput;
-        return $"The GhidraSharpServer process exited under '{method}', with exit code {exit}." +
+        var how = server.KilledFor is { } reason
+            ? $"{reason}, so the GhidraSharpServer process running it was killed (exit code {exit})."
+            : $"The GhidraSharpServer process exited under '{method}', with exit code {exit}.";
+        return how +
             (output.Length == 0 ? "" : $"{Environment.NewLine}Its last output:{Environment.NewLine}{output}");
     }
 }

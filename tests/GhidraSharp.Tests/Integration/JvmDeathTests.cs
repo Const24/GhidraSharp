@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Const24.GhidraSharp.Tests.Integration;
@@ -40,6 +43,44 @@ public sealed class JvmDeathTests
         var next = await run.CallAsync("memory_map", []);
         Assert.False(McpReply.IsError(next), McpReply.Text(next));
     }
+
+    [Fact]
+    public async Task A_call_that_never_returns_ends_in_a_kill_that_says_what_went_and_the_program_comes_back()
+    {
+        // Nothing else gets such a call back: a cancel stops only the wait, and the JVM keeps its engine lock
+        // with every later call queued behind it. A frozen JVM is that call, with no script to excuse it.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "freezes the JVM through ntdll");
+        await using var run = await Program.OpenAsync("ghs_death_watchdog_", "--call-limit-seconds", "3");
+        await run.CallAsync("comment", new() { ["address"] = "1000", ["text"] = "gone with its JVM" });
+        var script = await run.CallAsync("run_script", new() { ["inlineText"] = "println(\"pid=\" + ProcessHandle.current().pid());" });
+        var stdout = JsonDocument.Parse(McpReply.Text(script)).RootElement.GetProperty("stdout").GetString()!;
+        NtSuspendProcess(int.Parse(stdout[(stdout.IndexOf("pid=", StringComparison.Ordinal) + 4)..].Trim(), CultureInfo.InvariantCulture));
+
+        var reply = await run.CallAsync("memory_map", []);
+
+        Assert.True(McpReply.IsError(reply));
+        var death = (await run.ListedRowAsync()).GetProperty("last_jvm_death");
+        Assert.Equal(1, death.GetProperty("edits_lost").GetInt32());
+        Assert.Equal(1, death.GetProperty("scripts_lost").GetInt32());
+        Assert.Contains("memory", death.GetProperty("killed_for").GetString()!, StringComparison.OrdinalIgnoreCase);
+
+        var next = await run.CallAsync("memory_map", []);
+        Assert.False(McpReply.IsError(next), McpReply.Text(next));
+        var saved = await run.CallAsync("save_program", []);
+        Assert.False(McpReply.IsError(saved), McpReply.Text(saved));
+    }
+
+    private static void NtSuspendProcess(int processId)
+    {
+        using var process = Process.GetProcessById(processId);
+        Assert.Equal(0, NtSuspendProcess(process.Handle));
+    }
+
+    // SYSLIB1054 wants the LibraryImport source generator, which needs AllowUnsafeBlocks for one blittable call.
+#pragma warning disable SYSLIB1054
+    [DllImport("ntdll.dll")]
+    private static extern int NtSuspendProcess(nint process);
+#pragma warning restore SYSLIB1054
 
     private sealed class Program(RawMcpServer server, string id) : IAsyncDisposable
     {

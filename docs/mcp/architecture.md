@@ -40,6 +40,8 @@ durable handle onto a scarce process.
   exception, and only over writes.
 - A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
   work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
+- A call to an open program that goes unanswered past `--call-limit-seconds` ends in a kill of its JVM, and the path above
+  follows. A script has no limit, and a call waiting behind one is not counted (D47).
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.
@@ -69,7 +71,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
 | `writable_open` | nothing: a new writable JVM took the project from disk |
 | `save` | `engineVersion` |
-| `jvm_death` | `exitCode`, `edits`, `scripts`: a writable JVM found dead, and how much had reached it with no save after it |
+| `jvm_death` | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it |
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
 
 A null means nothing there, or not known yet. Every address goes through one normaliser (`AddressForm`).
@@ -143,7 +145,7 @@ headerless binary names `list_languages` and the shape of the id it needs, rathe
 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
 the root and everything else defaults under it; `--store-dir`, `--journal-dir`, `--source-dir`,
-`--max-open`, `--server-dir` / `--argfile` / `--ghidra`, `--dangerously-allow-scripts` override
+`--max-open`, `--call-limit-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--dangerously-allow-scripts` override
 individually.
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one

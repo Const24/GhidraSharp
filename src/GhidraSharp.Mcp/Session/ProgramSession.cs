@@ -102,7 +102,7 @@ public sealed class ProgramSession
         }
         _deadServerNoticed = dead;
         JvmDeaths++;
-        var death = new JvmDeath(dead.ExitCode, _unsavedEdits, _unsavedScripts, dead.LastOutput);
+        var death = new JvmDeath(dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, dead.LastOutput);
         LastDeath = death;
         NoteSaved();
         // A read-only JVM cannot save, so its going says nothing about any edit. Nothing lost means nothing
@@ -161,14 +161,17 @@ public sealed class ProgramSession
 
 /// <summary>What went with a JVM that died: everything that reached it since the last save.</summary>
 /// <param name="ExitCode">What it exited with, or <c>null</c> if that could not be read.</param>
+/// <param name="KilledFor">Which call this server killed it over, or <c>null</c> if it died by itself.</param>
 /// <param name="EditsLost">Edits it held with no save after them.</param>
 /// <param name="ScriptsLost">Script runs it had with no save after them, whose changes are not recorded.</param>
 /// <param name="LastOutput">The last it printed, which is the only account of why.</param>
-public sealed record JvmDeath(int? ExitCode, int EditsLost, int ScriptsLost, string LastOutput)
+public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsLost, int ScriptsLost, string LastOutput)
 {
     internal bool LostAnything => EditsLost > 0 || ScriptsLost > 0;
 
-    private string Exit => ExitCode is { } code ? $"exit code {code.ToString(CultureInfo.InvariantCulture)}" : "exit code unknown";
+    private string Why => KilledFor is { } reason
+        ? $"{reason}, so this server killed it"
+        : ExitCode is { } code ? $"exit code {code.ToString(CultureInfo.InvariantCulture)}" : "exit code unknown";
 
     private string Lost
     {
@@ -188,7 +191,7 @@ public sealed record JvmDeath(int? ExitCode, int EditsLost, int ScriptsLost, str
 
     /// <summary>What the next call hears, instead of running, once the program has been reopened.</summary>
     internal string ToldOnTheNextCall(string programId) =>
-        $"'{programId}' was reopened from its last save, because its JVM died ({Exit}) holding {Lost} with no save after them. " +
+        $"'{programId}' was reopened from its last save, because its JVM died ({Why}) holding {Lost} with no save after them. " +
         $"{Where} This call did not run, and can be repeated.{LastWords}";
 
     /// <summary>What a caller hears when the call it is waiting on is what the JVM died under, beside how it died.</summary>
@@ -198,7 +201,7 @@ public sealed record JvmDeath(int? ExitCode, int EditsLost, int ScriptsLost, str
 
     /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
     internal string ToldOnClose =>
-        $"closed. Its JVM had already died ({Exit}) holding {Lost} with no save after them. {Where}";
+        $"closed. Its JVM had already died ({Why}) holding {Lost} with no save after them. {Where}";
 }
 
 /// <summary>

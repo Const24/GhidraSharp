@@ -60,9 +60,10 @@ public sealed class HonestLossTests
         /// <summary>End the program's JVM from outside, with no warning to anything in this process.</summary>
         public void KillJvm() => Session.Server!.Kill();
 
-        public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2)
+        public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2, TimeSpan? callLimit = null)
         {
-            var options = RequireServer();
+            var server = RequireServer();
+            var options = new GhidraServerOptions { ArgFile = server.ArgFile, GhidraInstallDir = server.GhidraInstallDir, CallLimit = callLimit };
             var ct = TestContext.Current.CancellationToken;
             var root = Directory.CreateTempSubdirectory(prefix).FullName;
             var image = WriteImage(root, "image.bin");
@@ -200,6 +201,30 @@ public sealed class HonestLossTests
         Assert.NotEqual("closed", await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct));
 
         Assert.Empty(run.Sessions.OpenSessions());
+    }
+
+    [Fact]
+    public async Task A_script_and_a_call_behind_it_are_not_killed_for_taking_long()
+    {
+        // A script may rightly run for hours, and a read sent behind one waits on the engine lock. A kill over
+        // either would cost the script's work and everything unsaved, with nothing wrong.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_longscript_", writable: true, callLimit: TimeSpan.FromSeconds(2));
+        var started = Path.Combine(run.Root, "started");
+
+        var script = ScriptTools.RunScript(
+            run.Sessions, run.Journal, run.Id,
+            inlineText: $"new java.io.File(\"{started.Replace('\\', '/')}\").createNewFile(); Thread.sleep(8000);",
+            ct: ct);
+        while (!File.Exists(started))
+        {
+            await Task.Delay(20, ct);
+        }
+        var behind = ProgramTools.MemoryMap(run.Sessions, run.Id, ct);
+        await script;
+        await behind;
+
+        Assert.Equal(0, run.Session.JvmDeaths);
     }
 
     [Fact]

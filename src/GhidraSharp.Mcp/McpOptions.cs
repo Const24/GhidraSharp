@@ -31,12 +31,21 @@ public sealed record McpOptions
     /// <summary>Ghidra install passed to the server (else it uses <c>GHIDRA_INSTALL_DIR</c>).</summary>
     public string? GhidraInstallDir { get; init; }
 
+    /// <summary>
+    /// How long one call to a program's JVM may go unanswered before that JVM is killed, or <c>null</c> for no
+    /// limit. Well past the decompiler's own ten-minute ceiling, because a kill costs whatever is unsaved.
+    /// </summary>
+    public TimeSpan? CallLimit { get; init; } = DefaultCallLimit;
+
+    private static readonly TimeSpan DefaultCallLimit = TimeSpan.FromMinutes(30);
+
     /// <summary>Server-launch options derived from this config.</summary>
     public GhidraServerOptions ToServerOptions() => new()
     {
         ServerDirectory = ServerDir,
         ArgFile = ArgFile,
         GhidraInstallDir = GhidraInstallDir,
+        CallLimit = CallLimit,
     };
 
     /// <summary>Parse <paramref name="args"/> into options, applying defaults for unset paths.</summary>
@@ -75,6 +84,9 @@ public sealed record McpOptions
             ServerDir = values.GetValueOrDefault("--server-dir"),
             ArgFile = values.GetValueOrDefault("--argfile"),
             GhidraInstallDir = values.GetValueOrDefault("--ghidra"),
+            CallLimit = int.TryParse(values.GetValueOrDefault("--call-limit-seconds"), out var seconds) && seconds >= 0
+                ? (seconds == 0 ? null : TimeSpan.FromSeconds(seconds))
+                : DefaultCallLimit,
         };
     }
 }

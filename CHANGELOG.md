@@ -94,6 +94,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   `path` and `reason`, for as long as that folder is there, and the journal gains a `quarantine` line. Nothing removes
   these folders: that is yours to do. A failed import holds no program and is still deleted, without a word.
   ([D43](docs/mcp/decisions.md))
+- **A call to an open program that goes unanswered for 30 minutes now kills its JVM,** and says which call and what went.
+  Nothing else could end one. If yours can rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. A script
+  has no limit, and a call waiting behind one is not counted. ([D47](docs/mcp/decisions.md))
+- In the client, `GhidraServerOptions.CallLimit` does the same, off by default, and `GhidraServer.KilledFor` and
+  `GhidraServerDiedException.KilledFor` say which call. ([B22](docs/bridge/decisions.md))
 - The refusal of an unsaved close no longer mentions `force`, and that of a placement mismatch no longer gives a path to
   delete. The first still has `force` in the tool's description, and the second is in `using.md`.
   ([D46](docs/mcp/decisions.md))

@@ -64,6 +64,17 @@ public sealed class GhidraServerOptions
     /// Death is the healable outcome: the pool restarts the slot and retries the item.
     /// </summary>
     public bool ExitOnOutOfMemory { get; init; } = true;
+
+    /// <summary>
+    /// How long one call may go unanswered before the server is killed, or <c>null</c>, the default, for no
+    /// limit. Nothing else gets back a call that never returns: cancelling stops only the wait, and the JVM
+    /// keeps its engine lock with every later call queued behind it. The call then throws
+    /// <see cref="GhidraServerDiedException"/>, and whatever the program held unsaved is gone. A script, an
+    /// import and the whole-program sweep have no limit, because they may rightly take hours, nor do opening a
+    /// program and listing the languages, one of which carries Ghidra's own start-up. Nothing is counted while
+    /// one of these runs, because a call behind it is only waiting for it.
+    /// </summary>
+    public TimeSpan? CallLimit { get; init; }
 }
 
 /// <summary>
@@ -84,13 +95,15 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
 
     private readonly Process _process;
     private readonly ProcessLog _log;
+    private readonly ServerCallWatch _calls;
 
-    private GhidraServer(Process process, int port, ProcessLog log)
+    private GhidraServer(Process process, int port, ProcessLog log, TimeSpan? callLimit)
     {
         _process = process;
         Port = port;
         _log = log;
-        Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", new ServerCallWatch(this));
+        _calls = new ServerCallWatch(this, callLimit);
+        Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", _calls);
     }
 
     /// <summary>What a call that failed in a way only the transport can report should say, now the process has been asked.</summary>
@@ -127,6 +140,15 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     /// its death. Stays readable after it exits, and after this object is disposed.
     /// </summary>
     public string LastOutput => _log.Tail();
+
+    /// <summary>Which call this client killed the JVM over, past <see cref="GhidraServerOptions.CallLimit"/>, or <c>null</c> if it did not.</summary>
+    public string? KilledFor { get; private set; }
+
+    internal void KillFor(string reason)
+    {
+        KilledFor = reason;
+        TryKill(_process);
+    }
 
     /// <summary>What the JVM exited with, or <c>null</c> while it runs and once this object is disposed.</summary>
     public int? ExitCode
@@ -254,7 +276,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
             throw;
         }
 
-        return new GhidraServer(process, port, log);
+        return new GhidraServer(process, port, log, options.CallLimit);
     }
 
     private static async Task WaitUntilListening(
@@ -483,6 +505,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     /// on-disk lock first — prefer <see cref="DisposeAsync"/> (<c>await using</c>) where possible.</summary>
     public void Dispose()
     {
+        _calls.Dispose();
         Client.Dispose();
         TryKill(_process);
         _process.Dispose();
@@ -491,6 +514,7 @@ public sealed class GhidraServer : IAsyncDisposable, IDisposable
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        _calls.Dispose();
         await TryReleaseAsync();
         await Client.DisposeAsync();
         TryKill(_process);

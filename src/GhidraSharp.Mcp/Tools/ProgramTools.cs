@@ -90,6 +90,7 @@ public sealed class ProgramTools
             jvm_death = s.ClaimUntoldDeath() is not { } death ? null : new
             {
                 exit_code = death.ExitCode,
+                killed_for = death.KilledFor,
                 edits_lost = death.EditsLost,
                 scripts_lost = death.ScriptsLost,
                 last_output = death.LastOutput,
@@ -163,6 +164,7 @@ public sealed class ProgramTools
             last_jvm_death = s.LastDeath is not { } death ? null : new
             {
                 exit_code = death.ExitCode,
+                killed_for = death.KilledFor,
                 edits_lost = death.EditsLost,
                 scripts_lost = death.ScriptsLost,
             },

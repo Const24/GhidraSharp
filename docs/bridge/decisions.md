@@ -209,3 +209,26 @@ says about an empty port does not change, nor should it.
 `GhidraException` is no longer sealed for this. The death has to stay a `GhidraException` with an `RpcException` inside, because
 that is the shape `BatchExtractor` already sends back to the pool as a transport failure, and a catch written against the
 old type keeps working.
+
+## B22 — a call that never returns is ended by ending its JVM, and only if asked
+
+**Accepted.** A call can stop answering with the JVM alive: a native call that does not come back, a deadlock, a process
+frozen from outside. `ExitOnOutOfMemory` (B4) does nothing for that one, and nor does anything else. A cancel stops only the
+wait, and the JVM keeps its engine lock with every later call queued behind it. `HasExited` stays false, so the pool does not
+restart the slot. `GhidraServerOptions.CallLimit` kills the server when one call goes unanswered that long, and the call throws
+`GhidraServerDiedException` with `KilledFor` saying which. The default is no limit, because the kill costs whatever is unsaved
+and only the caller knows what its calls are worth.
+
+- **Whatever may rightly take hours has no limit, and stops the count for the rest.** A script, an import and the sweep. A
+  read sent behind a running script waits on the engine lock, and a kill over that wait would cost the script. So nothing is
+  counted while one runs, and a call behind one starts its count when that ends.
+- **So do the calls before a program is open.** The first engine call in a JVM carries Ghidra's own start-up. Nothing can be
+  lost yet, and a caller who cancels one frees it.
+- **The count is ticks of a timer, not a clock read.** A clock can run on through a machine's sleep, as Windows' do, and a
+  call in flight when a lid closed would wake to a kill. No tick fires in that sleep, and a host too busy to run this one is
+  not evidence against the JVM.
+- **It sits in the client.** It needs the transport's view of the call, and the method's name, so the kill can say which, and a
+  pool's consumer has the same hang.
+
+Not built: asking the JVM whether it is stuck. `Ping` does not take the engine lock, so it answers the same either way, and
+telling a slow call from a stuck one needs a clock anyway.

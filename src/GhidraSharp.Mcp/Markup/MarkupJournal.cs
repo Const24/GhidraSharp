@@ -182,7 +182,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a writable JVM found dead, and how much had reached it with no save after it. The next
     /// <c>writable_open</c> is what says those edits are gone; this says why.
     /// </summary>
-    public Task AppendJvmDeathAsync(string sha256, int? exitCode, int edits, int scripts) =>
+    public Task AppendJvmDeathAsync(string sha256, int? exitCode, string? killedFor, int edits, int scripts) =>
         AppendLineAsync(sha256, new
         {
             v = FormatVersion,
@@ -190,6 +190,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             kind = MarkupEntry.JvmDeathKind,
             actor = MarkupEntry.Agent,
             exitCode,
+            killedFor,
             edits,
             scripts,
         });

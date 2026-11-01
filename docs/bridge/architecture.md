@@ -90,6 +90,7 @@ Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — s
 `Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
 translates only the statuses whose raw form misleads; everything else keeps its status code. A client that
 `GhidraServer` started asks its process first, so a server that died says that, with its exit code and last output (B21).
+Given `CallLimit`, the same client ends a server that leaves a call unanswered that long, because nothing else can (B22).
 
 ## Batch
 

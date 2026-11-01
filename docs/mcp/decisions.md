@@ -904,3 +904,21 @@ before anyone is blocked. `run_script`'s description keeps naming a forced close
 script that never ends, and that is not a refusal.
 
 No test pins this: it would pin wording, and the next refusal written is what it has to govern.
+
+## D47 — a call to an open program gets thirty minutes, and then its JVM is killed
+
+**Accepted.** B22 gives the bridge a limit and leaves the choice to its caller. An agent cannot make that choice from inside
+the call. Its one way out was to cancel the call and force a close, which costs the same unsaved work, and nothing told it
+that was what the silence called for. Every other call on the program had meanwhile queued behind the first.
+
+`--call-limit-seconds` sets it, 0 turns it off, and the default is 1800. That is three times the ten minutes the decompiler is
+allowed for one function, which is the longest a single call here is designed to take, because a kill costs what is unsaved
+and a wait costs only a wait. Once it fires everything follows D44 and D45: the call in flight hears which call overran and
+what went, the next call reopens from the last save, `jvm_death` records `killedFor`, and `last_jvm_death` on `list_programs`
+keeps it.
+
+A script gets no limit, and D42 still stands for one that never ends: a forced close is its caller's decision. Telling a long
+script from a stuck one is not something this server can do, and being wrong costs the script's whole run.
+
+Not built: a limit per call chosen by the caller. A caller that wants to wait less can cancel, and a limit tighter than the
+server's would be the caller killing a JVM that other calls share.
