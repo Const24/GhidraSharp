@@ -629,6 +629,36 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
+    public FlowGapsResult flowGaps(List<String> addresses) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FlowGapsResult.failure("no program open; call OpenProgram first");
+                }
+                FlowGapCounter counter = new FlowGapCounter(program);
+                if (addresses.isEmpty()) {
+                    counter.countWholeProgram();
+                    return counter.result();
+                }
+                for (String text : addresses) {
+                    Address at = parseAddress(text);
+                    if (at == null) {
+                        return FlowGapsResult.failure("bad address: " + text);
+                    }
+                    // An import has no body to walk and no calls of its own, and its callers are on record elsewhere.
+                    Function function = program.getFunctionManager().getFunctionContaining(at);
+                    if (function != null) {
+                        counter.countFunction(function);
+                    }
+                }
+                return counter.result();
+            }
+        } catch (Exception e) {
+            return FlowGapsResult.failure(describe(e));
+        }
+    }
+
+    @Override
     public DefineFunctionResult defineFunction(String address, String name) {
         try {
             synchronized (lock) {
@@ -2152,6 +2182,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return ScriptResult.failure("script not found: " + scriptPath);
         }
         ghidra.app.plugin.core.osgi.BundleHost bundleHost = GhidraScriptUtil.acquireBundleHostReference();
+        ScriptEffectsRecorder effects = new ScriptEffectsRecorder();
+        // Flushed first, as what is still queued was done by whoever came before.
+        program.flushEvents();
+        program.addListener(effects);
         try {
             ResourceFile source = new ResourceFile(file);
             // The script's directory must be a known (enabled) source bundle before
@@ -2174,10 +2208,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             ScriptControls controls = new ScriptControls(
                     new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(cancelled));
             script.execute(state, controls);
-            return new ScriptResult(true, out.toString(), err.toString(), "");
+            return new ScriptResult(true, out.toString(), err.toString(), "", effects.finish(program));
         } catch (Exception e) {
-            return ScriptResult.failure(describe(e));
+            // What it did before it threw still stands: nothing around a script rolls it back.
+            return new ScriptResult(false, "", "", describe(e), effects.finish(program));
         } finally {
+            program.removeListener(effects);
             GhidraScriptUtil.releaseBundleHostReference();
         }
     }

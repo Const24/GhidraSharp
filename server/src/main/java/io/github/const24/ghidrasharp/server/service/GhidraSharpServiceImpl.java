@@ -19,6 +19,10 @@ import io.github.const24.ghidrasharp.proto.ListFunctionsReply;
 import io.github.const24.ghidrasharp.proto.ListFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.OpenProgramReply;
 import io.github.const24.ghidrasharp.proto.PlacedEntry;
+import io.github.const24.ghidrasharp.proto.ScriptEffects;
+import io.github.const24.ghidrasharp.proto.ScriptEffectRow;
+import io.github.const24.ghidrasharp.proto.FlowGapsRequest;
+import io.github.const24.ghidrasharp.proto.FlowGapsReply;
 import io.github.const24.ghidrasharp.proto.ImportReport;
 import io.github.const24.ghidrasharp.proto.AnalyzerOutcome;
 import io.github.const24.ghidrasharp.proto.SeedOutcome;
@@ -627,11 +631,39 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     public void runScript(RunScriptRequest request, StreamObserver<RunScriptReply> responseObserver) {
         ServerCallStreamObserver<RunScriptReply> call = (ServerCallStreamObserver<RunScriptReply>) responseObserver;
         GhidraEngine.ScriptResult r = engine.runScript(request.getScriptPath(), request.getArgsList(), call::isCancelled);
-        responseObserver.onNext(RunScriptReply.newBuilder()
+        RunScriptReply.Builder reply = RunScriptReply.newBuilder()
                 .setSuccess(r.success())
                 .setStdout(nullToEmpty(r.stdout()))
                 .setStderr(nullToEmpty(r.stderr()))
+                .setError(nullToEmpty(r.error()));
+        if (r.effects() != null) {
+            ScriptEffects.Builder effects = ScriptEffects.newBuilder()
+                    .putAllCounts(r.effects().counts())
+                    .setComplete(r.effects().complete())
+                    .setRowsDropped(r.effects().rowsDropped());
+            for (GhidraEngine.ScriptEffectRow row : r.effects().rows()) {
+                effects.addRows(ScriptEffectRow.newBuilder()
+                        .setKind(row.kind())
+                        .setAddress(row.address())
+                        .setOldValue(row.oldValue())
+                        .setNewValue(row.newValue())
+                        .setCommentSlot(row.commentSlot()));
+            }
+            reply.setEffects(effects);
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void getFlowGaps(FlowGapsRequest request, StreamObserver<FlowGapsReply> responseObserver) {
+        GhidraEngine.FlowGapsResult r = engine.flowGaps(request.getAddressesList());
+        responseObserver.onNext(FlowGapsReply.newBuilder()
+                .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
+                .setUnresolvedComputedJumps(r.unresolvedComputedJumps())
+                .setUnresolvedCallSites(r.unresolvedCallSites())
+                .setUnattributedCallRefs(r.unattributedCallRefs())
                 .build());
         responseObserver.onCompleted();
     }

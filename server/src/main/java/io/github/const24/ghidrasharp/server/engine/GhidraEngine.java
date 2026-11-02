@@ -98,6 +98,13 @@ public interface GhidraEngine {
      */
     OpenResult createProject(String binaryPath, String projectLocation, String projectName, ImportPlan plan);
 
+    /**
+     * Count what the call and flow records cannot show.
+     *
+     * @param addresses any address in each function to count over; empty counts the whole program.
+     */
+    FlowGapsResult flowGaps(List<String> addresses);
+
     /** Persist the current (writable, project-backed) program to disk. */
     SaveResult saveProgram();
 
@@ -179,11 +186,6 @@ public interface GhidraEngine {
             Map<String, Boolean> analyzerOptions,
             List<String> codeSeeds,
             List<FunctionSeed> functionSeeds) {
-
-        /** Where it runs and where its code starts, and nothing more. */
-        public static ImportPlan placement(String languageId, boolean analyze, String baseAddress, String entryPoint) {
-            return new ImportPlan(languageId, analyze, baseAddress, entryPoint, List.of(), Map.of(), List.of(), List.of());
-        }
     }
 
     /** One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none. */
@@ -515,10 +517,26 @@ public interface GhidraEngine {
     }
 
     /** Result of running a GhidraScript. */
-    record ScriptResult(boolean success, String stdout, String stderr, String error) {
+    record ScriptResult(boolean success, String stdout, String stderr, String error, ScriptEffects effects) {
 
         public static ScriptResult failure(String error) {
-            return new ScriptResult(false, "", "", error);
+            return new ScriptResult(false, "", "", error, null);
+        }
+    }
+
+    /** What change events said while a script ran. */
+    record ScriptEffects(Map<String, Integer> counts, List<ScriptEffectRow> rows, boolean complete, int rowsDropped) {
+    }
+
+    /** One effect a change record could state exactly. */
+    record ScriptEffectRow(String kind, String address, String oldValue, String newValue, String commentSlot) {
+    }
+
+    /** What the call and flow records of a program cannot show. */
+    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs) {
+
+        public static FlowGapsResult failure(String error) {
+            return new FlowGapsResult(false, error, 0, 0, 0);
         }
     }
 

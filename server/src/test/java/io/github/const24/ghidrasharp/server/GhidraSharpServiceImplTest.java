@@ -300,6 +300,25 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void flowGaps_passes_its_addresses_and_says_each_count_under_its_own_name() {
+        var reply = stub.getFlowGaps(FlowGapsRequest.newBuilder().addAddresses("1000").addAddresses("2000").build());
+
+        assertEquals(1, reply.getUnresolvedComputedJumps());
+        assertEquals(2, reply.getUnresolvedCallSites());
+        assertEquals(3, reply.getUnattributedCallRefs());
+    }
+
+    @Test
+    void runScript_carries_what_the_change_events_said() {
+        var reply = stub.runScript(RunScriptRequest.newBuilder().setScriptPath("any.java").build());
+
+        assertEquals(1, reply.getEffects().getCountsOrThrow("SYMBOL_RENAMED"));
+        assertEquals("new", reply.getEffects().getRows(0).getNewValue());
+        assertEquals(false, reply.getEffects().getComplete());
+        assertEquals(2, reply.getEffects().getRowsDropped());
+    }
+
+    @Test
     void createProject_passes_the_plan_to_the_engine_and_the_report_back() {
         var reply = stub.createProject(CreateProjectRequest.newBuilder()
                 .setBinaryPath("image.bin")

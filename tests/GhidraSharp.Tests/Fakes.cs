@@ -13,6 +13,9 @@ namespace Const24.GhidraSharp.Tests;
 /// </summary>
 internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
         Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "test-version", ServerVersion = "test-server" });
 

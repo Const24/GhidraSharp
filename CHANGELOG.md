@@ -393,6 +393,41 @@ waits behind the call it would kill over, so a script overtaking a read does not
 - **New `GhidraClient.CreateLabelAsync`**, on a new `CreateLabel` RPC, names an address no symbol stands on.
 - **`RenameSymbol` to the name a symbol already has now makes that symbol's source `USER_DEFINED`,** where it did nothing before.
 
+### An import can state what only the caller knows
+
+- **`open_program` takes `memoryPlan`:** ranges with their permissions, and optionally where in the file each is read from. Applied before
+  analysis, it is what lets the decompiler read literal pools and jump tables on a raw image, whose one block is otherwise writable. Read-only is your
+  claim per range: bytes that change between builds, marked read-only, are folded into constants. A range holding the space's last address draws
+  a warning.
+- **`open_program` takes `analyzerOptions`,** a map of analyzer name to on or off. A name Ghidra has not registered is refused, as Ghidra itself would
+  take it in silence, one that does not apply to this program comes back `not_applicable`, and each value is read back after analysis.
+- **`open_program` takes `seedFile`, and looks for `<sha>.seeds.tsv` beside the journal.** A code seed goes before analysis and a function seed after
+  it, because before it the same seeds lost real instructions. `import.seeds` counts them apart from what analysis found, and lists what failed.
+- **All three are part of the import's identity,** so opening a store with a different one is refused, like a different base. A default seed
+  file is the exception: it is read when an import happens and not compared on a reopen.
+- **The client:** `CreateProjectAsync` gains `plan` before its `CancellationToken`, so a token passed by position has to be named. `ProgramInfo` gains
+  `InstructionCount` and `ImportReport`. `open_program`'s method gains parameters before `ct` in the same way.
+- **A store wiped with nothing stated re-imports under the placement on the journal's last import line,** and says so in `placement_from_journal`,
+  where it used to need them stated again. The `.import` file and the journal's import line gain fields.
+- **`replay_markup` answers `baseline`,** comparing the functions and instructions of the last two imports.
+- **A server embedding `GhidraEngine` has a new `createProject` signature, and `OpenResult` has two more fields.**
+
+### A reply counts what the call records cannot show
+
+- **`function` and `call_graph` answer `unattributed_call_refs` and `unresolved_call_sites`,** and `survey_program` answers
+  `unresolved_computed_jumps`, with a note when it is above zero. The first is the larger hole: a call from code in no function has no caller to
+  show, so an empty callers list proves little. They count what is known to be missing, and zero does not mean complete.
+- **`GhidraClient.GetFlowGapsAsync` is new,** over the functions holding some addresses or over the whole program. Each of those tool calls now
+  makes it, so a server implementing the protocol itself has to answer it.
+
+### A script says what it did
+
+- **`run_script` answers `effects`:** what the program's change events said, as counts by event type and rows with old and new values, with the first
+  50 rows in the reply and every one on the journal's `script_result` line, which now fills `changed`. `effects_complete` false means the program
+  said to re-read it, so the rows may not be the whole story. Replay does not treat any of this as intent.
+- **A failed script throws `GhidraScriptFailedException`,** a `GhidraException` whose `Effects` says what it did before it failed, which stands.
+  `ScriptOutput` gains `Effects`.
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls

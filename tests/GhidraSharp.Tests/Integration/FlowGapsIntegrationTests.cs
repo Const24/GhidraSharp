@@ -1,0 +1,259 @@
+using System.Text.Json;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+using Const24.GhidraSharp.Tests.Correctness;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>Counts of what the records cannot show, and what a script's change events said, on images written here.</summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class FlowGapsIntegrationTests
+{
+    private const string CallsThroughARegister = "00002000";
+    private const string JumpsThroughARegister = "00002010";
+    private const string CalledFromNowhere = "00002040";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed class Bench : IAsyncDisposable
+    {
+        private readonly string _work = Directory.CreateTempSubdirectory("ghs_gaps_").FullName;
+
+        private Bench(string journalDirectory)
+        {
+            Journal = new MarkupJournal(journalDirectory);
+        }
+
+        public static async Task<Bench> OpenAsync(byte[] image, string? seeds = null)
+        {
+            var folder = Directory.CreateTempSubdirectory("ghs_gaps_journal_").FullName;
+            var bench = new Bench(folder);
+            var path = Path.Combine(bench._work, "image.bin");
+            await File.WriteAllBytesAsync(path, image, Ct);
+            string? seedFile = null;
+            if (seeds is not null)
+            {
+                seedFile = Path.Combine(bench._work, "seeds.tsv");
+                await File.WriteAllTextAsync(seedFile, seeds, Ct);
+            }
+            bench.Sessions = new SessionManager(
+                2,
+                McpToolRepliesTests.RealEngine(),
+                new PersistStore(Path.Combine(bench._work, "store")),
+                new DirectoryProgramResolver(Path.GetTempPath()),
+                bench.Journal);
+            var opened = await ProgramTools.OpenProgram(
+                bench.Sessions, bench.Journal, path, writable: true, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, seedFile: seedFile, ct: Ct);
+            bench.ProgramId = (string)ToolReply.Field(opened, "program_id")!;
+            bench.Sha = (string)ToolReply.Field(opened, "sha")!;
+            return bench;
+        }
+
+        public SessionManager Sessions { get; private set; } = null!;
+
+        public string ProgramId { get; private set; } = "";
+
+        public string Sha { get; private set; } = "";
+
+        public MarkupJournal Journal { get; }
+
+        public async Task<T> WithClientAsync<T>(Func<GhidraClient, Task<T>> read)
+        {
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            return await read(lease.Session.Client);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Sessions.DisposeAsync();
+            try
+            {
+                Directory.Delete(_work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A JVM on its way out can hold a lock file for a moment, and a temp folder can wait.
+            }
+        }
+    }
+
+    // A call and a jump through registers nothing sets, and a call in code no function holds.
+    private static byte[] ImageWithEveryGap()
+    {
+        var image = new byte[0x100];
+        void Words(int at, params ushort[] words)
+        {
+            foreach (var word in words)
+            {
+                image[at++] = (byte)(word >> 8);
+                image[at++] = (byte)word;
+            }
+        }
+
+        Words(0x00, 0x410B, 0x0009, 0x000B, 0x0009);    // jsr @r1; nop; rts; nop
+        Words(0x10, 0x422B, 0x0009);                    // jmp @r2; nop
+        Words(0x20, 0xB00E, 0x0009, 0x000B, 0x0009);    // bsr 0x2040; nop; rts; nop
+        Words(0x40, 0xE003, 0x000B, 0x0009);            // mov #3,r0; rts; nop
+        return image;
+    }
+
+    private static string Seeds => $"{JumpsThroughARegister}\tfunction\n00002020\tcode\n{CalledFromNowhere}\tfunction\n";
+
+    [Fact]
+    public async Task The_whole_program_counts_each_kind_of_gap_once()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+
+        var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
+
+        Assert.Equal((1, 1, 1), (gaps.UnresolvedComputedJumps, gaps.UnresolvedCallSites, gaps.UnattributedCallRefs));
+    }
+
+    [Fact]
+    public async Task A_function_counts_the_calls_in_it_and_the_calls_into_it_from_no_function()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+
+        var caller = await bench.WithClientAsync(c => c.GetFlowGapsAsync([CallsThroughARegister], Ct));
+        Assert.Equal((0, 1, 0), (caller.UnresolvedComputedJumps, caller.UnresolvedCallSites, caller.UnattributedCallRefs));
+
+        var called = await bench.WithClientAsync(c => c.GetFlowGapsAsync([CalledFromNowhere], Ct));
+        Assert.Equal((0, 0, 1), (called.UnresolvedComputedJumps, called.UnresolvedCallSites, called.UnattributedCallRefs));
+    }
+
+    [Fact]
+    public async Task An_image_with_every_call_resolved_counts_nothing()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
+
+        Assert.Equal((0, 0, 0), (gaps.UnresolvedComputedJumps, gaps.UnresolvedCallSites, gaps.UnattributedCallRefs));
+    }
+
+    [Fact]
+    public async Task An_empty_callers_list_comes_with_the_count_that_says_it_proves_nothing()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+
+        var walk = await bench.WithClientAsync(c => GraphTools.CallGraphOf(c, CalledFromNowhere, "up", null, null, 0, 50, Ct));
+        Assert.Equal(0, ToolReply.Field(walk, "total"));
+        Assert.Equal(1, ToolReply.Field(walk, "unattributed_call_refs"));
+
+        var function = await bench.WithClientAsync(c => CodeTools.FunctionOf(c, default, CalledFromNowhere, false, 0, Ct));
+        Assert.Equal(1, ToolReply.Field(function, "unattributed_call_refs"));
+    }
+
+    [Fact]
+    public async Task The_survey_counts_unresolved_jumps_and_names_the_writable_block_as_first_suspect()
+    {
+        await using var gaps = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+        var survey = await gaps.WithClientAsync(c => GraphTools.SurveyOf(c, Ct));
+        Assert.Equal(1, ToolReply.Field(survey, "unresolved_computed_jumps"));
+        Assert.Contains("writable block", (string)ToolReply.Field(survey, "unresolved_computed_jumps_note")!, StringComparison.Ordinal);
+
+        await using var none = await Bench.OpenAsync(Sh2Image.Build());
+        var quiet = await none.WithClientAsync(c => GraphTools.SurveyOf(c, Ct));
+        Assert.Null(ToolReply.Field(quiet, "unresolved_computed_jumps_note"));
+    }
+
+    private static async Task<object> RunAsync(Bench bench, string body) =>
+        await ScriptTools.RunScript(bench.Sessions, bench.Journal, bench.ProgramId, inlineText: body, ct: Ct);
+
+    private static object Effects(object reply) => ToolReply.Field(reply, "effects")!;
+
+    private static string RowsOf(object effects) => JsonSerializer.Serialize(ToolReply.Field(effects, "rows"));
+
+    [Fact]
+    public async Task A_script_says_what_it_renamed_commented_and_labelled_with_old_and_new()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var effects = Effects(await RunAsync(bench, $$"""
+            var at = toAddr(0x{{Sh2Image.LeafOne}}L);
+            getFunctionAt(at).setName("renamed_by_script", ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            currentProgram.getListing().setComment(at, ghidra.program.model.listing.CommentType.PLATE, "from a script");
+            createLabel(toAddr(0x{{Sh2Image.MarkerOne}}L), "label_by_script", false);
+            """));
+
+        Assert.Equal(true, ToolReply.Field(effects, "effects_complete"));
+        var rows = RowsOf(effects);
+        Assert.Contains("\"old\":\"FUN_00002020\",\"new\":\"renamed_by_script\"", rows, StringComparison.Ordinal);
+        Assert.Contains("\"new\":\"from a script\",\"comment_slot\":\"PLATE\"", rows, StringComparison.Ordinal);
+        Assert.Contains("\"kind\":\"label_added\",\"address\":\"2050\",\"old\":null,\"new\":\"label_by_script\"", rows, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_signature_is_read_back_at_the_end_since_no_record_holds_its_value()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var effects = Effects(await RunAsync(bench, $$"""
+            getFunctionAt(toAddr(0x{{Sh2Image.LeafOne}}L)).setReturnType(
+                ghidra.program.model.data.IntegerDataType.dataType, ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            """));
+
+        Assert.Contains("\"kind\":\"function_signature\",\"address\":\"2020\",\"old\":null,\"new\":\"int FUN_00002020", RowsOf(effects), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_script_that_ran_nothing_changes_nothing_and_says_so_on_its_line()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var effects = Effects(await RunAsync(bench, """println("reads only");"""));
+
+        Assert.Equal(0, ToolReply.Field(effects, "rows_total"));
+        var line = Assert.Single(await bench.Journal.ReadAsync(bench.Sha, Ct), e => e.Kind == MarkupEntry.ScriptResultKind);
+        Assert.False(line.Details!["changed"].GetBoolean());
+        Assert.True(line.Details!["effects_complete"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_new_block_marks_the_effects_incomplete_since_the_program_said_only_to_re_read_it()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var effects = Effects(await RunAsync(bench, """
+            currentProgram.getMemory().createUninitializedBlock("added", toAddr(0x90000L), 16, false);
+            """));
+
+        Assert.Equal(false, ToolReply.Field(effects, "effects_complete"));
+        Assert.Contains("re-read", (string)ToolReply.Field(effects, "note")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_script_that_throws_leaves_on_its_line_what_it_did_before_that()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        await Assert.ThrowsAnyAsync<Exception>(() => RunAsync(bench, $$"""
+            getFunctionAt(toAddr(0x{{Sh2Image.LeafOne}}L)).setName("renamed_then_threw", ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            throw new IllegalStateException("on purpose");
+            """));
+
+        var line = Assert.Single(await bench.Journal.ReadAsync(bench.Sha, Ct), e => e.Kind == MarkupEntry.ScriptResultKind);
+        Assert.Equal("error", line.Detail("outcome"));
+        Assert.Contains("renamed_then_threw", line.Details!["effects"].GetRawText(), StringComparison.Ordinal);
+
+        // What D85 rests on: nothing around a script rolls it back.
+        var after = await bench.WithClientAsync(c => CodeTools.FunctionOf(c, default, Sh2Image.LeafOne, false, 0, Ct));
+        Assert.Equal("renamed_then_threw", ToolReply.Field(after, "name"));
+    }
+
+    [Fact]
+    public async Task What_a_script_did_is_not_intent_a_replay_folds()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+        await RunAsync(bench, $$"""
+            getFunctionAt(toAddr(0x{{Sh2Image.LeafOne}}L)).setName("renamed_by_script", ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            """);
+
+        var fold = MarkupFold.Of(await bench.Journal.ReadAsync(bench.Sha, Ct));
+
+        Assert.Empty(fold.Edits);
+        Assert.Single(fold.Scripts);
+    }
+}

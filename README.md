@@ -78,7 +78,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `Ping` — liveness, Ghidra version, server version, whether a script holds the engine
 - `OpenProgram` — open an analysed project, or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analysed and saved; takes
-  `baseAddress`/`entryPoint` for a headerless image
+  `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
+  switches and code and function seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from
 - `ListMemoryBlocks` — the program's sections: name, range, size, permissions
@@ -117,7 +118,8 @@ it replaced
 
 **The escape hatch**
 
-- `RunScript` — run any GhidraScript and capture its output
+- `RunScript` — run any GhidraScript, capture its output and what the program's change events said it did
+- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites and calls from code in no function, over functions or the whole program
 
 Architecture-agnostic by construction: it forwards a Ghidra language id, so the same code drives any
 processor Ghidra supports. Every result is a hand-written, documented record — the generated gRPC

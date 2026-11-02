@@ -14,8 +14,8 @@ public sealed partial class ScriptTools
 {
     [McpServerTool(Name = "run_script", Destructive = true, OpenWorld = true)]
     [Description(
-        "Run an arbitrary GhidraScript (Java) against the program and capture its output — the escape " +
-        "hatch for anything the typed tools don't cover. inlineText takes either a bare statement body " +
+        "Run an arbitrary GhidraScript (Java) against the program, capture its output and say what its change " +
+        "events reported under effects — the escape hatch for anything the typed tools don't cover. inlineText takes either a bare statement body " +
         "(e.g. println(currentProgram.getName());) or a complete 'class X extends GhidraScript'. A bare " +
         "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
         "class) and declare helpers as local classes or lambdas, not as methods. " +
@@ -97,13 +97,13 @@ public sealed partial class ScriptTools
         try
         {
             var output = await run.WaitAsync(ct).ConfigureAwait(false);
-            return new { stdout = output!.Stdout, stderr = output.Stderr };
+            return new { stdout = output!.Stdout, stderr = output.Stderr, effects = EffectsReply(output.Effects) };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             if (Interlocked.Exchange(ref outcomeRecorded, 1) == 0)
             {
-                await RecordOutcomeAsync(journal, session, source, "caller_left", null, null, null).ConfigureAwait(false);
+                await RecordOutcomeAsync(journal, session, source, "caller_left", null, null, null, null).ConfigureAwait(false);
             }
             throw;
         }
@@ -119,7 +119,7 @@ public sealed partial class ScriptTools
                     var output = await session.Client.RunScriptAsync(path, args, held.Closing).ConfigureAwait(false);
                     if (Interlocked.Exchange(ref outcomeRecorded, 1) == 0)
                     {
-                        await RecordOutcomeAsync(journal, session, source, "ok", Encoding.UTF8.GetByteCount(output.Stdout), output.Stderr, null)
+                        await RecordOutcomeAsync(journal, session, source, "ok", Encoding.UTF8.GetByteCount(output.Stdout), output.Stderr, null, output.Effects)
                             .ConfigureAwait(false);
                     }
                     return output;
@@ -130,7 +130,7 @@ public sealed partial class ScriptTools
                     {
                         return null;
                     }
-                    await RecordOutcomeAsync(journal, session, source, "error", null, null, e.Message).ConfigureAwait(false);
+                    await RecordOutcomeAsync(journal, session, source, "error", null, null, e.Message, (e as GhidraScriptFailedException)?.Effects).ConfigureAwait(false);
                     throw;
                 }
                 finally
@@ -141,6 +141,20 @@ public sealed partial class ScriptTools
             }
         }
     }
+
+    // The first rows here and all of them on the script_result line, as one script's renames can outrun any reply.
+    private static object? EffectsReply(ScriptEffects? effects) => effects is null ? null : new
+    {
+        effects_complete = effects.Complete,
+        counts = effects.Counts,
+        rows = effects.Rows.Take(EffectRowsInReply).Select(MarkupJournal.EffectRow).ToList(),
+        rows_total = effects.Rows.Count + effects.RowsDropped,
+        note = effects.Complete
+            ? null
+            : "The program said to re-read it, as a rollback, an undo, a script with events off and a new block all do, so these rows may name edits that did not stand, and miss some that did.",
+    };
+
+    private const int EffectRowsInReply = 50;
 
     // Best effort means best effort: a cleanup failure must not replace a good result.
     private static void DeleteScratch(string? tempDir)
@@ -170,11 +184,11 @@ public sealed partial class ScriptTools
     // The script has run by now. A journal that cannot take this line must not replace its result with
     // an I/O error, and the format reads a missing line as an unknown outcome, which is then the truth.
     private static async Task RecordOutcomeAsync(
-        MarkupJournal journal, ProgramSession session, string? source, string outcome, int? stdoutBytes, string? stderr, string? error)
+        MarkupJournal journal, ProgramSession session, string? source, string outcome, int? stdoutBytes, string? stderr, string? error, ScriptEffects? effects)
     {
         try
         {
-            await journal.AppendScriptResultAsync(session.Sha256, source, outcome, stdoutBytes, stderr, error).ConfigureAwait(false);
+            await journal.AppendScriptResultAsync(session.Sha256, source, outcome, stdoutBytes, stderr, error, effects).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

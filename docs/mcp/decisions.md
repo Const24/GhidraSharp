@@ -1743,3 +1743,92 @@ when empty.
 
 Rejected: keeping the report inside the program, where it would be lost with the store it describes, and any `-preScript` or other way of
 running a recorded script.
+
+## D85 — an import states what only the caller knows, and what a run cannot show is counted
+
+**Accepted.** Eleven questions were measured on headerless SH-2 images against Ghidra 12.2, outside the journal, before this was designed: four
+related 1 MB images, eight program variants, and a ground truth read from the bytes independently of Ghidra. This entry says what became of each.
+It supersedes D20 where D20 has a raw import only mark its block executable, and closes two items D40 left unbuilt: reading the placement back
+from an import line, and `changed` on `script_result`.
+
+**A memory plan: built here.** Ghidra's raw loader leaves its one block writable, and the decompiler then will not treat literal pools or jump
+tables as constants. Clearing the write bit recovered 4 of 4 switch tables (112 destinations, 88 of 88 targets read independently from the bytes
+among them), added 2,303 instructions and 52 functions with none lost, took analysis from 41 s to 15 s and decompiling every function from about
+45 s to 17 s, and took named global accesses in decompiled output from 0 to 35,246. So `open_program` takes `memoryPlan`, a list of
+`{name, start, size, permissions, fileOffset}`, applied before analysis, kept in `.import` and refused when it differs on reopen.
+
+- **Read-only is the caller's claim per range and never a default.** Bytes that differ between builds of the same code, marked read-only, were
+  folded into constants: named reads of such a range fell from 6,146 to 1,821, unreachable blocks removed rose from 344 to 961, and in one function
+  read by eye a guard on a stored value vanished. Leaving that range writable kept the same listing and the same switch tables.
+- **Uninitialized windows are allowed and are no discovery aid.** References into unmapped space were not being lost: the baseline held 39,016,
+  and 97.8% of literal loads with a RAM value had one. Correct windows added 14,362 references and lost 788 real instructions, and windows in
+  reserved space made 760 false references. A range holding the last address of the space draws a warning, as it makes all-ones fill
+  pointer-shaped: 462,620 bytes typed as pointers, against 7,724 for a block ending 16 bytes short.
+- **A register-context seed stays unbuilt.** It was not measured and nothing asks for it.
+
+**Analyzer options: built here, on and off only.** The gate was an analyzer beating pointer-sweep seeds, and one did: Aggressive Instruction Finder
+added 8,523 instructions and 64 functions with one more error bookmark, and 79% of its gains were confirmed independently. A pointer sweep at base
+0 added 14,078 instructions and 2,948 functions, 3.3% with a typical prologue against 55% at baseline, and 2,974 error bookmarks. Ghidra's `Options`
+take an unknown name in silence, so the import lists what is registered, refuses what is not, reports `not_applicable` for what is registered but
+does not apply to this program, and reads each value back after analysis. Part of the import's identity. An analyzer turned off in `Options` was
+confirmed here to stay off through `GhidraProject.analyze`, which the measurement had assumed. No list of analyzers to disable ships with it.
+
+**Seeds: built here, and not in one slot.** The first design had one step before analysis. Measured, 200 targets seeded before analysis added 207
+functions, lost 15 existing ones and lost 588 real instructions, while the same targets after analysis made 199 functions and lost nothing, taking
+call sites outside any function from 495 to 28 and instructions outside any function from 19,374 to 1,286. So a function seed goes after analysis,
+highest first because a body stops at the next function's entry, and a code seed for what analysis would not reach goes before it. Both stay inside
+the import, so the cached project does not depend on what was called later, and `import.seeds` counts them apart from what analysis found.
+
+- **The file is `address<TAB>function[<TAB>name]` or `address<TAB>code`, `#` for a comment, and anything else refuses with its line.** It is
+  `<journal>/<sha>.seeds.tsv` by default or `seedFile` by name, and its hash joins the import's identity. The default file is read when an import
+  happens and not compared on a reopen, since adding to it is how a later import gets better. A named file that differs is refused, as the caller
+  has asked for something the store does not hold.
+- **Labels and entries are not kinds.** A journal replay already puts labels back, and `entryPoint` already names an entry.
+- **What goes in the file is the caller's.** Comparing an older store's functions with a fresh import is a judgment about two versions, and a
+  name-only comparison misses what a script did on the side.
+
+**A wiped store comes back under the placement it had.** The journal's import line now holds the placement, with the counts below. Opened with
+nothing stated, a program with no store takes that placement instead of asking, and says so in `placement_from_journal`. What the caller states
+wins. A format 1 journal has no such line, and an old store's placement cannot be recovered from it.
+
+**A rebuild is compared with the last one: built here.** Repeated imports gave byte-identical function and instruction sets, and up to 2 of 128,264
+references differing on a writable block. So the import line records `instructions` and a `function_entries` digest, and `replay_markup` answers a
+`baseline` comparing the last two import lines exactly on those. References are not compared, as they would report noise as drift.
+
+**Call coverage: built here, as counts, largest hole first.** Indirect call sites with no reference were 16 of 4,280 (0.4%), but 495 (11.6%) sat
+outside any function, and 491 of those had a call reference the graph could not attach to a caller. An empty callers list was wrong in 248 of 249
+functions. So `function` and `call_graph` answer `unattributed_call_refs` and then `unresolved_call_sites`, from a new `GetFlowGaps` RPC. A
+whole-program walk took 79-429 ms and a per-function one 59-120 ms, which gives no reason for a request flag. Zero does not mean complete, and the
+description says so: nothing here can count a call nobody has found.
+
+**Jump tables: no verb, a count.** On a writable block the decompiler recovered 0 of 4 real switch tables and left 65 of 88 case targets undecoded,
+spending 32 of 41 s of analysis on it, and read-only code recovered them all, so the repair is the memory plan. `survey_program` answers
+`unresolved_computed_jumps`, and when it is above zero a note names a writable block as the first suspect.
+
+**What a script did: built here, as a report and never as intent.** Renames, comments in all five slots, labels and references carry address, old and
+new in their change records. No record carries an actor: 20 intended functions gave 169 records, and analysis in response added 526 more. So
+`run_script` listens around the script and answers `effects`, also on its `script_result` line, which now fills `changed`: counts by event type,
+exact rows for renames, comments, labels and functions, and signatures read back at the end, as a signature change takes several records and none
+holds a value. A rollback, an undo, a script with events off and a new block all leave only `RESTORED`, so `effects_complete` is false whenever it
+appears, and the rows may name edits that did not stand and miss some that did. Replay does not read these lines as intent, and D84's refusal
+stands until a later decision says otherwise.
+
+- **It departs from the measured design on one point.** The measurement proposed buffering until the transaction ends and discarding on abort. A
+  program opened for writing here holds one transaction for its whole lifetime and nothing opens another around a script, so there is no
+  end to wait for, and a script that throws leaves its edits standing. The rows of a failed script are therefore kept, on
+  `GhidraScriptFailedException.Effects` and on the line, and the journal says the run ended in `error`.
+
+**Rejected or closed, each with its measurement.**
+
+- **No no-return repair.** On 8 program variants, 0 functions were flagged no-return and 0 flagged functions held a RETURN p-code op; a planted flag
+  was counted, proving the counter sees one, and disabling the analyzer changed nothing. No verb, no import step, no survey count. Another processor
+  would need its own count before reopening this.
+- **No Version Tracking and no address map.** Automatic Version Tracking carried planted markup for 1,462 of 1,611 functions in 7 s, 1,423 right
+  against the ground truth, 0 wrong and 39 unjudged. It needs two programs open in one JVM, which D3 does not offer, so a later surface needs its own
+  lifecycle decision. Replay stays keyed by content hash and address and grows no matcher. D84's fold is already pure, so a map could be applied
+  before it.
+- **Nothing on Function ID or BSim.** Neither answered a question this project has.
+- **`code_hash` needed nothing further.** A mask over PC-relative operands and flow targets kept 1,201 of 1,205 moved functions equal where the older
+  mask kept 26: D57 built it. The measurement left open whether literal values should enter the hash, and D57 had settled that without measuring it,
+  as a literal load's value was never in the text.
+- **Nothing on network behaviour.** Three new tools were checked before they saw data, and that is a practice and not a feature.

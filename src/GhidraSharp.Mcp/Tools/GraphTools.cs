@@ -42,7 +42,10 @@ public sealed partial class GraphTools
         "reached, not_reached when the search ran out of edges, or unknown when it could not finish: stopped_by " +
         "says depth, or that the start is imported or not disassembled, so there is no code to follow. Edges " +
         "are the direct calls analysis recorded and a thunk's forward to its target, marked thunk. An indirect " +
-        "call it did not resolve is no edge, so neither an empty reply nor not_reached proves there is no call.")]
+        "call it did not resolve is no edge, so neither an empty reply nor not_reached proves there is no call: " +
+        "over the functions this walk touched, unattributed_call_refs counts calls into them from code in no " +
+        "function, which have no caller to show, and unresolved_call_sites counts their calls with no known target. " +
+        "They are counts of what is known to be missing, and zero does not mean the graph is complete.")]
     public static async Task<object> CallGraph(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -99,6 +102,7 @@ public sealed partial class GraphTools
             var goal = await ResolveTargetAsync(client, functions, target!, ct).ConfigureAwait(false);
             var search = edges.PathTo(root, goal, limitDepth);
             var why = await WhyTheWalkEndedAsync(client, search, root, defined, ct).ConfigureAwait(false);
+            var searched = await GapsAroundAsync(client, search, root, ct).ConfigureAwait(false);
             return new
             {
                 direction,
@@ -120,6 +124,8 @@ public sealed partial class GraphTools
                     depth_reached = search.DepthReached,
                 },
                 unexpanded_at_depth = search.UnexpandedAtDepth > 0 ? search.UnexpandedAtDepth : (int?)null,
+                unattributed_call_refs = searched.UnattributedCallRefs,
+                unresolved_call_sites = searched.UnresolvedCallSites,
                 notice = PathNotice(root, goal, why, limitDepth, search),
             };
         }
@@ -129,6 +135,7 @@ public sealed partial class GraphTools
             ? await WhyTheWalkEndedAsync(client, walk, root, defined, ct).ConfigureAwait(false)
             : walk.StoppedBy;
         var page = Paginate.Of(walk.Edges.Select(EdgeRow).ToList(), offset, limit);
+        var gaps = await GapsAroundAsync(client, walk, root, ct).ConfigureAwait(false);
         return new
         {
             direction,
@@ -142,9 +149,16 @@ public sealed partial class GraphTools
             next_offset = page.NextOffset,
             stopped_by = stoppedBy,
             unexpanded_at_depth = walk.UnexpandedAtDepth > 0 ? walk.UnexpandedAtDepth : (int?)null,
+            unattributed_call_refs = gaps.UnattributedCallRefs,
+            unresolved_call_sites = gaps.UnresolvedCallSites,
             notice = page.Notice ?? (page.Total == 0 ? EmptyWalkNotice(direction, root, stoppedBy) : null),
         };
     }
+
+    private static Task<FlowGaps> GapsAroundAsync(GhidraClient client, CallWalk walk, CallNode root, CancellationToken ct) =>
+        client.GetFlowGapsAsync(
+            [.. walk.Edges.SelectMany(e => new[] { e.Edge.From.Entry, e.Edge.To.Entry }).Append(root.Entry).Distinct(StringComparer.Ordinal)],
+            ct);
 
     private static object Row(CallNode node) => new { name = node.Name, entry = node.Entry };
 
@@ -504,8 +518,8 @@ public sealed partial class GraphTools
     [McpServerTool(Name = "survey_program", ReadOnly = true)]
     [Description(
         "One-call orientation — initialized and executable bytes, the size of .text and .data where a block " +
-        "has that name, function and symbol counts, import libraries and the largest functions; call this " +
-        "first for triage instead of chaining list_functions and imports.")]
+        "has that name, function and symbol counts, unresolved computed jumps, import libraries and the largest " +
+        "functions; call this first for triage instead of chaining list_functions and imports.")]
     public static async Task<object> SurveyProgram(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -521,6 +535,7 @@ public sealed partial class GraphTools
         var funcs = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
         var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
+        var gaps = await client.GetFlowGapsAsync(null, ct).ConfigureAwait(false);
 
         return new
         {
@@ -538,6 +553,11 @@ public sealed partial class GraphTools
             function_count = funcs.Count,
             external_function_count = imports.Count(i => i.IsFunction),
             symbol_count = symbols.Count,
+            unresolved_computed_jumps = gaps.UnresolvedComputedJumps,
+            unresolved_computed_jumps_note = gaps.UnresolvedComputedJumps == 0
+                ? null
+                : "Code behind each of these may be missing. On a raw image a writable block is the first suspect: the " +
+                  "decompiler will not read a jump table in bytes that could change, and a memoryPlan at import can say they do not.",
             import_libraries = imports
                 .Select(i => i.Library)
                 .Where(l => !string.IsNullOrEmpty(l))

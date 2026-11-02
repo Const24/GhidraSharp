@@ -129,6 +129,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public FlowGapsResult flowGaps(java.util.List<String> addresses) {
+        return FlowGapsResult.failure("GetFlowGaps not implemented yet (StubEngine)");
+    }
+
+    @Override
     public SaveResult saveProgram() {
         return SaveResult.failure("SaveProgram not implemented yet (StubEngine)");
     }

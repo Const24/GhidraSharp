@@ -51,7 +51,9 @@ public sealed class CodeTools
     [Description(
         "Function detail by name or address: 'summary' for the prototype, 'full' to also include parameters, " +
         "locals, callers and decompiled C. When the decompiler fails, 'full' still returns the rest, with " +
-        "decompile_error in place of decompilation.")]
+        "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
+        "function, which no callers list can show, and unresolved_call_sites its calls with no known target: counts " +
+        "of what is known to be missing, and zero does not mean complete.")]
     public static async Task<object> Function(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -78,6 +80,7 @@ public sealed class CodeTools
         GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
     {
         var fd = await ResolveFunctionAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
+        var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
 
         if (!full)
         {
@@ -88,6 +91,8 @@ public sealed class CodeTools
                 signature = fd.Signature,
                 return_type = fd.ReturnType,
                 calling_convention = fd.CallingConvention,
+                unattributed_call_refs = gaps.UnattributedCallRefs,
+                unresolved_call_sites = gaps.UnresolvedCallSites,
             };
         }
 
@@ -106,6 +111,8 @@ public sealed class CodeTools
             locals = fd.Locals.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             callers = fd.Callers,
             callers_scope = fd.Callers is { Count: 0 } ? CallersScope : null,
+            unattributed_call_refs = gaps.UnattributedCallRefs,
+            unresolved_call_sites = gaps.UnresolvedCallSites,
             decompilation = dc.IsSuccess ? Truncate.Text(dc.CCode, offset) : null,
             decompile_error = dc.IsSuccess ? null : dc.Error,
         };

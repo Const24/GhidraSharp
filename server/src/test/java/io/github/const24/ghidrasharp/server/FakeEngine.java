@@ -50,6 +50,11 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
+    public FlowGapsResult flowGaps(List<String> addresses) {
+        return new FlowGapsResult(true, "", 1, addresses.size(), 3);
+    }
+
+    @Override
     public DecompileResult decompile(String address, String name, int timeoutSeconds) {
         if ("shared".equals(name)) {
             return DecompileResult.ambiguous("two functions", List.of("00001000", "00002000"));
@@ -183,7 +188,9 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled) {
-        return new ScriptResult(true, "hello from script", "", "");
+        return new ScriptResult(true, "hello from script", "", "",
+                new ScriptEffects(java.util.Map.of("SYMBOL_RENAMED", 1),
+                        List.of(new ScriptEffectRow("rename", "1000", "old", "new", "")), false, 2));
     }
 
     @Override

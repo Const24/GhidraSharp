@@ -1020,9 +1020,51 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         var reply = await _client.RunScriptAsync(request, cancellationToken: ct);
         if (!reply.Success)
         {
-            throw new GhidraException($"RunScript failed: {reply.Error}");
+            throw new GhidraScriptFailedException($"RunScript failed: {reply.Error}", ToScriptEffects(reply.Effects));
         }
-        return new ScriptOutput { Stdout = reply.Stdout, Stderr = reply.Stderr };
+        return new ScriptOutput { Stdout = reply.Stdout, Stderr = reply.Stderr, Effects = ToScriptEffects(reply.Effects) };
+    }
+
+    private static ScriptEffects? ToScriptEffects(Protocol.ScriptEffects? wire) => wire is null ? null : new ScriptEffects
+    {
+        Counts = wire.Counts.ToDictionary(c => c.Key, c => checked((int)c.Value), StringComparer.Ordinal),
+        Rows = [.. wire.Rows.Select(r => new ScriptEffectRow
+        {
+            Kind = r.Kind,
+            Address = r.Address,
+            OldValue = r.OldValue,
+            NewValue = r.NewValue,
+            CommentSlot = r.CommentSlot,
+        })],
+        Complete = wire.Complete,
+        RowsDropped = checked((int)wire.RowsDropped),
+    };
+
+    /// <summary>
+    /// Count what the program's call and flow records cannot show: over the functions holding <paramref name="addresses"/>,
+    /// or over the whole program when there are none.
+    /// </summary>
+    /// <param name="addresses">Any address in each function to count over; an import counts for nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or an address cannot be read.</exception>
+    public async Task<FlowGaps> GetFlowGapsAsync(IReadOnlyList<string>? addresses = null, CancellationToken ct = default)
+    {
+        var request = new FlowGapsRequest();
+        if (addresses is not null)
+        {
+            request.Addresses.AddRange(addresses);
+        }
+        var reply = await _client.GetFlowGapsAsync(request, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"GetFlowGaps failed: {reply.Error}");
+        }
+        return new FlowGaps
+        {
+            UnresolvedComputedJumps = checked((int)reply.UnresolvedComputedJumps),
+            UnresolvedCallSites = checked((int)reply.UnresolvedCallSites),
+            UnattributedCallRefs = checked((int)reply.UnattributedCallRefs),
+        };
     }
 
     private static DataItem ToDataItem(DataReply reply, string operation)

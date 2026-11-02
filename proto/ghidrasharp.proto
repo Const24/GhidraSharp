@@ -86,6 +86,9 @@ service GhidraSharpService {
   // output. Untyped by design — for the long tail the typed RPCs do not cover.
   rpc RunScript(RunScriptRequest) returns (RunScriptReply);
 
+  // What the program's call and flow records cannot show, as counts.
+  rpc GetFlowGaps(FlowGapsRequest) returns (FlowGapsReply);
+
   // Import a binary into a NEW persistent Ghidra project on disk (.gpr/.rep),
   // analyze it, save it, and make it current. Reopen later via OpenProgram.
   rpc CreateProject(CreateProjectRequest) returns (OpenProgramReply);
@@ -516,6 +519,39 @@ message RunScriptReply {
   string stdout = 2;
   string stderr = 3;
   string error = 4;
+
+  // What the program's change events said while it ran, whether it finished or threw. Absent if it never started.
+  ScriptEffects effects = 5;
+}
+
+message ScriptEffects {
+  map<string, uint32> counts = 1;      // change event type to how many
+  repeated ScriptEffectRow rows = 2;   // the kinds whose records hold exact values, and signatures read back at the end
+  bool complete = 3;                   // false once the program said to re-read it, as a rollback, an undo and a new block all do
+  uint32 rows_dropped = 4;             // past the cap on rows; the counts still include them
+}
+
+message ScriptEffectRow {
+  string kind = 1;           // rename, comment, label_added, label_removed, function_added, function_removed, function_signature
+  string address = 2;
+  string old_value = 3;
+  string new_value = 4;
+  string comment_slot = 5;
+}
+
+message FlowGapsRequest {
+  // Any address in each function to count over. Empty counts the whole program.
+  repeated string addresses = 1;
+}
+
+message FlowGapsReply {
+  bool success = 1;
+  string error = 2;
+  uint32 unresolved_computed_jumps = 3;   // computed jumps with no known destination
+  uint32 unresolved_call_sites = 4;       // computed calls with no known target
+
+  // Calls from code in no function, known and with no caller to attach to. Over functions, those into them.
+  uint32 unattributed_call_refs = 5;
 }
 
 message CreateProjectRequest {

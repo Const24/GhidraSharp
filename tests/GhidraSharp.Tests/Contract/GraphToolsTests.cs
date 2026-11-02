@@ -465,6 +465,9 @@ public sealed class GraphToolsTests
 /// </summary>
 internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public const string Main = "00001000";
     public const string First = "00002000";
     public const string Second = "00003000";
@@ -568,6 +571,9 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 
 internal sealed class WideCallerFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public const string Root = "00001000";
     public const int Callees = 1200;
 
@@ -594,6 +600,9 @@ internal sealed class WideCallerFake : ProtoSvc.GhidraSharpServiceBase
 
 internal abstract class SurveyFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     protected abstract MemoryBlockInfo[] Blocks { get; }
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context) =>
@@ -651,6 +660,9 @@ internal sealed class SectionedSurveyFake : SurveyFake
 
 internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply
         {
@@ -681,6 +693,9 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
 
 internal sealed class UnmaskedInstructionsFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply
         {
@@ -697,6 +712,9 @@ internal sealed class UnmaskedInstructionsFake : ProtoSvc.GhidraSharpServiceBase
 
 internal sealed class UndisassembledFunctionFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply
         {
@@ -717,6 +735,9 @@ internal sealed class UndisassembledFunctionFake : ProtoSvc.GhidraSharpServiceBa
 
 internal sealed class ImportedFunctionFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply
         {
@@ -738,6 +759,9 @@ internal sealed class ImportedFunctionFake : ProtoSvc.GhidraSharpServiceBase
 /// <summary>Imports with known numbers of references, and one stub symbol that finds the same references as its import.</summary>
 internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public const int Many = 250;
     public const int BigReferences = 1500;
     public const int HalfReferences = 600;

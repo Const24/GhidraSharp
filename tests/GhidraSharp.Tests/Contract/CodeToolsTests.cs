@@ -152,6 +152,9 @@ public sealed class CodeToolsTests
 /// <summary>The engine's answer to a name two functions have: failure, and every entry it could have meant.</summary>
 internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public static readonly string[] Entries = ["00001000", "00002000"];
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
@@ -170,6 +173,9 @@ internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
 /// <summary>No name finds anything here, and any address finds one function, as the engine answers both.</summary>
 internal sealed class AddressOnlyFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public const string Entry = "00001000";
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
@@ -188,6 +194,9 @@ internal sealed class AddressOnlyFake : ProtoSvc.GhidraSharpServiceBase
 /// <summary>A function whose decompile comes back as a failure, the way the engine reports one: returned, not thrown.</summary>
 internal sealed class FailedDecompileFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public const string Reason = "decompiler gave up on this one";
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
@@ -214,6 +223,9 @@ internal sealed class FailedDecompileFake : ProtoSvc.GhidraSharpServiceBase
 /// </summary>
 internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
 {
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
     public const string SecondEntry = "00002000";
     public const string SecondCode = "int second(void) { return 2; }\n";
 
@@ -233,6 +245,9 @@ internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
 
     internal sealed class NoDecompile : ProtoSvc.GhidraSharpServiceBase
     {
+        public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+            Task.FromResult(new FlowGapsReply { Success = true });
+
         public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
             Task.FromResult(Second());
     }

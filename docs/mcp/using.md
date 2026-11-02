@@ -95,6 +95,23 @@ open_program(path, languageId: "SuperH:BE:32:SH-2", baseAddress: "0xFFFF3000")
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
 the base unless `entryPoint` says otherwise, and a raw block is marked executable.
 
+Three more things only you can know, all part of the import's identity, so a store is refused when one differs:
+
+- **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
+  writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will. Read-only is your
+  claim: bytes that differ between builds of the same code, marked read-only, become constants in the decompiled text. Leave those `rw`.
+- **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each came to.
+- **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after analysis
+  and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv` beside the
+  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed.
+
+A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
+`placement_from_journal`. What you state wins.
+
+`function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, and `unresolved_call_sites`, their calls with
+no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.
+`survey_program` answers `unresolved_computed_jumps`: each may hide code behind it, and on a raw image a writable block is the first suspect.
+
 The reply says what the import did — `functions`, and whether analysis is what found them. On a wrong
 base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how
 you see that the analyser added nothing.

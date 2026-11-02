@@ -360,10 +360,11 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <summary>
     /// Record how a script run ended for its caller: <c>ok</c>, <c>error</c>, or <c>caller_left</c>, which
     /// is not an end at all, because nothing stops the script: it may run on and change the program after
-    /// this line. A run with no such line has an unknown outcome. <c>changed</c> is reserved for what a
-    /// script changed, which nothing measures yet.
+    /// this line. A run with no such line has an unknown outcome. <c>changed</c> and <c>effects</c> say what the
+    /// program's change events said, null where no reply came. A replay does not read them as intent (D85).
     /// </summary>
-    public Task AppendScriptResultAsync(string sha256, string? source, string outcome, int? stdoutBytes, string? stderr, string? error) =>
+    public Task AppendScriptResultAsync(
+        string sha256, string? source, string outcome, int? stdoutBytes, string? stderr, string? error, ScriptEffects? effects = null) =>
         AppendLineAsync(sha256, new
         {
             v = FormatVersion,
@@ -372,11 +373,28 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             actor = MarkupEntry.Agent,
             source,
             outcome,
-            changed = (bool?)null,
+            changed = effects is null ? (bool?)null : effects.Counts.Count > 0,
+            effects_complete = effects?.Complete,
+            effects = effects is null ? null : new
+            {
+                counts = effects.Counts,
+                rows = effects.Rows.Select(EffectRow).ToList(),
+                rows_dropped = effects.RowsDropped,
+            },
             stdoutBytes,
             stderr,
             error,
         });
+
+    /// <summary>One row of a script's effects, in the shape a reply and a line both use.</summary>
+    internal static object EffectRow(ScriptEffectRow row) => new
+    {
+        kind = row.Kind,
+        address = AddressForm.Normalize(row.Address),
+        old = row.OldValue.Length == 0 ? null : row.OldValue,
+        @new = row.NewValue.Length == 0 ? null : row.NewValue,
+        comment_slot = row.CommentSlot.Length == 0 ? null : row.CommentSlot,
+    };
 
     /// <summary>
     /// Keep a script's bytes beside the journal under their own hash, and return the path a line refers

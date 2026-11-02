@@ -28,6 +28,8 @@ durable handle onto a scarce process.
 - `open_program` resolves its argument to a content sha — a path is hashed, a 64-hex string is taken
   as a sha and nothing else, because that value lands in filesystem paths and a model can be steered
   into passing a path fragment by the very binary it is reading.
+- An import's order is fixed, and all of it happens inside one call, so the cached project does not depend on what was called later: rebase, raw
+  execute bits, memory plan, entry decode, code seeds, analyzer options, analysis, reading the options back, function seeds highest first, save (D85).
 - The first open of an uncached binary imports and analyses it, which takes minutes and blocks. That
   work happens **outside** the manager's gate, so it never blocks a read on another program; only the
   registration at the end retakes the gate.
