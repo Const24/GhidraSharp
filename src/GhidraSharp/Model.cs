@@ -18,82 +18,6 @@ public sealed record ScriptOutput
     public required string Stderr { get; init; }
 }
 
-/// <summary>The kind of bookmark, matching Ghidra's built-in bookmark types.</summary>
-// Member names travel verbatim as the wire value (SetBookmarkRequest.Type) — see CommentType.
-public enum BookmarkType
-{
-    /// <summary>A note left by the analyst — the default.</summary>
-    Note,
-
-    /// <summary>Informational.</summary>
-    Info,
-
-    /// <summary>Left by an analyzer.</summary>
-    Analysis,
-
-    /// <summary>Something questionable.</summary>
-    Warning,
-
-    /// <summary>Something wrong.</summary>
-    Error,
-}
-
-/// <summary>The kind of comment, matching Ghidra's comment types.</summary>
-// Member names travel verbatim as the wire value (SetCommentRequest.Type) —
-// renaming one compiles fine and breaks the server contract at runtime.
-public enum CommentType
-{
-    /// <summary>End-of-line comment.</summary>
-    Eol,
-
-    /// <summary>Comment before the code unit.</summary>
-    Pre,
-
-    /// <summary>Comment after the code unit.</summary>
-    Post,
-
-    /// <summary>Plate (banner) comment above a function/block.</summary>
-    Plate,
-
-    /// <summary>Repeatable comment (shown at every reference site).</summary>
-    Repeatable,
-}
-
-/// <summary>The comments of every type at an address.</summary>
-public sealed record GhidraComments
-{
-    /// <summary>End-of-line comment (empty if none).</summary>
-    public required string Eol { get; init; }
-
-    /// <summary>Pre comment.</summary>
-    public required string Pre { get; init; }
-
-    /// <summary>Post comment.</summary>
-    public required string Post { get; init; }
-
-    /// <summary>Plate comment.</summary>
-    public required string Plate { get; init; }
-
-    /// <summary>Repeatable comment.</summary>
-    public required string Repeatable { get; init; }
-}
-
-/// <summary>A bookmark (a marked, categorized note Ghidra keeps at an address).</summary>
-public sealed record GhidraBookmark
-{
-    /// <summary>The bookmarked address, as hex.</summary>
-    public required string Address { get; init; }
-
-    /// <summary>The bookmark type, e.g. <c>"Note"</c>, <c>"Analysis"</c>, <c>"Error"</c>.</summary>
-    public required string Type { get; init; }
-
-    /// <summary>Its category.</summary>
-    public required string Category { get; init; }
-
-    /// <summary>Its comment text.</summary>
-    public required string Comment { get; init; }
-}
-
 /// <summary>What a program's change events said while a script ran. They carry no actor, so this says what happened and not what was meant.</summary>
 public sealed record ScriptEffects
 {
@@ -143,33 +67,4 @@ public sealed record FlowGaps
 
     /// <summary>Calls from code in no function, known and with no caller to attach to; over functions, those into them.</summary>
     public required int UnattributedCallRefs { get; init; }
-}
-
-/// <summary>What <see cref="GhidraClient.DefineFunctionAsync"/> did: a function, or why not, with the program left as it was.</summary>
-public sealed record DefineFunctionOutcome
-{
-    /// <summary>
-    /// Why no function was made, or <c>null</c> when one was: <c>not_in_memory</c>, <c>no_bytes</c>, <c>unaligned</c>,
-    /// <c>already_a_function</c>, <c>defined_data</c>, <c>inside_instruction</c>, <c>undecodable</c>,
-    /// <c>name_refused</c> or <c>not_a_function</c>.
-    /// </summary>
-    public string? Refusal { get; init; }
-
-    /// <summary>The refusal in words, for a reader.</summary>
-    public string? Reason { get; init; }
-
-    /// <summary>Where the function starts.</summary>
-    public string? Entry { get; init; }
-
-    /// <summary>What it is called.</summary>
-    public string? Name { get; init; }
-
-    /// <summary>The runs of addresses in its body, ascending.</summary>
-    public required IReadOnlyList<AddressRange> Body { get; init; }
-
-    /// <summary>How many instructions the body holds.</summary>
-    public int InstructionCount { get; init; }
-
-    /// <summary>The entry of the function whose body held this address, or <c>null</c> if none did.</summary>
-    public string? CarvedFrom { get; init; }
 }
