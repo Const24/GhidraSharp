@@ -17,7 +17,7 @@ paths:
 The build is the gate, with no lint step beside it to drift from it. Nothing in the chain sits above the
 repository root, so a clone builds the same on a fork or a runner.
 
-- **`Directory.Build.props`**: `LangVersion`, `Nullable`, `ImplicitUsings`,
+- **`Directory.Build.props`**: `Nullable`, `ImplicitUsings`,
   `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `GenerateDocumentationFile`, and
   `TreatWarningsAsErrors` unconditionally, one bar everywhere. Tune noise through `.editorconfig`
   severities, never by making `TreatWarningsAsErrors` conditional; for work in progress,
