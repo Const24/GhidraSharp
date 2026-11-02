@@ -45,6 +45,15 @@ public sealed class ServerDiagnosticsTests
     }
 
     [Fact]
+    public void An_argfile_the_launch_passes_over_for_a_server_folder_is_not_judged()
+    {
+        var run = new Scene { ArgFileInstall = "another-install", WithServerDir = true };
+
+        Assert.DoesNotContain(run.Checks(), c => c.Name == "argfile_ghidra");
+        Assert.All(run.Checks(), c => Assert.Equal(ServerDiagnostics.Ok, c.Status));
+    }
+
+    [Fact]
     public void The_report_at_start_names_the_server_that_won_what_it_passed_over_and_what_is_broken()
     {
         var run = new Scene { JdkVersion = "21.0.5" };
@@ -72,6 +81,8 @@ public sealed class ServerDiagnosticsTests
 
         public bool WithDecompiler { get; init; } = true;
 
+        public bool WithServerDir { get; init; }
+
         private string Install => Path.Combine(_root, "install");
 
         public McpOptions Options
@@ -91,11 +102,17 @@ public sealed class ServerDiagnosticsTests
                 var argFile = Path.Combine(_root, "server.args");
                 var jar = Path.Combine(_root, ArgFileInstall, "Ghidra", "Framework", "Generic", "lib", "Generic.jar").Replace('\\', '/');
                 File.WriteAllText(argFile, $"-cp\n\"{jar}\"\nsome.Main\n");
+                var serverDir = Path.Combine(_root, "server");
+                if (WithServerDir)
+                {
+                    Directory.CreateDirectory(Path.Combine(serverDir, "lib"));
+                }
                 return new McpOptions
                 {
                     StoreDir = _blockedStore ?? Path.Combine(_root, "store"),
                     JournalDir = Path.Combine(_root, "journal"),
                     ArgFile = argFile,
+                    ServerDir = WithServerDir ? serverDir : null,
                     GhidraInstallDir = Install,
                 };
             }

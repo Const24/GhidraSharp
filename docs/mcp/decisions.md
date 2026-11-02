@@ -1880,3 +1880,16 @@ holding `ushort` at A+2 and then `dword` at A read its own first line as someone
 What a type takes is now looked up among the journal's own `set_type` places, by type and address. A place later in the pass is what took this one, so this
 one counts `existing`. A place earlier in the pass is the line this one followed, so the write goes with no row. Data the journal did not place stays
 `data_in_range`, and that includes another type at one of its addresses.
+
+## D88 — an import's references follow only the stubs analysis made thunks of it
+
+**Accepted (narrows D39's "makes D2's claim true on an ELF").** D39 reaches the calls behind a stub through
+`Function.getFunctionThunkAddresses` on the import, so a stub counts only where analysis made it a thunk of the import.
+That covers the PLT stubs D39 measured, not every stub an ELF can have. The attack on step 4.5 reported two where it does
+not, a RISC-V PLT and an AArch64 one built with `-z pac-plt`, and found the real call sites missing there with no notice;
+that report was not measured again here.
+
+Each row returned is still true: the stub does reach the import, and its callers are one `xrefs` away. What was false was
+the promise that the rows are all of them. The `imports` and `xrefs` descriptions and the changelog now say which stubs
+are followed, and that `xrefs` on a stub's address goes on where the trail stops. Following any jump into an import's slot
+was not taken: it would need a pattern per processor, which is the analysis this server leaves to Ghidra.

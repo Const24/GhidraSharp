@@ -175,7 +175,8 @@ internal static class ServerDiagnostics
     private static Check? ArgFileGhidra(McpOptions options, string? install)
     {
         const string name = "argfile_ghidra";
-        if (options.ArgFile is null || !File.Exists(options.ArgFile))
+        if (options.ArgFile is null || !File.Exists(options.ArgFile)
+            || GhidraServer.Locate(options.ToServerOptions()).Source != ServerSource.ArgFileOption)
         {
             return null;
         }

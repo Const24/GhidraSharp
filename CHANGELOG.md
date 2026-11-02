@@ -306,8 +306,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`imports` lists an import that sits in a namespace, and `external_functions` and `external_function_count` count
   it.** Demangling puts C++ imports there, so a C++ binary used to lose most of them. Its `name` carries the
   namespaces, `std::ostream::put`. `GhidraClient.ListImportsAsync` changes the same way. ([D35](docs/mcp/decisions.md))
-- **`xrefs` on an import's `xref_address`, and `anchors`, find the calls that reach it through a stub**, which is every
-  call to an import on an ELF. `xrefs` used to return nothing there, and `anchors` given a namespaced name from `imports`
+- **`xrefs` on an import's `xref_address`, and `anchors`, find the calls that reach it through a stub** that analysis
+  made a thunk of the import, as it does most PLT entries on an ELF. A stub it did not is still the end of the trail, and
+  `xrefs` on the stub's address goes on from there ([D88](docs/mcp/decisions.md)). `xrefs` used to return nothing there, and `anchors` given a namespaced name from `imports`
   matched it and returned no rows. Such a row has the stub in `to` and in `symbol_address`, and `anchors` gives a reference
   once however many of its names matched. `GhidraClient.GetReferencesToAsync` changes the same way for an import's
   `ExternalAddress`, so if you ask it for each symbol, an import and its stub now return the same references: keep one per

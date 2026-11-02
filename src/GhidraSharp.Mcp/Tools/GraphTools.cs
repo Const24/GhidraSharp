@@ -18,7 +18,7 @@ public sealed partial class GraphTools
     private const int TargetsShown = 20;
 
     private const string CalleesScope =
-        "no call is recorded out of this function. An indirect call analysis did not resolve is not counted: " +
+        "no call is recorded out of this function. Neither an indirect call analysis did not resolve nor a jump into another function is counted: " +
         "xrefs with direction 'function' lists every recorded reference out of it.";
 
     [McpServerTool(Name = "call_graph", ReadOnly = true)]
@@ -201,10 +201,13 @@ public sealed partial class GraphTools
     private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search) => stoppedBy switch
     {
         "target" => null,
-        "depth" => $"depth {depth} stopped the search with {search.UnexpandedAtDepth} functions still to expand, so this is no answer. Raise depth, to at most {MaxDepth}.",
+        "depth" => $"depth {depth} stopped the search with {search.UnexpandedAtDepth} functions still to expand, so this is no answer. " +
+            (depth < MaxDepth
+                ? $"Raise depth, to at most {MaxDepth}."
+                : $"No search goes deeper: a 'down' walk from '{root.Name}' marks with edges_past_depth each function a new search can start from."),
         "imported" => $"'{root.Name}' is imported: its code is not in this program, so there is nothing to search from.",
         "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so there is nothing to search from.",
-        _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}'. An indirect call analysis did not resolve is no edge, so this does not prove there is no call.",
+        _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}' at {goal.Entry}. Neither an indirect call analysis did not resolve nor a jump into another function is an edge, so this does not prove there is no call.",
     };
 
     // Both lists, because each answers only for itself and a name can be in both: asking one first chooses
@@ -247,7 +250,7 @@ public sealed partial class GraphTools
         }
         return goals.Count switch
         {
-            0 => throw new McpException($"'{target}' names no function or import of this program, and no function holds that address"),
+            0 => throw new McpException($"'{target}' names no function of this program nor an import that is one, and no function holds that address"),
             1 => goals[0],
             _ => throw new AmbiguousFunctionNameException(target, [.. goals.Select(g => g.Entry)], SeveralGoalsMessage(target, goals, imports)),
         };
@@ -275,7 +278,7 @@ public sealed partial class GraphTools
             imports.Find(i => i.ExternalAddress == goal.Entry) is { } import
                 ? $"{import.Name} from {import.Library} at {goal.Entry}"
                 : $"{goal.Name} at {goal.Entry}");
-        var more = goals.Count > TargetsShown ? $" and {goals.Count - TargetsShown} more, which list_functions shows" : "";
+        var more = goals.Count > TargetsShown ? $" and {goals.Count - TargetsShown} more, which list_functions and imports show" : "";
         return $"{goals.Count} functions and imports answer to '{target}': {string.Join(", ", shown)}{more}, so ask for one by its address";
     }
 }

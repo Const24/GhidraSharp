@@ -316,6 +316,30 @@ public sealed class GraphToolsTests
     }
 
     [Theory]
+    [InlineData(1, "Raise depth")]
+    [InlineData(50, "a 'down' walk")]
+    public async Task A_search_the_depth_stopped_says_how_it_can_go_on(int depth, string advice)
+    {
+        await using var server = await FakeServer.StartAsync<ChainFake>();
+
+        var reply = await Walk(server, ChainFake.Entry(0), "path", depth: depth, target: ChainFake.Entry(ChainFake.Length - 1));
+
+        Assert.Equal("depth", ToolReply.Field(reply, "stopped_by"));
+        Assert.Contains(advice, (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_search_that_found_no_chain_names_the_entry_it_searched_for()
+    {
+        await using var server = await FakeServer.StartAsync<CallGraphFake>();
+
+        var reply = await Walk(server, CallGraphFake.DirectCaller, "path", target: CallGraphFake.PlainStub);
+
+        Assert.Equal("not_reached", ToolReply.Field(reply, "goal_status"));
+        Assert.Contains(CallGraphFake.PlainStub, (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(CallGraphFake.Import, "imported")]
     [InlineData(CallGraphFake.NotDisassembled, "not_disassembled")]
     public async Task A_search_from_a_start_with_no_code_to_follow_is_unknown(string start, string stoppedBy)
@@ -539,6 +563,42 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
                 new ImportInfo { Name = "Foo::scoped", Library = "a.so", ExternalAddress = ScopedImport, IsFunction = true },
                 new ImportInfo { Name = "clash", Library = "a.so", ExternalAddress = ClashImport, IsFunction = true },
                 new ImportInfo { Name = "crowded", Library = "a.so", ExternalAddress = CrowdedImport, IsFunction = true },
+            },
+        });
+}
+
+internal sealed class ChainFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const int Length = 60;
+
+    public static string Entry(int index) => (0x1000 + (index * 0x10)).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
+    public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListImportsReply { Success = true });
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply
+        {
+            Success = true,
+            Function = new Protocol.FunctionDetail { Name = "f_" + request.Address, EntryAddress = request.Address },
+        });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions =
+            {
+                Enumerable.Range(0, Length).Select(i => new FunctionInfo
+                {
+                    Name = "f_" + Entry(i),
+                    EntryAddress = Entry(i),
+                    Calls = { i + 1 < Length ? ["f_" + Entry(i + 1)] : Array.Empty<string>() },
+                    CallEntries = { i + 1 < Length ? [Entry(i + 1)] : Array.Empty<string>() },
+                }),
             },
         });
 }

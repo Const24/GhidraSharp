@@ -24,10 +24,10 @@ public sealed record McpOptions
     /// <summary>Max programs open at once (one server JVM each). Bounded to keep host memory predictable.</summary>
     public int MaxOpen { get; init; } = 4;
 
-    /// <summary>Unzipped <c>ghidrasharp-server</c> directory (one of ServerDir / ArgFile locates the server).</summary>
+    /// <summary>Unzipped <c>ghidrasharp-server</c> directory. Given with ArgFile, this is the one a launch runs.</summary>
     public string? ServerDir { get; init; }
 
-    /// <summary>Java <c>@argfile</c> from a source build or a published copy (alternative to ServerDir).</summary>
+    /// <summary>Java <c>@argfile</c> from a source build or a published copy. A ServerDir given beside it wins, and this is not read.</summary>
     public string? ArgFile { get; init; }
 
     /// <summary>Ghidra install passed to the server (else it uses <c>GHIDRA_INSTALL_DIR</c>).</summary>

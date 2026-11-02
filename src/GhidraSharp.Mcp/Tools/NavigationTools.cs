@@ -161,7 +161,9 @@ public sealed partial class NavigationTools
     [Description(
         "List imported functions/symbols with their library attribution; optionally filtered by library. " +
         "Paginated. To reach an import's CALL SITES give xrefs its xref_address, which also finds calls " +
-        "that go through a stub such as a PLT entry; xrefs on the IAT slot returns nothing. For 'who calls " +
+        "through a stub analysis made a thunk of the import, as it does most PLT entries. A call through any " +
+        "other stub stops at the stub, and xrefs on the stub's address goes on from there. xrefs on the IAT " +
+        "slot returns nothing. For 'who calls " +
         "this API' in one step, anchors takes the name and returns the call sites with their functions.")]
     public static async Task<object> Imports(
         SessionManager sessions,
@@ -210,8 +212,8 @@ public sealed partial class NavigationTools
     [Description(
         "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +
         "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +
-        "xref_address from imports — its IAT slot has no incoming references; a call through a stub such " +
-        "as a PLT entry comes back with the stub in 'to' — or use anchors, which does the lookup by name " +
+        "xref_address from imports — its IAT slot has no incoming references; a call through a stub analysis " +
+        "made a thunk of the import comes back with the stub in 'to' — or use anchors, which does the lookup by name " +
         "and names the calling function. An empty reply carries absence, saying what the address is: " +
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
         "containing_function with its function_entry, where a reference to a function names that entry, and scope.")]
