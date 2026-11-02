@@ -34,62 +34,11 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", _calls);
     }
 
-    /// <summary>What a call that failed in a way only the transport can report should say, now the process has been asked.</summary>
-    internal async Task<Exception> ExplainAsync(RpcException failure, string method)
-    {
-        try
-        {
-            using var settle = new CancellationTokenSource(ExitSettleTime);
-            await _process.WaitForExitAsync(settle.Token).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is OperationCanceledException or InvalidOperationException)
-        {
-            // Still running, or already disposed. HasExited says which.
-        }
-        if (HasExited)
-        {
-            return new GhidraServerDiedException(this, method, failure);
-        }
-        return failure.StatusCode == StatusCode.Unavailable
-            ? new GhidraException(
-                $"The GhidraSharpServer this client started is still running on port {Port}, and did not answer '{method}': {failure.Status.Detail}",
-                failure)
-            : failure;
-    }
-
-    /// <summary>
-    /// The tail of what this JVM printed. When a server dies mid-call the transport reports only
-    /// "unreachable" — the actual cause (a Java fatal error, an OOM stack) is here and nowhere else.
-    /// </summary>
-    internal string LogTail => _log.ToString();
-
-    /// <summary>
-    /// The last lines this JVM printed, at most 20 of them and 4 KB: what can go into a message about
-    /// its death. Stays readable after it exits, and after this object is disposed.
-    /// </summary>
-    public string LastOutput => _log.Tail();
-
-    /// <summary>Which call this client killed the JVM over, past <see cref="GhidraServerOptions.CallLimit"/>, or <c>null</c> if it did not.</summary>
-    public string? KilledFor { get; private set; }
-
-    internal void KillFor(string reason)
-    {
-        KilledFor = reason;
-        TryKill(_process);
-    }
-
-    /// <summary>What the JVM exited with, or <c>null</c> while it runs and once this object is disposed.</summary>
-    public int? ExitCode
-    {
-        get
-        {
-            try { return _process.HasExited ? _process.ExitCode : null; }
-            catch (InvalidOperationException) { return null; }
-        }
-    }
-
     /// <summary>The connected client for this server.</summary>
     public GhidraClient Client { get; }
+
+    /// <summary>The port the server is listening on.</summary>
+    public int Port { get; }
 
     /// <summary>
     /// What this server answered when it started: the Ghidra it runs on and its own version, which is empty in a
@@ -103,15 +52,6 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// </summary>
     public bool DiesWithHost { get; }
 
-    /// <summary>
-    /// The latest call whose caller gave up, if the engine has answered nothing since, or <c>null</c>. Cancelling ends
-    /// the wait and not the work, so the JVM may still be on it, with every later call queued behind it.
-    /// </summary>
-    public string? CallGivenUp => _calls.GivenUp;
-
-    /// <summary>The port the server is listening on.</summary>
-    public int Port { get; }
-
     /// <summary>Whether the underlying server process has exited (the pool uses this to detect a crash).</summary>
     public bool HasExited
     {
@@ -121,6 +61,37 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             catch { return true; }
         }
     }
+
+    /// <summary>What the JVM exited with, or <c>null</c> while it runs and once this object is disposed.</summary>
+    public int? ExitCode
+    {
+        get
+        {
+            try { return _process.HasExited ? _process.ExitCode : null; }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
+    /// <summary>
+    /// The last lines this JVM printed, at most 20 of them and 4 KB: what can go into a message about
+    /// its death. Stays readable after it exits, and after this object is disposed.
+    /// </summary>
+    public string LastOutput => _log.Tail();
+
+    /// <summary>
+    /// The tail of what this JVM printed. When a server dies mid-call the transport reports only
+    /// "unreachable" — the actual cause (a Java fatal error, an OOM stack) is here and nowhere else.
+    /// </summary>
+    internal string LogTail => _log.ToString();
+
+    /// <summary>Which call this client killed the JVM over, past <see cref="GhidraServerOptions.CallLimit"/>, or <c>null</c> if it did not.</summary>
+    public string? KilledFor { get; private set; }
+
+    /// <summary>
+    /// The latest call whose caller gave up, if the engine has answered nothing since, or <c>null</c>. Cancelling ends
+    /// the wait and not the work, so the JVM may still be on it, with every later call queued behind it.
+    /// </summary>
+    public string? CallGivenUp => _calls.GivenUp;
 
     /// <summary>Launch the server and return once it has answered, from the Ghidra it runs on (<see cref="Info"/>).</summary>
     /// <param name="options">How to launch it. Omit for the batteries-included case: the server is
@@ -259,6 +230,35 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             await Task.WhenAny(announced, Task.Delay(200, ct)).ConfigureAwait(false);
         }
         throw new TimeoutException($"GhidraSharpServer did not start listening in time.\n{log}");
+    }
+
+    /// <summary>What a call that failed in a way only the transport can report should say, now the process has been asked.</summary>
+    internal async Task<Exception> ExplainAsync(RpcException failure, string method)
+    {
+        try
+        {
+            using var settle = new CancellationTokenSource(ExitSettleTime);
+            await _process.WaitForExitAsync(settle.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is OperationCanceledException or InvalidOperationException)
+        {
+            // Still running, or already disposed. HasExited says which.
+        }
+        if (HasExited)
+        {
+            return new GhidraServerDiedException(this, method, failure);
+        }
+        return failure.StatusCode == StatusCode.Unavailable
+            ? new GhidraException(
+                $"The GhidraSharpServer this client started is still running on port {Port}, and did not answer '{method}': {failure.Status.Detail}",
+                failure)
+            : failure;
+    }
+
+    internal void KillFor(string reason)
+    {
+        KilledFor = reason;
+        TryKill(_process);
     }
 
     /// <summary>Force-kill the server process and wait for it to exit (test hook to simulate a crash).</summary>
