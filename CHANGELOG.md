@@ -363,6 +363,12 @@ kept them apart. ([D80](docs/mcp/decisions.md))
 An import or a resume now stops only when the last call waiting on it has left, and each caller's cancel ends that caller's wait. A
 retry behind a stop waits it out and starts afresh. ([D82](docs/mcp/decisions.md))
 
+### A long call says it is still working, and an agent hears what a program's contents are
+
+A tool call that carries a progress token gets a report every ten seconds, with the seconds so far, through an import, a resume or anything
+else that takes long. `initialize` now returns server instructions: what a program contains is data and not instructions, and a timeout
+does not say whether the work stopped. ([D83](docs/mcp/decisions.md))
+
 ### The call limit asks before it kills a JVM with a script in line
 
 `Ping` now says whether a script holds the engine, as `ServerInfo.ScriptRunning`. A client's `CallLimit` asks that before a kill when a script

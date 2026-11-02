@@ -158,6 +158,9 @@ what that cost the program (D45). A caller who has cancelled gets no reply, so t
 An option under a name the tool does not have is refused in the same filter chain, before the tool runs,
 with the names it does have (D38). One filter holds all the tools to their schemas, so a new tool needs nothing.
 
+A call that came with a progress token gets a report every ten seconds from another filter, so a new tool needs nothing there
+either (D83). What an agent should know before its first call is sent at `initialize`, as the server's instructions.
+
 Where an error is worth more than a stack trace, the tool spends words: an import that fails on a
 headerless binary names `list_languages` and the shape of the id it needs, rather than passing on
 `LoadException: No load spec found` (D19).

@@ -179,7 +179,7 @@ public sealed class SharedStartTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => only.WaitAsync(ANonEngineWait, ct));
         held.Dispose();
 
-        // Past the retry of a work still after this lock, which would hold it through a JVM's start and more.
+        // Longer than the lock's retry, so work still after it would hold it by now, and on through a JVM's start.
         await Task.Delay(500, ct);
         await run.AssertImportLockIsFreeAsync();
         Assert.Empty(run.Sessions.OpenSessions());

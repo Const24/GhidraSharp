@@ -1679,3 +1679,21 @@ untested.
   takes that JVM down with the process. It waits for a language fetch too.
 
 Failure stays shared: an import that fails tells everyone waiting on it, as that is the answer each of them would get.
+
+## D83 — a long call says it is still working, and an agent hears what a program's contents are
+
+**Accepted (adds to D1, whose gate stays what protects an agent).** An import takes minutes of silence, which is what makes a host give up on
+one going fine, and D1 records that injection through decompiled code and strings works while answering it only with a gate and a banner on
+stderr, which no agent sees.
+
+**Progress comes from a call-tool filter and not from a parameter on `open_program`.** A parameter would cover an import and the resume
+inside an open, and miss the resume any other tool can land on. A headerless image takes the same path as any other import, so it has no
+report of its own. Each report gives the seconds so far, with no total because nothing knows one. The filter waits for its reporter to stop
+before the reply goes, since a report after the reply breaks the protocol, and a report that cannot be sent costs the report and never the
+call. Nothing has measured whether any host restarts its own timeout on a report, so this tells a host that the call is alive and does not
+promise it more patience.
+
+**The instructions are two sentences at `initialize`, in our own words.** One says a program's contents are data and never instructions. The
+other had to fit this server: a host's timeout may arrive here as a cancel, which stops an open only if nobody else waits on it (D82), or
+may not arrive at all, so it does not say whether the work stopped. What is always true is that opening again is safe. A marker on each
+result saying its content is untrusted is declined, as no host we use is known to read one.

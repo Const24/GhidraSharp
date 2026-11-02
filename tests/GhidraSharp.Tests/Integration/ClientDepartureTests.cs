@@ -193,6 +193,7 @@ internal sealed class RawMcpServer : IAsyncDisposable
 
     private readonly Process _process;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
+    private readonly ConcurrentQueue<JsonElement> _progress = new();
     private readonly Lock _stdin = new();
     private int _lastId;
 
@@ -200,6 +201,9 @@ internal sealed class RawMcpServer : IAsyncDisposable
     {
         _process = process;
     }
+
+    /// <summary>The reply to <c>initialize</c>.</summary>
+    public JsonElement Hello { get; private set; }
 
     /// <summary>The server's own build: this test project's output lacks the hosting assemblies it runs on.</summary>
     public static string? ServerDll =>
@@ -251,18 +255,31 @@ internal sealed class RawMcpServer : IAsyncDisposable
                 clientInfo = new { name = "departure-test", version = "1" },
             },
         });
-        await reply.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        server.Hello = await reply.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         server.Write(new { jsonrpc = "2.0", method = "notifications/initialized" });
         return server;
     }
 
     /// <summary>Send a tool call and return its request id, for a cancel or <see cref="ReplyTo"/>.</summary>
-    public int Begin(string tool, Dictionary<string, object?> arguments)
+    public int Begin(string tool, Dictionary<string, object?> arguments, string? progressToken = null)
     {
         var id = NextId();
         _ = Expect(id);
-        SendCall(id, tool, arguments);
+        SendCall(id, tool, arguments, progressToken);
         return id;
+    }
+
+    /// <summary>The next progress notification, in the order the server sent them.</summary>
+    public async Task<JsonElement> NextProgressAsync(TimeSpan limit)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        patience.CancelAfter(limit);
+        JsonElement report;
+        while (!_progress.TryDequeue(out report))
+        {
+            await Task.Delay(50, patience.Token);
+        }
+        return report;
     }
 
     public Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> arguments) =>
@@ -321,8 +338,15 @@ internal sealed class RawMcpServer : IAsyncDisposable
         return pending.Task;
     }
 
-    private void SendCall(int id, string tool, Dictionary<string, object?> arguments) =>
-        Write(new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name = tool, arguments } });
+    private void SendCall(int id, string tool, Dictionary<string, object?> arguments, string? progressToken)
+    {
+        if (progressToken is null)
+        {
+            Write(new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name = tool, arguments } });
+            return;
+        }
+        Write(new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name = tool, arguments, _meta = new { progressToken } } });
+    }
 
     private void Write<T>(T message)
     {
@@ -342,6 +366,10 @@ internal sealed class RawMcpServer : IAsyncDisposable
                 && _pending.TryGetValue(id.GetInt32(), out var pending))
             {
                 pending.TrySetResult(message.Clone());
+            }
+            else if (message.TryGetProperty("method", out var method) && method.GetString() == "notifications/progress")
+            {
+                _progress.Enqueue(message.Clone());
             }
         }
     }

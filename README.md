@@ -75,7 +75,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 
 **Program**
 
-- `Ping` — liveness, Ghidra version, server version
+- `Ping` — liveness, Ghidra version, server version, whether a script holds the engine
 - `OpenProgram` — open an analysed project, or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analysed and saved; takes
   `baseAddress`/`entryPoint` for a headerless image
