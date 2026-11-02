@@ -178,6 +178,19 @@ public sealed class FlowGapsIntegrationTests
         Assert.DoesNotContain("could not be found", refused.Message, StringComparison.Ordinal);
     }
 
+    // Blamed on the install, it sends the caller to reinstall Ghidra over a fault in its own script.
+    [Fact]
+    public async Task A_linkage_error_a_script_throws_is_the_scripts_failure()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var refused = await Assert.ThrowsAsync<GhidraScriptFailedException>(
+            () => RunAsync(bench, "throw new NoClassDefFoundError(\"example/Missing\");"));
+
+        Assert.Contains("example/Missing", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("GHIDRA_INSTALL_DIR", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_script_says_what_it_renamed_commented_and_labelled_with_old_and_new()
     {

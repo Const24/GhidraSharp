@@ -9,8 +9,8 @@ import io.grpc.Status;
 
 /**
  * A Ghidra jar that is missing, or from another version, throws a LinkageError out of whichever call first
- * needs it. That is no Exception, so neither the engine nor a handler catches it, and gRPC alone reports a
- * bare UNKNOWN with no description.
+ * needs it. That is no Exception, so no handler catches it, and gRPC alone reports a bare UNKNOWN with no
+ * description. One out of a script's own run never reaches here: the engine returns it as the script's failure.
  */
 final class LinkageFailureInterceptor implements ServerInterceptor {
     @Override

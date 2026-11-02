@@ -218,7 +218,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   start. ([B24](docs/bridge/decisions.md))
 - **The server no longer falls back to a hardcoded Ghidra path**, so a launch with neither `GhidraInstallDir` nor
   `GHIDRA_INSTALL_DIR` fails. A `GhidraInstallDir` with no `Ghidra` folder in it fails the launch too.
-- A `LinkageError` from any call reaches the client with its cause, instead of a bare `UNKNOWN`.
+- A `LinkageError` from any call reaches the client with its cause, instead of a bare `UNKNOWN`. One a script throws
+  is that script's failure, as any other exception of a script is.
 - `open_program` and `list_programs` report `analyzed_under` and `running_under`, and `decompile` and `function` with
   `detail:"full"` name their `language` and `compiler_spec`. ([D53](docs/mcp/decisions.md)) New on the client:
   `GhidraServer.Info`, `GhidraServer.Locate`, `GhidraServer.DiesWithHost`, `GhidraServer.CallGivenUp` and

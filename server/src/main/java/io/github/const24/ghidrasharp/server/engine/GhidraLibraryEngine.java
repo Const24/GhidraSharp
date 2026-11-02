@@ -2269,7 +2269,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             StringWriter err = new StringWriter();
             ScriptControls controls = new ScriptControls(
                     new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(cancelled));
-            script.execute(state, controls);
+            try {
+                script.execute(state, controls);
+            } catch (LinkageError e) {
+                // Out of the script's own run, so not the install mismatch LinkageFailureInterceptor reports.
+                return new ScriptResult(false, "", "", describe(e), effects.finish(program));
+            }
             return new ScriptResult(true, out.toString(), err.toString(), "", effects.finish(program));
         } catch (Exception e) {
             // What it did before it threw still stands: nothing around a script rolls it back.
