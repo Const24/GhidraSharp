@@ -1,12 +1,28 @@
 # GhidraSharp
 
-Drive headless [Ghidra](https://ghidra-sre.org/) from C#: import a binary, analyse it, decompile,
-walk cross-references, and write findings back. A typed .NET client over a small gRPC bridge, with no
-Python in the chain.
+**Ghidra's reverse-engineering engine as a typed .NET library — and as an MCP server for your agent.**
 
-There is no first-party C# binding to Ghidra. The community route is the Python `ghidra_bridge`, and
-Ghidra's own cross-language protocol, TraceRmi, is scoped to debugging rather than static analysis.
-This fills that gap with a small typed surface over the core reverse-engineering operations.
+[![Const24.GhidraSharp](https://img.shields.io/nuget/v/Const24.GhidraSharp?label=Const24.GhidraSharp)](https://www.nuget.org/packages/Const24.GhidraSharp)
+[![Const24.GhidraSharp.Mcp](https://img.shields.io/nuget/v/Const24.GhidraSharp.Mcp?label=Const24.GhidraSharp.Mcp)](https://www.nuget.org/packages/Const24.GhidraSharp.Mcp)
+![.NET 10+](https://img.shields.io/badge/.NET-10%2B-512BD4)
+![Ghidra 12.1+](https://img.shields.io/badge/Ghidra-12.1%2B-D22128)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Const24/GhidraSharp/blob/main/LICENSE)
+
+Import a binary, let Ghidra analyse it, then decompile, walk cross-references and write your findings
+back — from C#, with no Python in the chain.
+
+- **Typed all the way.** Structured results are hand-written, documented .NET records, never generated
+  wire types, and their XML docs explain the Ghidra concepts they carry to someone who has never opened
+  Ghidra.
+- **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
+  the same code drives it.
+- **Built for agents too.** A stdio MCP server with 35 tools, 36 with scripts allowed: several programs
+  open at once, analysis cached by content hash, every rename and comment journaled so it survives a
+  cache wipe.
+- **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
+  capabilities and six instruction sets; one command reproduces it.
+- **The server comes in a package.** `Const24.GhidraSharp.Server` copies it into your build output, and
+  `StartAsync` finds it, runs it and stops it. You bring a JDK and a Ghidra install.
 
 ```
   ┌─────────────────────┐   gRPC (protobuf)  ┌─────────────────────────────┐
@@ -14,6 +30,11 @@ This fills that gap with a small typed surface over the core reverse-engineering
   │ C# client (net10)   │   <──────────────  │ Ghidra-as-library, headless │
   └─────────────────────┘                    └─────────────────────────────┘
 ```
+
+**Why it exists.** Ghidra has no first-party C# binding. The community route is the Python
+`ghidra_bridge`, and Ghidra's own cross-language protocol, TraceRmi, is scoped to debugging rather than
+static analysis. GhidraSharp fills that gap with a small typed surface over the core reverse-engineering
+operations.
 
 ## Requirements
 
@@ -146,11 +167,12 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 36 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 35 tools an agent calls directly. It keeps several
 programs open at once and caches analysed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, the 36th tool, is off by default and not even listed when off.
+recorded, not replayed. `run_script`, a 36th tool, is off by default and not even listed until
+`--dangerously-allow-scripts` turns it on.
 
 ```sh
 dotnet tool install -g Const24.GhidraSharp.Mcp
