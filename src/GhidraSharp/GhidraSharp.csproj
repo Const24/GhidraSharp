@@ -42,7 +42,7 @@
 
   <!-- Single source of truth: generate the client stubs from the shared proto.
        Access=Internal keeps the generated wire types out of the public API; only
-       the hand-written, documented result records in Model.cs surface. -->
+       the hand-written, documented result records in Model.*.cs surface. -->
   <ItemGroup>
     <InternalsVisibleTo Include="GhidraSharp.Tests" />
   </ItemGroup>

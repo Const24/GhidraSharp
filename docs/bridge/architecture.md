@@ -26,7 +26,7 @@ it, and a field's documentation lives there rather than being written twice and 
 
 **`GhidraClient`** is the public .NET surface. It owns no process and no state beyond the channel —
 `FromChannel` connects to a server someone else runs. Everything it returns is an immutable record
-from `Model.cs`, so a caller can hold, compare and serialize results without thinking about the wire.
+from `Model.*.cs`, so a caller can hold, compare and serialize results without thinking about the wire.
 It is the layer that turns Ghidra's vocabulary into one a .NET caller expects: addresses are hex
 strings everywhere (B7), a truncated result carries its own flag (B6), and "nobody asked" is null
 while "genuinely none" is empty (B8).

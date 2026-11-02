@@ -52,7 +52,7 @@ in both places.
 both sides generate from it, nobody hand-writes DTOs. On the C# side the
 generated types are `Access="Internal"` and reach the tests through
 `InternalsVisibleTo`; the only public surface is the hand-written result records
-in `Model.cs`.
+in `Model.*.cs`.
 
 **Version them in lockstep.** Four files carry the same version and move
 together:
@@ -79,7 +79,8 @@ Miss a layer and it either won't compile or will silently no-op in tests:
 3. `GhidraLibraryEngine` — the real implementation against the Ghidra API.
 4. `StubEngine` — the no-Ghidra stub.
 5. `GhidraSharpServiceImpl` — proto ↔ engine mapping (+ imports).
-6. C# `Model.cs` — the public record, and `GhidraClient` — the async method.
+6. C# `Model.<subject>.cs` — the public record, and `GhidraClient.<subject>.cs` — the async method, under
+   the subject whose group the README lists the RPC in.
 7. `FakeEngine` / `FakeServer` (tests) — canned responses.
 8. Tests: a Java service test, a C# contract test against the fake, and — if it
    touches real Ghidra behaviour — an integration test.
@@ -251,7 +252,8 @@ are pinned by the nuspec).
 ## Conventions the tooling does not enforce
 
 - File-scoped namespaces under `Const24.GhidraSharp`. The public surface is the
-  hand-written records in `Model.cs`; a missing XML doc there is a build error.
+  hand-written records in `Model.*.cs`; a missing XML doc there is a build error. A record carries a `Ghidra`
+  prefix only where its bare name would collide in a consumer's namespace (`Function`, `Symbol`, `Instruction`).
 - **Tests:** xUnit **v3** on Microsoft.Testing.Platform — the test project is an
   `Exe`, there is no `Test.Sdk`/VSTest runner, and skip is native, reached through
   `Prerequisite.Require`. The integration gate is `[Trait("Category","Integration")]`.

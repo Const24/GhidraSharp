@@ -7,7 +7,7 @@ using ModelContextProtocol.Server;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
 
-/// <summary>Composed, read-only orientation tools: call graph, API anchors, and a one-call program survey.</summary>
+/// <summary>Composed, read-only orientation tools: call graph, function fingerprint, API anchors, and a one-call program survey.</summary>
 [McpServerToolType]
 public sealed partial class GraphTools
 {
