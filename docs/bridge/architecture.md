@@ -52,8 +52,9 @@ model (D3, D14) is built the way it is.
 The practical consequences are worth stating, because they are not obvious from any single file:
 
 - A long call (an import, a whole-program analysis) holds the lock for its whole duration. Nothing
-  else on that server proceeds meanwhile. This is why no RPC carries a deadline (B3): the honest
-  answer to "it is taking minutes" is that it legitimately does.
+  else on that server proceeds meanwhile. So no RPC carries a deadline on how long it takes: the
+  honest answer to "it is taking minutes" is that it legitimately does. What `CallLimit` bounds is how
+  long the engine answers nothing while someone waits (B30).
 - The decompiler timeout a caller supplies is clamped server-side, so one pathological function
   cannot pin the lock for as long as it asks.
 - Shutdown drains the gRPC server and *then* closes the program, because the JVM halts as soon as the

@@ -144,9 +144,10 @@ Links are absolute so they work from nuget.org as well as from the repository.
 ## For agents
 
 A stdio MCP server that exposes the same surface as 36 tools an agent calls directly. It keeps several
-programs open at once, caches analysed programs by content hash, and journals every rename and comment
-outside that cache so the analysis survives a cache wipe. `run_script` is off by default and not even
-listed when off.
+programs open at once and caches analysed programs by content hash. Every rename, comment, type,
+bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
+`replay_markup` writes them back into the program re-imported in its place. What a script changed is
+recorded, not replayed. `run_script` is off by default and not even listed when off.
 
 ```sh
 dotnet tool install -g Const24.GhidraSharp.Mcp

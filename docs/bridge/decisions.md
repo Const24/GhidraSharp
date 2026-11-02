@@ -465,3 +465,19 @@ function's entry predicted a clean write and the real run took the entry with it
 It runs the checks `ApplyDataType` runs before clearing and the same walk of what the clear takes, so the two cannot disagree. A type's own
 refusal comes back as `ApplyDataType` would give it. `first_instruction` is the lowest instruction in the range, which is what a caller has to name
 when it warns about one.
+
+## B30 — a call is bounded by how long the engine answers nothing, not by how long it takes
+
+**Accepted (supersedes B3).** B3 holds in its first claim: no RPC carries a gRPC deadline, because an import or a first
+analysis rightly takes minutes and any deadline short enough to catch a wedge kills real work. The rest of it no longer
+describes the client:
+
+- **A cancel ends the caller's wait, not the call** (B25). The JVM keeps its engine lock until the call ends, so cancelling is
+  no way to free a server.
+- **Death is the answer to two states, not one.** `ExitOnOutOfMemory` still covers the JVM that cannot recover (B4). A call
+  that never returns while its JVM lives is the second, and `GhidraServerOptions.CallLimit` ends it by ending the JVM (B22). The
+  limit counts how long the engine has answered nothing while someone waits, not how long one call has taken (B23), and asks
+  before a kill whether a script holds the engine (B27). It is off by default in the client; the MCP server sets it.
+- **A start has a deadline.** `StartAsync` pings under `StartupTimeout`, so a Ghidra that cannot load fails the start (B24).
+
+The server-side clamp on the decompiler timeout a caller supplies stands as B3 gave it.

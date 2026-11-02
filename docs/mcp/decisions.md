@@ -1901,3 +1901,10 @@ was not taken: it would need a pattern per processor, which is the analysis this
 so the exit first waits out the host's shutdown timeout, 30 seconds by default, and then the ten-second release. It took
 about 40 seconds there. It still exits, and the project lock is freed, so nothing D42 protects is lost; what was wrong is
 the bound a harness may read from it. A harness that kills a server after ten seconds should allow forty.
+
+## D90 — the tool is on the stable ModelContextProtocol 2.x
+
+**Accepted (supersedes D8).** D8 pinned 1.4.1 because 2.0 was a preview, and a preview's churn was not worth taking on. 2.x
+has had stable releases since, and the tool moved to 2.3.0 with every other dependency when it went to `net10.0` only. What
+stands from D8 is the rule: one central pin in `Directory.Packages.props`, moved deliberately and to a stable release, and a
+move is checked against `tools/list` from a real server process, because an attribute the SDK ignores still compiles.
