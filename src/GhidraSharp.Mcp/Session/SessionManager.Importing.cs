@@ -132,8 +132,10 @@ public sealed partial class SessionManager
         }
         catch (GhidraException ex) when (ex is not GhidraServerDiedException)
         {
+            // Past that point a loader has read the container, and naming a processor would make it raw bytes.
+            var noLoaderReadIt = ex.Message.Contains("No load spec found", StringComparison.Ordinal);
             throw new McpException(
-                languageId.Length == 0
+                languageId.Length == 0 && noLoaderReadIt
                     ? $"could not import {Path.GetFileName(sourcePath)}: {ex.Message}. If it is headerless — a raw " +
                       "image, a decrypted payload, a memory dump — Ghidra has no container to read the processor " +
                       "from and needs it named: pass languageId (list_languages finds the spelling, e.g. " +

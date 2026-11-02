@@ -20,7 +20,9 @@ public sealed partial class GraphTools
         "whole body, in address order, as Ghidra prints them by default: mnemonics and operands as " +
         "numbers, never as names, with what moves with the code masked: an operand Ghidra prints as an " +
         "address, which takes in branch and call targets, a value read relative to the program counter, " +
-        "and an absolute address in square brackets (masked_operands counts those). So the same code at " +
+        "and a number of five or more hex digits alone in square brackets, which is how x86 prints an " +
+        "absolute address (masked_operands counts those). A shorter number or a register beside it stays. " +
+        "So the same code at " +
         "another address hashes equal. Equal means that text is the same; where a masked operand points " +
         "is not compared, so two functions reading different globals or branching differently can hash " +
         "equal. UNEQUAL MEANS NOTHING about whether it is the same function: a compiler can fold an address " +

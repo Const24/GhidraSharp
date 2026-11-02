@@ -77,7 +77,9 @@ in [`docs/`](docs/) — this file states, and links.
   to nothing. If you pass an address that is not code, such as a vector table's, pass the first instruction instead.
   Leaving it out behaves as before, and the reply says what came of it.
 - **An image that opens with no code no longer lists a function at its base**, so its `functions` is one lower.
-- **`exports` lists a stated entry point.** A defaulted one stays out.
+- **`exports` lists a stated entry point.** A defaulted one stays out. `xrefs` on a stated entry gains a row from
+  `Entry Point`, type `EXTERNAL`, as a container's entry already had, so its `total` is at least 1 and it has no
+  `absence`. `call_graph` and `function`'s `callers` do not count that row.
 - **A raw import marks only the blocks holding the file as executable.** A block the processor's definition adds keeps
   its own permissions, and `memory_map` and `GhidraMemoryBlock.FileBacked` say which is which.
 - **`open_program` says `import.entry`** (`address`, `stated`, `decoded`, `function_created`) **and `compiler_spec`**; on
@@ -164,7 +166,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **The journal gains a `save_attempt` line, before each `save`, and a report no longer calls edits gone when a save was on
   its way.** Such a save may have landed. The edits above a `save_attempt` with no `save` after it count under `save_unknown`
   in `prior_markup`, not `lost`, and `jvm_death` and `last_jvm_death` carry `edits_unknown` and `scripts_unknown` in place of
-  `edits_lost` and `scripts_lost`. Code that reads the journal or counts `lost` has to allow for it. ([D49](docs/mcp/decisions.md))
+  `edits_lost` and `scripts_lost`. Code that reads the journal or counts `lost` has to allow for it. A journal that cannot
+  take the `save_attempt` line stops the save: on a read-only or full journal volume, `save_program` fails and saves
+  nothing. ([D49](docs/mcp/decisions.md))
 - **A call a JVM dies under says so,** with the exit code, the last output and what that cost the program. It used to be
   told to download a server. If its caller has cancelled, the next call through the id says it. ([D45, D50](docs/mcp/decisions.md))
 - **In the client, a server a `GhidraServer` started that dies under a call throws `GhidraServerDiedException`,** a

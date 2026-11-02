@@ -365,6 +365,29 @@ public sealed class McpSessionTests
         Assert.Contains("not a Ghidra language id", typo.Message, StringComparison.Ordinal);
     }
 
+    // A caller told to name the processor of a container states one, and the import then reads it as raw bytes.
+    [Fact]
+    public async Task A_wrong_stated_entry_on_a_container_is_refused_without_the_headerless_advice()
+    {
+        var (ok, reason, argFile, binary) = Gate();
+        Prerequisite.Require(ok, reason);
+        var ct = TestContext.Current.CancellationToken;
+        var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_entry_store_").FullName);
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
+        };
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_entry_journal_").FullName);
+        await using var sessions = new SessionManager(1, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
+
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => sessions.OpenAsync(binary, writable: false, new PersistStore.ImportSpec(null, null, "0"), ct));
+
+        Assert.Contains("entry_point", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("languageId", refused.Message, StringComparison.Ordinal);
+    }
+
     // maxOpen bounds JVMs, and a JVM is ~1.1 GB — overshooting it is the failure the knob exists to
     // prevent, so every state change in the test above is checked against it.
     private static void AssertWithinBudget(SessionManager sessions, int maxOpen)
