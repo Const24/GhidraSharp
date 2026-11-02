@@ -3,7 +3,7 @@
 What changed in each release, and what you have to do about it. The reasoning behind a change lives
 in [`docs/`](docs/) — this file states, and links.
 
-## Unreleased
+## 0.8.0 — not published
 
 ### You may have to change your target framework
 
