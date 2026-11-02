@@ -1,0 +1,416 @@
+using System.Text.Json;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+using Const24.GhidraSharp.Tests.Correctness;
+using ModelContextProtocol;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>What an import is told beyond where the image runs, on an image whose every answer is known.</summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class ImportPlanIntegrationTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed class Bench : IAsyncDisposable
+    {
+        private readonly string _work = Directory.CreateTempSubdirectory("ghs_plan_").FullName;
+        private readonly GhidraServerOptions _options = McpToolRepliesTests.RealEngine();
+        private readonly PersistStore _store;
+        private readonly string _image;
+
+        public Bench(byte[]? image = null)
+        {
+            _store = new PersistStore(Path.Combine(_work, "store"));
+            _image = Path.Combine(_work, "image.bin");
+            File.WriteAllBytes(_image, image ?? Sh2Image.Build());
+            Sha = PersistStore.Sha256OfFile(_image);
+            Journal = new MarkupJournal(Path.Combine(_work, "journal"));
+            Directory.CreateDirectory(Path.Combine(_work, "journal"));
+            Sessions = NewSessions();
+        }
+
+        public MarkupJournal Journal { get; }
+
+        public SessionManager Sessions { get; private set; }
+
+        public string Sha { get; }
+
+        public string ProgramId { get; private set; } = "";
+
+        private SessionManager NewSessions() =>
+            new(2, _options, _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+
+        public async Task<object> OpenAsync(
+            IReadOnlyList<MemoryPlanEntry>? plan = null,
+            IReadOnlyDictionary<string, bool>? analyzers = null,
+            string? seedFile = null,
+            bool statePlacement = true)
+        {
+            var opened = await ProgramTools.OpenProgram(
+                Sessions,
+                Journal,
+                _image,
+                writable: true,
+                statePlacement ? Sh2Image.Language : null,
+                statePlacement ? Sh2Image.Base : null,
+                statePlacement ? Sh2Image.Base : null,
+                plan,
+                analyzers,
+                seedFile,
+                Ct);
+            ProgramId = (string)ToolReply.Field(opened, "program_id")!;
+            return opened;
+        }
+
+        public string WriteSeeds(string text, string? path = null)
+        {
+            path ??= Journal.SeedFilePathFor(Sha);
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        public string NamedSeedFile(string text) => WriteSeeds(text, Path.Combine(_work, "named.seeds.tsv"));
+
+        public string ImportMarkerText() => File.ReadAllText(Path.Combine(_store.DirectoryFor(Sha), ".import"));
+
+        public async Task CloseAsync()
+        {
+            await Sessions.DisposeAsync();
+            Sessions = NewSessions();
+        }
+
+        public async Task WipeStoreAsync()
+        {
+            await CloseAsync();
+            Directory.Delete(_store.DirectoryFor(Sha), recursive: true);
+        }
+
+        public async Task<T> WithClientAsync<T>(Func<GhidraClient, Task<T>> read)
+        {
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            return await read(lease.Session.Client);
+        }
+
+        public Task<IReadOnlyList<string>> FunctionEntriesAsync() =>
+            WithClientAsync<IReadOnlyList<string>>(async client =>
+                [.. (await client.ListFunctionsAsync(false, Ct)).Select(f => f.EntryPoint).Order(StringComparer.Ordinal)]);
+
+        public Task<IReadOnlyList<GhidraMemoryBlock>> BlocksAsync() => WithClientAsync(client => client.ListMemoryBlocksAsync(Ct));
+
+        public async ValueTask DisposeAsync()
+        {
+            await Sessions.DisposeAsync();
+            try
+            {
+                Directory.Delete(_work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A JVM on its way out can hold a lock file for a moment, and a temp folder can wait.
+            }
+        }
+    }
+
+    private static object Import(object opened) => ToolReply.Field(opened, "import")!;
+
+    private static MemoryPlanEntry Range(string name, string start, string size, string permissions, string? fileOffset = null) =>
+        new(name, start, size, permissions, fileOffset);
+
+    private static string Rendered(object value) => JsonSerializer.Serialize(value);
+
+    [Fact]
+    public async Task A_range_on_the_image_takes_its_permissions_there_and_nowhere_else()
+    {
+        await using var bench = new Bench();
+
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+
+        var blocks = await bench.BlocksAsync();
+        var code = Assert.Single(blocks, b => b.Name == "code");
+        Assert.Equal(("00002000", 0x50UL), (code.Start, code.Size));
+        Assert.Equal((true, false, true), (code.Read, code.Write, code.Execute));
+        var rest = Assert.Single(blocks, b => b.Start == "00002050");
+        Assert.True(rest.Write, "the rest of the image keeps what it had");
+    }
+
+    [Fact]
+    public async Task Read_only_code_lets_the_decompiler_read_a_literal_pool_as_a_constant()
+    {
+        // mov.l @(pool,pc),r0; mov.l @r0,r0; rts; nop; pool: the word's address. On a writable block the pool word
+        // could change, so a read of the global stays a dereference of it.
+        byte[] readsThroughItsPool = [0xD0, 0x01, 0x60, 0x02, 0x00, 0x0B, 0x00, 0x09, 0x00, 0x00, 0x20, 0x50, .. new byte[0x44], 0xCA, 0xFE, 0xBA, 0xBE];
+
+        await using var writable = new Bench(readsThroughItsPool);
+        await writable.OpenAsync();
+        var asLoaded = await writable.WithClientAsync(c => c.DecompileAtAsync(Sh2Image.Entry, ct: Ct));
+
+        await using var readOnly = new Bench(readsThroughItsPool);
+        await readOnly.OpenAsync([Range("code", "0x2000", "0x54", "rx")]);
+        var claimed = await readOnly.WithClientAsync(c => c.DecompileAtAsync(Sh2Image.Entry, ct: Ct));
+
+        Assert.Contains("DAT_00002008", asLoaded.CCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("DAT_00002008", claimed.CCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_unmapped_range_is_a_window_with_no_bytes_or_with_the_file_bytes_it_names()
+    {
+        await using var bench = new Bench();
+
+        await bench.OpenAsync([
+            Range("window", "0x80000", "0x1000", "rw"),
+            Range("mirror", "0x90000", "0x10", "r", fileOffset: "0x20"),
+        ]);
+
+        var blocks = await bench.BlocksAsync();
+        Assert.False(Assert.Single(blocks, b => b.Name == "window").Initialized);
+        var mirrored = await bench.WithClientAsync(c => c.ReadBytesAsync("0x90000", 6, Ct));
+        Assert.Equal(Sh2Image.Build().AsSpan(0x20, 6).ToArray(), mirrored);
+    }
+
+    [Theory]
+    [InlineData("0x2000", "0x50", "rx", "0x10", "file offset")]    // the image has offset 0 there
+    [InlineData("0x20f0", "0x100", "rw", null, "partly mapped")]   // runs off the end of the image
+    [InlineData("0x2000", "0x50", "", null, "permissions")]        // never defaulted
+    [InlineData("0x2000", "0x50", "xr", null, "permissions")]      // in one spelling, or a plan could compare unequal to itself
+    [InlineData("0xffffffff", "0x10", "rw", null, "past the end")]
+    public async Task A_range_that_fits_nothing_refuses_the_import_and_leaves_room_for_the_corrected_one(
+        string start, string size, string permissions, string? fileOffset, string says)
+    {
+        await using var bench = new Bench();
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync([Range("wrong", start, size, permissions, fileOffset)]));
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+        Assert.Single(await bench.BlocksAsync(), b => b.Name == "code");
+    }
+
+    [Fact]
+    public async Task Two_ranges_stating_one_place_refuse_the_import()
+    {
+        await using var bench = new Bench();
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => bench.OpenAsync([Range("one", "0x2000", "0x50", "rx"), Range("two", "0x2040", "0x20", "r")]));
+
+        Assert.Contains("overlaps 'one'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_range_reaching_the_last_address_is_warned_about_and_one_ending_short_of_it_is_not()
+    {
+        await using var last = new Bench();
+        var warned = Import(await last.OpenAsync([Range("window", "0xfffff000", "0x1000", "rw")]));
+        Assert.Contains("last address", Rendered(ToolReply.Field(warned, "warnings")!), StringComparison.Ordinal);
+
+        await using var shorter = new Bench();
+        var quiet = Import(await shorter.OpenAsync([Range("window", "0xfffff000", "0xff0", "rw")]));
+        Assert.Null(ToolReply.Field(quiet, "warnings"));
+    }
+
+    [Fact]
+    public async Task A_reopen_stating_another_plan_is_refused_and_the_same_plan_in_another_spelling_is_not()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync([Range("code", "0x2000", "0x50", "r")]));
+        Assert.Contains("memoryPlan", refused.Message, StringComparison.Ordinal);
+
+        await bench.OpenAsync([Range(" code", "2000", "50", "rx")]);
+        await bench.OpenAsync();
+    }
+
+    [Fact]
+    public async Task An_analyzer_turned_off_stays_off_through_the_analysis_itself()
+    {
+        // A string nothing refers to, which only this analyzer defines. GhidraProject.analyze asks each analyzer afresh
+        // as it starts, so a string that fails to appear is what proves it was asked with the plan's value.
+        var image = Sh2Image.Build();
+        System.Text.Encoding.ASCII.GetBytes("a string left for the analyzer ").CopyTo(image, 0xC0);
+        const string Filter = "left for the analyzer";
+
+        await using var asLoaded = new Bench(image);
+        await asLoaded.OpenAsync();
+        Assert.NotEmpty((await asLoaded.WithClientAsync(c => c.FindStringsAsync(Filter, ct: Ct))).Matches);
+
+        await using var off = new Bench(image);
+        var opened = await off.OpenAsync(analyzers: new Dictionary<string, bool> { ["ASCII Strings"] = false });
+
+        Assert.Empty((await off.WithClientAsync(c => c.FindStringsAsync(Filter, ct: Ct))).Matches);
+        var row = Assert.Single((System.Collections.IEnumerable)ToolReply.Field(Import(opened), "analyzers")!)!;
+        Assert.Equal("set", ToolReply.Field(row, "status"));
+    }
+
+    [Fact]
+    public async Task An_unknown_analyzer_refuses_the_import_and_the_refusal_names_the_registered_ones()
+    {
+        await using var bench = new Bench();
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => bench.OpenAsync(analyzers: new Dictionary<string, bool> { ["Subroutine Referencez"] = false }));
+
+        Assert.Contains("Subroutine Referencez", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Subroutine References", refused.Message, StringComparison.Ordinal);
+        await bench.OpenAsync(analyzers: new Dictionary<string, bool> { ["Subroutine References"] = true });
+    }
+
+    [Fact]
+    public async Task An_analyzer_that_declines_this_program_says_so_rather_than_seeming_set()
+    {
+        await using var bench = new Bench();
+
+        var opened = await bench.OpenAsync(analyzers: new Dictionary<string, bool> { ["x86 Constant Reference Analyzer"] = true });
+
+        var row = Assert.Single((System.Collections.IEnumerable)ToolReply.Field(Import(opened), "analyzers")!)!;
+        Assert.Equal("not_applicable", ToolReply.Field(row, "status"));
+    }
+
+    [Fact]
+    public async Task Seeds_make_what_analysis_did_not_and_are_counted_apart_from_what_it_found()
+    {
+        await using var plain = new Bench();
+        var before = Import(await plain.OpenAsync());
+        var analysisFound = (int)ToolReply.Field(before, "functions_after_analysis")!;
+
+        await using var bench = new Bench();
+        var opened = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\tmade_by_hand\n")));
+
+        Assert.Equal(1, ToolReply.Field(opened, "seeded"));
+        Assert.Equal(analysisFound + 1, ToolReply.Field(opened, "functions_after_analysis"));
+        Assert.Equal(ToolReply.Field(before, "functions_before_analysis"), ToolReply.Field(opened, "functions_before_analysis"));
+        var named = await bench.WithClientAsync(c => c.ListFunctionsAsync(false, Ct));
+        Assert.Equal("made_by_hand", Assert.Single(named, f => f.EntryPoint == Sh2Image.Island).Name);
+    }
+
+    [Fact]
+    public async Task A_code_seed_decodes_before_analysis_and_makes_no_function()
+    {
+        await using var bench = new Bench();
+
+        var opened = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Sh2Image.Island}\tcode\n")));
+
+        Assert.DoesNotContain(Sh2Image.Island, await bench.FunctionEntriesAsync());
+        var decoded = await bench.WithClientAsync(c => c.GetInstructionDetailAsync(Sh2Image.Island, Ct));
+        Assert.Equal("mov", decoded.Mnemonic);
+        Assert.Equal(1, ((Dictionary<string, int>)ToolReply.Field(ToolReply.Field(opened, "seeds")!, "code")!)["decoded"]);
+    }
+
+    [Fact]
+    public async Task A_seed_that_fails_is_a_row_with_its_reason_and_leaves_the_import_standing()
+    {
+        await using var bench = new Bench();
+        var path = bench.NamedSeedFile(
+            $"{Sh2Image.Undecodable}\tfunction\n" +
+            "0x2021\tfunction\n" +
+            "0x9000\tfunction\n" +
+            $"{Sh2Image.Island}\tfunction\tFUN_00002040\n" +
+            $"{Sh2Image.Entry}\tfunction\n");
+
+        var seeds = ToolReply.Field(Import(await bench.OpenAsync(seedFile: path)), "seeds")!;
+
+        var function = (Dictionary<string, int>)ToolReply.Field(seeds, "function")!;
+        Assert.Equal((1, 4), (function["existing"], function["failed"]));
+        var rendered = Rendered(ToolReply.Field(seeds, "failed")!);
+        foreach (var reason in new[] { "undecodable", "inside_instruction", "not_in_memory", "name_refused" })
+        {
+            Assert.Contains(reason, rendered, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Function_seeds_run_highest_first_so_that_none_is_cut_out_of_another()
+    {
+        await using var bench = new Bench();
+
+        // 2042 lies in the body 2040 would get. Lowest first, 2042 would have been carved from it.
+        var seeds = ToolReply.Field(
+            Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile("00002040\tfunction\n00002042\tfunction\n"))),
+            "seeds")!;
+
+        Assert.Equal(2, ((Dictionary<string, int>)ToolReply.Field(seeds, "function")!)["created"]);
+        Assert.Empty((System.Collections.IEnumerable)ToolReply.Field(seeds, "carved")!);
+    }
+
+    [Fact]
+    public async Task The_default_seed_file_serves_the_import_and_growing_it_later_blocks_no_reopen()
+    {
+        await using var bench = new Bench();
+        bench.WriteSeeds($"{Sh2Image.Island}\tfunction\n");
+
+        await bench.OpenAsync();
+        Assert.Contains(Sh2Image.Island, await bench.FunctionEntriesAsync());
+        Assert.Contains("seeds=", bench.ImportMarkerText(), StringComparison.Ordinal);
+
+        bench.WriteSeeds("# grown since\n");
+        await bench.OpenAsync();
+    }
+
+    [Fact]
+    public async Task A_named_seed_file_that_differs_from_what_was_applied_is_refused()
+    {
+        await using var bench = new Bench();
+        var path = bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\n");
+        await bench.OpenAsync(seedFile: path);
+        await bench.OpenAsync(seedFile: path);
+
+        bench.NamedSeedFile("# something else\n");
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync(seedFile: path));
+        Assert.Contains("seedFile", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_wiped_store_gets_its_placement_back_from_the_journal_and_says_so()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+        await bench.WipeStoreAsync();
+
+        var opened = await bench.OpenAsync(statePlacement: false);
+
+        Assert.Equal(true, ToolReply.Field(Import(opened), "placement_from_journal"));
+        Assert.Equal("0x2000", ToolReply.Field(opened, "base_address"));
+        Assert.Single(await bench.BlocksAsync(), b => b.Name == "code");
+    }
+
+    [Fact]
+    public async Task Stating_a_placement_after_a_wipe_is_not_answered_from_the_journal()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+        await bench.WipeStoreAsync();
+
+        var opened = await bench.OpenAsync();
+
+        Assert.Null(ToolReply.Field(Import(opened), "placement_from_journal"));
+        Assert.DoesNotContain(await bench.BlocksAsync(), b => b.Name == "code");
+    }
+
+    [Fact]
+    public async Task A_replay_compares_the_last_two_imports_and_says_when_they_differ()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WipeStoreAsync();
+        await bench.OpenAsync();
+
+        var same = ToolReply.Field(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, ct: Ct), "baseline")!;
+        Assert.Equal(true, ToolReply.Field(same, "same_functions"));
+        Assert.Equal(true, ToolReply.Field(same, "same_instructions"));
+        Assert.Equal(true, ToolReply.Field(same, "same_placement"));
+        Assert.Null(ToolReply.Field(same, "note"));
+
+        await bench.WipeStoreAsync();
+        await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\n"));
+
+        var moved = ToolReply.Field(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, ct: Ct), "baseline")!;
+        Assert.Equal(false, ToolReply.Field(moved, "same_functions"));
+        Assert.Equal(false, ToolReply.Field(moved, "same_placement"));
+        Assert.Contains("placed differently", (string)ToolReply.Field(moved, "note")!, StringComparison.Ordinal);
+    }
+}

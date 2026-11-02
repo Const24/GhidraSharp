@@ -290,7 +290,9 @@ public sealed class AnnotationTools
         }
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
-        var fold = MarkupFold.Of(await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false));
+        var history = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
+        var fold = MarkupFold.Of(history);
+        var baseline = ImportLines.Compare(history);
         var journalSha = await journal.DigestAsync(s.Sha256, ct).ConfigureAwait(false);
         var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);
         var completed = false;
@@ -307,14 +309,14 @@ public sealed class AnnotationTools
                 await journal.AppendReplayAsync(
                     s.Sha256,
                     journalSha,
-                    replay.Report(journalSha, s.ImageBase, onConflict, offset, limit).Digest,
+                    replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Digest,
                     onConflict,
                     completed,
                     replay.Total(MarkupReplay.Applied),
                     replay.Total(MarkupReplay.Conflict)).ConfigureAwait(false);
             }
         }
-        return replay.Report(journalSha, s.ImageBase, onConflict, offset, limit).Reply;
+        return replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Reply;
     }
 
     [McpServerTool(Name = "markup_history", ReadOnly = true)]

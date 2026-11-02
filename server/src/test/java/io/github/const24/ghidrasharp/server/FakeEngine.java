@@ -34,19 +34,19 @@ final class FakeEngine implements GhidraEngine {
         if (openFails != null) {
             throw openFails;
         }
-        return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc", "12.1-toy", null, false);
+        return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc", "12.1-toy", null, false, 40L, null);
     }
 
-    /** The placement a raw import was asked for, so a service test can pin that it reached the engine. */
-    String createProjectBaseAddress = "";
-    String createProjectEntryPoint = "";
+    /** What an import was asked for, so a service test can pin that it reached the engine. */
+    ImportPlan createProjectPlan;
 
     @Override
-    public OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                                    String languageId, boolean analyze, String baseAddress, String entryPoint) {
-        createProjectBaseAddress = baseAddress;
-        createProjectEntryPoint = entryPoint;
-        return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null, false);
+    public OpenResult createProject(String binaryPath, String projectLocation, String projectName, ImportPlan plan) {
+        createProjectPlan = plan;
+        boolean analyze = plan.analyze();
+        return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null, false, 40L,
+                new ImportReport(List.of("a warning"), List.of(new AnalyzerOutcome("Toy Analyzer", false, "set")),
+                        List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"))));
     }
 
     @Override

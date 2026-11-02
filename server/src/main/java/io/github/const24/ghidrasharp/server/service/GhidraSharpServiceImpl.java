@@ -19,6 +19,9 @@ import io.github.const24.ghidrasharp.proto.ListFunctionsReply;
 import io.github.const24.ghidrasharp.proto.ListFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.OpenProgramReply;
 import io.github.const24.ghidrasharp.proto.PlacedEntry;
+import io.github.const24.ghidrasharp.proto.ImportReport;
+import io.github.const24.ghidrasharp.proto.AnalyzerOutcome;
+import io.github.const24.ghidrasharp.proto.SeedOutcome;
 import io.github.const24.ghidrasharp.proto.OpenProgramRequest;
 import io.github.const24.ghidrasharp.proto.PingReply;
 import io.github.const24.ghidrasharp.proto.PingRequest;
@@ -140,21 +143,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getAnalyze(),
                 request.getWritable());
 
-        OpenProgramReply.Builder reply = OpenProgramReply.newBuilder()
-                .setSuccess(r.success())
-                .setProgramName(nullToEmpty(r.programName()))
-                .setLanguageId(nullToEmpty(r.languageId()))
-                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
-                .setCreatedWith(nullToEmpty(r.createdWith()))
-                .setImageBase(r.imageBase())
-                .setFunctionCount(r.functionCount())
-                .setAnalyzed(r.analyzed())
-                .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
-                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
-                .setRawImage(r.rawImage())
-                .setError(nullToEmpty(r.error()));
-
-        responseObserver.onNext(reply.build());
+        responseObserver.onNext(toReply(r));
         responseObserver.onCompleted();
     }
 
@@ -676,11 +665,34 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getBinaryPath(),
                 request.getProjectLocation(),
                 request.getProjectName(),
+                toPlan(request));
+
+        responseObserver.onNext(toReply(r));
+        responseObserver.onCompleted();
+    }
+
+    private static GhidraEngine.ImportPlan toPlan(CreateProjectRequest request) {
+        return new GhidraEngine.ImportPlan(
                 request.getLanguageId(),
                 request.getAnalyze(),
                 request.getBaseAddress(),
-                request.getEntryPoint());
+                request.getEntryPoint(),
+                request.getMemoryPlanList().stream()
+                        .map(range -> new GhidraEngine.MemoryRange(
+                                range.getName(),
+                                range.getStart(),
+                                range.getSize(),
+                                range.hasFileOffset() ? range.getFileOffset() : null,
+                                range.getPermissions()))
+                        .toList(),
+                request.getAnalyzerOptionsMap(),
+                request.getCodeSeedsList(),
+                request.getFunctionSeedsList().stream()
+                        .map(seed -> new GhidraEngine.FunctionSeed(seed.getAddress(), seed.getName()))
+                        .toList());
+    }
 
+    private static OpenProgramReply toReply(GhidraEngine.OpenResult r) {
         OpenProgramReply.Builder reply = OpenProgramReply.newBuilder()
                 .setSuccess(r.success())
                 .setProgramName(nullToEmpty(r.programName()))
@@ -691,8 +703,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setFunctionCount(r.functionCount())
                 .setAnalyzed(r.analyzed())
                 .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
-                .setCompilerSpec(nullToEmpty(r.compilerSpec()))
                 .setRawImage(r.rawImage())
+                .setInstructionCount(r.instructionCount())
                 .setError(nullToEmpty(r.error()));
         if (r.entry() != null) {
             reply.setEntry(PlacedEntry.newBuilder()
@@ -702,8 +714,27 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setFunctionCreated(r.entry().functionCreated())
                     .build());
         }
-        responseObserver.onNext(reply.build());
-        responseObserver.onCompleted();
+        if (r.importReport() != null) {
+            ImportReport.Builder report = ImportReport.newBuilder().addAllWarnings(r.importReport().warnings());
+            for (GhidraEngine.AnalyzerOutcome analyzer : r.importReport().analyzers()) {
+                report.addAnalyzers(AnalyzerOutcome.newBuilder()
+                        .setName(analyzer.name())
+                        .setEnabled(analyzer.enabled())
+                        .setStatus(analyzer.status()));
+            }
+            for (GhidraEngine.SeedOutcome seed : r.importReport().seeds()) {
+                report.addSeeds(SeedOutcome.newBuilder()
+                        .setKind(seed.kind())
+                        .setAddress(seed.address())
+                        .setOutcome(seed.outcome())
+                        .setReason(nullToEmpty(seed.reason()))
+                        .setDetail(nullToEmpty(seed.detail()))
+                        .setName(nullToEmpty(seed.name()))
+                        .setCarvedFrom(nullToEmpty(seed.carvedFrom())));
+            }
+            reply.setImportReport(report);
+        }
+        return reply.build();
     }
 
     @Override

@@ -104,6 +104,119 @@ public sealed record ProgramInfo
     /// own goes through that format's loader whatever language is named.
     /// </summary>
     public bool RawImage { get; init; }
+
+    /// <summary>
+    /// Instructions in the listing. Two imports of one image under one plan agree on this exactly, where their
+    /// references may differ by a row or two.
+    /// </summary>
+    public long InstructionCount { get; init; }
+
+    /// <summary>What an import's plan came to; <c>null</c> on a reopen.</summary>
+    public ImportReport? ImportReport { get; init; }
+}
+
+/// <summary>What an import is told beyond where the image runs. Nothing here can be changed by reopening.</summary>
+public sealed record ImportPlan
+{
+    /// <summary>
+    /// Ranges and what the caller claims of them, applied after the rebase and before the entry is decoded. A range
+    /// on file-backed bytes is split and takes its permissions exactly there; on a raw image, whose one block is
+    /// writable, this is what lets the decompiler read literal pools and jump tables as constants. Anything that
+    /// fits neither that nor an unmapped range refuses the import.
+    /// </summary>
+    public IReadOnlyList<MemoryRange> MemoryPlan { get; init; } = [];
+
+    /// <summary>Analyzer name to on or off. An unknown name refuses the import, which Ghidra's options would not.</summary>
+    public IReadOnlyDictionary<string, bool> AnalyzerOptions { get; init; } = new Dictionary<string, bool>();
+
+    /// <summary>Addresses to decode before analysis, for code nothing reaches yet. No function is made at them.</summary>
+    public IReadOnlyList<string> CodeSeeds { get; init; } = [];
+
+    /// <summary>Functions to make after analysis, highest first, for code it already decoded.</summary>
+    public IReadOnlyList<FunctionSeed> FunctionSeeds { get; init; } = [];
+}
+
+/// <summary>One range of an <see cref="ImportPlan"/>.</summary>
+public sealed record MemoryRange
+{
+    /// <summary>What the range is called in the memory map.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Where it starts, as hex.</summary>
+    public required string Start { get; init; }
+
+    /// <summary>How many bytes it has.</summary>
+    public required ulong Size { get; init; }
+
+    /// <summary>
+    /// Where its bytes are in the file. On a range the image already covers this is a check; on an unmapped one it
+    /// places those file bytes there, and <c>null</c> makes a window with no bytes.
+    /// </summary>
+    public ulong? FileOffset { get; init; }
+
+    /// <summary>Some of r, w and x, in that order. Stated every time: read-only changes what decompiled code says.</summary>
+    public required string Permissions { get; init; }
+}
+
+/// <summary>A function an import is to make.</summary>
+public sealed record FunctionSeed
+{
+    /// <summary>Its entry, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Its name; empty leaves that to Ghidra.</summary>
+    public string Name { get; init; } = "";
+}
+
+/// <summary>What an <see cref="ImportPlan"/> came to.</summary>
+public sealed record ImportReport
+{
+    /// <summary>What the plan does that it may not mean to.</summary>
+    public required IReadOnlyList<string> Warnings { get; init; }
+
+    /// <summary>One row per analyzer the plan named.</summary>
+    public required IReadOnlyList<AnalyzerOutcome> Analyzers { get; init; }
+
+    /// <summary>One row per seed. A failed seed leaves the import standing.</summary>
+    public required IReadOnlyList<SeedOutcome> Seeds { get; init; }
+}
+
+/// <summary>One analyzer an <see cref="ImportPlan"/> named.</summary>
+public sealed record AnalyzerOutcome
+{
+    /// <summary>The analyzer's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>On or off, as asked.</summary>
+    public required bool Enabled { get; init; }
+
+    /// <summary><c>set</c>, or <c>not_applicable</c> when the analyzer declines this program and the setting would mean nothing.</summary>
+    public required string Status { get; init; }
+}
+
+/// <summary>What one seed came to.</summary>
+public sealed record SeedOutcome
+{
+    /// <summary><c>function</c> or <c>code</c>.</summary>
+    public required string Kind { get; init; }
+
+    /// <summary>The address as stated.</summary>
+    public required string Address { get; init; }
+
+    /// <summary><c>created</c>, <c>decoded</c>, <c>existing</c> or <c>failed</c>.</summary>
+    public required string Outcome { get; init; }
+
+    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c> or <c>undecodable</c>.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>On <c>failed</c>, the same in words.</summary>
+    public string? Detail { get; init; }
+
+    /// <summary>The function's name, on <c>created</c> and <c>existing</c>.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The function this one was cut out of, when it was.</summary>
+    public string? CarvedFrom { get; init; }
 }
 
 /// <summary>

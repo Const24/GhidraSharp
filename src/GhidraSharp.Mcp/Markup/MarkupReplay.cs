@@ -130,7 +130,7 @@ internal sealed class MarkupReplay(
     public int Total(string bucket) => _counts[bucket].Values.Sum();
 
     /// <summary>The report, with one page of its rows.</summary>
-    public (object Reply, string Digest) Report(string journalSha256, string? imageBase, string onConflict, int offset, int limit)
+    public (object Reply, string Digest) Report(string journalSha256, string? imageBase, string onConflict, object? baseline, int offset, int limit)
     {
         var body = new
         {
@@ -169,6 +169,7 @@ internal sealed class MarkupReplay(
             body.failed,
             body.unmapped,
             body.refused,
+            baseline,
             report_sha256 = digest,
             rows = Paginate.Of(_rows, offset, limit),
             note = Note(),

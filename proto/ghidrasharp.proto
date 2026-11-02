@@ -205,6 +205,35 @@ message OpenProgramReply {
   // The raw loader placed this program, so no container says where anything goes. A stated language does not
   // say this: a file with a format of its own goes through that format's loader whatever language is named.
   bool raw_image = 12;
+
+  // Instructions in the listing, counted on every open. Two imports of one image agree on this exactly, where
+  // references may differ by a row or two.
+  uint64 instruction_count = 13;
+
+  // What an import's plan came to; absent on a reopen.
+  ImportReport import_report = 14;
+}
+
+message ImportReport {
+  repeated string warnings = 1;            // what the plan does that it may not mean to
+  repeated AnalyzerOutcome analyzers = 2;
+  repeated SeedOutcome seeds = 3;
+}
+
+message AnalyzerOutcome {
+  string name = 1;
+  bool enabled = 2;
+  string status = 3;   // "set", or "not_applicable" for an analyzer that declines this program
+}
+
+message SeedOutcome {
+  string kind = 1;        // "function" or "code"
+  string address = 2;     // as stated
+  string outcome = 3;     // "created", "decoded", "existing" or "failed"
+  string reason = 4;      // on failed: define_function's refusal code, or "bad_address" or "undecodable"
+  string detail = 5;      // on failed: the same in words
+  string name = 6;        // the function's name, on created and existing
+  string carved_from = 7; // the function this one was cut out of, when it was
 }
 
 message PlacedEntry {
@@ -507,6 +536,34 @@ message CreateProjectRequest {
   // Where to start disassembling. Empty means the image base for a raw import — no entry point
   // means auto-analysis finds no code at all, however correct the language and base are.
   string entry_point = 7;
+
+  // Applied after the rebase and before the entry is decoded, as analysis reads what these say.
+  repeated MemoryRange memory_plan = 8;
+
+  // Analyzer name to on or off. An unknown name refuses the import.
+  map<string, bool> analyzer_options = 9;
+
+  // Decoded before analysis, for code nothing reaches yet. No function is made at them.
+  repeated string code_seeds = 10;
+
+  // Made after analysis, highest first, for code it already decoded. Before it they cost real instructions (D85).
+  repeated FunctionSeed function_seeds = 11;
+}
+
+// A range of the image or a window beside it, and the caller's claim about it. A range on file-backed bytes is split
+// and takes its permissions exactly there. An unmapped one is a window with no bytes, or with file_offset those file
+// bytes placed there. Anything else refuses the import.
+message MemoryRange {
+  string name = 1;
+  string start = 2;                // hex, "0x" optional
+  uint64 size = 3;
+  optional uint64 file_offset = 4;
+  string permissions = 5;          // some of "rwx", in that order, and never defaulted
+}
+
+message FunctionSeed {
+  string address = 1;
+  string name = 2;     // empty leaves the name to Ghidra
 }
 
 message SaveProgramRequest {

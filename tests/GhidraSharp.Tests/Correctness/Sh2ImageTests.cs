@@ -600,7 +600,7 @@ public sealed class Sh2ImageTests
             byte[] image, string? entry, string? language = Sh2Image.Language, string? baseAddress = Sh2Image.Base, bool writable = false)
         {
             await File.WriteAllBytesAsync(ImagePath, image, Ct);
-            var opened = await ProgramTools.OpenProgram(Sessions, Journal, ImagePath, writable, language, baseAddress, entry, Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, ImagePath, writable, language, baseAddress, entry, ct: Ct);
             ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return opened;
         }

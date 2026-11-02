@@ -256,8 +256,23 @@ public sealed class PersistStore(string baseDir)
     /// </summary>
     public sealed record ImportSpec(string? LanguageId, string? BaseAddress, string? EntryPoint, string? CompilerSpec = null)
     {
+        /// <summary>The ranges a raw image was told about, or <c>null</c>.</summary>
+        public IReadOnlyList<MemoryPlanEntry>? MemoryPlan { get; init; }
+
+        /// <summary>Analyzers turned on or off for this import, or <c>null</c>.</summary>
+        public IReadOnlyDictionary<string, bool>? AnalyzerOptions { get; init; }
+
+        /// <summary>A seed file the caller named. Only a request says this: the store keeps its digest.</summary>
+        public string? SeedFile { get; init; }
+
+        /// <summary>The sha256 of the seed file an import applied, or <c>null</c>.</summary>
+        public string? SeedsSha256 { get; init; }
+
         /// <summary>Nothing was specified — the loader knew everything it needed.</summary>
-        public bool IsEmpty => LanguageId is null && BaseAddress is null && EntryPoint is null;
+        public bool IsEmpty =>
+            LanguageId is null && BaseAddress is null && EntryPoint is null
+            && MemoryPlan is null or { Count: 0 } && AnalyzerOptions is null or { Count: 0 }
+            && SeedFile is null && SeedsSha256 is null;
     }
 
     /// <summary>Record how this sha was imported, next to the project it produced.</summary>
@@ -274,6 +289,9 @@ public sealed class PersistStore(string baseDir)
         Append("base", spec.BaseAddress);
         Append("entry", spec.EntryPoint);
         Append("compiler", spec.CompilerSpec);
+        Append("memory_plan", MemoryPlanEntry.Canonical(spec.MemoryPlan));
+        Append("analyzers", MemoryPlanEntry.CanonicalAnalyzers(spec.AnalyzerOptions));
+        Append("seeds", spec.SeedsSha256);
         Append(AnalyzedByServerKey, analyzedByServer);
         File.WriteAllLines(Path.Combine(DirectoryFor(sha256), ImportMarker), lines);
 
@@ -298,7 +316,7 @@ public sealed class PersistStore(string baseDir)
             var id = File.Exists(legacy) ? File.ReadAllText(legacy).Trim() : "";
             return new ImportSpec(id.Length == 0 ? null : id, null, null);
         }
-        string? language = null, baseAddress = null, entry = null, compiler = null;
+        string? language = null, baseAddress = null, entry = null, compiler = null, memoryPlan = null, analyzers = null, seeds = null;
         foreach (var line in File.ReadAllLines(path))
         {
             var split = line.IndexOf('=', StringComparison.Ordinal);
@@ -313,10 +331,18 @@ public sealed class PersistStore(string baseDir)
                 case "base": baseAddress = value; break;
                 case "entry": entry = value; break;
                 case "compiler": compiler = value; break;
+                case "memory_plan": memoryPlan = value; break;
+                case "analyzers": analyzers = value; break;
+                case "seeds": seeds = value; break;
                 default: break;
             }
         }
-        return new ImportSpec(Nullify(language), Nullify(baseAddress), Nullify(entry), Nullify(compiler));
+        return new ImportSpec(Nullify(language), Nullify(baseAddress), Nullify(entry), Nullify(compiler))
+        {
+            MemoryPlan = MemoryPlanEntry.ParseCanonical(memoryPlan),
+            AnalyzerOptions = MemoryPlanEntry.ParseCanonicalAnalyzers(analyzers),
+            SeedsSha256 = Nullify(seeds),
+        };
 
         static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
     }

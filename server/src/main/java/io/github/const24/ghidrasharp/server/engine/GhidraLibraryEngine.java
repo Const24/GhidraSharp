@@ -79,6 +79,7 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -228,7 +229,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             compilerSpecOf(program),
                             createdWith(program),
                             null,
-                            isRawImage(program));
+                            isRawImage(program),
+                            program.getListing().getNumInstructions(),
+                            null);
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -572,7 +575,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (newName == null || newName.isBlank()) {
                     return RenameResult.failure("new_name is required");
                 }
-                String rejected = screenName(newName.trim());
+                String rejected = screenName(program, newName.trim());
                 if (rejected != null) {
                     return RenameResult.failure(rejected);
                 }
@@ -637,52 +640,57 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return DefineFunctionResult.failure("bad address: " + address);
                 }
                 String wanted = name == null ? "" : name.trim();
-                String badName = wanted.isEmpty() ? null : screenName(wanted);
+                String badName = wanted.isEmpty() ? null : screenName(program, wanted);
                 if (badName != null) {
                     return DefineFunctionResult.refused("name_refused", badName);
                 }
-                DefineFunctionResult refused = refusalAt(entry);
+                DefineFunctionResult refused = refusalAt(program, entry);
                 if (refused != null) {
                     return refused;
                 }
-                Function holder = program.getFunctionManager().getFunctionContaining(entry);
-                String carvedFrom = holder == null ? "" : holder.getEntryPoint().toString();
-                return mutate("GhidraSharp define function", () -> {
-                    new DisassembleCommand(entry, null, true).applyTo(program, TaskMonitor.DUMMY);
-                    // applyTo returns true with nothing decoded, so only the listing can say (D67). The checks asked
-                    // what this write would do, so this is one they did not foresee, and a refusal would promise it wrote nothing.
-                    if (program.getListing().getInstructionAt(entry) == null) {
-                        return DefineFunctionResult.failure(
-                                "no instruction stands at " + entry + " after decoding; an Error bookmark there says why");
-                    }
-                    CreateFunctionCmd create = wanted.isEmpty()
-                            ? new CreateFunctionCmd(entry)
-                            : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
-                    if (!create.applyTo(program, TaskMonitor.DUMMY) || create.getFunction() == null) {
-                        return DefineFunctionResult.refused("not_a_function", create.getStatusMsg());
-                    }
-                    Function created = create.getFunction();
-                    int instructions = 0;
-                    for (var ignored : program.getListing().getInstructions(created.getBody(), true)) {
-                        instructions++;
-                    }
-                    return new DefineFunctionResult(
-                            true, "", "", "",
-                            created.getEntryPoint().toString(),
-                            created.getName(),
-                            bodyRanges(created),
-                            instructions,
-                            carvedFrom);
-                });
+                return mutate("GhidraSharp define function", () -> defineAt(program, entry, wanted));
             }
         } catch (Exception e) {
             return DefineFunctionResult.failure(describe(e));
         }
     }
 
+    // In the caller's transaction, after refusalAt has said yes.
+    private static DefineFunctionResult defineAt(Program p, Address entry, String wanted) {
+        Function holder = p.getFunctionManager().getFunctionContaining(entry);
+        String carvedFrom = holder == null ? "" : holder.getEntryPoint().toString();
+        new DisassembleCommand(entry, null, true).applyTo(p, TaskMonitor.DUMMY);
+        // applyTo returns true with nothing decoded, so only the listing can say (D67). The checks asked
+        // what this write would do, so this is one they did not foresee, and a refusal would promise it wrote nothing.
+        if (p.getListing().getInstructionAt(entry) == null) {
+            return DefineFunctionResult.failure(
+                    "no instruction stands at " + entry + " after decoding; an Error bookmark there says why");
+        }
+        CreateFunctionCmd create = wanted.isEmpty()
+                ? new CreateFunctionCmd(entry)
+                : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
+        if (!create.applyTo(p, TaskMonitor.DUMMY) || create.getFunction() == null) {
+            return DefineFunctionResult.refused("not_a_function", create.getStatusMsg());
+        }
+        Function created = create.getFunction();
+        int instructions = 0;
+        for (var ignored : p.getListing().getInstructions(created.getBody(), true)) {
+            instructions++;
+        }
+        return new DefineFunctionResult(
+                true, "", "", "",
+                created.getEntryPoint().toString(),
+                created.getName(),
+                bodyRanges(created),
+                instructions,
+                carvedFrom);
+    }
+
+    private static final String ALREADY_A_FUNCTION = "already_a_function";
+
     // Asked before anything is written: a disassembly that fails leaves an error bookmark behind, and a refused
     // call has to leave the program as it was.
-    private DefineFunctionResult refusalAt(Address entry) {
+    private static DefineFunctionResult refusalAt(Program program, Address entry) {
         MemoryBlock block = program.getMemory().getBlock(entry);
         if (block == null) {
             return DefineFunctionResult.refused("not_in_memory", entry + " is in no memory block");
@@ -696,7 +704,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     "unaligned", "instructions on this processor start on a multiple of " + alignment);
         }
         if (program.getFunctionManager().getFunctionAt(entry) != null) {
-            return DefineFunctionResult.refused("already_a_function", "a function starts at " + entry);
+            return DefineFunctionResult.refused(ALREADY_A_FUNCTION, "a function starts at " + entry);
         }
         if (program.getListing().getDefinedDataContaining(entry) != null) {
             return DefineFunctionResult.refused(
@@ -715,7 +723,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         if (decoded == null || decoded.getInstructionAt(entry) == null) {
             return DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
         }
-        Address conflict = conflictWithListing(decoded);
+        Address conflict = conflictWithListing(program, decoded);
         return conflict == null
                 ? null
                 : DefineFunctionResult.refused(
@@ -724,7 +732,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // What the listing refuses at the write, asked before it: an instruction or its delay slot over code or defined
     // data. The write takes over an instruction of the same length where a delay slot falls, so that one is no conflict.
-    private Address conflictWithListing(InstructionBlock decoded) {
+    private static Address conflictWithListing(Program program, InstructionBlock decoded) {
         Listing listing = program.getListing();
         for (Instruction proposed : decoded) {
             Instruction there = listing.getInstructionAt(proposed.getMinAddress());
@@ -876,7 +884,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * Why a proposed name cannot be used, or null if it can. Both rules are Ghidra's own — a local
      * list of bad prefixes would drift from the generator that produces them.
      */
-    private String screenName(String name) {
+    private static String screenName(Program program, String name) {
         if (SymbolUtilities.containsInvalidChars(name)) {
             return "'" + name + "' is not a legal symbol name (spaces and punctuation are not allowed); "
                     + "use underscores";
@@ -1068,8 +1076,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                                    String languageId, boolean analyze, String baseAddress, String entryPoint) {
+    public OpenResult createProject(String binaryPath, String projectLocation, String projectName, ImportPlan plan) {
         try {
             ensureInitialized();
             synchronized (lock) {
@@ -1084,23 +1091,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 try {
                     Program imported = null;
                     PlacedEntry placed = null;
-                    try (LoadResults<Program> results = loaderFor(file, languageId)
+                    ImportReport report;
+                    try (LoadResults<Program> results = loaderFor(file, plan.languageId())
                             .project(created.getProject())
                             .projectFolderPath("/")
                             .load()) {
                         imported = results.getPrimaryDomainObject(this);
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
-                        Address start = prepareRawImage(imported, isRawImage(imported), baseAddress, entryPoint);
+                        List<String> warnings = new ArrayList<>();
+                        Address start = prepareRawImage(imported, isRawImage(imported), plan, warnings);
+                        List<SeedOutcome> seeds = new ArrayList<>(seedCode(imported, plan.codeSeeds()));
                         importedFunctionsBeforeAnalysis = definedFunctionCount(imported);
-                        if (analyze) {
+                        List<AnalyzerOutcome> analyzers =
+                                ImportPlanSteps.setAnalyzerOptions(imported, plan.analyzerOptions());
+                        if (plan.analyze()) {
                             analyzeInTransaction(imported);
+                            ImportPlanSteps.requireInEffect(imported, analyzers);
                         }
+                        seeds.addAll(seedFunctions(imported, plan.functionSeeds()));
+                        report = new ImportReport(warnings, analyzers, seeds);
                         // After analysis, because what stands there now is what the caller goes on to read.
                         if (start != null) {
                             placed = new PlacedEntry(
                                     start.toString(),
-                                    entryPoint != null && !entryPoint.isBlank(),
+                                    plan.entryPoint() != null && !plan.entryPoint().isBlank(),
                                     imported.getListing().getInstructionAt(start) != null,
                                     imported.getFunctionManager().getFunctionAt(start) != null);
                         }
@@ -1122,12 +1137,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getImageBase().getOffset(),
                             definedFunctionCount(program),
                             "",
-                            analyze,
+                            plan.analyze(),
                             importedFunctionsBeforeAnalysis,
                             compilerSpecOf(program),
                             createdWith(program),
                             placed,
-                            isRawImage(program));
+                            isRawImage(program),
+                            program.getListing().getNumInstructions(),
+                            report);
                 } finally {
                     if (!opened) {
                         try {
@@ -1254,7 +1271,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (name == null || name.isBlank()) {
                     return MarkupAckResult.failure("name is required");
                 }
-                String rejected = screenName(name.trim());
+                String rejected = screenName(program, name.trim());
                 if (rejected != null) {
                     return MarkupAckResult.failure(rejected);
                 }
@@ -1507,11 +1524,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * follow — a raw import with a correct language and base still yields zero functions, because
      * auto-analysis has no entry point to start from.
      */
-    private static Address prepareRawImage(Program p, boolean raw, String baseAddress, String entryPoint)
+    private static Address prepareRawImage(Program p, boolean raw, ImportPlan plan, List<String> warnings)
             throws Exception {
+        String baseAddress = plan.baseAddress();
+        String entryPoint = plan.entryPoint();
         String base = baseAddress == null ? "" : baseAddress.trim();
         String entry = entryPoint == null ? "" : entryPoint.trim();
-        if (base.isEmpty() && entry.isEmpty() && !raw) {
+        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty()) {
             return null;
         }
 
@@ -1534,6 +1553,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
                 }
             }
+            // After the execute bit, so that a range can take it back, and before the entry, which decodes under it.
+            ImportPlanSteps.applyMemoryPlan(p, plan.memoryPlan(), warnings);
             // For a raw import the base IS the natural start; a caller whose image opens with a vector
             // table rather than code says so with an explicit entry_point.
             Address start = entry.isEmpty()
@@ -1580,7 +1601,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // parseAddress works off the current program; this one takes the program explicitly, because it
     // runs during an import, before the field is set.
-    private static Address parseAddressIn(Program p, String address) {
+    static Address parseAddressIn(Program p, String address) {
         String s = address.trim();
         try {
             Address a = p.getAddressFactory().getAddress(s);
@@ -1596,6 +1617,87 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private record LocatedSeed(String stated, Address at, String name) {
+    }
+
+    // Highest first, so that a body being computed stops at the entry above it instead of running through what the
+    // next seed is about to claim.
+    private static List<LocatedSeed> highestFirst(Program p, String kind, List<FunctionSeed> seeds, List<SeedOutcome> rows) {
+        List<LocatedSeed> located = new ArrayList<>();
+        for (FunctionSeed seed : seeds) {
+            Address at = parseAddressIn(p, seed.address());
+            if (at == null) {
+                rows.add(SeedOutcome.failed(kind, seed.address(), "bad_address", "not an address: " + seed.address()));
+            } else {
+                located.add(new LocatedSeed(seed.address(), at, seed.name() == null ? "" : seed.name().trim()));
+            }
+        }
+        located.sort(Comparator.comparing(LocatedSeed::at).reversed());
+        return located;
+    }
+
+    private static List<SeedOutcome> seedCode(Program p, List<String> addresses) {
+        List<SeedOutcome> rows = new ArrayList<>();
+        int tx = p.startTransaction("Seed code");
+        try {
+            List<FunctionSeed> unnamed = addresses.stream().map(address -> new FunctionSeed(address, "")).toList();
+            for (LocatedSeed seed : highestFirst(p, "code", unnamed, rows)) {
+                rows.add(seedCodeAt(p, seed));
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+        return rows;
+    }
+
+    private static SeedOutcome seedCodeAt(Program p, LocatedSeed seed) {
+        DefineFunctionResult refused = refusalAt(p, seed.at());
+        if (refused != null && !ALREADY_A_FUNCTION.equals(refused.refusal())) {
+            return SeedOutcome.failed("code", seed.stated(), refused.refusal(), refused.reason());
+        }
+        if (p.getListing().getInstructionAt(seed.at()) != null) {
+            return new SeedOutcome("code", seed.stated(), "existing", "", "", "", "");
+        }
+        new DisassembleCommand(seed.at(), null, true).applyTo(p, TaskMonitor.DUMMY);
+        return p.getListing().getInstructionAt(seed.at()) != null
+                ? new SeedOutcome("code", seed.stated(), "decoded", "", "", "", "")
+                : SeedOutcome.failed("code", seed.stated(), "undecodable", "no instruction stands there after decoding");
+    }
+
+    private static List<SeedOutcome> seedFunctions(Program p, List<FunctionSeed> seeds) {
+        List<SeedOutcome> rows = new ArrayList<>();
+        int tx = p.startTransaction("Seed functions");
+        try {
+            for (LocatedSeed seed : highestFirst(p, "function", seeds, rows)) {
+                rows.add(seedFunctionAt(p, seed));
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+        return rows;
+    }
+
+    private static SeedOutcome seedFunctionAt(Program p, LocatedSeed seed) {
+        String badName = seed.name().isEmpty() ? null : screenName(p, seed.name());
+        if (badName != null) {
+            return SeedOutcome.failed("function", seed.stated(), "name_refused", badName);
+        }
+        DefineFunctionResult refused = refusalAt(p, seed.at());
+        if (refused != null) {
+            return ALREADY_A_FUNCTION.equals(refused.refusal())
+                    ? new SeedOutcome("function", seed.stated(), "existing", "", "",
+                            p.getFunctionManager().getFunctionAt(seed.at()).getName(), "")
+                    : SeedOutcome.failed("function", seed.stated(), refused.refusal(), refused.reason());
+        }
+        DefineFunctionResult made = defineAt(p, seed.at(), seed.name());
+        if (!made.success()) {
+            return SeedOutcome.failed("function", seed.stated(), "undecodable", made.error());
+        }
+        return made.refusal().isEmpty()
+                ? new SeedOutcome("function", seed.stated(), "created", "", "", made.name(), made.carvedFrom())
+                : SeedOutcome.failed("function", seed.stated(), made.refusal(), made.reason());
     }
 
     private static void analyzeInTransaction(Program p) {

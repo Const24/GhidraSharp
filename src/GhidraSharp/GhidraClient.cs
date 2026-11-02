@@ -206,8 +206,9 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     /// one, auto-analysis finds no code at all, however right the language and base are. Give it
     /// explicitly when the image opens with a vector table rather than instructions.
     /// </param>
+    /// <param name="plan">The rest of what the import is told; <c>null</c> for nothing more.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">The binary is missing, the project exists, or import failed.</exception>
+    /// <exception cref="GhidraException">The binary is missing, the project exists, the plan was refused, or import failed.</exception>
     public async Task<ProgramInfo> CreateProjectAsync(
         string binaryPath,
         string projectLocation,
@@ -216,23 +217,27 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         bool analyze = true,
         string baseAddress = "",
         string entryPoint = "",
+        ImportPlan? plan = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(binaryPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectLocation);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectName);
-        var reply = await _client.CreateProjectAsync(
-            new CreateProjectRequest
-            {
-                BinaryPath = binaryPath,
-                ProjectLocation = projectLocation,
-                ProjectName = projectName,
-                LanguageId = languageId,
-                Analyze = analyze,
-                BaseAddress = baseAddress ?? "",
-                EntryPoint = entryPoint ?? "",
-            },
-            cancellationToken: ct);
+        var request = new CreateProjectRequest
+        {
+            BinaryPath = binaryPath,
+            ProjectLocation = projectLocation,
+            ProjectName = projectName,
+            LanguageId = languageId,
+            Analyze = analyze,
+            BaseAddress = baseAddress ?? "",
+            EntryPoint = entryPoint ?? "",
+        };
+        if (plan is not null)
+        {
+            AddPlan(request, plan);
+        }
+        var reply = await _client.CreateProjectAsync(request, cancellationToken: ct);
 
         if (!reply.Success)
         {
@@ -272,6 +277,33 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         }
     }
 
+    private static void AddPlan(CreateProjectRequest request, ImportPlan plan)
+    {
+        foreach (var range in plan.MemoryPlan)
+        {
+            var wire = new Protocol.MemoryRange
+            {
+                Name = range.Name,
+                Start = range.Start,
+                Size = range.Size,
+                Permissions = range.Permissions,
+            };
+            if (range.FileOffset is { } offset)
+            {
+                wire.FileOffset = offset;
+            }
+            request.MemoryPlan.Add(wire);
+        }
+        foreach (var (name, enabled) in plan.AnalyzerOptions)
+        {
+            request.AnalyzerOptions.Add(name, enabled);
+        }
+        request.CodeSeeds.AddRange(plan.CodeSeeds);
+        request.FunctionSeeds.AddRange(plan.FunctionSeeds.Select(s => new Protocol.FunctionSeed { Address = s.Address, Name = s.Name }));
+    }
+
+    private static string? NullIfEmpty(string text) => text.Length == 0 ? null : text;
+
     private static ProgramInfo ToProgramInfo(OpenProgramReply reply) => new()
     {
         Name = reply.ProgramName,
@@ -291,6 +323,22 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
             Stated = entry.Stated,
             Decoded = entry.Decoded,
             FunctionCreated = entry.FunctionCreated,
+        },
+        InstructionCount = checked((long)reply.InstructionCount),
+        ImportReport = reply.ImportReport is not { } report ? null : new ImportReport
+        {
+            Warnings = [.. report.Warnings],
+            Analyzers = [.. report.Analyzers.Select(a => new AnalyzerOutcome { Name = a.Name, Enabled = a.Enabled, Status = a.Status })],
+            Seeds = [.. report.Seeds.Select(s => new SeedOutcome
+            {
+                Kind = s.Kind,
+                Address = s.Address,
+                Outcome = s.Outcome,
+                Reason = NullIfEmpty(s.Reason),
+                Detail = NullIfEmpty(s.Detail),
+                Name = NullIfEmpty(s.Name),
+                CarvedFrom = NullIfEmpty(s.CarvedFrom),
+            })],
         },
     };
 

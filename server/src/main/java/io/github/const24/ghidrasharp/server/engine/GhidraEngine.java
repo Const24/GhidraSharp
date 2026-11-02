@@ -1,6 +1,7 @@
 package io.github.const24.ghidrasharp.server.engine;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -94,12 +95,8 @@ public interface GhidraEngine {
 
     /**
      * Import a binary into a new persistent project on disk, analyze, save, and make it current.
-     *
-     * @param baseAddress where the image runs (hex, "0x" optional); blank keeps the loader's placement.
-     * @param entryPoint  where to start disassembling (hex); blank uses the base for a raw import.
      */
-    OpenResult createProject(String binaryPath, String projectLocation, String projectName,
-                             String languageId, boolean analyze, String baseAddress, String entryPoint);
+    OpenResult createProject(String binaryPath, String projectLocation, String projectName, ImportPlan plan);
 
     /** Persist the current (writable, project-backed) program to disk. */
     SaveResult saveProgram();
@@ -153,15 +150,63 @@ public interface GhidraEngine {
             String compilerSpec,
             String createdWith,
             PlacedEntry entry,
-            boolean rawImage) {
+            boolean rawImage,
+            long instructionCount,
+            ImportReport importReport) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false);
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null);
         }
 
         /** An open that ran no analysis — reopening an already-analysed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
-            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false);
+            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null);
+        }
+    }
+
+    /**
+     * How an import is to go. Nothing here can be changed by reopening.
+     *
+     * @param baseAddress where the image runs (hex, "0x" optional); blank keeps the loader's placement.
+     * @param entryPoint  where to start disassembling (hex); blank uses the base for a raw import.
+     */
+    record ImportPlan(
+            String languageId,
+            boolean analyze,
+            String baseAddress,
+            String entryPoint,
+            List<MemoryRange> memoryPlan,
+            Map<String, Boolean> analyzerOptions,
+            List<String> codeSeeds,
+            List<FunctionSeed> functionSeeds) {
+
+        /** Where it runs and where its code starts, and nothing more. */
+        public static ImportPlan placement(String languageId, boolean analyze, String baseAddress, String entryPoint) {
+            return new ImportPlan(languageId, analyze, baseAddress, entryPoint, List.of(), Map.of(), List.of(), List.of());
+        }
+    }
+
+    /** One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none. */
+    record MemoryRange(String name, String start, long size, Long fileOffset, String permissions) {
+    }
+
+    /** A function to make; a blank name leaves it to Ghidra. */
+    record FunctionSeed(String address, String name) {
+    }
+
+    /** What an import's plan came to, as far as the program can say. */
+    record ImportReport(List<String> warnings, List<AnalyzerOutcome> analyzers, List<SeedOutcome> seeds) {
+    }
+
+    /** One analyzer the plan named. */
+    record AnalyzerOutcome(String name, boolean enabled, String status) {
+    }
+
+    /** One seed's result: a failed seed is a row, and leaves the import standing. */
+    record SeedOutcome(String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom) {
+
+        public static SeedOutcome failed(String kind, String address, String reason, String detail) {
+            return new SeedOutcome(kind, address, "failed", reason, detail, "", "");
         }
     }
 

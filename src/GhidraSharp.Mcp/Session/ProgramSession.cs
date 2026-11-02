@@ -298,4 +298,20 @@ public sealed record ImportOutcome(
     string Base,
     string? Entry,
     string EngineVersion,
-    PlacedEntry? Placed = null);
+    PlacedEntry? Placed = null)
+{
+    /// <summary>Instructions in the listing once the import was done.</summary>
+    public long Instructions { get; init; }
+
+    /// <summary>The sha256 of the sorted function entries once the import was done.</summary>
+    public string? FunctionEntries { get; init; }
+
+    /// <summary>What the plan came to.</summary>
+    public ImportReport? Report { get; init; }
+
+    /// <summary>What the caller stated, or a journal stated for them.</summary>
+    public PersistStore.ImportSpec? Stated { get; init; }
+
+    /// <summary>Nobody stated a placement at this import, and an earlier import's journal line supplied it.</summary>
+    public bool PlacementFromJournal { get; init; }
+}

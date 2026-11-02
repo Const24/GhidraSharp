@@ -295,8 +295,36 @@ class GhidraSharpServiceImplTest {
                 .setBaseAddress("0xFFFF3000")
                 .setEntryPoint("0xFFFF3100")
                 .build());
-        assertEquals("0xFFFF3000", engine.createProjectBaseAddress);
-        assertEquals("0xFFFF3100", engine.createProjectEntryPoint);
+        assertEquals("0xFFFF3000", engine.createProjectPlan.baseAddress());
+        assertEquals("0xFFFF3100", engine.createProjectPlan.entryPoint());
+    }
+
+    @Test
+    void createProject_passes_the_plan_to_the_engine_and_the_report_back() {
+        var reply = stub.createProject(CreateProjectRequest.newBuilder()
+                .setBinaryPath("image.bin")
+                .setProjectLocation("/tmp")
+                .setProjectName("prog")
+                .addMemoryPlan(MemoryRange.newBuilder().setName("code").setStart("1000").setSize(16).setPermissions("rx"))
+                .addMemoryPlan(MemoryRange.newBuilder().setName("copy").setStart("8000").setSize(16).setFileOffset(0).setPermissions("r"))
+                .putAnalyzerOptions("Toy Analyzer", false)
+                .addCodeSeeds("1040")
+                .addFunctionSeeds(FunctionSeed.newBuilder().setAddress("1020").setName("named"))
+                .build());
+
+        var plan = engine.createProjectPlan;
+        assertEquals("rx", plan.memoryPlan().get(0).permissions());
+        // Offset 0 is an offset, and absent is none, which only presence on the wire can tell apart.
+        assertEquals(null, plan.memoryPlan().get(0).fileOffset());
+        assertEquals(0L, plan.memoryPlan().get(1).fileOffset());
+        assertEquals(false, plan.analyzerOptions().get("Toy Analyzer"));
+        assertEquals("1040", plan.codeSeeds().get(0));
+        assertEquals("named", plan.functionSeeds().get(0).name());
+
+        assertEquals(40L, reply.getInstructionCount());
+        assertEquals("a warning", reply.getImportReport().getWarnings(0));
+        assertEquals("set", reply.getImportReport().getAnalyzers(0).getStatus());
+        assertEquals("unaligned", reply.getImportReport().getSeeds(0).getReason());
     }
 
     @Test

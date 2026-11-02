@@ -44,7 +44,7 @@ public sealed class ReplayIntegrationTests
 
         public async Task<object> OpenAsync()
         {
-            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, true, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, true, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, ct: Ct);
             ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return opened;
         }

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Markup;
 using ModelContextProtocol;
@@ -518,14 +520,19 @@ public sealed class SessionManager(
         var differs =
             Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", exact: true)
             ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", exact: false)
-            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", exact: false);
+            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", exact: false)
+            ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", exact: true)
+            ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", exact: true)
+            // Only a file the caller named: the default one grows as a caller learns, and must not lock an old store.
+            ?? Conflict("seedFile", wanted.SeedFile is null ? null : SeedList.Read(wanted.SeedFile).Sha256, imported.SeedsSha256, "absent", exact: true);
         if (differs is null)
         {
             return;
         }
         throw new McpException(
-            $"{Short(sha)} is already imported {differs}. The processor, the base address and the entry point are " +
-            "all fixed by the import — analysis follows from them, so reopening cannot change any of them. Drop the " +
+            $"{Short(sha)} is already imported {differs}. The processor, the base address, the entry point, the memory " +
+            "plan, the analyzer options and the seeds are all fixed by the import — analysis follows from them, so " +
+            "reopening cannot change any of them. Drop the " +
             "argument to open what is cached. Another placement is another project, and whether this one may go is for " +
             "whoever owns this store to decide: it may hold saved markup.");
     }
@@ -566,7 +573,7 @@ public sealed class SessionManager(
     // The import is where a headerless binary fails, and Ghidra's own words for it —
     // "LoadException: No load spec found" — name neither the cause nor the cure.
     private static async Task<ProgramInfo> ImportAsync(
-        GhidraServer server, string sourcePath, string projectDir, PersistStore.ImportSpec spec, CancellationToken ct)
+        GhidraServer server, string sourcePath, string projectDir, PersistStore.ImportSpec spec, SeedList? seeds, CancellationToken ct)
     {
         var languageId = spec.LanguageId?.Trim() ?? "";
         try
@@ -579,6 +586,13 @@ public sealed class SessionManager(
                     languageId,
                     baseAddress: spec.BaseAddress ?? "",
                     entryPoint: spec.EntryPoint ?? "",
+                    plan: new ImportPlan
+                    {
+                        MemoryPlan = spec.MemoryPlan?.Select(entry => entry.ToRange()).ToList() ?? [],
+                        AnalyzerOptions = spec.AnalyzerOptions ?? new Dictionary<string, bool>(),
+                        CodeSeeds = seeds?.Code ?? [],
+                        FunctionSeeds = seeds?.Functions ?? [],
+                    },
                     ct: ct)
                 .ConfigureAwait(false);
         }
@@ -637,6 +651,17 @@ public sealed class SessionManager(
                     throw new McpException(
                         $"{Short(sha)} is not cached and its source binary could not be located; open_program with a path");
                 }
+                // A store wiped by hand leaves its placement on the journal's import line and nowhere else.
+                var placementFromJournal = false;
+                if (spec.IsEmpty && ImportLines.LastPlacement(await journal.ReadAsync(sha, ct).ConfigureAwait(false)) is { } placement)
+                {
+                    spec = placement.ToSpec();
+                    placementFromJournal = true;
+                }
+                var defaultSeeds = journal.SeedFilePathFor(sha);
+                var seedPath = spec.SeedFile ?? (File.Exists(defaultSeeds) ? defaultSeeds : null);
+                var seeds = seedPath is null ? null : SeedList.Read(seedPath);
+                spec = spec with { SeedsSha256 = seeds?.Sha256 };
                 var language = spec.LanguageId?.Trim() ?? "";
                 if (language.Length > 0)
                 {
@@ -645,8 +670,9 @@ public sealed class SessionManager(
                     await RequireKnownLanguageAsync(server.Client, language, ct).ConfigureAwait(false);
                 }
                 importUnfinished = true;
-                var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, ct)
+                var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, seeds, ct)
                     .ConfigureAwait(false);
+                var functions = await server.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
                 imported = new ImportOutcome(
                     created.Analyzed,
                     created.FunctionsBeforeAnalysis,
@@ -657,7 +683,15 @@ public sealed class SessionManager(
                     created.ImageBase,
                     spec.EntryPoint,
                     server.Info.GhidraVersion,
-                    created.Entry);
+                    created.Entry)
+                {
+                    Instructions = created.InstructionCount,
+                    FunctionEntries = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                        string.Join('\n', functions.Select(f => f.EntryPoint).Order(StringComparer.Ordinal))))),
+                    Report = created.ImportReport,
+                    Stated = spec,
+                    PlacementFromJournal = placementFromJournal,
+                };
                 // Before the marker, which is what makes the project count: later opens are cached and
                 // write nothing, so a project with no line would read as if old edits could be in it. A
                 // kill in between leaves a spare line, beside the re-import Heal then forces.

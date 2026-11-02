@@ -105,6 +105,9 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <summary>The journal file for a program (<c>&lt;base&gt;/&lt;sha&gt;.jsonl</c>).</summary>
     public string PathFor(string sha256) => Path.Combine(baseDir, sha256 + ".jsonl");
 
+    /// <summary>Where an import looks for this binary's seeds when the caller names no file.</summary>
+    public string SeedFilePathFor(string sha256) => Path.Combine(baseDir, sha256 + ".seeds.tsv");
+
     // An earlier layout, read and never written: nothing moves a consumer's files, and not finding them
     // would read as a program nobody ever marked up.
     private string FannedOutPathFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256 + ".jsonl");
@@ -331,6 +334,9 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             @base = AddressForm.Normalize(imported.Base),
             entry = AddressForm.Normalize(imported.Entry),
             functions = imported.FunctionsAfterAnalysis,
+            instructions = imported.Instructions,
+            function_entries = imported.FunctionEntries,
+            placement = imported.Stated is null ? null : ImportPlacement.Of(imported.Stated),
         });
     }
 

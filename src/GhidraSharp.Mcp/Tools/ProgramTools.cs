@@ -48,11 +48,34 @@ public sealed class ProgramTools
             "Give it explicitly when the image opens with a vector table rather than instructions. A stated " +
             "entry is listed by exports, and the import is refused if no instruction decodes there.")]
         string? entryPoint = null,
+        [Description(
+            "Ranges this import is told about. A range on the image's own bytes is split and takes its permissions " +
+            "exactly there, which is the main use: a raw image's one block is writable, so the decompiler will not " +
+            "read literal pools or jump tables in it as constants. Mark only what you know, since bytes that differ " +
+            "between builds, marked read-only, get folded into constants too. An unmapped range is a window with no " +
+            "bytes, or with fileOffset those file bytes placed there; windows do not help find code, and one reaching " +
+            "the last address of the space draws a warning. Anything else refuses the import.")]
+        IReadOnlyList<MemoryPlanEntry>? memoryPlan = null,
+        [Description(
+            "Analyzer name to true or false, for this import. An unknown name refuses the import, and the refusal " +
+            "lists the registered ones. One that declines this program comes back as not_applicable.")]
+        IReadOnlyDictionary<string, bool>? analyzerOptions = null,
+        [Description(
+            "A tab-separated file of seeds: address, then function and an optional name, or code; # starts a comment " +
+            "line. code decodes there before analysis, for code nothing reaches yet. function makes one after " +
+            "analysis, highest first, for code it decoded and no function covers. A seed that fails is a row in the " +
+            "reply. Omitted, <journal root>/<sha>.seeds.tsv is used at an import if it exists.")]
+        string? seedFile = null,
         CancellationToken ct = default)
     {
-        // All three are import-time: they are baked into the cached project, so a reopen ignores them,
+        // All of these are import-time: they are baked into the cached project, so a reopen ignores them,
         // and naming a different one than the binary was imported with is refused rather than ignored.
-        var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint);
+        var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint)
+        {
+            MemoryPlan = memoryPlan,
+            AnalyzerOptions = analyzerOptions,
+            SeedFile = seedFile,
+        };
         var s = await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
         var imported = s.ClaimImport();
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
@@ -77,6 +100,9 @@ public sealed class ProgramTools
             base_address = s.Import?.BaseAddress,
             entry_point = s.Import?.EntryPoint,
             compiler_spec = s.Import?.CompilerSpec,
+            memory_plan = s.Import?.MemoryPlan,
+            analyzer_options = s.Import?.AnalyzerOptions,
+            seeds_sha256 = s.Import?.SeedsSha256,
             functions = functions.Count,
             external_functions = imports.Count(i => i.IsFunction),
             analyzed_under = AnalyzedUnder(s),
@@ -88,6 +114,15 @@ public sealed class ProgramTools
                 analyzed = imported.Analyzed,
                 functions_before_analysis = imported.FunctionsBeforeAnalysis,
                 functions_after_analysis = imported.FunctionsAfterAnalysis,
+                instructions = imported.Instructions,
+                placement_from_journal = imported.PlacementFromJournal ? true : (bool?)null,
+                warnings = imported.Report is { Warnings.Count: > 0 } ? imported.Report.Warnings : null,
+                analyzers = imported.Report is { Analyzers.Count: > 0 }
+                    ? imported.Report.Analyzers.Select(a => new { name = a.Name, enabled = a.Enabled, status = a.Status }).ToList()
+                    : null,
+                // Apart from functions_after_analysis, which counts them, so that what analysis found can still be read.
+                seeded = imported.Report?.Seeds.Count(s => s is { Kind: "function", Outcome: "created" }) ?? 0,
+                seeds = imported.Report is { Seeds.Count: > 0 } ? SeedRows(imported.Report.Seeds) : null,
                 entry = imported.Placed is not { } e ? null : new
                 {
                     address = e.Address,
@@ -116,6 +151,24 @@ public sealed class ProgramTools
             jvm_death = death is null ? null : DeathRow(death, death.LastOutput),
         };
     }
+
+    // Rows only for what did not go through: a long seed file that worked has nothing to say place by place.
+    private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
+    {
+        function = Counted(seeds.Where(s => s.Kind == "function")),
+        code = Counted(seeds.Where(s => s.Kind == "code")),
+        failed = seeds
+            .Where(s => s.Outcome == "failed")
+            .Select(s => new { kind = s.Kind, address = s.Address, reason = s.Reason, detail = s.Detail })
+            .ToList(),
+        carved = seeds
+            .Where(s => s.CarvedFrom is not null)
+            .Select(s => new { address = s.Address, carved_from = s.CarvedFrom })
+            .ToList(),
+    };
+
+    private static Dictionary<string, int> Counted(IEnumerable<SeedOutcome> seeds) =>
+        seeds.GroupBy(s => s.Outcome, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
     // Two plain fields and no note: on a store older than the Ghidra in use a note would fire on every program, and
     // be read past on the one that matters. The server half reads null on an entry that never recorded it, never today's.
