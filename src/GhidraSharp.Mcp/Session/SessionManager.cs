@@ -87,8 +87,8 @@ public sealed class SessionManager(
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, ProgramSession> _byId = [];
     private readonly Dictionary<string, string> _shaToId = [];
-    private readonly Dictionary<string, Task<ProgramSession>> _opening = [];
-    private readonly Dictionary<string, Task> _resuming = [];
+    private readonly Dictionary<string, SharedStart> _opening = [];
+    private readonly Dictionary<string, SharedStart> _resuming = [];
     private readonly Lock _languagesGate = new();
     private readonly CancellationTokenSource _stopping = new();
     private Task<IReadOnlyList<GhidraLanguage>>? _languages;
@@ -138,7 +138,7 @@ public sealed class SessionManager(
 
         while (true)
         {
-            Task<ProgramSession> pending;
+            Task<ProgramSession?> pending;
             ProgramSession? known = null;
             List<GhidraServer> toDispose = [];
 
@@ -185,7 +185,7 @@ public sealed class SessionManager(
                 // An import already running for this sha: wait for it rather than starting a second.
                 if (known is null && _opening.TryGetValue(sha, out var inFlight))
                 {
-                    pending = inFlight;
+                    pending = inFlight.WaitAsync(ct);
                 }
                 else if (known is null)
                 {
@@ -199,12 +199,13 @@ public sealed class SessionManager(
                             toDispose.Add(spent);
                         }
                     }
-                    pending = OpenAndRegisterAsync(sha, sourcePath, writable, spec, ct);
-                    _opening[sha] = pending;
+                    var start = new SharedStart(stop => OpenAndRegisterAsync(sha, sourcePath, writable, spec, stop), _stopping.Token);
+                    _opening[sha] = start;
+                    pending = start.WaitAsync(ct);
                 }
                 else
                 {
-                    pending = Task.FromResult(known);
+                    pending = Task.FromResult<ProgramSession?>(known);
                 }
             }
             finally
@@ -220,8 +221,8 @@ public sealed class SessionManager(
             }
 
             var session = await pending.ConfigureAwait(false);
-            // The in-flight open we joined may have opened at the other writability; loop and retry.
-            if (session.Writable != writable)
+            // An open told to stop before this call came is gone, and the one joined may have opened at the other writability.
+            if (session is null || session.Writable != writable)
             {
                 continue;
             }
@@ -724,7 +725,7 @@ public sealed class SessionManager(
                 }
                 if (_resuming.TryGetValue(session.ProgramId, out var inFlight))
                 {
-                    resume = inFlight;
+                    resume = inFlight.WaitAsync(ct);
                 }
                 else
                 {
@@ -736,8 +737,9 @@ public sealed class SessionManager(
                             toDispose.Add(spent);
                         }
                     }
-                    resume = ResumeAsync(session, ct);
-                    _resuming[session.ProgramId] = resume;
+                    var start = new SharedStart(stop => ResumeAsync(session, stop), _stopping.Token);
+                    _resuming[session.ProgramId] = start;
+                    resume = start.WaitAsync(ct);
                 }
             }
             finally
@@ -754,7 +756,7 @@ public sealed class SessionManager(
     }
 
     // The JVM start, outside the gate. Registration of the result retakes it briefly.
-    private async Task ResumeAsync(ProgramSession session, CancellationToken ct)
+    private async Task<ProgramSession> ResumeAsync(ProgramSession session, CancellationToken ct)
     {
         await Task.Yield(); // release the caller's gate hold before starting a JVM
         try
@@ -805,6 +807,7 @@ public sealed class SessionManager(
                 _gate.Release();
             }
             await SafeDisposeAsync(stale).ConfigureAwait(false);   // a corpse, if the JVM had died
+            return session;
         }
         finally
         {
@@ -880,6 +883,7 @@ public sealed class SessionManager(
     public async ValueTask DisposeAsync()
     {
         List<ProgramSession> open;
+        List<Task> starting;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -890,6 +894,7 @@ public sealed class SessionManager(
             _disposed = true;
             _stopping.Cancel();
             open = [.. _byId.Values];
+            starting = [.. _opening.Values.Concat(_resuming.Values).Select(start => start.Ended)];
             _byId.Clear();
             _shaToId.Clear();
         }
@@ -902,6 +907,15 @@ public sealed class SessionManager(
             session.EndWrites();
             await SafeDisposeAsync(session.Server).ConfigureAwait(false);
         }
+        lock (_languagesGate)
+        {
+            if (_languages is { } fetch)
+            {
+                starting.Add(Task.WhenAny(fetch));
+            }
+        }
+        // A caller's cancel returns before its work has stopped, and left behind, that work's JVM holds the project (D82).
+        await Task.WhenAll(starting).ConfigureAwait(false);
         _gate.Dispose();
         _stopping.Dispose();
     }

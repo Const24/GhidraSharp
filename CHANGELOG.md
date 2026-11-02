@@ -358,6 +358,11 @@ kinds has one more. ([D78](docs/mcp/decisions.md))
 `xrefs` on a data import's `xref_address`, and `anchors` on its name, now include what reads its local symbol, on Mach-O where a namespace
 kept them apart. ([D80](docs/mcp/decisions.md))
 
+### One caller's timeout no longer stops an open another is waiting on
+
+An import or a resume now stops only when the last call waiting on it has left, and each caller's cancel ends that caller's wait. A
+retry behind a stop waits it out and starts afresh. ([D82](docs/mcp/decisions.md))
+
 ### A very long script can be ended by the call limit
 
 The limit counts while a call sent just before a script is still waiting, so a script past `--call-limit-seconds` in that shape takes its

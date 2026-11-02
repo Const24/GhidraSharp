@@ -1659,3 +1659,23 @@ server was there, not how the import ended.
 - **A project with its markers down is kept,** though no caller has reached it either. A cancel during the open that follows
   would otherwise throw away a whole analysis.
 - **A server killed during an import is still D43's case,** and is still reported, because no process is left to know better.
+
+## D82 — a start belongs to everyone waiting on it
+
+**Accepted.** An import or a resume ran on the token of the call that happened to come first, and the calls behind it waited with no
+token at all. A host's tool timeout reaches this server as a cancel, so the first caller's timeout failed every other caller with a
+cancel they never sent and threw away minutes of analysis, while a joiner's own cancel did nothing. D14 had named these windows as
+untested.
+
+`SharedStart` holds the work's own signal and a count of who waits, and each waiter races its own token. Decisions inside it:
+
+- **Only the last caller leaving stops the work.** With nobody left it would hold a slot and a JVM to analyse something a host gave up on.
+- **A leaving caller does not wait for the stop.** A JVM busy importing takes up to ten seconds to go, and a cancelled request gets no
+  reply for those seconds to serve.
+- **A call that finds a start already told to stop waits it out and begins its own.** This is what a host's timeout followed by an agent's
+  retry looks like from here, and joining would hand the retry a cancel that was never its own. The stopped work's unfinished project is
+  gone by then (D81).
+- **Shutdown waits for every start still running,** because a cancel no longer means the work has ended, and off Windows nothing else
+  takes that JVM down with the process. It waits for a language fetch too.
+
+Failure stays shared: an import that fails tells everyone waiting on it, as that is the answer each of them would get.
