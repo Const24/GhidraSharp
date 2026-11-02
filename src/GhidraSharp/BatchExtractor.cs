@@ -94,7 +94,9 @@ public sealed record AnchorOptions
 
     /// <summary>
     /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets, J2534). A symbol counts as an
-    /// anchor when its name contains any of these (case-insensitive).
+    /// anchor when its name contains any of these (case-insensitive). The name is the symbol's own, without its
+    /// namespaces, so a fragment holding <c>::</c>, as a C++ import's name in <see cref="GhidraClient.ListImportsAsync"/>
+    /// does, matches nothing.
     /// </summary>
     public IReadOnlyCollection<string> Apis { get; init; } = DefaultApis;
 
