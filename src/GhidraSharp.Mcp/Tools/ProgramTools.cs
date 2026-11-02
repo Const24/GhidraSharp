@@ -291,10 +291,11 @@ public sealed class ProgramTools
     [McpServerTool(Name = "close_program", Destructive = true)]
     [Description(
         "Forget a program and drop its program_id; unsaved markup blocks this unless force:true discards " +
-        "it. A save a caller is waiting on is not ended by force, which is refused until it answers or that " +
-        "caller cancels. Not needed to free memory — idle programs are suspended automatically and a suspended one " +
-        "costs nothing. It is the way out of a call that will not end, such as one list_programs shows under " +
-        "call_given_up, because closing ends the program's JVM.")]
+        "it. Force also ends the edits in flight on this program, but a read, or a save or script that has " +
+        "started, keeps it open while its caller waits: close is refused until that call answers or its caller " +
+        "cancels. Not needed to free memory — idle programs are suspended automatically and a suspended one costs " +
+        "nothing. It is the way out of a call that will not end, such as a script whose caller has cancelled or " +
+        "one list_programs shows under call_given_up, because closing ends the program's JVM.")]
     public static async Task<string> CloseProgram(
         SessionManager sessions,
         [Description("The program_id to close.")] string programId,
@@ -325,7 +326,10 @@ public sealed class ProgramTools
     }
 
     [McpServerTool(Name = "memory_map", ReadOnly = true)]
-    [Description("List the program's memory blocks/sections — name, address range, size and permissions.")]
+    [Description(
+        "List the program's memory blocks/sections: for each, its name, address range, size, permissions, and whether " +
+        "it has bytes (initialized), holds bytes of the imported file (file_backed), is in the running program's " +
+        "address space (loaded), and shares its addresses with another block in a space of its own (overlay).")]
     public static async Task<object> MemoryMap(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

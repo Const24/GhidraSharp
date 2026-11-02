@@ -79,7 +79,7 @@ checkout is used after that, so rebuilding it does not change the server under a
 
 Leave `--server-dir` out and the server beside the dll is still found, unless the host's environment sets
 `GHIDRASHARP_SERVER_DIR`. That variable wins over the folder beside the dll, so the copy runs the server it
-names, and nothing says so at start.
+names, and the line at start says which won and what it passed over.
 
 ## Opening a binary with no header
 
@@ -87,7 +87,7 @@ A raw image, a decrypted payload, a memory dump: Ghidra has no container to read
 you describe the image.
 
 ```
-open_program(path, languageId: "SuperH:BE:32:SH-2", baseAddress: "0xFFFF3000")
+open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0xFFFF3000")
 ```
 
 `list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not

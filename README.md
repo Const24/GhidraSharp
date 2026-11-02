@@ -40,7 +40,7 @@ dotnet add package Const24.GhidraSharp
 
 ## Quickstart
 
-From a raw binary image to its decompiled functions. No server to start, no project to manage.
+From a raw binary image to its decompiled functions. No server to start.
 
 ```csharp
 using Const24.GhidraSharp;
@@ -49,8 +49,10 @@ using Const24.GhidraSharp;
 await using var server = await GhidraServer.StartAsync();
 var ghidra = server.Client;
 
-// Import and analyse. languageId is the target's processor — here a Renesas SH-2A.
-await ghidra.OpenProgramAsync(@"C:\images\target.bin", languageId: "SuperH:BE:32:SH-2A");
+// Import, analyse and save into a project under an existing folder. A headerless image says nothing about
+// itself, so the call names its processor (a Renesas SH-2A here), where it sits and where its code starts.
+await ghidra.CreateProjectAsync(@"C:\images\target.bin", @"C:\work", "target",
+    languageId: "SuperH:BE:32:SH-2A", baseAddress: "0x0", entryPoint: "0x400");
 
 var functions = await ghidra.ListFunctionsAsync();
 foreach (var fn in functions)
@@ -61,12 +63,13 @@ Console.WriteLine(dec.CCode);
 ```
 
 `languageId` is the one Ghidra-specific input: `SuperH:BE:32:SH-2A`, `ARM:LE:32:v7`,
-`x86:LE:64:default`. `ListLanguagesAsync("SuperH")` enumerates them if you are not sure.
+`x86:LE:64:default`. `ListLanguagesAsync("SuperH")` enumerates them if you are not sure. The base and
+the entry point matter as much as the processor: with the image at the wrong base its own pointers
+resolve to nothing, and with no entry point analysis finds no code at all. A binary with a header (ELF,
+PE, Mach-O) needs none of the three.
 
-That example is transient — nothing touches disk. `CreateProjectAsync` writes a Ghidra project you
-reopen in seconds and can save renames into. For a headerless image it also takes `baseAddress` and
-`entryPoint`, which matter as much as the processor: at the loader's default of 0, the image's own
-pointers resolve to nothing and analysis finds almost no code.
+The project is a Ghidra `.gpr` you reopen in seconds with `OpenProgramAsync(projectPath:)`, and can save
+renames into. `OpenProgramAsync` given a binary instead imports it with nothing written to disk.
 
 ## What is bridged
 
@@ -147,7 +150,7 @@ A stdio MCP server that exposes the same surface as 36 tools an agent calls dire
 programs open at once and caches analysed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script` is off by default and not even listed when off.
+recorded, not replayed. `run_script`, the 36th tool, is off by default and not even listed when off.
 
 ```sh
 dotnet tool install -g Const24.GhidraSharp.Mcp

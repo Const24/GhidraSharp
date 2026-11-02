@@ -20,7 +20,7 @@ public sealed partial class ScriptTools
         "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
         "class) and declare helpers as local classes or lambdas, not as methods. " +
         "Nothing stops a script once it runs but ending its JVM: cancelling only stops the waiting, and until it ends other writes to " +
-        "this program wait behind it. close_program with force is the way out of one that never ends. " +
+        "this program wait behind it. Cancel this call, then close_program with force: that is the way out of one that never ends. " +
         "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
         "typed tool where one exists.")]
     public static async Task<object> RunScript(

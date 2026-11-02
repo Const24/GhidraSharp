@@ -253,7 +253,7 @@ def write_report(results: list[dict], ghidra: str) -> bool:
     if any(r.get("note") for r in results):
         lines.append("\n\\* decompile output matched everywhere except where Ghidra's own decompiler is "
                      "nondeterministic (confirmed by running pyghidra twice) — not a bridge difference.")
-    (ROOT / "bench" / "REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+    (ROOT / "bench" / "REPORT.md").write_text("\n".join(lines), encoding="utf-8", newline="\n")
     return all_ok
 
 

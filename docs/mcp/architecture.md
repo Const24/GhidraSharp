@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 36 tools over one binary at a time, keeps a `program_id` across
+A stdio MCP server. An agent gets 35 tools over one binary at a time, 36 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -41,7 +41,7 @@ durable handle onto a scarce process.
   without a caller, because that would end the script.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
   dispose at zero leases, since the client call runs outside the lock (D12). A forced close is the
-  exception, and only over writes, not a save a caller is waiting on (D77).
+  exception, and only over edits: not over a read, nor a save or a script that has started while its caller waits (D77).
 - A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
   work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
 - A JVM that answers nothing for `--call-limit-seconds` while a call waits on it is killed, and the path above follows. Any
@@ -155,8 +155,8 @@ binary's own content can steer an agent into executing code.
 ## Failures
 
 The SDK reports anything that is not an `McpException` as "An error occurred invoking 'X'" with the
-cause dropped, which turned "that address is not inside a function" into a dead end the agent had to
-spend a turn guessing at. A call-tool filter translates every other exception into an `McpException`
+cause dropped, so "that address is not inside a function" would reach the agent as a dead end to spend a
+turn guessing at. A call-tool filter translates every other exception into an `McpException`
 so Ghidra's own diagnosis reaches the agent (D16). This is a local single-user tool; the diagnosis is
 the useful part.
 

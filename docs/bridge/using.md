@@ -10,17 +10,18 @@ from something other than .NET, or run as a service.
 
 Download `ghidrasharp-server-<version>.zip` from
 [Releases](https://github.com/Const24/GhidraSharp/releases), unzip it, point `GHIDRA_INSTALL_DIR` at
-your Ghidra install, and run the launcher. It needs the JDK your Ghidra requires: 25 for 12.2 and later, 21 or later for 12.1.x.
+your Ghidra install, and run the launcher. It runs the first `java` on `PATH`, and that has to be the JDK your
+Ghidra requires: 25 for 12.2 and later, 21 or later for 12.1.x.
 
 ```powershell
 # Windows
-$env:GHIDRA_INSTALL_DIR = "C:\ghidra_12.1_PUBLIC"
+$env:GHIDRA_INSTALL_DIR = "C:\ghidra_12.2_PUBLIC"
 .\ghidrasharp-server.ps1
 ```
 
 ```sh
 # Linux / macOS
-export GHIDRA_INSTALL_DIR=/opt/ghidra_12.1_PUBLIC
+export GHIDRA_INSTALL_DIR=/opt/ghidra_12.2_PUBLIC
 ./ghidrasharp-server.sh
 ```
 
