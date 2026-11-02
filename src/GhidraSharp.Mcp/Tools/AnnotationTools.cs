@@ -264,8 +264,9 @@ public sealed class AnnotationTools
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing. Every line is counted under applied, existing, conflict, failed, unmapped or " +
         "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
-        "clean has a row. conflict means the place holds a value the journal never recorded; onConflict says whose " +
-        "stands, and keeping the journal's writes a line with actor replay holding what it displaced. A second replay " +
+        "clean has a row. conflict means the place holds a value the journal never recorded, or that a type's bytes " +
+        "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
+        "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
         "a hint and not proof. Writing needs a writable program, and save_program keeps it.")]
     public static async Task<object> ReplayMarkup(

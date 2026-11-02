@@ -390,7 +390,14 @@ waits behind the call it would kill over, so a script overtaking a read does not
   nothing, and a dry run on a program carrying its journal is the check to run before deleting a store. ([D84](docs/mcp/decisions.md))
 - **The journal gains a `replay` kind and an `actor` of `replay`,** which any reader of those files has to expect. `prior_markup` gains
   `replayed`.
+- **A `set_type` whose bytes reach code or defined data past its first byte is a conflict,** `instruction_in_range` or `data_in_range`, in a dry
+  run as in a real one. ([D86](docs/mcp/decisions.md))
+- **A format 1 comment gives way to a later comment whose `old` holds its words.** Beside a later comment that does not, with its words in no slot,
+  it is a `failed` row with reason `slot_ambiguous` and nothing is written. On its guessed slot it follows the same conflict rule as any other edit.
+  ([D86](docs/mcp/decisions.md))
 - **New `GhidraClient.CreateLabelAsync`**, on a new `CreateLabel` RPC, names an address no symbol stands on.
+- **New `GhidraClient.PreviewDataTypeAsync`**, on a new `PreviewDataType` RPC, says what `ApplyDataTypeAsync` would take, with nothing written.
+  ([B29](docs/bridge/decisions.md))
 - **`RenameSymbol` to the name a symbol already has now makes that symbol's source `USER_DEFINED`,** where it did nothing before.
 
 ### An import can state what only the caller knows
@@ -402,13 +409,16 @@ waits behind the call it would kill over, so a script overtaking a read does not
 - **`open_program` takes `analyzerOptions`,** a map of analyzer name to on or off. A name Ghidra has not registered is refused, as Ghidra itself would
   take it in silence, one that does not apply to this program comes back `not_applicable`, and each value is read back after analysis.
 - **`open_program` takes `seedFile`, and looks for `<sha>.seeds.tsv` beside the journal.** A code seed goes before analysis and a function seed after
-  it, because before it the same seeds lost real instructions. `import.seeds` counts them apart from what analysis found, and lists what failed.
+  it, because before it the same seeds lost real instructions. `import.seeds` counts them apart from what analysis found, and lists what failed. A
+  name stated for a function analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of
+  that something had chosen.
 - **All three are part of the import's identity,** so opening a store with a different one is refused, like a different base. A default seed
   file is the exception: it is read when an import happens and not compared on a reopen.
 - **The client:** `CreateProjectAsync` gains `plan` before its `CancellationToken`, so a token passed by position has to be named. `ProgramInfo` gains
-  `InstructionCount` and `ImportReport`. `open_program`'s method gains parameters before `ct` in the same way.
+  `InstructionCount` and `ImportReport`, whose `SeedOutcome` has an outcome of `named` and a `ReplacedName`. `open_program`'s method gains parameters before `ct` in the same way.
 - **A store wiped with nothing stated re-imports under the placement on the journal's last import line,** and says so in `placement_from_journal`,
-  where it used to need them stated again. The `.import` file and the journal's import line gain fields.
+  where it used to need them stated again. A named seed file comes back by its path, and one that is gone or changed refuses the open. A default one
+  that changed opens with a warning. The `.import` file and the journal's import line gain fields. ([D86](docs/mcp/decisions.md))
 - **`replay_markup` answers `baseline`,** comparing the functions and instructions of the last two imports.
 - **A server embedding `GhidraEngine` has a new `createProject` signature, and `OpenResult` has two more fields.**
 

@@ -1832,3 +1832,41 @@ stands until a later decision says otherwise.
   mask kept 26: D57 built it. The measurement left open whether literal values should enter the hash, and D57 had settled that without measuring it,
   as a literal load's value was never in the text.
 - **Nothing on network behaviour.** Three new tools were checked before they saw data, and that is a practice and not a feature.
+
+## D86 — where a reply read clean and the program was wrong
+
+**Accepted (supersedes D84's "Otherwise it goes on `Eol`" where a later comment names a slot, and D85's "The seeds ... `import.seeds` counts them" where
+a seed's name landed on a function analysis also found).** An independent attack on D84 and D85, over the wire on small real images, found five places
+where a dry run or an open answered clean and the program said otherwise. Each now has a test seen red first.
+
+**A format 1 comment and a later comment at one address were two places.** The key held the slot and format 1 has none, so a replay wrote the old words
+into a guessed slot beside the new ones. The later line's `old` is the only evidence left. Holding those words proves its slot was their place, so
+they are superseded like any replaced value. Anything else may mean another slot or a store rebuilt in between, and no line tells those apart. Such a
+line stays contested: a slot holding its words still recovers it, and with its words in no slot it is a `failed` row with reason `slot_ambiguous`,
+and nothing is written.
+
+- **Letting any later slotted line replace it was rejected,** as a format 1 comment in another slot would then leave a rebuild without a word.
+- **The attack expected `existing` on that row, and that stayed refused.** A program holding none of a line's words does not carry its journal, and
+  `existing` would say it did. A `comment` call stating the words in a slot settles the row.
+- **The guessed slot was not compared either.** It overwrote words nobody had recorded, against D84's one rule, and is now a conflict like any other.
+
+**A named function seed on a function analysis also found kept analysis's name.** The reply counted it `existing` with no row. A name in the seed file is the
+caller's word on what a function is called, whoever found the function, so it is applied and counted `named`. A name something had chosen gets a row in
+`replaced_names`, as nothing else records it. A placeholder gets only the count, or a long seed file would fill the reply.
+
+**A type's bytes run past its first one.** Replay looked for an instruction at the type's address, so `uint` two bytes before a function's entry predicted
+a clean write and the real run took the entry with no row. `PreviewDataType` (B29) reads the whole range, and the row names the lowest instruction. Defined data
+past the first byte is the same case, with reason `data_in_range`. Both stay D84's conflict: the journal wins by default and `keep_program` leaves them. The
+dry run now also fails a type that cannot be resolved, which D84's note left to the real run.
+
+**A default name can hold the address's space.** `FUN_code_0020` missed the fold's pattern and read as stated, so a dry run said `applied` and the real run was
+refused as a placeholder name. The fold now compares the name with the line's address. A wider pattern was rejected: `FUN_other_0020` is a legal name that
+someone chose.
+
+**A wiped store rebuilt without its named seed file.** The journal's line held only the digest, and the open that read it back overwrote that with null, so
+a different program came with a reply reading as a faithful rebuild. The line now holds the full path as well. A rebuild with nothing stated reads that file
+again, and a file that is gone or changed refuses the open with its path and digest. Nobody asked for another program, and everything after a wrong import
+succeeds. Stating the placement is the way out, as that is a request of its own.
+
+- **Rebuilding anyway with a warning was rejected for a named file,** since the store would stay wrong and every later open would be quiet.
+- **A default file keeps D85's rule** that adding to it is how a later import gets better, so it opens, and `import.warnings` says the digest moved.

@@ -63,8 +63,9 @@ public sealed class ProgramTools
         [Description(
             "A tab-separated file of seeds: address, then function and an optional name, or code; # starts a comment " +
             "line. code decodes there before analysis, for code nothing reaches yet. function makes one after " +
-            "analysis, highest first, for code it decoded and no function covers. A seed that fails is a row in the " +
-            "reply. Omitted, <journal root>/<sha>.seeds.tsv is used at an import if it exists.")]
+            "analysis, highest first, for code it decoded and no function covers, and its name also goes on a function " +
+            "analysis found there. A seed that fails is a row in the reply. Omitted, <journal root>/<sha>.seeds.tsv is " +
+            "used at an import if it exists.")]
         string? seedFile = null,
         CancellationToken ct = default)
     {

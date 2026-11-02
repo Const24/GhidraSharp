@@ -103,7 +103,10 @@ Three more things only you can know, all part of the import's identity, so a sto
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after analysis
   and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv` beside the
-  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed.
+  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. A name stated for a function
+  analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of that something had chosen. Reopening
+  a wiped store with nothing stated reads a named file again from the path on the journal's import line. If it is gone or changed the open is refused until
+  you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins.
@@ -171,13 +174,16 @@ before deleting a store as well: on a program that already carries its journal, 
 what the store holds that the journal does not. With `dryRun` false it writes, and `save_program` keeps that. A second replay writes nothing.
 
 - **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
-  `keep_program`. A `set_type` conflict with reason `instruction_in_range` clears code if the journal's value is kept.
+  `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
+  where, and `data_in_range` does the same to the defined data named in `current`.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
-- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on `Eol`.
+- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on `Eol`. A later
+  comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with `slot_ambiguous` when
+  no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a slot settles it.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
