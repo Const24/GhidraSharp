@@ -1,0 +1,282 @@
+namespace Const24.GhidraSharp;
+
+/// <summary>
+/// A function in the current program, carrying enough detail to query a whole
+/// list client-side with LINQ without a round trip per function.
+/// </summary>
+public sealed record GhidraFunction
+{
+    /// <summary>The function's name (e.g. an auto-generated <c>FUN_00002730</c> or a user-applied name).</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The entry-point address as hex (Ghidra's <c>Function.getEntryPoint()</c>), e.g. <c>"00002730"</c>.</summary>
+    public required string EntryPoint { get; init; }
+
+    /// <summary>
+    /// How many addresses the body holds (Ghidra's <c>getBody().getNumAddresses()</c>). A count, not an
+    /// extent: <see cref="Body"/> says where they are.
+    /// </summary>
+    public required ulong Size { get; init; }
+
+    /// <summary>
+    /// The runs of addresses the body is made of, ascending. A split body has several, and one of them can
+    /// lie below the entry, so <c>EntryPoint + Size</c> is not where the function ends.
+    /// <see cref="FunctionIndex"/> answers which function holds an address.
+    /// </summary>
+    public required IReadOnlyList<AddressRange> Body { get; init; }
+
+    /// <summary>Number of parameters Ghidra has inferred for the function.</summary>
+    public required int ParameterCount { get; init; }
+
+    /// <summary>Whether this is a thunk (a trampoline that forwards to another function).</summary>
+    public required bool IsThunk { get; init; }
+
+    /// <summary>
+    /// Names of the functions this one calls (its callees), or <c>null</c> when
+    /// <see cref="GhidraClient.ListFunctionsAsync"/> was not asked to include calls. Null and empty
+    /// mean different things on purpose: empty is "this function calls nothing", null is "nobody
+    /// asked" — without that distinction <c>Calls.Count == 0</c> silently reports every function as
+    /// a leaf on the default call.
+    /// </summary>
+    public required IReadOnlyList<string>? Calls { get; init; }
+
+    /// <summary>
+    /// The entry point of each function in <see cref="Calls"/>, at the same index, and <c>null</c> when
+    /// <see cref="Calls"/> is. A name does not identify a callee: on a C++ binary about half the functions
+    /// share one. An imported callee has the <c>EXTERNAL:</c> address <see cref="GhidraClient.ListImportsAsync"/>
+    /// gives it, even when a call reaches it through the placeholder a loader made.
+    /// </summary>
+    public required IReadOnlyList<string>? CallEntries { get; init; }
+
+    /// <summary>
+    /// The name of what this thunk forwards to, which <see cref="Calls"/> need not hold, since a jump is not a
+    /// call. <c>null</c> when this is not a thunk or calls were not asked for.
+    /// </summary>
+    public required string? ThunkTargetName { get; init; }
+
+    /// <summary>The entry point of <see cref="ThunkTargetName"/>, addressed as in <see cref="CallEntries"/>.</summary>
+    public required string? ThunkTargetEntry { get; init; }
+}
+
+/// <summary>
+/// Full detail for one function — the typed view beyond <see cref="GhidraFunction"/>:
+/// reconstructed prototype, parameters and locals with types, and callers.
+/// </summary>
+public sealed record FunctionDetail
+{
+    /// <summary>The function's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The entry-point address, as hex.</summary>
+    public required string EntryPoint { get; init; }
+
+    /// <summary>The reconstructed prototype string (with calling convention).</summary>
+    public required string Signature { get; init; }
+
+    /// <summary>The return type's display name.</summary>
+    public required string ReturnType { get; init; }
+
+    /// <summary>The calling convention name (e.g. <c>"__stdcall"</c>, <c>"default"</c>).</summary>
+    public required string CallingConvention { get; init; }
+
+    /// <summary>Whether the function is marked no-return.</summary>
+    public required bool NoReturn { get; init; }
+
+    /// <summary>Whether the function takes variadic arguments.</summary>
+    public required bool VarArgs { get; init; }
+
+    /// <summary>Whether the function is marked inline.</summary>
+    public required bool Inline { get; init; }
+
+    /// <summary>How many addresses the body holds. A count, not an extent: a split body lies in several runs.</summary>
+    public required ulong Size { get; init; }
+
+    /// <summary>The parameters, in order.</summary>
+    public required IReadOnlyList<GhidraVariable> Parameters { get; init; }
+
+    /// <summary>The local variables.</summary>
+    public required IReadOnlyList<GhidraVariable> Locals { get; init; }
+
+    /// <summary>
+    /// Names of the functions that call this one, or <c>null</c> when callers were not requested —
+    /// see <see cref="GhidraFunction.Calls"/> for why null and empty are kept apart.
+    /// </summary>
+    public required IReadOnlyList<string>? Callers { get; init; }
+
+    /// <summary>
+    /// What this thunk forwards to, addressed as in <see cref="GhidraFunction.CallEntries"/>;
+    /// <c>null</c> when this is not a thunk.
+    /// </summary>
+    public required string? ThunkTargetEntry { get; init; }
+}
+
+/// <summary>A function parameter or local variable.</summary>
+public sealed record GhidraVariable
+{
+    /// <summary>The variable's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Its data type's display name, e.g. <c>"int"</c>, <c>"undefined4 *"</c>.</summary>
+    public required string DataType { get; init; }
+
+    /// <summary>Ghidra's storage description, e.g. <c>"r4:4"</c> (register) or <c>"Stack[-0x8]:4"</c>.</summary>
+    public required string Storage { get; init; }
+}
+
+/// <summary>
+/// A run of addresses, each as the server prints it. Where addresses count words that is not plain hex:
+/// <c>code:0002.1</c> is byte 1 of word 2, and a run usually ends in a form like it.
+/// </summary>
+public sealed record AddressRange
+{
+    /// <summary>The first address.</summary>
+    public required string Start { get; init; }
+
+    /// <summary>The last address, inclusive.</summary>
+    public required string End { get; init; }
+}
+
+/// <summary>
+/// The result of decompiling one function to C. Decompilation can fail for an
+/// individual function (e.g. a timeout) without being an error for the call, so
+/// the outcome is carried in <see cref="IsSuccess"/> rather than thrown.
+/// </summary>
+public sealed record Decompilation
+{
+    /// <summary>Whether Ghidra's decompiler completed for this function.</summary>
+    public required bool IsSuccess { get; init; }
+
+    /// <summary>The entry-point address of the decompiled function, as hex.</summary>
+    public required string EntryPoint { get; init; }
+
+    /// <summary>The reconstructed C signature, e.g. <c>"undefined2 FUN_00002730(void)"</c>.</summary>
+    public required string Signature { get; init; }
+
+    /// <summary>The decompiled C source (Ghidra's <c>DecompiledFunction.getC()</c>). Empty when <see cref="IsSuccess"/> is false.</summary>
+    public required string CCode { get; init; }
+
+    /// <summary>The decompiler's error message when <see cref="IsSuccess"/> is false; otherwise empty.</summary>
+    public required string Error { get; init; }
+}
+
+/// <summary>What an address is. A null block or function is an answer here, not a failure.</summary>
+public sealed record AddressDescription
+{
+    /// <summary>The address as the server prints it, the way <see cref="FunctionEntry"/> and every list print one.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>
+    /// The name of the memory block holding it, or <c>null</c> if none does: nothing is mapped there, or it is
+    /// the <c>EXTERNAL:</c> address of an import, which is not in memory.
+    /// </summary>
+    public required string? MemoryBlock { get; init; }
+
+    /// <summary>The function whose body holds it, or <c>null</c> if none does.</summary>
+    public required string? FunctionName { get; init; }
+
+    /// <summary>The entry point of <see cref="FunctionName"/>, which is what identifies it.</summary>
+    public required string? FunctionEntry { get; init; }
+}
+
+/// <summary>A single disassembled machine instruction from the program listing.</summary>
+public sealed record GhidraInstruction
+{
+    /// <summary>The instruction's address, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The mnemonic, e.g. <c>"mov.l"</c> (Ghidra's <c>getMnemonicString()</c>).</summary>
+    public required string Mnemonic { get; init; }
+
+    /// <summary>The full instruction text including operands, e.g. <c>"mov.l @r4,r1"</c>.</summary>
+    public required string Representation { get; init; }
+
+    /// <summary>The instruction's encoded bytes.</summary>
+    public required byte[] Bytes { get; init; }
+
+    /// <summary>The instruction length in bytes.</summary>
+    public required int Length { get; init; }
+
+    /// <summary>
+    /// <see cref="Representation"/> with what moves with the code replaced by <c>ADDR</c>: whatever Ghidra
+    /// prints as an address, and a value read relative to the program counter. <c>bsr 0x00001020</c> becomes
+    /// <c>bsr ADDR</c> and <c>mov.l @(0x1028,pc),r1</c> becomes <c>mov.l @(ADDR,pc),r1</c>.
+    /// </summary>
+    public required string MaskedRepresentation { get; init; }
+}
+
+/// <summary>
+/// One instruction in full: its operands (structured) and its raw PCode. The
+/// deeper decompiler IR (high PCode / HighFunction) is intentionally not bridged —
+/// reach it with <see cref="GhidraClient.RunScriptAsync"/>.
+/// </summary>
+public sealed record GhidraInstructionDetail
+{
+    /// <summary>The instruction's address, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The mnemonic.</summary>
+    public required string Mnemonic { get; init; }
+
+    /// <summary>The full instruction text.</summary>
+    public required string Representation { get; init; }
+
+    /// <summary>The encoded bytes.</summary>
+    public required byte[] Bytes { get; init; }
+
+    /// <summary>Length in bytes.</summary>
+    public required int Length { get; init; }
+
+    /// <summary>The structured operands.</summary>
+    public required IReadOnlyList<Operand> Operands { get; init; }
+
+    /// <summary>The raw PCode operations the instruction lifts to.</summary>
+    public required IReadOnlyList<PcodeOp> Pcode { get; init; }
+}
+
+/// <summary>One operand of an instruction.</summary>
+public sealed record Operand
+{
+    /// <summary>Operand index within the instruction.</summary>
+    public required int Index { get; init; }
+
+    /// <summary>How the operand renders, e.g. <c>"@r4"</c>, <c>"0x10"</c>.</summary>
+    public required string Representation { get; init; }
+
+    /// <summary>Ghidra's <c>OperandType</c> flags as text (e.g. <c>"register"</c>, <c>"scalar | address"</c>).</summary>
+    public required string Type { get; init; }
+
+    /// <summary>Register name when the operand is a register; otherwise empty.</summary>
+    public required string Register { get; init; }
+
+    /// <summary>Whether the operand carries a scalar constant.</summary>
+    public required bool HasScalar { get; init; }
+
+    /// <summary>The scalar value, when <see cref="HasScalar"/>.</summary>
+    public required long Scalar { get; init; }
+}
+
+/// <summary>One raw PCode operation — Ghidra's low-level IR for an instruction.</summary>
+public sealed record PcodeOp
+{
+    /// <summary>The op's mnemonic, e.g. <c>"COPY"</c>, <c>"INT_ADD"</c>, <c>"LOAD"</c>.</summary>
+    public required string Mnemonic { get; init; }
+
+    /// <summary>The output varnode as text, or empty when the op has no output.</summary>
+    public required string Output { get; init; }
+
+    /// <summary>The input varnodes as text.</summary>
+    public required IReadOnlyList<string> Inputs { get; init; }
+}
+
+/// <summary>Bytes read from program memory, and where to go on from.</summary>
+public sealed record MemoryRead
+{
+    /// <summary>The bytes, fewer than asked for only where readable memory ends.</summary>
+    public required byte[] Bytes { get; init; }
+
+    /// <summary>
+    /// The address just past <see cref="Bytes"/>, or <c>null</c> when the read came back short, reached the top of
+    /// its address space, or came from a server older than this client, which cannot say.
+    /// </summary>
+    public required string? NextAddress { get; init; }
+}
