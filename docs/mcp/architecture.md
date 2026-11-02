@@ -18,7 +18,9 @@ the whole conversation, and never sees a JVM, a project directory or a port.
                                     └── GhidraServer + GhidraClient (the bridge)
 
 stdout carries the protocol framing, so **every** log line goes to stderr. A stray `Console.Write`
-corrupts the session — that is why logging is configured before anything else in `Program.cs`.
+corrupts the session — that is why `ServerHost` configures logging before anything else in `Program.cs`.
+Its host is the empty builder, with the console as the only log provider and no settings source, so nothing
+watches the working directory and nothing reaches the Windows event log (D92).
 
 ## Sessions
 

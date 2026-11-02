@@ -133,6 +133,9 @@ against an older server, so update the server with the client.
 - **The server exits when its client goes, whatever is still running,** and its JVM's project lock with it. That takes up to ten
   seconds, and about forty when an edit already sent to an engine that does not answer first waits out the host's shutdown timeout.
   ([D42, D89](docs/mcp/decisions.md))
+- **The server reads no settings and logs to stderr alone, at Information.** An `appsettings.json` in its working directory,
+  `DOTNET_ENVIRONMENT` and any `Logging__*` or `DOTNET_*` variable do nothing, and no line goes to the Windows event log, a
+  debugger or EventSource. To change the level, change the code. ([D92](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -240,6 +243,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([D80](docs/mcp/decisions.md))
 - `read_string` called a read that ended mid-character with no terminator `terminated`.
 - `RenameSymbol` to the name a symbol already has did nothing; it makes that symbol's source `USER_DEFINED`.
+- The MCP server could die unhandled on a rename in its working directory, and filed each failed tool call, with its arguments,
+  in the Windows Application log. ([D92](docs/mcp/decisions.md))
 
 ### Under the hood
 

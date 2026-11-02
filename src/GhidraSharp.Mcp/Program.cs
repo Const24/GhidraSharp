@@ -5,7 +5,6 @@ using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -32,12 +31,7 @@ foreach (var line in ServerDiagnostics.StartupReport(options, Environment.GetEnv
     Console.Error.WriteLine("[GhidraSharp.Mcp] " + line);
 }
 
-// No args to the host builder: our own flags (e.g. --dangerously-allow-scripts) are not host config.
-var builder = Host.CreateApplicationBuilder();
-
-// stdio transport: stdout carries the MCP protocol framing, so EVERY log line must go to stderr —
-// a stray stdout write corrupts the session.
-builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+var builder = ServerHost.CreateBuilder();
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(new PersistStore(options.StoreDir));

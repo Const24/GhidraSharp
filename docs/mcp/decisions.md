@@ -1914,3 +1914,38 @@ move is checked against `tools/list` from a real server process, because an attr
 **Accepted (supersedes in D19: the device its first sentence names).** D19 opens with the report as it came in, naming the
 device the image was read from. Nothing in D19 turns on that device, and this repository names none of its consumers'
 domains: the case is a raw 8 KB SH-2 image with no container. D19's decisions stand as written.
+
+## D92 — the host is the empty builder: nothing watches the working directory, nothing reaches the event log
+
+**Accepted.** `Host.CreateApplicationBuilder()` brought two things this server never asked for, and each cost something in
+use.
+
+The first is `appsettings.json` with `reloadOnChange`, which sets up a `PhysicalFilesWatcher` over the content root, and that
+root is the working directory, recursively. The server reads no settings file, and the watcher took it down twice in one day:
+an `ArgumentOutOfRangeException` from `OnFileSystemEntryChange` under `OnRenamed`, on a pool thread, so nothing could catch it,
+and a crash dialog that kept the dead process and its client waiting. The Application log has it as `.NET Runtime` event 1026.
+What can trip it, shown by calling the package's `OnRenamed` with a crafted event: a rename that arrives with no new name makes
+`FullPath` the root, each entry's old path is then computed by cutting one character too many, and under a one-letter
+directory that leaves `\child`. `Path.Combine` takes that as rooted, the path comes out shorter than the root, and
+`Substring(root.Length)` throws with the same frames. Six threads renaming under a working directory for two minutes, with
+such a directory in it and moves in and out of it, did not make the kernel deliver that event, so the file system never showed
+the crash on demand, and the tests are on what the host holds.
+
+The second is the `EventLog` provider, which at Warning and up filed each failed tool call in the Windows Application log with
+its arguments and paths: an agent's every refused call, kept by the machine, from a tool that otherwise leaves nothing beyond
+its store and journal.
+
+The empty builder has neither. What else went with the default, and why none of it is missed:
+
+- **The log level stays Information.** That default comes from `AddLogging`, which the empty builder still runs, and not
+  from configuration.
+- **`Logging__*` and `DOTNET_*` variables are no longer read.** Nothing documented or set them. A level is changed in the
+  code.
+- **The environment is always `Production`,** which it was unless `DOTNET_ENVIRONMENT` said otherwise, and nothing here reads
+  it. Development would have added scope validation and user secrets.
+- **The content root is the dll's folder and not the working directory,** and nothing here reads it. The store, the journal
+  and the program paths come from `McpOptions`.
+- **The `Debug` and `EventSource` providers go,** so `dotnet-trace` no longer sees this server's log lines. Stderr has them
+  all.
+- **`ConsoleLifetime`, `HostOptions` and the stop on a closed client belong to the host itself** and do not depend on the
+  builder, so the exit D42 and D89 describe is unchanged.
