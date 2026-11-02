@@ -135,6 +135,25 @@ public sealed class JournalEditLinesTests
     }
 
     [Fact]
+    public async Task A_type_over_data_and_an_instruction_says_it_displaced_the_instruction()
+    {
+        var options = ToolBench.RealEngine();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_mixed_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
+        var session = await sessions.OpenAsync(image, writable: true, new PersistStore.ImportSpec(Sh2, Base, null), ct);
+        await session.Client.ApplyDataTypeAsync("1004", "short", ct);
+
+        var applied = await session.Client.ApplyDataTypeAsync("1004", "int", ct);
+
+        Assert.Equal("short", applied.Replaced);
+        Assert.Equal("instruction", applied.Displaced);
+    }
+
+    [Fact]
     public async Task A_type_that_cannot_be_placed_is_refused_before_anything_is_cleared()
     {
         // createData refuses these only after the clear has run, and a failed edit keeps what it did. That
@@ -278,6 +297,11 @@ public sealed class JournalEditLinesTests
         Assert.Equal(run.Detail("source"), outcome.Detail("source"));
         Assert.Equal("ok", outcome.Detail("outcome"));
         Assert.True(outcome.Details!["stdoutBytes"].GetInt32() > 0);
+
+        var journalFile = journal.PathFor(sha).Replace('\\', '/');
+        var during = await ScriptTools.RunScript(sessions, journal, id,
+            inlineText: $"println(\"lines: \" + java.nio.file.Files.readAllLines(java.nio.file.Path.of(\"{journalFile}\")).size());", ct: ct);
+        Assert.Contains($"lines: {lines.Count + 1}", (string)Field(during, "stdout")!, StringComparison.Ordinal);
 
         // A failed run is exactly what the log is for: both lines, and why.
         const string Throwing = "throw new RuntimeException(\"deliberate failure\");";
