@@ -66,8 +66,9 @@ under memory pressure:
   large binary's whole decompile. Each function the sweep did not reach still gets a row in
   `.failures.tsv`.
 
-`GhidraServerPool.JvmMaxHeapMb` is a ceiling, not a reservation (there is no `-Xms`), so a small target
-stays well under 1 GB. On a small host, lower it toward host RAM divided by N.
+`GhidraServerOptions.JvmMaxHeapMb`, which every server in a pool starts with, is a ceiling, not a
+reservation (there is no `-Xms`), so a small target stays well under 1 GB. On a small host, lower it
+toward host RAM divided by N.
 
 ## Ghidra traps
 
