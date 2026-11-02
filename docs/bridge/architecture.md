@@ -104,6 +104,9 @@ consecutive ones end the batch; and ending it means stopping the other workers p
 linked cancellation source, not letting them drain the queue for hours and then discarding a nearly
 complete result (B5).
 
+A failed item, whether a binary, a function or a symbol, is a row in `<stem>.failures.tsv`. The decompile sweep is read
+against the function list, so a function it never answered for has a row just as one it refused does (B28).
+
 `ProcessJob` attaches spawned JVMs to a Windows job object so they die with the parent instead of
 outliving a crashed run (D9 covers the same ground from the MCP side).
 

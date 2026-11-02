@@ -215,6 +215,9 @@ public sealed class ServerPoolTests
             {
                 Assert.NotNull(s.Error);
                 Assert.Contains("OpenProgram failed", s.Error, StringComparison.Ordinal);
+                var row = Assert.Single(File.ReadAllLines(Path.Combine(outDir, s.OutputStem + ".failures.tsv")).Skip(1));
+                Assert.StartsWith("binary\t\t\t", row, StringComparison.Ordinal);
+                Assert.Contains("OpenProgram failed", row, StringComparison.Ordinal);
             });
         }
         finally

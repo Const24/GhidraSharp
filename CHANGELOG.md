@@ -374,6 +374,15 @@ does not say whether the work stopped. ([D83](docs/mcp/decisions.md))
 `Ping` now says whether a script holds the engine, as `ServerInfo.ScriptRunning`. A client's `CallLimit` asks that before a kill when a script
 waits behind the call it would kill over, so a script overtaking a read does not take its JVM with it. ([B27](docs/bridge/decisions.md))
 
+### A batch says what failed
+
+- **`BatchExtractor` writes `<name>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary` gains `Failures`**: one row per
+  item with its address, name and reason, for a function the decompiler refused or the sweep did not reach, a symbol whose references the
+  server refused, or the whole binary. Read it before trusting that binary's `.c` and `.anchors.tsv`. ([B28](docs/bridge/decisions.md))
+- **`BinaryExtractSummary.DecompiledFailed` is now counted from those rows and has left the constructor**, which breaks code that constructs
+  or deconstructs the record. It now includes each function a sweep did not reach, so it can rise, and it no longer counts the message that
+  ended the sweep. `DecompiledOk + DecompiledFailed` is `FunctionCount` whenever the sweep ran.
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls

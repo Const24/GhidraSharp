@@ -169,7 +169,8 @@ memory pressure; none is arbitrary:
 - **`recycleDecompiler()` is best-effort and never throws.** On failure the
   binary's stream ends via `onCompleted`, not `onError` — `BatchExtractor`
   buffers and writes the `.c` only *after* the loop, so a hard abort would have
-  discarded the entire decompile of a large binary.
+  discarded the entire decompile of a large binary. Each function the sweep did
+  not reach still gets a row in `.failures.tsv`, read against the function list.
 
 `GhidraServerPool` also has a `JvmMaxHeapMb` ceiling (not a reservation — there is
 no `-Xms`), so small targets still use well under 1 GB. On a constrained host,

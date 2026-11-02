@@ -430,3 +430,27 @@ limit of 3 was killed. Decisions inside it:
   answer is the fault this exists to cure.
 
 B23's fair lock stays unbuilt, and this removes its only cost.
+
+## B28 — a failed item is a row with its reason
+
+**Accepted.** A batch counted the functions the decompiler refused and dropped each one's address and reason, skipped a symbol whose
+references the server refused and left no trace of it, and held a failed binary only in a summary that lives in memory. So a function
+missing from a `.c` read the same as one that was never there. `<stem>.failures.tsv` and `BinaryExtractSummary.Failures` now hold a row
+for each: kind, address, name, reason. A function past the server's instruction limit, on the real decompiler, is the test. Decisions
+inside it:
+
+- **The function list says what a sweep owed, and the stream does not.** A recycle failure ends the stream cleanly after one failure with
+  no address, so counting what the stream said misses every function after it. The list and the sweep walk the same functions and print
+  their addresses alike, so each listed function with no C gets a row, and that failure with no address is its reason.
+  `DecompiledFailed` is now these rows, and `DecompiledOk + DecompiledFailed` is `FunctionCount` whenever the sweep ran.
+- **Always written, with only its header when nothing failed.** Otherwise no file has two meanings, and a row from an earlier run of the
+  same stem outlives the run that cured it. No file means the run did not finish that binary.
+- **What an attempt recorded outlives its throwing.** The `.c` it wrote has those holes, and the binary's own row goes beside theirs.
+  A retry starts the list over, because what it writes replaces what the attempt before it wrote.
+- **A row that cannot be written costs only itself.** A binary's own row is written once the pool has finished, so a full disk throwing there
+  would lose every other binary's summary. `Error` says it could not be written instead.
+- **The summary holds a reason whole and the file holds it on one line.** A dead server's reason carries its last output, and a row is a line.
+- **The `.c` carries no marker.** Two lists of what failed would drift, and this one can be read without parsing C.
+
+Cancellation and an environment failure still end `RunAsync` by throwing (B5), with no summaries, and write no row for a binary already
+failed. The exception says how far the run got, and those binaries have no file, so a rerun is what they need.

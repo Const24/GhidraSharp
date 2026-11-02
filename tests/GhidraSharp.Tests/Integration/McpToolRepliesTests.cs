@@ -468,6 +468,7 @@ public sealed class McpToolRepliesTests
             ct: Ct);
 
         Assert.Null(summaries.Single().Error);
+        Assert.Empty(summaries.Single().Failures);
         var rows = (await File.ReadAllLinesAsync(Path.Combine(work, summaries.Single().OutputStem + ".anchors.tsv"), Ct))
             .Skip(1)
             .Select(line => line.Split('\t'))
@@ -479,6 +480,34 @@ public sealed class McpToolRepliesTests
         Assert.All(rows, row => Assert.Equal("plain_import", row[0]));
         // Not the import's own address, which no reference names.
         Assert.DoesNotContain(rows, row => row[1].StartsWith("EXTERNAL:", StringComparison.Ordinal));
+    }
+
+    // Past the instruction limit the server sets, the real decompiler refuses and the sweep goes on.
+    [Fact]
+    public async Task A_batch_gives_the_function_the_decompiler_refused_a_row_and_writes_the_others()
+    {
+        var work = Directory.CreateTempSubdirectory("ghs_batch_refused_").FullName;
+        var path = Path.Combine(work, "long.bin");
+        await File.WriteAllBytesAsync(path, ElfWithLongFunction.Build(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, RealEngine(), Ct);
+
+        var summary = (await BatchExtractor.RunAsync(
+            pool,
+            [path],
+            work,
+            new BatchExtractorOptions { Symbols = false, Anchors = new AnchorOptions { Enabled = false } },
+            ct: Ct)).Single();
+
+        Assert.Null(summary.Error);
+        Assert.Equal(1, summary.DecompiledOk);
+        Assert.Equal(1, summary.DecompiledFailed);
+        var row = (await File.ReadAllLinesAsync(Path.Combine(work, summary.OutputStem + ".failures.tsv"), Ct)).Skip(1).Single().Split('\t');
+        Assert.Equal(["function", ElfWithLongFunction.LongFunctionAddress], row[..2]);
+        Assert.Equal(summary.Failures.Single().Name, row[2]);
+        Assert.Contains("instructions", row[3], StringComparison.OrdinalIgnoreCase);
+        var decompiled = await File.ReadAllTextAsync(Path.Combine(work, summary.OutputStem + ".c"), Ct);
+        Assert.Contains("fn @" + ElfWithLongFunction.ShortFunctionAddress, decompiled, StringComparison.Ordinal);
+        Assert.DoesNotContain("fn @" + ElfWithLongFunction.LongFunctionAddress, decompiled, StringComparison.Ordinal);
     }
 
     // An ELF import's calls reach its stub, whose symbol has the short name, and nothing refers to the address

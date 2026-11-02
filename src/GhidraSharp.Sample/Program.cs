@@ -99,10 +99,10 @@ static async Task<int> RunBatch(Dictionary<string, string> opts)
     var progress = new Progress<PoolProgress>(p => Console.Error.WriteLine($"[batch] {p.Done}/{p.Total} done · {p.Failed} failed"));
     var results = await BatchExtractor.RunAsync(pool, paths, outDir, progress: progress);
 
-    Console.WriteLine("stem\tlang\tfunctions\tdecompiled\tsymbols\tanchors\terror");
+    Console.WriteLine("stem\tlang\tfunctions\tdecompiled\tsymbols\tanchors\tfailures\terror");
     foreach (var r in results)
     {
-        Console.WriteLine($"{r.OutputStem}\t{r.LanguageId}\t{r.FunctionCount}\t{r.DecompiledOk}\t{r.SymbolCount}\t{r.AnchorHits}\t{r.Error}");
+        Console.WriteLine($"{r.OutputStem}\t{r.LanguageId}\t{r.FunctionCount}\t{r.DecompiledOk}\t{r.SymbolCount}\t{r.AnchorHits}\t{r.Failures.Count}\t{r.Error}");
     }
 
     Console.Error.WriteLine($"[batch] complete · {results.Count(r => r.Error is null)}/{results.Count} ok");

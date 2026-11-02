@@ -72,13 +72,26 @@ counter resets on any success, so one transient failure does not throw away twel
 ## Decompiling a corpus to files
 
 `BatchExtractor` is the ready-made job for the common case. Point it at a set of binaries; it writes
-`<name>.c`, `<name>.symbols.tsv` and `<name>.anchors.tsv` per input, with same-basename inputs
-disambiguated so nothing is overwritten.
+`<name>.c`, `<name>.symbols.tsv`, `<name>.anchors.tsv` and `<name>.failures.tsv` per input, with same-basename
+inputs disambiguated so nothing is overwritten.
 
 ```csharp
 await using var pool = await GhidraServerPool.StartAsync(size: 8, new GhidraServerOptions());
 var summaries = await BatchExtractor.RunAsync(pool, binaryPaths, outDir: "out");
 ```
+
+**Read `<name>.failures.tsv` before trusting the other three.** Its columns are `kind`, `address`, `name` and
+`reason`, and a row is about one of these:
+
+| `kind` | what failed | what it leaves |
+|---|---|---|
+| `function` | the decompiler refused it, or the sweep ended before it | no C for it in `<name>.c` |
+| `symbol` | the server refused to give its references | none of its call sites in `<name>.anchors.tsv` |
+| `binary` | the whole binary, with no address or name | whatever was written before it failed |
+
+A file with only its header means nothing failed. No file means the run did not finish that binary, as when
+`RunAsync` throws on cancellation or on a broken environment. `BinaryExtractSummary.Failures` holds the same rows, each
+reason whole where the file has it on one line.
 
 What is bridged at all: the [README](../../README.md). How the pieces fit together:
 [`architecture.md`](architecture.md). Why any of it is the way it is: [`decisions.md`](decisions.md).

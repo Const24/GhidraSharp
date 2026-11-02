@@ -11,29 +11,54 @@ namespace Const24.GhidraSharp;
 /// <param name="LanguageId">Ghidra language id detected on import (empty on failure).</param>
 /// <param name="FunctionCount">Functions this program defines; imported functions are not counted.</param>
 /// <param name="DecompiledOk">Functions decompiled successfully.</param>
-/// <param name="DecompiledFailed">Functions whose decompilation failed.</param>
 /// <param name="SymbolCount">Symbols written to <c>&lt;name&gt;.symbols.tsv</c>.</param>
 /// <param name="AnchorHits">Anchor-API call sites written to <c>&lt;name&gt;.anchors.tsv</c>.</param>
 /// <param name="Error">Failure message, or <c>null</c> on success.</param>
+/// <param name="Failures">One row per item that failed, as in <c>&lt;name&gt;.failures.tsv</c>.</param>
 public sealed record BinaryExtractSummary(
     string Path,
     string OutputStem,
     string LanguageId,
     int FunctionCount,
     int DecompiledOk,
-    int DecompiledFailed,
     int SymbolCount,
     int AnchorHits,
-    string? Error)
+    string? Error,
+    IReadOnlyList<ExtractFailure> Failures)
 {
     /// <summary>Whether this binary was extracted without error — the success signal, matching
-    /// <see cref="PoolResult{T}.IsSuccess"/>; <see cref="Error"/> carries the reason when false.</summary>
+    /// <see cref="PoolResult{T}.IsSuccess"/>; <see cref="Error"/> carries the reason when false. A binary can
+    /// succeed with rows in <see cref="Failures"/>: a function or a symbol failing does not fail its binary.</summary>
     public bool IsSuccess => Error is null;
+
+    /// <summary>Functions with no C in <c>&lt;name&gt;.c</c>: those with a row in <see cref="Failures"/>.</summary>
+    public int DecompiledFailed => Failures.Count(f => f.Kind == ExtractFailureKind.Function);
 }
+
+/// <summary>What a row of <c>&lt;name&gt;.failures.tsv</c> is about.</summary>
+public enum ExtractFailureKind
+{
+    /// <summary>The whole binary. Its row has no address or name, and <see cref="BinaryExtractSummary.Error"/> holds the same reason.</summary>
+    Binary,
+
+    /// <summary>A function the decompile sweep refused or did not reach.</summary>
+    Function,
+
+    /// <summary>A symbol the anchor scan could not ask about, so <c>&lt;name&gt;.anchors.tsv</c> says nothing of its call sites.</summary>
+    Symbol,
+}
+
+/// <summary>One item a <see cref="BatchExtractor"/> run failed on, and why.</summary>
+/// <param name="Kind">What failed.</param>
+/// <param name="Address">Where it is, as the server prints it; empty for a <see cref="ExtractFailureKind.Binary"/> row.</param>
+/// <param name="Name">The function's or the symbol's name; empty for a <see cref="ExtractFailureKind.Binary"/> row.</param>
+/// <param name="Reason">What the server or the transport said, whole. The file holds it on one line.</param>
+public sealed record ExtractFailure(ExtractFailureKind Kind, string Address, string Name, string Reason);
 
 /// <summary>
 /// Options controlling what <see cref="BatchExtractor"/> emits per binary. Each of the three
 /// artifacts is independently toggleable; the two with their own knobs group them here.
+/// <c>&lt;stem&gt;.failures.tsv</c> is not among them, as it is what says how far the three can be trusted.
 /// </summary>
 public sealed record BatchExtractorOptions
 {
@@ -88,20 +113,21 @@ public sealed record AnchorOptions
 /// <summary>
 /// Batch reverse-engineering extractor: runs a set of binaries through a <see cref="GhidraServerPool"/> (process-level
 /// parallelism) and, per binary, writes a whole-binary C decompile, a symbol-table TSV (the authors' own names — a
-/// naming oracle for non-stripped MFC/C++ images), and a mechanical anchor-API call-site coverage TSV. Generic across
-/// architectures; the anchor set defaults to Windows data-path APIs and is overridable.
+/// naming oracle for non-stripped MFC/C++ images), a mechanical anchor-API call-site coverage TSV, and a TSV with one
+/// row per item that failed. Generic across architectures; the anchor set defaults to Windows data-path APIs and is
+/// overridable.
 /// </summary>
 public static class BatchExtractor
 {
     /// <summary>
     /// Extract every binary in <paramref name="binaryPaths"/> into <paramref name="outDir"/>, distributing the work
     /// across <paramref name="pool"/>. Each binary is imported+analyzed on one pooled server, its artifacts written,
-    /// then its program is closed so the server can take the next. Per-binary failures are captured in the returned
-    /// summary (never abort the batch).
+    /// then its program is closed so the server can take the next. A binary, function or symbol that fails is a row in
+    /// the returned summary and in <c>&lt;name&gt;.failures.tsv</c>, and does not abort the batch.
     /// </summary>
     /// <param name="pool">The server pool to run on (caller owns and disposes it).</param>
     /// <param name="binaryPaths">The binaries to process.</param>
-    /// <param name="outDir">Output directory (created if missing); files are <c>&lt;name&gt;.c</c> / <c>.symbols.tsv</c> / <c>.anchors.tsv</c>.</param>
+    /// <param name="outDir">Output directory (created if missing); files are <c>&lt;name&gt;.c</c> / <c>.symbols.tsv</c> / <c>.anchors.tsv</c> / <c>.failures.tsv</c>.</param>
     /// <param name="options">What to emit; defaults to all three artifacts and the default anchor set.</param>
     /// <param name="progress">Optional progress reporter, fired as each binary completes.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -136,24 +162,49 @@ public static class BatchExtractor
         }
 
         var byIndex = new BinaryExtractSummary?[paths.Count];
+        var recorded = new List<ExtractFailure>[paths.Count];
         var results = await pool.ForEachAsync(
             Enumerable.Range(0, paths.Count),
-            async (client, idx, token) => byIndex[idx] = await ExtractOneAsync(client, paths[idx], StemFor(paths[idx]), outDir, options, token),
+            async (client, idx, token) =>
+            {
+                // A retry starts over, and what it writes replaces what the attempt before it wrote.
+                recorded[idx] = [];
+                byIndex[idx] = await ExtractOneAsync(client, paths[idx], StemFor(paths[idx]), outDir, options, recorded[idx], token).ConfigureAwait(false);
+            },
             progress,
             ct).ConfigureAwait(false);
 
         // A binary whose body threw has no summary of its own — build one from the pool's
         // recorded error (the pool has already restarted the slot and retried once if the
         // server process died; only an unhealable failure lands here).
-        return [.. results.Select((r, i) =>
-            byIndex[i] ?? new BinaryExtractSummary(
-                paths[i], StemFor(paths[i]), "", 0, 0, 0, 0, 0, r.Error?.Message ?? "no result"))];
+        var summaries = new BinaryExtractSummary[paths.Count];
+        for (var i = 0; i < paths.Count; i++)
+        {
+            summaries[i] = byIndex[i]
+                ?? await FailedBinaryAsync(paths[i], StemFor(paths[i]), outDir, recorded[i], results[i].Error?.Message ?? "no result", ct).ConfigureAwait(false);
+        }
+        return summaries;
+    }
+
+    // What an attempt recorded before it threw stays: the artifacts it wrote have those holes.
+    internal static async Task<BinaryExtractSummary> FailedBinaryAsync(
+        string path, string stem, string outDir, IReadOnlyList<ExtractFailure> recorded, string reason, CancellationToken ct)
+    {
+        List<ExtractFailure> failures = [.. recorded, new ExtractFailure(ExtractFailureKind.Binary, "", "", reason)];
+        var error = reason;
+        // The directory may be why the binary failed, and every other binary's summary still has to come back.
+        try { await WriteFailuresAsync(outDir, stem, failures, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"{reason} Its row in {stem}.failures.tsv could not be written: {ex.Message}";
+        }
+        return new BinaryExtractSummary(path, stem, "", 0, 0, 0, 0, error, failures);
     }
 
     // Exceptions escape deliberately: the pool needs to see them to detect a dead server
     // and restart the slot; RunAsync maps them into failure summaries afterwards.
-    private static async Task<BinaryExtractSummary> ExtractOneAsync(
-        GhidraClient client, string path, string name, string outDir, BatchExtractorOptions options, CancellationToken ct)
+    internal static async Task<BinaryExtractSummary> ExtractOneAsync(
+        GhidraClient client, string path, string name, string outDir, BatchExtractorOptions options, List<ExtractFailure> failures, CancellationToken ct)
     {
         try
         {
@@ -177,27 +228,44 @@ public static class BatchExtractor
             }
 
             var okc = 0;
-            var failc = 0;
             if (options.Decompile.Enabled)
             {
                 var sb = new StringBuilder();
                 sb.Append("// ").Append(name).Append(" (").Append(info.LanguageId)
                   .Append(") base=0x").Append(info.ImageBase)
                   .Append(" functions=").Append(info.FunctionCount).Append('\n').Append('\n');
+                var decompiled = new HashSet<string>();
+                var refused = new Dictionary<string, string>();
+                var unattributed = new List<string>();
                 await foreach (var d in client.DecompileManyAsync(all: true, timeoutSeconds: options.Decompile.TimeoutSeconds, ct: ct).ConfigureAwait(false))
                 {
                     if (d.IsSuccess)
                     {
                         sb.Append("// -- fn @").Append(d.EntryPoint).Append("  ").Append(d.Signature).Append(" --\n")
                           .Append(d.CCode.TrimEnd()).Append('\n').Append('\n');
+                        decompiled.Add(d.EntryPoint);
                         okc++;
+                    }
+                    else if (d.EntryPoint.Length > 0)
+                    {
+                        refused[d.EntryPoint] = d.Error;
                     }
                     else
                     {
-                        failc++;
+                        unattributed.Add(d.Error);
                     }
                 }
                 await WriteArtifactAsync(Path.Combine(outDir, name + ".c"), sb.ToString(), ct).ConfigureAwait(false);
+
+                // A recycle failure ends the stream cleanly, after one failure with no address, so a function can
+                // be missing with nothing said about it. The list names them all, as the sweep walks the same functions.
+                var unanswered = unattributed.Count > 0
+                    ? string.Join("; ", unattributed.Distinct())
+                    : "the decompile stream ended without answering for this function";
+                failures.AddRange(funcs
+                    .Where(f => !decompiled.Contains(f.EntryPoint))
+                    .Select(f => new ExtractFailure(
+                        ExtractFailureKind.Function, f.EntryPoint, f.Name, refused.GetValueOrDefault(f.EntryPoint, unanswered))));
             }
 
             var anchorHits = 0;
@@ -215,10 +283,14 @@ public static class BatchExtractor
                     }
 
                     IReadOnlyList<GhidraReference> refs;
-                    // Some symbols (e.g. externals) carry addresses the reference query rejects —
-                    // skip those; transport failures (inner RpcException) escape to the pool.
+                    // A symbol the server refuses to answer for fails alone; a transport
+                    // failure (inner RpcException) is the server's, and escapes to the pool.
                     try { refs = await client.GetReferencesToAsync(s.Address, ct).ConfigureAwait(false); }
-                    catch (GhidraException ex) when (ex.InnerException is not Grpc.Core.RpcException) { continue; }
+                    catch (GhidraException ex) when (ex.InnerException is not Grpc.Core.RpcException)
+                    {
+                        failures.Add(new ExtractFailure(ExtractFailureKind.Symbol, s.Address, s.Name, ex.Message));
+                        continue;
+                    }
                     foreach (var r in refs)
                     {
                         if (!written.Add((s.Name, r.FromAddress, r.ToAddress)))
@@ -233,7 +305,8 @@ public static class BatchExtractor
                 await WriteArtifactAsync(Path.Combine(outDir, name + ".anchors.tsv"), sb.ToString(), ct).ConfigureAwait(false);
             }
 
-            return new BinaryExtractSummary(path, name, info.LanguageId, info.FunctionCount, okc, failc, syms.Count, anchorHits, null);
+            await WriteFailuresAsync(outDir, name, failures, ct).ConfigureAwait(false);
+            return new BinaryExtractSummary(path, name, info.LanguageId, info.FunctionCount, okc, syms.Count, anchorHits, null, failures);
         }
         finally
         {
@@ -242,6 +315,19 @@ public static class BatchExtractor
             using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             try { await client.CloseProgramAsync(closeCts.Token).ConfigureAwait(false); } catch { /* best effort */ }
         }
+    }
+
+    // Written with only its header when nothing failed: no file then means this run did not finish the binary.
+    private static Task WriteFailuresAsync(string outDir, string stem, IEnumerable<ExtractFailure> failures, CancellationToken ct)
+    {
+        var sb = new StringBuilder("kind\taddress\tname\treason\n");
+        foreach (var f in failures)
+        {
+            sb.Append(f.Kind.ToString().ToLowerInvariant()).Append('\t').Append(f.Address).Append('\t').Append(f.Name).Append('\t')
+              .AppendJoin(' ', f.Reason.Split(['\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Append('\n');
+        }
+
+        return WriteArtifactAsync(Path.Combine(outDir, stem + ".failures.tsv"), sb.ToString(), ct);
     }
 
     private static string ShortHash(string s) =>
