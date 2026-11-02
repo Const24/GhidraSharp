@@ -231,7 +231,9 @@ It executes arbitrary GhidraScript — arbitrary code with your privileges — a
 content, a decompiled string or a symbol name, can steer an agent into invoking it. Enable it with
 `--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its source
 and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on, and
-until it ends other writes to that program wait behind it. `close_program` with force ends one that never does.
+until it ends other writes to that program wait behind it. `close_program` with force ends one that never does. On a program
+opened read-only a script runs as on any other, but nothing it changes is saved, and its reply says `writable` false with a
+`notice` saying so.
 
 ## When a call gets no answer
 

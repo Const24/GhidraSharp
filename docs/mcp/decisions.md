@@ -1970,3 +1970,15 @@ decoding could not follow, with the bookmark's comment as its reason, and empty 
   word after a function belongs to something else.
 - **A bookmark older than the call counts.** The place holds no instruction either way, so decoding stopped there, whoever left
   the bookmark first.
+
+## D94 — `run_script` on a read-only program says its changes will not be saved
+
+**Accepted.** A script's change on a program opened read-only reads back like any other, `unsaved_changes` stays false, and
+the change goes with the JVM on an eviction, a close or its death, with nothing said at any of them. The reply is the one place
+a caller can be told, so it carries `writable`, and on a read-only program a `notice` that what the script changed will not be
+saved.
+
+- **No refusal.** A script that only reads is the common case on a read-only program, and what a script will change is not
+  known before it runs.
+- **No dirty mark.** A read-only JVM cannot save, so the mark could never clear and would pin the program in the pool for
+  changes nobody can keep.

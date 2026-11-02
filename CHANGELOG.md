@@ -213,6 +213,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `unresolved_computed_jumps`.** They count what is known to be missing, and zero does not mean complete.
 - **`run_script` answers `effects`,** what the program's change events said, and the journal's `script_result` line keeps every row.
   It gives the compiler's diagnostic for a script that does not compile. ([D85](docs/mcp/decisions.md))
+- **`run_script` answers `writable`,** and on a program opened read-only a `notice` that what the script changed will not be
+  saved. The script still runs. ([D94](docs/mcp/decisions.md))
 - **Replies say where they stopped and what an empty one means:** `stopped_by` on `listing`, `read_bytes` and `read_string`,
   `next_address` to read on, `absence` on an empty `xrefs` or `find_strings`, and `requested_length` on `read_bytes`.
   ([D60, D61, D63, D65](docs/mcp/decisions.md))

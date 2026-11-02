@@ -19,6 +19,8 @@ public sealed partial class ScriptTools
         "(e.g. println(currentProgram.getName());) or a complete 'class X extends GhidraScript'. A bare " +
         "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
         "class) and declare helpers as local classes or lambdas, not as methods. " +
+        "On a program opened read-only a script runs as on any other, and what it changes is not saved: the reply says " +
+        "writable false, and a notice says so. " +
         "Nothing stops a script once it runs but ending its JVM: cancelling only stops the waiting, and until it ends other writes to " +
         "this program wait behind it. Cancel this call, then close_program with force: that is the way out of one that never ends. " +
         "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
@@ -97,7 +99,14 @@ public sealed partial class ScriptTools
         try
         {
             var output = await run.WaitAsync(ct).ConfigureAwait(false);
-            return new { stdout = output!.Stdout, stderr = output.Stderr, effects = EffectsReply(output.Effects) };
+            return new
+            {
+                stdout = output!.Stdout,
+                stderr = output.Stderr,
+                effects = EffectsReply(output.Effects),
+                writable = session.Writable,
+                notice = session.Writable ? null : ReadOnlyNotice,
+            };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -141,6 +150,12 @@ public sealed partial class ScriptTools
             }
         }
     }
+
+    // A change on a read-only program reads back like any other, and unsaved_changes stays false, so this is the one
+    // place a caller learns it will not last.
+    private const string ReadOnlyNotice =
+        "This program is open read-only, so what this script changed will not be saved: it lasts until the program is " +
+        "closed or evicted or its JVM ends. Run a script whose changes should be kept on a program opened with writable: true.";
 
     // The first rows here and all of them on the script_result line, as one script's renames can outrun any reply.
     private static object? EffectsReply(ScriptEffects? effects) => effects is null ? null : new

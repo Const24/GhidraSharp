@@ -106,6 +106,26 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task A_script_on_a_read_only_program_runs_and_is_told_its_changes_will_not_be_saved()
+    {
+        // The change reads back and the reply looked like any other, so a caller took it for kept. It goes with the
+        // JVM, on an eviction or a close, and nothing said so.
+        var ct = TestContext.Current.CancellationToken;
+        const string Script = "createLabel(toAddr(0x1000), \"kept_nowhere\", true); println(getSymbolAt(toAddr(0x1000)).getName());";
+        await using var readOnly = await Run.OpenAsync("ghs_loss_readonly_told_", writable: false);
+        await using var writable = await Run.OpenAsync("ghs_loss_writable_told_", writable: true);
+
+        var onReadOnly = await ScriptTools.RunScript(readOnly.Sessions, readOnly.Journal, readOnly.Id, inlineText: Script, ct: ct);
+        var onWritable = await ScriptTools.RunScript(writable.Sessions, writable.Journal, writable.Id, inlineText: Script, ct: ct);
+
+        Assert.Contains("kept_nowhere", (string)Field(onReadOnly, "stdout")!, StringComparison.Ordinal);
+        Assert.Equal(false, Field(onReadOnly, "writable"));
+        Assert.Contains("will not be saved", (string?)Field(onReadOnly, "notice") ?? "", StringComparison.Ordinal);
+        Assert.Equal(true, Field(onWritable, "writable"));
+        Assert.Null(Field(onWritable, "notice"));
+    }
+
+    [Fact]
     public async Task A_script_its_caller_left_on_a_read_only_program_is_ended_by_nothing_short_of_force()
     {
         // A read-only program has no unsaved mark to keep it, so with its caller gone it reads as idle, and an
