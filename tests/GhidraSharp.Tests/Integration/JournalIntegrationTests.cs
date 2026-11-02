@@ -1113,7 +1113,7 @@ public sealed class JournalIntegrationTests
 
         // A path that holds nothing is still an attempt worth recording, and the engine says why it failed.
         var missing = Path.Combine(root, "Missing.java");
-        await Assert.ThrowsAsync<GhidraException>(
+        await Assert.ThrowsAsync<GhidraScriptFailedException>(
             () => ScriptTools.RunScript(sessions, journal, id, scriptPath: missing, ct: ct));
         lines = await journal.ReadAsync(sha, ct);
         Assert.Null(lines[^2].Detail("source"));
