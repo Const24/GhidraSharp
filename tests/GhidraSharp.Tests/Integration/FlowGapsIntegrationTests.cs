@@ -40,7 +40,7 @@ public sealed class FlowGapsIntegrationTests
             }
             bench.Sessions = new SessionManager(
                 2,
-                McpToolRepliesTests.RealEngine(),
+                ToolBench.RealEngine(),
                 new PersistStore(Path.Combine(bench._work, "store")),
                 new DirectoryProgramResolver(Path.GetTempPath()),
                 bench.Journal);

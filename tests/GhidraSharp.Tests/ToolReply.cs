@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Const24.GhidraSharp.Tests;
 
 internal static class ToolReply
@@ -10,4 +13,14 @@ internal static class ToolReply
         Assert.True(property is not null, $"{reply.GetType().Name} has no field '{name}'");
         return property.GetValue(reply);
     }
+
+    public static List<object> Items(object reply) => [.. (IEnumerable<object>)ToolReply.Field(reply, "items")!];
+
+    public static IEnumerable<string> Entries(object reply) =>
+        ((System.Collections.IEnumerable)ToolReply.Field(reply, "path")!).Cast<object>().Select(step => (string)ToolReply.Field(step, "entry")!);
+
+    public static string CodeHash(object fingerprint) => (string)ToolReply.Field(fingerprint, "code_hash")!;
+
+    public static string HashOf(string text) =>
+        "v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
 }

@@ -1,0 +1,64 @@
+using Const24.GhidraSharp.Mcp.Tools;
+using static Const24.GhidraSharp.Tests.Integration.X86Image;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>
+/// What <c>xrefs</c> says on a real engine about an address nothing refers to.
+/// </summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class XrefsRepliesTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // total 0 was one answer for an address off the map, one inside a function that nothing names, and one
+    // nothing refers to. address_in_memory and the function tell them apart, and the entry is where to ask next.
+    // The address comes back as the server read it, which is what shows a bare number went to the default space.
+    [Theory]
+    [InlineData("0x900000", "00900000", false, null, null)]
+    [InlineData(LooseCode, LooseCode, true, null, null)]
+    [InlineData("00401041", "00401041", true, "FUN_00401040", ReturnsOne)]
+    [InlineData(Entry, Entry, true, "FUN_00401000", Entry)]
+    public async Task Xrefs_with_no_rows_says_what_the_address_is(string address, string read, bool inMemory, string? function, string? entry)
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, address, ct: Ct);
+
+        Assert.Equal(0, ToolReply.Field(page, "Total"));
+        var absence = ToolReply.Field(page, "Absence")!;
+        Assert.Equal(read, ToolReply.Field(absence, "address"));
+        Assert.Equal(inMemory, ToolReply.Field(absence, "address_in_memory"));
+        Assert.Equal(function, ToolReply.Field(absence, "containing_function"));
+        Assert.Equal(entry, ToolReply.Field(absence, "function_entry"));
+        Assert.NotNull(ToolReply.Field(absence, "scope"));
+    }
+
+    // On a reply with rows the same block is noise a reader learns to skip (D31).
+    [Fact]
+    public async Task Xrefs_with_rows_carries_no_absence()
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctions(), writable: false);
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, ReturnsOne, ct: Ct);
+
+        Assert.Equal(1, ToolReply.Field(page, "Total"));
+        Assert.Null(ToolReply.Field(page, "Absence"));
+    }
+
+    // What imports gives for one nobody calls: not in memory, which alone would read as a bad address.
+    [Fact]
+    public async Task Xrefs_on_an_import_nothing_calls_names_the_import()
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddImport", AddImport);
+        var import = Assert.Single(await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct)));
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, import.ExternalAddress, ct: Ct);
+
+        var absence = ToolReply.Field(page, "Absence")!;
+        Assert.Equal(false, ToolReply.Field(absence, "address_in_memory"));
+        Assert.Equal("imported_fn", ToolReply.Field(absence, "containing_function"));
+    }
+}

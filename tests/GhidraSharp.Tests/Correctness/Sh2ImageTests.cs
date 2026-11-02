@@ -574,7 +574,7 @@ public sealed class Sh2ImageTests
 
         public static Bench Create()
         {
-            var options = McpToolRepliesTests.RealEngine();
+            var options = ToolBench.RealEngine();
             var work = Directory.CreateTempSubdirectory("ghs_correct_").FullName;
             var journal = new MarkupJournal(Path.Combine(work, "markup"));
             return new Bench(
