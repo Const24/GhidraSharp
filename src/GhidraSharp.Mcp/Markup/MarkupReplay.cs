@@ -112,6 +112,11 @@ internal sealed class MarkupReplay(
     };
 
     private readonly List<ReplayRow> _rows = [];
+    // Each type the journal places, spelled as the engine names it where it stands, with its turn in the pass.
+    private readonly Dictionary<string, int> _journalTypes = fold.Edits
+        .Where(edit => edit.Kind == MarkupEntry.SetTypeKind)
+        .Select((edit, turn) => (Place: TypeAt(edit), Turn: turn))
+        .ToDictionary(type => type.Place, type => type.Turn);
     private int _scriptsMentioningChange;
 
     /// <summary>Walk every edit and then every script, stopping between them if <paramref name="caller"/> leaves.</summary>
@@ -297,7 +302,14 @@ internal sealed class MarkupReplay(
         }
         // A type's bytes run past the place it starts, and what they take there was never compared with anything.
         var onCode = taking.FirstInstruction is not null;
-        var onDataPastStart = !onCode && taking.Replaced?.Contains(" at ", StringComparison.Ordinal) == true;
+        // Unless it is the journal's own other line, as of two types that overlap the later line is the one that stood.
+        var turnOfTaken = taking.Replaced is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
+        if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])
+        {
+            Count(Existing, edit);
+            return;
+        }
+        var onDataPastStart = !onCode && turnOfTaken is null && taking.Replaced?.Contains(" at ", StringComparison.Ordinal) == true;
         var row = onCode || onDataPastStart || standing == Standing.Conflict
             ? new ReplayRow
             {
@@ -589,6 +601,8 @@ internal sealed class MarkupReplay(
 
     // A line keeps a type's full path or its name as the caller spelled it, and the listing prints the bare name.
     private static string TypeName(string type) => type[(type.LastIndexOf('/') + 1)..];
+
+    private static string TypeAt(FoldedEdit edit) => $"{TypeName(edit.ResolvedType ?? edit.Wanted!)} at {edit.Address}";
 
     private static string TextOf(GhidraComments comments, CommentType slot) => slot switch
     {

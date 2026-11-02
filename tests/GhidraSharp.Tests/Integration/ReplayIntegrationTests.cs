@@ -436,6 +436,29 @@ public sealed class ReplayIntegrationTests
         Assert.NotEqual(Sh2Image.LeafOne, await FirstInstructionFromLeafOneAsync());
     }
 
+    [Theory]
+    [InlineData("keep_journal")]
+    [InlineData("keep_program")]
+    public async Task A_type_taking_the_journals_own_earlier_type_is_no_conflict_and_a_second_replay_is_quiet(string onConflict)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0x2052", "/ushort", "none", null, "ushort");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword");
+
+        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
+        var real = await bench.ReplayAsync(dryRun: false, onConflict);
+
+        Assert.Equal(Total(dry, "applied"), Total(real, "applied"));
+        Assert.Empty(Rows(real));
+        Assert.Equal("dword", (await bench.WithClientAsync(c => c.GetDataAtAsync(Sh2Image.MarkerOne, Ct))).DataType);
+
+        var second = await bench.ReplayAsync(dryRun: true, onConflict);
+
+        Assert.Empty(Rows(second));
+        Assert.Equal(2, Total(second, "existing"));
+    }
+
     [Fact]
     public async Task A_type_taking_data_past_its_first_byte_is_a_conflict_that_says_what_goes()
     {

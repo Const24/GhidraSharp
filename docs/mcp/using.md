@@ -175,7 +175,8 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
 
 - **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
   `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
-  where, and `data_in_range` does the same to the defined data named in `current`.
+  where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no conflict, and
+  the later of the two lines stands.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there

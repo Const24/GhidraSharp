@@ -391,7 +391,8 @@ waits behind the call it would kill over, so a script overtaking a read does not
 - **The journal gains a `replay` kind and an `actor` of `replay`,** which any reader of those files has to expect. `prior_markup` gains
   `replayed`.
 - **A `set_type` whose bytes reach code or defined data past its first byte is a conflict,** `instruction_in_range` or `data_in_range`, in a dry
-  run as in a real one. ([D86](docs/mcp/decisions.md))
+  run as in a real one, unless that data is what another `set_type` line of the journal placed. ([D86](docs/mcp/decisions.md),
+  [D87](docs/mcp/decisions.md))
 - **A format 1 comment gives way to a later comment whose `old` holds its words.** Beside a later comment that does not, with its words in no slot,
   it is a `failed` row with reason `slot_ambiguous` and nothing is written. On its guessed slot it follows the same conflict rule as any other edit.
   ([D86](docs/mcp/decisions.md))

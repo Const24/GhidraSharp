@@ -1870,3 +1870,13 @@ succeeds. Stating the placement is the way out, as that is a request of its own.
 
 - **Rebuilding anyway with a warning was rejected for a named file,** since the store would stay wrong and every later open would be quiet.
 - **A default file keeps D85's rule** that adding to it is how a later import gets better, so it opens, and `import.warnings` says the digest moved.
+
+## D87 — of two types in one journal that overlap, the later line stands and no conflict is reported
+
+**Accepted (narrows D86's "Defined data past the first byte is the same case").** D86 compared what a type takes with the program alone, so a journal
+holding `ushort` at A+2 and then `dword` at A read its own first line as someone else's data on a rebuild. The dry run said `applied`, the real run said
+`conflict`, and `keep_program` left the journal's last word out. A replay after that was not quiet either, as the `ushort` line then found the `dword` in its way.
+
+What a type takes is now looked up among the journal's own `set_type` places, by type and address. A place later in the pass is what took this one, so this
+one counts `existing`. A place earlier in the pass is the line this one followed, so the write goes with no row. Data the journal did not place stays
+`data_in_range`, and that includes another type at one of its addresses.
