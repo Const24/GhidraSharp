@@ -27,6 +27,22 @@ public sealed record DefineFunctionOutcome
 
     /// <summary>The entry of the function whose body held this address, or <c>null</c> if none did.</summary>
     public string? CarvedFrom { get; init; }
+
+    /// <summary>
+    /// Where the function's own flow went on and decoding could not follow it, ascending; empty when its flow ended
+    /// in code. The body ends short of each, so without this a function cut short reads like a whole one.
+    /// </summary>
+    public IReadOnlyList<DecodingStop> DecodingStopped { get; init; } = [];
+}
+
+/// <summary>A place a new function's flow reached and no instruction could be decoded at.</summary>
+public sealed record DecodingStop
+{
+    /// <summary>Where the next instruction would have started.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Why, as the Error bookmark decoding left says: a word no instruction encodes, data in the way, or memory that does not exist.</summary>
+    public required string Reason { get; init; }
 }
 
 /// <summary>The kind of comment, matching Ghidra's comment types.</summary>

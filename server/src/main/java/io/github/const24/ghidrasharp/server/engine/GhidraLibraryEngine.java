@@ -40,6 +40,7 @@ import ghidra.program.model.lang.Register;
 import ghidra.program.util.DefaultLanguageService;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
+import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.listing.InstructionIterator;
@@ -87,6 +88,7 @@ import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.StreamSupport;
@@ -716,7 +718,43 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 created.getName(),
                 bodyRanges(created),
                 instructions,
-                carvedFrom);
+                carvedFrom,
+                decodingStops(p, created));
+    }
+
+    // The body ends short of a place its flow could not decode, so it reads like a whole function, and only the
+    // Error bookmark decoding left says otherwise. That bookmark is on the place, or on the instruction that flowed
+    // there when the place is outside memory. Calls are left out: a callee that fails to decode does not cut this one.
+    private static List<DecodingStop> decodingStops(Program p, Function f) {
+        Listing listing = p.getListing();
+        BookmarkManager bookmarks = p.getBookmarkManager();
+        TreeMap<Address, String> stops = new TreeMap<>();
+        for (Instruction i : listing.getInstructions(f.getBody(), true)) {
+            List<Address> onward = new ArrayList<>();
+            // A delay slot's fall-through is the branch's to state, and after a return there is none.
+            if (!i.isInDelaySlot() && i.getFallThrough() != null) {
+                onward.add(i.getFallThrough());
+            }
+            if (!i.getFlowType().isCall() && i.getFlows() != null) {
+                onward.addAll(List.of(i.getFlows()));
+            }
+            for (Address to : onward) {
+                if (stops.containsKey(to) || listing.getInstructionAt(to) != null) {
+                    continue;
+                }
+                Address marked = p.getMemory().contains(to) ? to : i.getAddress();
+                List<String> reasons = new ArrayList<>();
+                for (Bookmark b : bookmarks.getBookmarks(marked, BookmarkType.ERROR)) {
+                    reasons.add(b.getComment());
+                }
+                if (!reasons.isEmpty()) {
+                    stops.put(to, String.join("; ", reasons));
+                }
+            }
+        }
+        List<DecodingStop> out = new ArrayList<>(stops.size());
+        stops.forEach((at, reason) -> out.add(new DecodingStop(at.toString(), reason)));
+        return out;
     }
 
     private static final String ALREADY_A_FUNCTION = "already_a_function";

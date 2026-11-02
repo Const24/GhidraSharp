@@ -172,6 +172,10 @@ A few are worth knowing about before you need them:
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
+- **`define_function`** — makes a function where analysis did not, re-analysing nothing. Where its flow runs into a word
+  that does not decode, defined data or memory that does not exist, the function ends short of that place, and
+  `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
+  left there stays in the program.
 
 ## Your markup is kept outside the cache
 

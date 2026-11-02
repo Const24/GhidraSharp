@@ -1949,3 +1949,24 @@ The empty builder has neither. What else went with the default, and why none of 
   all.
 - **`ConsoleLifetime`, `HostOptions` and the stop on a closed client belong to the host itself** and do not depend on the
   builder, so the exit D42 and D89 describe is unchanged.
+
+## D93 — `define_function` says where decoding stopped, and the bookmark stays
+
+**Accepted (adds to D68 and D74).** A flow that runs into a word no instruction encodes, into defined data, or out of memory
+ends the new function short of that place. The body the reply gave was accurate, but it reads like a whole function, and
+Ghidra's only record of the stop is an Error bookmark, which a caller had no reason to look for. A refusal would deny a real
+function whose start is sound, so the reply carries `decoding_stopped` instead: each place the function's own flow went on and
+decoding could not follow, with the bookmark's comment as its reason, and empty when the flow ended in code.
+
+- **The bookmark stays where Ghidra put it.** It is the program's own record, which Ghidra's tools read, and the reply only
+  points at it.
+- **Where the bookmark is.** Measured on SH-2 with Ghidra 12.2 (2026-11-03): on the address the next instruction would have
+  started at, for a word that does not decode and for data there; on that same address for data in the delay slot of a branch
+  it could not place, with the data's address in the comment; and on the instruction that flowed on when the place is outside
+  memory. So the scan reads the Error bookmarks at each place an instruction of the body flows to, by fall-through or by jump,
+  that holds no instruction, and on the instruction itself when the place is outside memory. `at` is the place either way.
+- **Calls and a delay slot's fall-through are not followed.** A callee that fails to decode does not cut this function short.
+  After a delay slot the fall-through is the branch's to state, and after a return there is none, so an Error bookmark on the
+  word after a function belongs to something else.
+- **A bookmark older than the call counts.** The place holds no instruction either way, so decoding stopped there, whoever left
+  the bookmark first.

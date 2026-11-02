@@ -237,22 +237,47 @@ public sealed class Sh2ImageTests
         Assert.Equal(true, ToolReply.Field(reply, "defined"));
     }
 
-    // The start is sound, so refusing would deny a real function, and the count tells the caller how far the flow got.
+    // The start is sound, so refusing would deny a real function. The body alone reads like a whole leaf, so only
+    // decoding_stopped tells the caller the flow went on past where decoding could follow it.
     [Theory]
-    [InlineData(0x2042)]    // on the rts the mov falls through to
-    [InlineData(0x2044)]    // in the rts's delay slot
-    public async Task A_conflict_further_along_the_flow_makes_the_function_from_what_was_reached(int word)
+    [InlineData("createWord(toAddr(0x2042));", "0x2040", "00002042")]     // data on the rts the mov falls through to
+    [InlineData("createWord(toAddr(0x2044));", "0x2040", "00002042")]     // data in the delay slot of the rts it cannot place
+    [InlineData("setBytes(toAddr(0x2042), new byte[] { (byte) 0xff, (byte) 0xff });", "0x2040", "00002042")]  // a word no instruction encodes
+    [InlineData("", "0x20fe", "00002100")]                                // the last word falls through past the end of memory
+    public async Task A_function_decoding_cut_short_is_made_from_what_was_reached_and_says_where_it_stopped(
+        string setup, string start, string stoppedAt)
     {
         await using var bench = Bench.Create();
         await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
-        await bench.ScriptAsync("DefineWord", $"createWord(toAddr(0x{word:x}));");
+        if (setup.Length > 0)
+        {
+            await bench.ScriptAsync("CutTheFlow", setup);
+        }
 
-        var reply = await bench.DefineAsync("0x2040");
+        var reply = await bench.DefineAsync(start);
 
         Assert.Equal(true, ToolReply.Field(reply, "defined"));
         Assert.Equal(1, ToolReply.Field(reply, "instruction_count"));
-        const string ErrorBookmarks = """currentProgram.getBookmarkManager().getBookmarksIterator("Error").forEachRemaining(b -> println(b.getAddress() + " " + b.getComment()));""";
-        Assert.NotEmpty(await bench.ScriptAsync("ErrorBookmarks", ErrorBookmarks));
+        var stop = Assert.Single((IEnumerable<object>)ToolReply.Field(reply, "decoding_stopped")!);
+        Assert.Equal(stoppedAt, ToolReply.Field(stop, "at"));
+        Assert.NotEmpty((string)ToolReply.Field(stop, "reason")!);
+    }
+
+    // The island's flow ends in its rts, so an Error bookmark elsewhere, even on the word after its delay slot, is not its.
+    [Fact]
+    public async Task A_function_decoded_to_its_end_says_decoding_stopped_nowhere()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("ErrorsNearby", """
+            disassemble(toAddr(0x2060));
+            currentProgram.getBookmarkManager().setBookmark(toAddr(0x2046), "Error", "Bad Instruction", "placed by the test");
+            """);
+
+        var reply = await bench.DefineAsync("0x2040");
+
+        Assert.Equal(3, ToolReply.Field(reply, "instruction_count"));
+        Assert.Empty((IEnumerable<object>)ToolReply.Field(reply, "decoding_stopped")!);
     }
 
     [Fact]

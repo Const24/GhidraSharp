@@ -95,6 +95,7 @@ public sealed partial class GhidraClient
             Body = [.. reply.Body.Select(r => new AddressRange { Start = r.Start, End = r.End })],
             InstructionCount = reply.InstructionCount,
             CarvedFrom = reply.CarvedFrom.Length == 0 ? null : reply.CarvedFrom,
+            DecodingStopped = [.. reply.DecodingStopped.Select(s => new DecodingStop { Address = s.Address, Reason = s.Reason })],
         };
     }
 

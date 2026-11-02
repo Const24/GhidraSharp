@@ -115,7 +115,8 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public DefineFunctionResult defineFunction(String address, String name) {
         return new DefineFunctionResult(
-                true, "", "", "", "00002040", name, List.of(new BodyRange("00002040", "00002045")), 3, "00002000");
+                true, "", "", "", "00002040", name, List.of(new BodyRange("00002040", "00002045")), 3, "00002000",
+                List.of(new DecodingStop("00002046", "Unable to resolve constructor at 00002046 (flow from 00002044)")));
     }
 
     @Override

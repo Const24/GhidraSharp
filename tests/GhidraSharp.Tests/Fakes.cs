@@ -314,6 +314,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Body = { new Protocol.AddressRange { Start = "00002040", End = "00002045" } },
             InstructionCount = 3,
             CarvedFrom = "00002000",
+            DecodingStopped = { new Protocol.DecodingStop { Address = "00002046", Reason = "Unable to resolve constructor at 00002046 (flow from 00002044)" } },
         });
 
     public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>

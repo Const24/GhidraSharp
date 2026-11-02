@@ -300,6 +300,16 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task DefineFunction_maps_where_decoding_stopped()
+    {
+        var outcome = await Client.DefineFunctionAsync("0x2040", ct: TestContext.Current.CancellationToken);
+
+        var stop = Assert.Single(outcome.DecodingStopped);
+        Assert.Equal("00002046", stop.Address);
+        Assert.Equal("Unable to resolve constructor at 00002046 (flow from 00002044)", stop.Reason);
+    }
+
+    [Fact]
     public async Task FindBytes_maps_matches_and_what_was_searched()
     {
         var found = await Client.FindBytesAsync([1, 2], ct: TestContext.Current.CancellationToken);

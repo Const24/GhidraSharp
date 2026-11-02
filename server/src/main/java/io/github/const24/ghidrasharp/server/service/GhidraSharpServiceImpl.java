@@ -3,6 +3,7 @@ package io.github.const24.ghidrasharp.server.service;
 import io.github.const24.ghidrasharp.proto.AddressRange;
 import io.github.const24.ghidrasharp.proto.BlockExtent;
 import io.github.const24.ghidrasharp.proto.ByteMatch;
+import io.github.const24.ghidrasharp.proto.DecodingStop;
 import io.github.const24.ghidrasharp.proto.DefineFunctionReply;
 import io.github.const24.ghidrasharp.proto.CreateLabelRequest;
 import io.github.const24.ghidrasharp.proto.DefineFunctionRequest;
@@ -300,6 +301,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setCarvedFrom(nullToEmpty(r.carvedFrom()));
         for (GhidraEngine.BodyRange range : r.body()) {
             reply.addBody(AddressRange.newBuilder().setStart(range.start()).setEnd(range.end()));
+        }
+        for (GhidraEngine.DecodingStop stop : r.decodingStopped()) {
+            reply.addDecodingStopped(DecodingStop.newBuilder().setAddress(stop.address()).setReason(stop.reason()));
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();

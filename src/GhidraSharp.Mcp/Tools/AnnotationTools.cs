@@ -65,8 +65,9 @@ public sealed class AnnotationTools
         "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
         "the flow from that address and nothing is re-analysed, so what the new function calls is decoded but not " +
         "made a function: define those too. Decoding also stops where the flow meets a word that does not decode, " +
-        "defined data or memory that does not exist: the function then ends there, the reply does not say so, and " +
-        "an Error bookmark at that place does. An address or name that cannot take a function is a normal reply with " +
+        "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
+        "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
+        "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
         "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was. " +
         "conflict means the bytes decode, and the instruction or its delay slot would run over code or data already " +
@@ -102,6 +103,7 @@ public sealed class AnnotationTools
             body = outcome.Body.Select(r => new { start = r.Start, end = r.End }).ToList(),
             instruction_count = outcome.InstructionCount,
             carved_from = outcome.CarvedFrom,
+            decoding_stopped = outcome.DecodingStopped.Select(stop => new { at = stop.Address, reason = stop.Reason }).ToList(),
         };
     }
 

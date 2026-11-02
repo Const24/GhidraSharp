@@ -315,7 +315,6 @@ public interface GhidraEngine {
         }
     }
 
-    /** Result of a rename. */
     /** Result of defining a function: {@code refusal} says why not, and a refusal is a successful answer. */
     record DefineFunctionResult(
             boolean success,
@@ -326,15 +325,20 @@ public interface GhidraEngine {
             String name,
             List<BodyRange> body,
             int instructionCount,
-            String carvedFrom) {
+            String carvedFrom,
+            List<DecodingStop> decodingStopped) {
 
         public static DefineFunctionResult failure(String error) {
-            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "");
+            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of());
         }
 
         public static DefineFunctionResult refused(String refusal, String reason) {
-            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "");
+            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of());
         }
+    }
+
+    /** Where a new function's flow went on and decoding could not follow, with the Error bookmark's comment. */
+    record DecodingStop(String address, String reason) {
     }
 
     /** One place a byte pattern matched. */

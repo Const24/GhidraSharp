@@ -237,6 +237,14 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void defineFunction_maps_where_decoding_stopped() {
+        DefineFunctionReply r = stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("0x2040").build());
+        assertEquals(1, r.getDecodingStoppedCount());
+        assertEquals("00002046", r.getDecodingStopped(0).getAddress());
+        assertEquals("Unable to resolve constructor at 00002046 (flow from 00002044)", r.getDecodingStopped(0).getReason());
+    }
+
+    @Test
     void findBytes_maps_matches_and_what_was_searched() {
         FindBytesReply r = stub.findBytes(FindBytesRequest.newBuilder()
                 .setPattern(com.google.protobuf.ByteString.copyFrom(new byte[] {1, 2}))

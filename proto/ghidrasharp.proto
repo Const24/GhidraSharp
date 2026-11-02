@@ -928,4 +928,13 @@ message DefineFunctionReply {
   // The entry of the function whose body held this address. The caller journals this edit, and afterwards
   // the address is no longer in that body, so this is the only place it can come from.
   string carved_from = 9;
+
+  // Where the function's own flow went on and decoding could not follow it: a word no instruction encodes, defined
+  // data, or memory that does not exist. Empty when the flow ended in code. The body ends short of each.
+  repeated DecodingStop decoding_stopped = 10;
+}
+
+message DecodingStop {
+  string address = 1;  // where the next instruction would have started
+  string reason = 2;   // the comment of the Error bookmark decoding left
 }

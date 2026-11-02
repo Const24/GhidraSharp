@@ -166,7 +166,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`ReadMemoryAsync`** returns the bytes and `NextAddress`, the address just past them, which is where to go on: adding a byte
   count to an address is wrong where addresses count words. ([B17](docs/bridge/decisions.md))
 - **`DefineFunctionAsync`** decodes at an address and makes a function there, with no re-analysis; a refusal comes back as a code
-  and leaves the program as it was. ([D68](docs/mcp/decisions.md))
+  and leaves the program as it was. `DecodingStopped` lists each place the new function's flow ran into what decoding could not
+  follow, which the function ends short of. ([D68, D93](docs/mcp/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
@@ -199,6 +200,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`define_function`, `find_bytes`, `verify_image` and `list_store` are new tools:** make a function with no re-analysis and journal
   it, search memory without a script, check that a raw import still holds its image where it was recorded going, and list every
   binary in the cache. ([D68, D69, D71, D78](docs/mcp/decisions.md))
+- **`define_function` answers `decoding_stopped`:** each place, `{at, reason}`, where the new function's flow met a word that does
+  not decode, defined data or memory that does not exist, so the function ends short of it. Empty when the flow ended in code.
+  ([D93](docs/mcp/decisions.md))
 - **When a program's JVM dies, its caller is told.** The next call through its id fails once, saying how many edits and script runs
   went, the exit code and the JVM's last output, and `open_program`, `close_program` and `list_programs` (`jvm_deaths`,
   `last_jvm_death`) report it. A damaged project holding a program is moved to `<store-dir>/quarantine/` rather than deleted, and
