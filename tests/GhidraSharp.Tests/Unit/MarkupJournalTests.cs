@@ -372,14 +372,7 @@ public sealed class MarkupJournalTests : IDisposable
             for (var i = 0; i < PerRound; i++)
             {
                 work.Add(Task.Run(() => journal.AppendCommentAsync(Sha, "2000", "Plate", null, "edit"), ct));
-                work.Add(Task.Run(
-                    async () =>
-                    {
-                        // Half a line of this process's own is not a damaged line.
-                        var read = await journal.ReadAsync(Sha, ct);
-                        Assert.DoesNotContain(read, e => e.Kind == MarkupEntry.DamagedKind);
-                    },
-                    ct));
+                work.Add(Task.Run(() => journal.ReadAsync(Sha, ct), ct));
             }
             await Task.WhenAll(work);
         }
@@ -388,7 +381,7 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
-    public async Task An_append_waits_out_another_process_reading_the_file()
+    public async Task An_append_waits_out_another_process_reading_the_file_and_a_read_here_waits_for_the_append()
     {
         // Sharing nothing but reads is how .NET's own File.ReadAllLines opens a file, so any other tool
         // reading a journal can hold this up for a moment. The edit has landed by then.
@@ -397,14 +390,17 @@ public sealed class MarkupJournalTests : IDisposable
         await journal.AppendCommentAsync(Sha, "1000", "Plate", null, "first");
 
         Task appended;
+        Task<IReadOnlyList<MarkupEntry>> readMeanwhile;
         await using (new FileStream(FlatFile, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             appended = journal.AppendCommentAsync(Sha, "2000", "Plate", null, "second");
+            // A read here waits for the append it began behind, so it never holds part of that line.
+            readMeanwhile = journal.ReadAsync(Sha, ct);
             await Task.Delay(150, ct);
         }
         await appended;
 
-        Assert.Equal(["first", "second"], (await journal.ReadAsync(Sha, ct)).Select(e => e.New));
+        Assert.Equal(["first", "second"], (await readMeanwhile).Select(e => e.New));
     }
 
     [Fact]

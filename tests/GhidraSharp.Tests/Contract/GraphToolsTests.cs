@@ -244,6 +244,20 @@ public sealed class GraphToolsTests
         Assert.Null(ToolReply.Field(rows[CallGraphFake.Leaf], "edges_past_depth"));
         Assert.Equal("depth", ToolReply.Field(reply, "stopped_by"));
         Assert.Equal(1, ToolReply.Field(reply, "depth"));
+        Assert.Equal(2, ToolReply.Field(reply, "unexpanded_at_depth"));
+    }
+
+    [Fact]
+    public async Task A_row_gives_the_level_of_the_call_it_reads()
+    {
+        await using var server = await FakeServer.StartAsync<CallGraphFake>();
+
+        var reply = await Walk(server, CallGraphFake.Main, "down", depth: 3);
+
+        var levels = Items(reply).ToDictionary(row => (string)ToolReply.Field(row, "to_entry")!, row => ToolReply.Field(row, "level"));
+        Assert.Equal(1, levels[CallGraphFake.First]);
+        Assert.Equal(2, levels[CallGraphFake.Second]);
+        Assert.Equal(3, levels[CallGraphFake.Third]);
     }
 
     [Fact]
