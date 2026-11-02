@@ -178,6 +178,8 @@ public sealed class ProgramCountsTests
         // Nothing is lost: the address still answers, and says what it is.
         var function = await CodeTools.Function(bench.Sessions, bench.ProgramId, "0x" + Placeholder, ct: Ct);
         Assert.Equal("imported_fn", ToolReply.Field(function, "name"));
+        var byName = await CodeTools.Function(bench.Sessions, bench.ProgramId, "imported_fn", ct: Ct);
+        Assert.Equal(Placeholder, ToolReply.Field(byName, "entry"));
         var refused = await Assert.ThrowsAsync<McpException>(() => bench.FingerprintAsync(Placeholder));
         Assert.Contains("imported function", refused.Message, StringComparison.Ordinal);
     }

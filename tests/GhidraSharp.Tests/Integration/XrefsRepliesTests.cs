@@ -70,6 +70,43 @@ public sealed class XrefsRepliesTests
         Assert.Equal(references, rows);
     }
 
+    // Only an import's thunks are followed: a thunk of code in this program is a function of its own, at another address.
+    [Fact]
+    public async Task Xrefs_to_a_function_of_this_program_leaves_out_the_calls_to_a_thunk_of_it()
+    {
+        var image = FiveFunctions();
+        new byte[] { 0xE9, 0xDB, 0xFF, 0xFF, 0xFF }.CopyTo(image, 0x60);         // JMP 0x401040
+        new byte[] { 0xE8, 0xEB, 0xFF, 0xFF, 0xFF, 0xC3 }.CopyTo(image, 0x70);   // CALL 0x401060; RET
+        await using var bench = await ToolBench.OpenAsync(image, writable: true);
+        await bench.RunScriptAsync("AddThunkOfReturnsOne", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.address.AddressSet;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class AddThunkOfReturnsOne extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    disassemble(toAddr(0x401060L));
+                    disassemble(toAddr(0x401070L));
+                    var thunk = toAddr(0x401060L);
+                    currentProgram.getFunctionManager().createThunkFunction("thunk_of_returns_one", currentProgram.getGlobalNamespace(),
+                        thunk, new AddressSet(thunk, toAddr(0x401064L)), getFunctionAt(toAddr(0x401040L)), SourceType.USER_DEFINED);
+                    createFunction(toAddr(0x401070L), "calls_the_thunk");
+                }
+            }
+            """);
+
+        static async Task<string[]> References(ToolBench bench, string address)
+        {
+            var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, address, ct: Ct);
+            return [.. ((IEnumerable<object>)ToolReply.Field(page, "Items")!)
+                .Select(r => $"{ToolReply.Field(r, "from")}>{ToolReply.Field(r, "to")} {ToolReply.Field(r, "type")}")
+                .Order(StringComparer.Ordinal)];
+        }
+
+        Assert.Equal(["00401070>00401060 UNCONDITIONAL_CALL"], await References(bench, "00401060"));
+        Assert.Equal(["0040100a>00401040 UNCONDITIONAL_CALL", "00401060>00401040 UNCONDITIONAL_JUMP"], await References(bench, ReturnsOne));
+    }
+
     // What imports gives for one nobody calls: not in memory, which alone would read as a bad address.
     [Fact]
     public async Task Xrefs_on_an_import_nothing_calls_names_the_import()
