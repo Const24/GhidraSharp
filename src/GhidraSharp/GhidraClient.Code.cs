@@ -61,8 +61,7 @@ public sealed partial class GhidraClient
         {
             request.Addresses.AddRange(addresses);
         }
-        // Asking for nothing used to complete instantly with zero results, which reads exactly like
-        // "this program has no functions".
+        // Answered, asking for nothing gives zero results, which reads exactly like "this program has no functions".
         if (!all && request.Addresses.Count == 0)
         {
             throw new ArgumentException(

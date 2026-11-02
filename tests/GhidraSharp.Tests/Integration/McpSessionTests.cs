@@ -230,10 +230,8 @@ public sealed class McpSessionTests
     [Fact]
     public async Task An_evicted_program_keeps_its_id_and_comes_back_by_itself()
     {
-        // The failure this pins, reported from a real cross-binary session: with more binaries than
-        // slots, LRU eviction used to delete the session, so every program_id the agent had written
-        // down went permanently invalid mid-investigation. Eviction now suspends — the JVM goes, the
-        // handle stays, and the next call through it resumes from the content-addressed cache.
+        // With more binaries than slots, an eviction that dropped the session would void every program_id a
+        // caller had written down. The JVM goes, the handle stays, and the next call resumes from the store.
         var (ok, reason, argFile, binary) = Gate();
         var second = SleighBinary(Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"));
         Prerequisite.Require(ok && second is not null, ok ? "Ghidra's sleigh binary was not found" : reason);
@@ -277,9 +275,8 @@ public sealed class McpSessionTests
     [Fact]
     public async Task A_headerless_binary_opens_when_told_its_processor_and_says_so_when_not()
     {
-        // Reported from real use: a raw SH-2 image could not be opened at all. Ghidra has no
-        // container to read the processor from, and the MCP layer dropped languageId on the floor —
-        // which made every headerless input (raw images, decrypted payloads, memory dumps) unopenable.
+        // Ghidra has no container to read a raw image's processor from, so without languageId reaching the
+        // import, no headerless input opens at all.
         var (ok, reason, argFile, _) = Gate();
         Prerequisite.Require(ok, reason);
         var ct = TestContext.Current.CancellationToken;

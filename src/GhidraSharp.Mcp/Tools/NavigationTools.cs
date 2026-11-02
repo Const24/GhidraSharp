@@ -181,9 +181,7 @@ public sealed partial class NavigationTools
             {
                 name = i.Name,
                 library = i.Library,
-                // Named for what it is FOR. The old pair — external_address / resolved_address — read
-                // as "internal detail" and "the real one", so a caller reasonably fed the second to
-                // xrefs, got nothing, and concluded an import had no reachable call sites.
+                // Named for what each is for: xrefs on the slot finds nothing, and reads as an import no code calls.
                 xref_address = i.ExternalAddress,
                 iat_slot = i.ResolvedAddress,
                 is_function = i.IsFunction,

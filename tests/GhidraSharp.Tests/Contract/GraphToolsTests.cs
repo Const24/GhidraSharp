@@ -38,8 +38,8 @@ public sealed class GraphToolsTests
         Assert.Empty(Matches(reply));
     }
 
-    // The cap used to end the answer: matched_targets said 200 of an unknown number, and the rest could only be
-    // found by guessing narrower fragments. The cap still bounds a reply, as a caller sizing one relies on.
+    // Ending the answer at the cap would leave the rest to guessed narrower fragments. The cap still bounds a
+    // reply, as a caller sizing one relies on.
     [Fact]
     public async Task Every_target_past_the_cap_is_reached_by_paging_and_the_total_is_known_at_once()
     {
@@ -71,7 +71,6 @@ public sealed class GraphToolsTests
         Assert.Single(Ledger(reply));
     }
 
-    // The row cap used to cut one target mid-list without naming it, and to lose the targets after it.
     [Fact]
     public async Task A_target_the_row_cap_cuts_says_how_many_it_has_and_the_next_target_is_still_reachable()
     {
