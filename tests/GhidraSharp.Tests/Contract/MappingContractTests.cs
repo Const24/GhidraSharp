@@ -127,10 +127,6 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
-    public async Task RenameSymbolByName_does_not_throw_on_success() =>
-        await Client.RenameSymbolByNameAsync("oldName", "newName", TestContext.Current.CancellationToken);
-
-    [Fact]
     public async Task GetFunction_maps_detail_params_locals_callers()
     {
         var f = await Client.GetFunctionAtAsync("0x1000", ct: TestContext.Current.CancellationToken);
@@ -170,11 +166,6 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("00001100", r.FromAddress);
         Assert.True(r.IsCall);
     }
-
-    // HappyFake returns success -> must not throw
-    [Fact]
-    public async Task CloseProgram_succeeds() =>
-        await Client.CloseProgramAsync(TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task Symbols_map()
@@ -276,13 +267,23 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("hello from script", output.Stdout);
     }
 
-    [Fact]
-    public async Task SaveProgram_and_writes_do_not_throw_on_success()
+    // The control for ErrorContractTests: each of these reads its own reply's success flag, so a check that
+    // takes an accepted write for a failure shows only here.
+    public static TheoryData<string, Func<GhidraClient, Task>> AcceptedWrites => new()
     {
-        var ct = TestContext.Current.CancellationToken;
-        await Client.SaveProgramAsync(ct);
-        await Client.RenameSymbolAtAsync("0x1000", "newName", ct);
-        await Client.SetBookmarkAsync("0x1000", comment: "n", ct: ct);
+        { "SaveProgram", c => c.SaveProgramAsync() },
+        { "CloseProgram", c => c.CloseProgramAsync() },
+        { "RenameSymbol at an address", c => c.RenameSymbolAtAsync("0x1000", "newName") },
+        { "RenameSymbol by name", c => c.RenameSymbolByNameAsync("oldName", "newName") },
+        { "SetBookmark", c => c.SetBookmarkAsync("0x1000", comment: "n") },
+    };
+
+    [Theory]
+    [MemberData(nameof(AcceptedWrites))]
+    public async Task A_write_the_server_accepts_returns_without_throwing(string operation, Func<GhidraClient, Task> write)
+    {
+        var thrown = await Record.ExceptionAsync(() => write(Client));
+        Assert.True(thrown is null, $"{operation} threw on an accepted write: {thrown?.Message}");
     }
 
     [Fact]

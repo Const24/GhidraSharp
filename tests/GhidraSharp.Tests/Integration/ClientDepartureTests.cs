@@ -49,24 +49,18 @@ public sealed class ClientDepartureTests
         Assert.Contains("closed", McpReply.Text(comment), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task A_client_that_cancels_and_goes_takes_the_server_and_the_project_lock_with_it()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_client_that_goes_takes_the_server_and_the_project_lock_with_it(bool cancelsFirst)
     {
-        await using var run = await Scenario.StartAsync("ghs_departure_cancel_");
+        await using var run = await Scenario.StartAsync("ghs_departure_");
         await run.QueueACommentBehindAScriptThatNeverEndsAsync();
-        run.Server.Cancel(run.ScriptCall);
-        run.Server.Cancel(run.CommentCall);
-
-        run.Server.Leave();
-        Assert.True(await run.Server.ExitsWithinAsync(TenSecondReleaseAndMargin), "the server outlived its client");
-        await run.AssertAnotherServerCanOpenTheProjectAsync();
-    }
-
-    [Fact]
-    public async Task A_client_that_goes_without_a_word_takes_the_server_and_the_project_lock_with_it()
-    {
-        await using var run = await Scenario.StartAsync("ghs_departure_gone_");
-        await run.QueueACommentBehindAScriptThatNeverEndsAsync();
+        if (cancelsFirst)
+        {
+            run.Server.Cancel(run.ScriptCall);
+            run.Server.Cancel(run.CommentCall);
+        }
 
         run.Server.Leave();
         Assert.True(await run.Server.ExitsWithinAsync(TenSecondReleaseAndMargin), "the server outlived its client");
