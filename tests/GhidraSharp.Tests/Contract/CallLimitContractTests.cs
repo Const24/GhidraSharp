@@ -60,12 +60,15 @@ public sealed class CallLimitContractTests
         Assert.True(run.Killed.IsCompleted);
     }
 
-    [Fact]
-    public async Task A_script_sent_behind_a_stuck_call_does_not_switch_the_count_off()
+    // Nothing was counted while a script ran, because a call behind one is only waiting for it. This script is
+    // behind the stuck call, can never finish, and the count stood still for good. Asking which call holds the
+    // engine must not become a way to hold off the kill either: a frozen JVM cannot say a script holds it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stuck_call_is_killed_though_a_script_waits_behind_it(bool frozen)
     {
-        // Nothing was counted while a script ran, because a call behind one is only waiting for it. This script
-        // is behind the stuck call, can never finish, and the count stood still for good.
-        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true });
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true, Frozen = frozen });
 
         var stuck = run.Client.ListMemoryBlocksAsync(Ct);
         await Task.Delay(100, Ct);
@@ -139,28 +142,6 @@ public sealed class CallLimitContractTests
         await Task.Delay(TimeSpan.FromSeconds(1), Ct);
 
         Assert.False(run.Killed.IsCompleted);
-    }
-
-    [Fact]
-    public async Task An_engine_that_answers_no_ping_is_killed_though_a_script_waits_in_line()
-    {
-        // Asking must not become a way to hold off the kill: a frozen JVM cannot say a script holds it.
-        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true, Frozen = true });
-
-        var stuck = run.Client.ListMemoryBlocksAsync(Ct);
-        await Task.Delay(100, Ct);
-        var script = run.Client.RunScriptAsync("behind.java", ct: Ct);
-
-        try
-        {
-            await run.Killed.WaitAsync(LongerThanTheKillTakes, Ct);
-        }
-        finally
-        {
-            run.Engine.Unstick();
-            await stuck;
-            await script;
-        }
     }
 
     [Fact]
