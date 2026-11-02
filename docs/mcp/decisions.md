@@ -1893,3 +1893,11 @@ Each row returned is still true: the stub does reach the import, and its callers
 the promise that the rows are all of them. The `imports` and `xrefs` descriptions and the changelog now say which stubs
 are followed, and that `xrefs` on a stub's address goes on where the trail stops. Following any jump into an import's slot
 was not taken: it would need a pattern per processor, which is the analysis this server leaves to Ghidra.
+
+## D89 — an exit can wait out the host's shutdown timeout first
+
+**Accepted (corrects D42's "Exit takes up to the ten seconds `GhidraServer` gives a busy JVM").** The attack on step 4.2
+found a case D42 did not count: an edit already sent to an engine that will not answer does not end when the host stops,
+so the exit first waits out the host's shutdown timeout, 30 seconds by default, and then the ten-second release. It took
+about 40 seconds there. It still exits, and the project lock is freed, so nothing D42 protects is lost; what was wrong is
+the bound a harness may read from it. A harness that kills a server after ten seconds should allow forty.

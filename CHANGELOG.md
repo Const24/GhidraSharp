@@ -133,7 +133,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **`close_program` with force ends writes waiting on the program, whether or not their callers still wait.** They get
   an error saying so. A running script with a caller still waiting still refuses it: cancel that call first.
 - **The server exits when its client goes, whatever is still running,** and its JVM's project lock with it. A running
-  call used to keep the process for good. It can take ten seconds, the time a busy JVM gets to release its project.
+  call used to keep the process for good. It can take ten seconds, the time a busy JVM gets to release its project, and about forty when an edit already sent
+  to an engine that does not answer first waits out the host's shutdown timeout. ([D89](docs/mcp/decisions.md))
 - A journal read beside an edit no longer refuses it. ([D41](docs/mcp/decisions.md))
 
 ### The client reports more about a program and an applied type

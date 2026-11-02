@@ -198,10 +198,12 @@ has answered nothing for `--call-limit-seconds`, however many callers gave up an
 says which call was waiting. A queue of short calls does not add up to that, because each answer starts the count again. If a save was on its way when the JVM went,
 it may have landed, so the counts come as `edits_unknown` and `scripts_unknown` instead, and the edits are the thing to read.
 
-A project too damaged to open is not deleted if it holds a program. It moves to `quarantine/` in the store, the next open
-re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. An open that cannot
+A project with part of its structure missing, as a killed import leaves one, is not deleted if it holds a program. It
+moves to `quarantine/` in the store, the next open re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. An open that cannot
 re-import, because the binary is not to hand or it has no header, names it in its error instead. Getting anything
-back out of it is a job for Ghidra itself. To re-import a binary with a different processor or base, move its entry out of
+back out of it is a job for Ghidra itself. A project whose structure is whole but whose database Ghidra cannot read is
+not moved: every open fails with Ghidra's own error, such as `Corrupt file`, until you move its entry out of the store as
+below. To re-import a binary with a different processor or base, move its entry out of
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you. An import that has
 not finished is different: cancel it and open again with the right values, and it leaves nothing to move or to report.
 
