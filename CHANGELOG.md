@@ -174,7 +174,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   used to replace it. `prior_markup` on `open_program` gains `quarantined`, with each folder's `path` and `reason`, for as
   long as that folder is there, and the journal gains a `quarantine` line. An open that fails, with no `prior_markup` to
   say it in, says it in its error. Nothing removes these folders: that is yours to do. A failed import holds no program and
-  is still deleted, without a word. ([D43](docs/mcp/decisions.md))
+  is still deleted, without a word, and so is an import this server saw end unfinished, a cancelled one included: only a
+  server killed during an import can leave a folder like this with nothing saved in it. ([D43](docs/mcp/decisions.md),
+  [D81](docs/mcp/decisions.md))
 - **A program's JVM that answers nothing for 30 minutes while a call waits on it is now killed,** and the reply says which
   call was waiting and what went. Nothing else could end such a call. Any answer starts the count again, so a queue of short calls
   does not add up to it, and a cancel does not, so a host that times out and retries does not hold it off. If a call of yours can

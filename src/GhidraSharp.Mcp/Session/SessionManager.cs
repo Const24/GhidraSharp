@@ -624,6 +624,7 @@ public sealed class SessionManager(
         }
 
         var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
+        var importUnfinished = false;
         try
         {
             ImportOutcome? imported = null;
@@ -641,6 +642,7 @@ public sealed class SessionManager(
                     // id fails now with the spelling in hand instead of inside the loader.
                     await RequireKnownLanguageAsync(server.Client, language, ct).ConfigureAwait(false);
                 }
+                importUnfinished = true;
                 var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, ct)
                     .ConfigureAwait(false);
                 imported = new ImportOutcome(
@@ -660,6 +662,7 @@ public sealed class SessionManager(
                 await journal.AppendImportAsync(sha, imported).ConfigureAwait(false);
                 store.SaveProgramName(sha, created.Name);
                 store.SaveImport(sha, spec with { CompilerSpec = created.CompilerSpec }, server.Info.ServerVersion);
+                importUnfinished = false;
             }
 
             var name = store.ReadProgramName(sha)
@@ -673,6 +676,11 @@ public sealed class SessionManager(
         catch
         {
             await SafeDisposeAsync(server).ConfigureAwait(false);
+            // After the JVM, which holds the project. Left there, the next open could not tell it from a project whose marker went (D81).
+            if (importUnfinished)
+            {
+                store.DiscardUnfinishedImport(sha);
+            }
             throw;
         }
     }

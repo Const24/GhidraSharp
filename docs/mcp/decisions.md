@@ -1640,3 +1640,22 @@ on both. A flat name escaped by matching the local symbol's name as well. ELF li
 
 An external address with no function now also answers for a non-external symbol whose qualified name is the import's with the library
 taken off. All of it has to agree, because a bare `x` is not evidence of anything. On the same two files `Foo::x` then has 3 and 2 references.
+
+## D81 — an import this server saw end unfinished is deleted, whatever it left
+
+**Accepted (supersedes in D43: that a project with a database file and no marker is moved aside, for an import this server
+was running when it ended).** D43 accepted a false report for a killed import, because nobody is left to tell that project from
+one whose marker went. A cancel is not that. This server ran the import, wrote no marker, and let no caller reach the project, so
+nothing can be saved in it. Yet a cancel landing once the database existed left the folder, and the next open moved it aside. Then every
+open of that binary said `quarantined`, with the note that saved markup may be in it, which is the harm D43 itself names. Cancelling
+a long import given a wrong base and opening again at the right one is the ordinary way out, and for a large image the window is the
+whole analysis. Measured 2026-11-02 on real Ghidra: a 4 MB SH-2 image cancelled in analysis, and 6 of 6 cancels of a small one.
+
+So anything that ends the import before its markers are down deletes the entry once its JVM has gone: a cancel, a refusal, the JVM
+dying under it, a marker that cannot be written. They are all one case, because what makes the project safe to delete is that this
+server was there, not how the import ended.
+
+- **A lock that stays held stops it.** That is a live owner by D48, and the next open's `Heal` decides as before.
+- **A project with its markers down is kept,** though no caller has reached it either. A cancel during the open that follows
+  would otherwise throw away a whole analysis.
+- **A server killed during an import is still D43's case,** and is still reported, because no process is left to know better.

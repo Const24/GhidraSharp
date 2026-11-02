@@ -755,7 +755,7 @@ public sealed class JournalIntegrationTests
     }
 
     [Fact]
-    public async Task A_refused_or_cancelled_raw_import_leaves_nothing_the_next_open_reports()
+    public async Task A_refused_raw_import_leaves_nothing_the_next_open_reports()
     {
         var (_, options) = RequireServer();
         var ct = TestContext.Current.CancellationToken;
@@ -768,17 +768,45 @@ public sealed class JournalIntegrationTests
         await Assert.ThrowsAnyAsync<Exception>(
             () => ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, entryPoint: "0x1100", ct: ct));
 
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
+
+        Assert.Null(Field(Field(opened, "prior_markup") ?? new { }, "quarantined"));
+        Assert.Single(await journal.ReadAsync((string)Field(opened, "sha")!, ct), l => l.Kind == "import");
+    }
+
+    [Fact]
+    public async Task An_import_cancelled_with_its_database_on_disk_is_not_reported_as_a_damaged_project()
+    {
+        // Cancelling a long import given the wrong base and opening again at the right one is the ordinary way out,
+        // and nothing can be saved in a project no caller ever reached. Told otherwise, the caller goes looking for it.
+        var (_, options) = RequireServer();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_raw_cancel_").FullName;
+        // Big enough that its analysis outlasts the moment the database appears, which is what the cancel waits for.
+        var bytes = new byte[0x100000];
+        new Random(0x5348).NextBytes(bytes);
+        var image = Path.Combine(root, "large.bin");
+        await File.WriteAllBytesAsync(image, bytes, ct);
+        var sha = PersistStore.Sha256OfFile(image);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+
         using (var leave = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            leave.CancelAfter(1500);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: leave.Token));
+            var wrongBase = ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: "0x2000", ct: leave.Token);
+            var entry = sessions.Store.DirectoryFor(sha);
+            while (!Directory.Exists(entry) || !Directory.EnumerateFiles(entry, "*.gbf", SearchOption.AllDirectories).Any())
+            {
+                await Task.Delay(5, ct);
+            }
+            await leave.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wrongBase);
         }
 
         var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);
 
         Assert.Null(Field(Field(opened, "prior_markup") ?? new { }, "quarantined"));
-        Assert.Single(await journal.ReadAsync((string)Field(opened, "sha")!, ct), l => l.Kind == "import");
+        Assert.DoesNotContain(await journal.ReadAsync(sha, ct), l => l.Kind == "quarantine");
     }
 
     private static async Task WaitForLineAsync(MarkupJournal journal, string sha, string kind, CancellationToken ct)

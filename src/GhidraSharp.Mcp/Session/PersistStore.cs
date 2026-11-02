@@ -195,6 +195,29 @@ public sealed class PersistStore(string baseDir)
         return new QuarantinedEntry(aside, reason);
     }
 
+    /// <summary>
+    /// Clear what an import left that this server saw end before its markers: no caller reached that project,
+    /// so nothing can be saved in it, whatever files it holds. Call under the import lock, once the import's
+    /// JVM is on its way out. A lock that stays held leaves the entry to the next <see cref="Heal"/>.
+    /// </summary>
+    public void DiscardUnfinishedImport(string sha256)
+    {
+        var dir = DirectoryFor(sha256);
+        if (!Directory.Exists(dir) || HasLiveOwnerAfterClearingAbandonedLock(dir))
+        {
+            return;
+        }
+        // The lock can go free with the JVM's other handles still closing, and an open file refuses the delete.
+        var rep = Path.Combine(dir, ProjectName + ".rep");
+        var giveUp = Environment.TickCount64 + (long)LockSettleTime.TotalMilliseconds;
+        DeleteEntry(dir);
+        while (Directory.Exists(rep) && Environment.TickCount64 < giveUp)
+        {
+            Thread.Sleep(LockProbeInterval);
+            DeleteEntry(dir);
+        }
+    }
+
     // The .gpr and .rep must go together: either left orphaned makes the next import fail with
     // "already exists". Our own marker files go too, so the entry re-imports from scratch.
     private static void DeleteEntry(string dir)

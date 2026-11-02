@@ -57,7 +57,7 @@ it. Beside each project sit two markers — `.program` for the domain-file name,
 image was placed (language, base, entry point, the compiler spec read back). `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
 binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to `quarantine/` in the store, reported in the journal
-and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43).
+and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43). So is one an import left that this server saw end before its markers, whatever it holds, cancelled imports among them (D81).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
