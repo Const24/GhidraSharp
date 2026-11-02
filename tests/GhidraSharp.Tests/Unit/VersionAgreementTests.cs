@@ -3,11 +3,12 @@ using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol.Client;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
-/// The version is stamped in five places and reported in one, and they must not drift. Single-sourcing them was
+/// The version is stamped in five places and reported in two, server_info and the MCP handshake, and they must not drift. Single-sourcing them was
 /// considered and rejected: the only file MSBuild imports automatically is
 /// <c>Directory.Build.props</c>, which is kept byte-identical to another repository's copy.
 /// A test costs nothing and catches the same mistake at the same moment.
@@ -36,6 +37,24 @@ public sealed class VersionAgreementTests
         Assert.True(
             distinct.Count == 1,
             "the version must be the same everywhere: " + string.Join(", ", stamped.Select(p => $"{p.Key}={p.Value}")));
+    }
+
+    // The handshake's serverInfo is the host's to fill, and left to the SDK it is the assembly version, which has
+    // a fourth part the package version does not.
+    [Fact]
+    public async Task The_handshake_reports_the_version_server_info_does()
+    {
+        var dll = RepoLayout.McpServerDll;
+        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+
+        var transport = new StdioClientTransport(new StdioClientTransportOptions
+        {
+            Command = "dotnet",
+            Arguments = [dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_version_").FullName],
+        });
+        await using var client = await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(ServerInfoTools.Version, client.ServerInfo?.Version);
     }
 
     private static async Task<string> ServerInfoVersionAsync()

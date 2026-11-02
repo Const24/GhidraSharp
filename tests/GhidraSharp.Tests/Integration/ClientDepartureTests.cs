@@ -159,7 +159,7 @@ public sealed class ClientDepartureTests
             Prerequisite.Require(
                 !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
                     && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile)
-                    && File.Exists(RawMcpServer.ServerDll),
+                    && File.Exists(RepoLayout.McpServerDll),
                 "set GHIDRA_INSTALL_DIR + JAVA_HOME, run `server/gradlew writeServerArgs`, and build in the source tree");
             return (argFile!, ghidra!);
         }
@@ -179,12 +179,6 @@ internal static class McpReply
 /// <summary>The server as a client sees it: line-framed JSON-RPC over the pipes of a process it can walk away from.</summary>
 internal sealed class RawMcpServer : IAsyncDisposable
 {
-#if DEBUG
-    private const string Configuration = "Debug";
-#else
-    private const string Configuration = "Release";
-#endif
-
     private readonly Process _process;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly ConcurrentQueue<JsonElement> _progress = new();
@@ -198,12 +192,6 @@ internal sealed class RawMcpServer : IAsyncDisposable
 
     /// <summary>The reply to <c>initialize</c>.</summary>
     public JsonElement Hello { get; private set; }
-
-    /// <summary>The server's own build: this test project's output lacks the hosting assemblies it runs on.</summary>
-    public static string? ServerDll =>
-        RepoLayout.Root is null
-            ? null
-            : Path.Combine(RepoLayout.Root, "src", "GhidraSharp.Mcp", "bin", Configuration, "net10.0", "Const24.GhidraSharp.Mcp.dll");
 
     public static async Task<RawMcpServer> StartAsync(string root, string argFile, string ghidra, params string[] flags)
     {
@@ -220,7 +208,7 @@ internal sealed class RawMcpServer : IAsyncDisposable
         };
         foreach (var arg in new[]
         {
-            ServerDll!,
+            RepoLayout.McpServerDll!,
             "--argfile", argFile,
             "--ghidra", ghidra,
             "--data-dir", Path.Combine(root, "data"),

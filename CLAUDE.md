@@ -30,7 +30,7 @@ through `InternalsVisibleTo`; the public surface is the hand-written records in 
 
 **One version, written in five places:** the `<Version>` of the three csprojs under `src/`, `version` in
 `server/build.gradle`, and the newest heading of `CHANGELOG.md`. `VersionAgreementTests` fails when they
-disagree with each other or with what the MCP server's `server_info` reports.
+disagree with each other or with what the MCP server reports in `server_info` and in its handshake.
 
 A client and a server from different versions can disagree about the proto, and the `Ping` handshake
 makes that loud rather than mysterious: the reply carries `server_version`, and gRPC `UNIMPLEMENTED` reads

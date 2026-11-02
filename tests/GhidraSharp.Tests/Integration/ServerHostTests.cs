@@ -11,12 +11,6 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>The default host watches the working directory and files failed calls in the event log (D92).</summary>
 public sealed class ServerHostTests
 {
-#if DEBUG
-    private const string Configuration = "Debug";
-#else
-    private const string Configuration = "Release";
-#endif
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // The watcher comes in with a settings file's reload, and an environment source would bring the log filters back
@@ -57,9 +51,7 @@ public sealed class ServerHostTests
     [Fact]
     public async Task A_running_server_ignores_a_settings_file_in_its_working_directory()
     {
-        var dll = RepoLayout.Root is { } root
-            ? Path.Combine(root, "src", "GhidraSharp.Mcp", "bin", Configuration, "net10.0", "Const24.GhidraSharp.Mcp.dll")
-            : null;
+        var dll = RepoLayout.McpServerDll;
         Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
 
         var work = Directory.CreateTempSubdirectory("ghs_host_").FullName;

@@ -251,6 +251,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `RenameSymbol` to the name a symbol already has did nothing; it makes that symbol's source `USER_DEFINED`.
 - The MCP server could die unhandled on a rename in its working directory, and filed each failed tool call, with its arguments,
   in the Windows Application log. ([D92](docs/mcp/decisions.md))
+- The MCP handshake gave `serverInfo.version` as the four-part assembly version, `0.8.0.0`; it gives `0.8.0`, as `server_info` and
+  `--version` do.
 
 ### Under the hood
 

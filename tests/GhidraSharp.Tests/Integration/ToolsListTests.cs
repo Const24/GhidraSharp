@@ -11,12 +11,6 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// </summary>
 public sealed class ToolsListTests
 {
-#if DEBUG
-    private const string Configuration = "Debug";
-#else
-    private const string Configuration = "Release";
-#endif
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -138,10 +132,7 @@ public sealed class ToolsListTests
 
     private static async Task<McpClient> StartAsync()
     {
-        // The project's own output: the copy beside this test assembly has the dll but not its dependencies.
-        var dll = RepoLayout.Root is { } root
-            ? Path.Combine(root, "src", "GhidraSharp.Mcp", "bin", Configuration, "net10.0", "Const24.GhidraSharp.Mcp.dll")
-            : null;
+        var dll = RepoLayout.McpServerDll;
         Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions

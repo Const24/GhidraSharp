@@ -9,7 +9,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class ServerInfoTools
 {
-    /// <summary>The version as the package states it: the assembly's own reads 0.8.0.0, and its informational one carries the source revision.</summary>
+    /// <summary>The version as the package states it: the assembly's own has a fourth part, and its informational one carries the source revision.</summary>
     public static string Version { get; } =
         typeof(ServerInfoTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
 

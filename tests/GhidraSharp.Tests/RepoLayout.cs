@@ -20,6 +20,19 @@ internal static class RepoLayout
     public static string? ArgFile =>
         Root is null ? null : Path.Combine(Root, "server", "build", "ghidrasharp-java.args");
 
+    /// <summary>
+    /// The MCP server as its project builds it, in this test run's configuration: the copy beside the test assembly
+    /// lacks the hosting assemblies it runs on.
+    /// </summary>
+    public static string? McpServerDll =>
+        Root is null ? null : Path.Combine(Root, "src", "GhidraSharp.Mcp", "bin", Configuration, "net10.0", "Const24.GhidraSharp.Mcp.dll");
+
+#if DEBUG
+    private const string Configuration = "Debug";
+#else
+    private const string Configuration = "Release";
+#endif
+
     private static string? FindRoot([CallerFilePath] string sourceFile = "")
     {
         var dir = new DirectoryInfo(Path.GetDirectoryName(sourceFile) ?? AppContext.BaseDirectory);

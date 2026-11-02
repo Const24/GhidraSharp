@@ -18,7 +18,7 @@ public sealed class HostNoticesTests
         Prerequisite.Require(
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
                 && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile)
-                && File.Exists(RawMcpServer.ServerDll),
+                && File.Exists(RepoLayout.McpServerDll),
             "set GHIDRA_INSTALL_DIR + JAVA_HOME, run `server/gradlew writeServerArgs` and build in the source tree");
         return (argFile!, ghidra!);
     }

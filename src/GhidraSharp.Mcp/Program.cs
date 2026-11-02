@@ -84,7 +84,12 @@ const string ServerInstructions =
 // Listed explicitly rather than WithToolsFromAssembly: run_script must not appear in tools/list when
 // it is off — a gated capability should be invisible, not merely refused.
 var mcp = builder.Services
-    .AddMcpServer(server => server.ServerInstructions = ServerInstructions)
+    .AddMcpServer(server =>
+    {
+        server.ServerInstructions = ServerInstructions;
+        // Left to the SDK, the handshake reports the assembly version, which has a fourth part the package's lacks.
+        server.ServerInfo = new() { Name = typeof(ServerInfoTools).Assembly.GetName().Name!, Version = ServerInfoTools.Version };
+    })
     .WithStdioServerTransport()
     .WithRequestFilters(filters => filters
         .AddCallToolFilter(ExplainFailures)
