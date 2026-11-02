@@ -325,6 +325,7 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - An empty `list_functions` points at `imports`.
 - `tools/list` now gives `enum` for `detail`, `direction`, `encoding` and `commentType`, each `limit` states
   its ceiling of 1000, and every schema has `additionalProperties: false`.
+- `tools/list` gives its tools in another order. No order is promised, so nothing should depend on one.
 
 ### Under the hood
 
