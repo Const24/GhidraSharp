@@ -82,17 +82,23 @@ public sealed class NavigationToolsTests
         Assert.NotNull(ToolReply.Field(reply, "notice"));
     }
 
-    [Fact]
-    public async Task A_terminated_string_did_not_stop_early()
+    // A text that ends before its bytes is not a terminator: three bytes of UTF-16 hold one character and half
+    // of another, and the half used to read as terminated. Memory that ends first is not a scan limit either.
+    [Theory]
+    [InlineData(TextMemoryFake.Terminated, "ascii", 64, "KEY", true, null)]
+    [InlineData(TextMemoryFake.AtBlockEnd, "ascii", 64, "EDGE", false, "end_of_memory")]
+    [InlineData(TextMemoryFake.OddUtf16, "utf16le", 3, "A", false, "scan_limit")]
+    public async Task A_string_read_says_whether_a_terminator_ended_it_and_if_not_what_did(
+        string address, string encoding, int maxBytes, string text, bool terminated, string? stoppedBy)
     {
         await using var server = await FakeServer.StartAsync<TextMemoryFake>();
 
-        var reply = await NavigationTools.ReadStringOf(server.Client, TextMemoryFake.Terminated, "ascii", 64, Ct);
+        var reply = await NavigationTools.ReadStringOf(server.Client, address, encoding, maxBytes, Ct);
 
-        Assert.Equal("KEY", ToolReply.Field(reply, "text"));
-        Assert.Equal(true, ToolReply.Field(reply, "terminated"));
-        Assert.Null(ToolReply.Field(reply, "stopped_by"));
-        Assert.Null(ToolReply.Field(reply, "notice"));
+        Assert.Equal(text, ToolReply.Field(reply, "text"));
+        Assert.Equal(terminated, ToolReply.Field(reply, "terminated"));
+        Assert.Equal(stoppedBy, ToolReply.Field(reply, "stopped_by"));
+        Assert.Equal(stoppedBy is null, ToolReply.Field(reply, "notice") is null);
     }
 
     [Fact]
@@ -206,31 +212,6 @@ public sealed class NavigationToolsTests
         var reply = await NavigationTools.ReadStringOf(server.Client, TextMemoryFake.NotText, "utf8", 4, Ct);
 
         Assert.Equal(4, ToolReply.Field(reply, "byte_length"));
-    }
-
-    [Fact]
-    public async Task Memory_that_ends_before_a_terminator_is_not_called_a_scan_limit()
-    {
-        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
-
-        var reply = await NavigationTools.ReadStringOf(server.Client, TextMemoryFake.AtBlockEnd, "ascii", 64, Ct);
-
-        Assert.Equal("EDGE", ToolReply.Field(reply, "text"));
-        Assert.Equal(false, ToolReply.Field(reply, "terminated"));
-        Assert.Equal("end_of_memory", ToolReply.Field(reply, "stopped_by"));
-    }
-
-    // Three bytes of UTF-16 hold one character and half of another: no terminator in them. The half used
-    // to make the text end before the bytes did, which read as terminated.
-    [Fact]
-    public async Task A_dropped_half_character_is_not_a_terminator()
-    {
-        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
-
-        var reply = await NavigationTools.ReadStringOf(server.Client, TextMemoryFake.OddUtf16, "utf16le", 3, Ct);
-
-        Assert.Equal("A", ToolReply.Field(reply, "text"));
-        Assert.Equal(false, ToolReply.Field(reply, "terminated"));
     }
 }
 
