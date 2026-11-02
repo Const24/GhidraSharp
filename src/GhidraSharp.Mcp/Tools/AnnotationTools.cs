@@ -42,7 +42,8 @@ public sealed class AnnotationTools
         [Description(
             "Address of the symbol (hex, with or without 0x — the form other tools return works), or " +
             "its current name. Prefix an address with 0x when a symbol of that literal name may also " +
-            "exist; an unprefixed value that means both is refused rather than guessed.")]
+            "exist; an unprefixed value that means both is refused rather than guessed, as is a name " +
+            "several symbols have.")]
         string addressOrCurrentName,
         [Description("The new name.")] string name,
         CancellationToken ct = default)
@@ -125,6 +126,12 @@ public sealed class AnnotationTools
                 $"'{target}' is both an address in this program and the name of a symbol at " +
                 $"{named[0].Address}; say which — '0x{target}' for the address, or rename the symbol " +
                 "by an unambiguous name first");
+        }
+        var namedAt = named.Select(n => n.Address).Distinct(StringComparer.Ordinal).ToList();
+        if (namedAt.Count > 1)
+        {
+            throw new McpException(
+                $"'{target}' names {namedAt.Count} symbols, at {string.Join(", ", namedAt)}: say which by its address");
         }
         if (named.Count > 0)
         {

@@ -2,6 +2,7 @@ using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -225,6 +226,35 @@ public sealed class McpSessionTests
         Assert.Contains(
             await session.Client.GetSymbolsAtAsync(entry, ct),
             s => s.Name == "renamed_by_name");
+    }
+
+    [Fact]
+    public async Task Rename_refuses_a_name_several_symbols_have_and_lists_their_addresses()
+    {
+        var (ok, reason, argFile, binary) = Gate();
+        Prerequisite.Require(ok, reason);
+        var ct = TestContext.Current.CancellationToken;
+
+        var root = Directory.CreateTempSubdirectory("ghs_rename_shared_").FullName;
+        var journal = new MarkupJournal(Path.Combine(root, "markup"));
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
+        };
+        await using var sessions = new SessionManager(2, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        var session = await sessions.OpenAsync(binary, writable: true, ct: ct);
+        var functions = await session.Client.ListFunctionsAsync(ct: ct);
+        var (first, second) = (functions[0].EntryPoint, functions[1].EntryPoint);
+        await AnnotationTools.Rename(sessions, journal, session.ProgramId, "0x" + first, "shared_name", ct);
+        await AnnotationTools.Rename(sessions, journal, session.ProgramId, "0x" + second, "shared_name", ct);
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => AnnotationTools.Rename(sessions, journal, session.ProgramId, "shared_name", "either", ct));
+
+        Assert.Contains(first, refused.Message, StringComparison.Ordinal);
+        Assert.Contains(second, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(await session.Client.ListSymbolsAsync(exactName: "either", ct: ct), _ => true);
     }
 
     [Fact]

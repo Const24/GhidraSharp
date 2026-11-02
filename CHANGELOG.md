@@ -286,6 +286,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   imported function, or a loader's placeholder for one, is refused as having no code in this program, where
   `decompile` used to fail with an internal error on the one and give `halt_baddata()` as code for the other.
   ([B14](docs/bridge/decisions.md))
+- **Breaking: `rename` refuses a name several symbols have, and lists their addresses.** It used to rename the first
+  and not say which. Pass the address. The client's `RenameSymbolByNameAsync` still takes the first.
 - **Breaking: every paged reply says `has_more` and `next_offset`, and `decompile` and `function` say
   `returned_chars`, `total_chars` and `next_offset`.** They were `hasMore`, `nextOffset`, `returnedChars` and
   `totalChars`, the only camelCase in any reply. Read the new names. ([D55](docs/mcp/decisions.md))
