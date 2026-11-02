@@ -1885,8 +1885,8 @@ one counts `existing`. A place earlier in the pass is the line this one followed
 
 **Accepted (narrows D39's "makes D2's claim true on an ELF").** D39 reaches the calls behind a stub through
 `Function.getFunctionThunkAddresses` on the import, so a stub counts only where analysis made it a thunk of the import.
-That covers the PLT stubs D39 measured, not every stub an ELF can have. The attack on step 4.5 reported two where it does
-not, a RISC-V PLT and an AArch64 one built with `-z pac-plt`, and found the real call sites missing there with no notice;
+That covers the PLT stubs D39 measured, not every stub an ELF can have. An attack on D39 on 2026-11-02 reported two where it
+does not, a RISC-V PLT and an AArch64 one built with `-z pac-plt`, and found the real call sites missing there with no notice;
 that report was not measured again here.
 
 Each row returned is still true: the stub does reach the import, and its callers are one `xrefs` away. What was false was
@@ -1896,8 +1896,8 @@ was not taken: it would need a pattern per processor, which is the analysis this
 
 ## D89 — an exit can wait out the host's shutdown timeout first
 
-**Accepted (corrects D42's "Exit takes up to the ten seconds `GhidraServer` gives a busy JVM").** The attack on step 4.2
-found a case D42 did not count: an edit already sent to an engine that will not answer does not end when the host stops,
+**Accepted (corrects D42's "Exit takes up to the ten seconds `GhidraServer` gives a busy JVM").** An attack on D42 on
+2026-11-02 found a case it did not count: an edit already sent to an engine that will not answer does not end when the host stops,
 so the exit first waits out the host's shutdown timeout, 30 seconds by default, and then the ten-second release. It took
 about 40 seconds there. It still exits, and the project lock is freed, so nothing D42 protects is lost; what was wrong is
 the bound a harness may read from it. A harness that kills a server after ten seconds should allow forty.
