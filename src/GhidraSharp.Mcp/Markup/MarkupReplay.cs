@@ -72,6 +72,7 @@ internal static class ReplayReason
     public const string OtherBase = "other_base";
     public const string SlotRecovered = "slot_recovered";
     public const string SlotAssumed = "slot_assumed";
+    public const string SlotAmbiguous = "slot_ambiguous";
     public const string UnknownSlot = "unknown_slot";
     public const string EngineRefused = "engine_refused";
 }
@@ -421,12 +422,13 @@ internal sealed class MarkupReplay(
     {
         var present = await _client.GetCommentsAsync(place, ct).ConfigureAwait(false);
         var wanted = edit.Wanted ?? "";
-        if (edit.Slot is null)
+        var assumed = edit.Slot is null;
+        var slot = CommentType.Eol;
+        if (assumed && FormatOneSettled(edit, present, wanted))
         {
-            await SlotlessCommentAsync(edit, place, present, wanted).ConfigureAwait(false);
             return;
         }
-        if (!Enum.TryParse<CommentType>(edit.Slot, ignoreCase: true, out var slot))
+        if (!assumed && !Enum.TryParse(edit.Slot, ignoreCase: true, out slot))
         {
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnknownSlot, Slot = edit.Slot });
             return;
@@ -445,26 +447,30 @@ internal sealed class MarkupReplay(
                 Outcome = Conflict,
                 Address = edit.Address,
                 Reason = ReplayReason.ValueDiffers,
-                Slot = edit.Slot,
+                Slot = slot.ToString(),
+                Assumed = assumed ? true : null,
                 Current = current,
                 Wanted = wanted,
                 Kept = keepJournal ? "journal" : "program",
             }
-            : null;
-        if (!dryRun && (row is null || keepJournal))
+            : assumed
+                ? new ReplayRow { Kind = edit.Kind, Outcome = Applied, Address = edit.Address, Reason = ReplayReason.SlotAssumed, Slot = slot.ToString(), Assumed = true }
+                : null;
+        if (!dryRun && (standing != Standing.Conflict || keepJournal))
         {
             await _client.SetCommentAsync(place, slot, wanted, ct).ConfigureAwait(false);
             session.NoteEdit();
-            if (row is not null)
+            if (standing == Standing.Conflict)
             {
                 await journal.AppendReplayEditAsync(session.Sha256, edit, current, wanted).ConfigureAwait(false);
             }
         }
-        Count(row is null ? Applied : Conflict, edit, row);
+        Count(standing == Standing.Conflict ? Conflict : Applied, edit, row);
     }
 
     // A format 1 comment names no slot. Finding its text says which it was, and that is the only way left to learn it.
-    private async Task SlotlessCommentAsync(FoldedEdit edit, string place, GhidraComments present, string wanted)
+    // Not finding it beside a later comment that named a slot leaves a guess that could bring back replaced words.
+    private bool FormatOneSettled(FoldedEdit edit, GhidraComments present, string wanted)
     {
         var holder = Enum.GetValues<CommentType>().Where(slot => TextOf(present, slot) == wanted).Select(slot => (CommentType?)slot).FirstOrDefault();
         if (wanted.Length == 0)
@@ -475,15 +481,23 @@ internal sealed class MarkupReplay(
         {
             Count(Existing, edit, new ReplayRow { Kind = edit.Kind, Outcome = Existing, Address = edit.Address, Reason = ReplayReason.SlotRecovered, Slot = found.ToString() });
         }
+        else if (edit.SlotContested)
+        {
+            Count(Failed, edit, new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Failed,
+                Address = edit.Address,
+                Reason = ReplayReason.SlotAmbiguous,
+                Wanted = wanted,
+                Detail = "a later comment here names a slot and does not say it replaced these words, so they were not written; a comment call that states them in a slot settles it",
+            });
+        }
         else
         {
-            if (!dryRun)
-            {
-                await _client.SetCommentAsync(place, CommentType.Eol, wanted, ct).ConfigureAwait(false);
-                session.NoteEdit();
-            }
-            Count(Applied, edit, new ReplayRow { Kind = edit.Kind, Outcome = Applied, Address = edit.Address, Reason = ReplayReason.SlotAssumed, Slot = nameof(CommentType.Eol), Assumed = true });
+            return false;
         }
+        return true;
     }
 
     private async Task BookmarkAsync(FoldedEdit edit, string place)

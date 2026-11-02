@@ -30,7 +30,6 @@ public sealed class ReplayIntegrationTests
             _store = new PersistStore(Path.Combine(_work, "store"));
             _image = Path.Combine(_work, "image.bin");
             File.WriteAllBytes(_image, image ?? Sh2Image.Build());
-
             Sha = PersistStore.Sha256OfFile(_image);
             Journal = new MarkupJournal(Path.Combine(_work, "journal"));
             Sessions = NewSessions();
@@ -308,6 +307,70 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(1, Count(real, "applied", "define_function"));
         Assert.Equal(0, Total(real, "failed"));
         Assert.Equal("FUN_code_0020", await bench.PrimaryNameAsync("code:0020"));
+    }
+
+    private static string FormatOneComment(string sha, string address, string text) =>
+        $$"""{"ts":"t","sha256":"{{sha}}","actor":"agent","tool":"comment","action":"comment","address":"0x{{address}}","old":null,"new":"{{text}}"}""";
+
+    [Fact]
+    public async Task A_format_1_comment_a_later_line_replaced_does_not_come_back()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Pre, "new words", Ct));
+        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "old words")], Ct);
+        await bench.Journal.AppendCommentAsync(bench.Sha, Sh2Image.LeafOne, "Pre", "old words", "new words");
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal(1, Count(dry, "existing", "comment"));
+        Assert.Equal(0, Total(dry, "applied"));
+        Assert.Empty(Rows(dry));
+        AssertAccountedFor(dry);
+
+        await bench.ReplayAsync(dryRun: false);
+        var comments = await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct));
+        Assert.Equal(("", "new words"), (comments.Eol, comments.Pre));
+    }
+
+    [Fact]
+    public async Task A_format_1_comment_no_slot_holds_beside_a_later_comment_is_a_row_and_no_guess()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Pre, "new words", Ct));
+        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "old words")], Ct);
+        await bench.Journal.AppendCommentAsync(bench.Sha, Sh2Image.LeafOne, "Pre", null, "new words");
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await bench.ReplayAsync(dryRun);
+            Assert.Equal(0, Total(report, "applied"));
+            var row = Assert.Single(Rows(report));
+            Assert.Equal(("failed", "slot_ambiguous", "old words"), (row.Outcome, row.Reason, row.Wanted));
+            AssertAccountedFor(report);
+        }
+        Assert.Equal("", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Eol);
+
+        // Stating the words settles it: their text is then found, and that is what a format 1 line goes by.
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Plate, "old words", Ct));
+        var settled = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal(2, Count(settled, "existing", "comment"));
+        Assert.Equal("slot_recovered", Assert.Single(Rows(settled)).Reason);
+    }
+
+    [Fact]
+    public async Task A_guessed_slot_holding_words_nobody_recorded_is_a_conflict()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Eol, "unrecorded", Ct));
+        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "lost words")], Ct);
+
+        var kept = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+
+        var row = Assert.Single(Rows(kept));
+        Assert.Equal(("conflict", "value_differs", "Eol", true, "unrecorded", "program"), (row.Outcome, row.Reason, row.Slot!, row.Assumed, row.Current, row.Kept));
+        Assert.Equal("unrecorded", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Eol);
     }
 
     [Fact]

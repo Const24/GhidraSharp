@@ -14,6 +14,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="HeldEarlier">What the journal says this place held before <paramref name="Wanted"/>. Finding one of these is the journal's own past, not a conflict.</param>
 /// <param name="ImportBase">The image base of the import the last line was written under, where a line says.</param>
 /// <param name="Timestamp">When the last line was written.</param>
+/// <param name="SlotContested">On a format 1 comment: a later comment here names a slot and does not say it replaced this text, so nothing says which slot this held or whether it still stands.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -24,7 +25,8 @@ internal sealed record FoldedEdit(
     string? ResolvedType,
     IReadOnlyList<string> HeldEarlier,
     string? ImportBase,
-    string? Timestamp);
+    string? Timestamp,
+    bool SlotContested = false);
 
 /// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
 /// <param name="Timestamp">When it ran.</param>
@@ -57,7 +59,8 @@ internal static partial class MarkupFold
     public static JournalFold Of(IReadOnlyList<MarkupEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit>();
+        // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
+        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         var scripts = new List<RecordedScript>();
         int records = 0, damaged = 0, superseded = 0;
         string? importBase = null;
@@ -85,7 +88,7 @@ internal static partial class MarkupFold
                 var key = (entry.Kind!, address, slot, type, category);
 
                 var held = new List<string>();
-                if (places.TryGetValue(key, out var earlier))
+                if (places.TryGetValue(key, out var earlier) && earlier is not null)
                 {
                     superseded++;
                     held.AddRange(earlier.HeldEarlier);
@@ -93,9 +96,26 @@ internal static partial class MarkupFold
                 }
                 Keep(held, entry.Old);
 
+                // A format 1 comment named no slot, so only this line's old text can tie the two together. Holding that
+                // text proves this slot was its place. Anything else may mean another slot, or a store rebuilt in between.
+                var formatOneKey = (MarkupEntry.CommentKind, address, (string?)null, (string?)null, (string?)null);
+                if (slot is not null && places.TryGetValue(formatOneKey, out var formatOne) && formatOne is not null)
+                {
+                    if (!string.IsNullOrEmpty(entry.Old) && entry.Old == formatOne.Wanted)
+                    {
+                        superseded++;
+                        formatOne.HeldEarlier.ToList().ForEach(value => Keep(held, value));
+                        places[formatOneKey] = null;
+                    }
+                    else
+                    {
+                        places[formatOneKey] = formatOne with { SlotContested = true };
+                    }
+                }
+
                 // A rename says what the function is called now, and that function's own line no longer does.
                 var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null);
-                if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function))
+                if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function) && function is not null)
                 {
                     places[functionKey] = function with { Wanted = null };
                 }
@@ -131,6 +151,7 @@ internal static partial class MarkupFold
         // OrderBy is stable, so within a pass the journal's own order holds. Functions go highest first
         // because a body stops at the next function's entry, and that entry has to be there by then.
         var edits = places.Values
+            .OfType<FoldedEdit>()
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ToList();

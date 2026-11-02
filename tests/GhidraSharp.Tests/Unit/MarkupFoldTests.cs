@@ -24,6 +24,9 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Comment(string address, string slot, string? old, string text) =>
         $$"""{"v":2,"ts":"t","kind":"comment","actor":"agent","address":"{{address}}","slot":"{{slot}}","old":{{Quoted(old)}},"new":"{{text}}"}""";
 
+    private static string FormatOneComment(string address, string text) =>
+        $$"""{"ts":"t","sha256":"{{Sha}}","actor":"agent","tool":"comment","action":"comment","address":"{{address}}","old":null,"new":"{{text}}"}""";
+
     private static string Bookmark(string address, string category, string note) =>
         $$"""{"v":2,"ts":"t","kind":"bookmark","actor":"agent","address":"{{address}}","type":"Note","category":"{{category}}","old":null,"new":"{{note}}"}""";
 
@@ -170,6 +173,40 @@ public sealed class MarkupFoldTests : IDisposable
         var fold = await FoldAsync(Define(address, name));
 
         Assert.Equal(name, Assert.Single(fold.Edits).Wanted);
+    }
+
+    [Fact]
+    public async Task A_format_1_comment_goes_when_a_later_line_says_it_replaced_that_text()
+    {
+        var fold = await FoldAsync(FormatOneComment("10", "first"), FormatOneComment("10", "second"), Comment("10", "Pre", "second", "new words"));
+
+        var edit = Assert.Single(fold.Edits);
+        Assert.Equal(("Pre", "new words"), (edit.Slot, edit.Wanted));
+        Assert.Equal(["second", "first"], edit.HeldEarlier);
+        Assert.Equal(2, fold.Superseded);
+    }
+
+    [Fact]
+    public async Task A_format_1_comment_stays_contested_when_a_later_line_does_not_say_so()
+    {
+        var fold = await FoldAsync(FormatOneComment("10", "old words"), Comment("10", "Pre", null, "new words"));
+
+        Assert.Equal(0, fold.Superseded);
+        Assert.Equal([(null, true), ("Pre", false)], fold.Edits.Select(e => (e.Slot, e.SlotContested)));
+    }
+
+    [Fact]
+    public async Task Taking_a_format_1_comment_out_keeps_the_order_of_what_came_after_it()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "old words"),
+            SetType("20", "first"),
+            Comment("10", "Pre", null, "words"),
+            Comment("10", "Pre", "old words", "new words"),
+            SetType("30", "second"),
+            SetType("40", "third"));
+
+        Assert.Equal(["20", "30", "40", "10"], fold.Edits.Select(e => e.Address));
     }
 
     [Fact]
