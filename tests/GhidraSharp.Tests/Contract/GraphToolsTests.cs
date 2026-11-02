@@ -382,6 +382,9 @@ public sealed class GraphToolsTests
     [InlineData(CallGraphFake.DirectCaller, "plain", "reached", CallGraphFake.PlainImport)]
     [InlineData(CallGraphFake.DirectCaller, "scoped", "reached", CallGraphFake.ScopedImport)]
     [InlineData(CallGraphFake.DirectCaller, CallGraphFake.PlainStub, "not_reached", CallGraphFake.PlainStub)]
+    [InlineData(CallGraphFake.ThunkCaller, "chained", "reached", CallGraphFake.ChainedImport)]
+    [InlineData(CallGraphFake.ThunkCaller, "twin", "reached", CallGraphFake.TwinImport)]
+    [InlineData(CallGraphFake.ThunkCaller, "wrapper", "not_reached", CallGraphFake.Wrapper)]
     public async Task A_target_is_the_entry_its_name_or_address_gives(string start, string target, string status, string entry)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
@@ -458,6 +461,8 @@ public sealed class GraphToolsTests
 /// main calls first, leaf, two functions named dup, and a stub; first calls second calls third. The stub is
 /// a thunk of an import, and a loader's placeholder stands for that import. One function has no instructions.
 /// direct_caller calls imports with no stub on the way, and some names are both a function's and an import's.
+/// thunk_caller calls straight to an import behind a stub of a stub, to an import two stubs named twin stand for,
+/// and to the function a thunk named wrapper forwards to.
 /// </summary>
 internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 {
@@ -485,6 +490,15 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
     public const string FirstCrowded = "0000d000";
     public const string SecondCrowded = "0000e000";
     public const string CrowdedImport = "EXTERNAL:00000004";
+    public const string ThunkCaller = "00010000";
+    public const string Chained = "00011000";
+    public const string ChainedInner = "00012000";
+    public const string ChainedImport = "EXTERNAL:00000006";
+    public const string FirstTwin = "00013000";
+    public const string SecondTwin = "00014000";
+    public const string TwinImport = "EXTERNAL:00000007";
+    public const string Wrapper = "00015000";
+    public const string Wrapped = "00016000";
 
     private static readonly FunctionInfo[] Functions =
     [
@@ -503,7 +517,23 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
         Fn("clash", Clash),
         Fn("crowded", FirstCrowded),
         Fn("crowded", SecondCrowded),
+        Fn("thunk_caller", ThunkCaller, ("chained", ChainedImport), ("twin", TwinImport), ("wrapped", Wrapped)),
+        Thunk("chained", Chained, "chained_inner", ChainedInner),
+        Thunk("chained_inner", ChainedInner, "chained", ChainedImport),
+        Thunk("twin", FirstTwin, "twin", TwinImport),
+        Thunk("twin", SecondTwin, "twin", TwinImport),
+        Thunk("wrapper", Wrapper, "wrapped", Wrapped),
+        Fn("wrapped", Wrapped),
     ];
+
+    private static FunctionInfo Thunk(string name, string entry, string targetName, string targetEntry) => new()
+    {
+        Name = name,
+        EntryAddress = entry,
+        IsThunk = true,
+        ThunkTargetName = targetName,
+        ThunkTargetEntry = targetEntry,
+    };
 
     private static FunctionInfo Fn(string name, string entry, params (string Name, string Entry)[] calls) => new()
     {
@@ -561,6 +591,8 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
                 new ImportInfo { Name = "Foo::scoped", Library = "a.so", ExternalAddress = ScopedImport, IsFunction = true },
                 new ImportInfo { Name = "clash", Library = "a.so", ExternalAddress = ClashImport, IsFunction = true },
                 new ImportInfo { Name = "crowded", Library = "a.so", ExternalAddress = CrowdedImport, IsFunction = true },
+                new ImportInfo { Name = "Foo::chained", Library = "a.so", ExternalAddress = ChainedImport, IsFunction = true },
+                new ImportInfo { Name = "Foo::twin", Library = "a.so", ExternalAddress = TwinImport, IsFunction = true },
             },
         });
 }
