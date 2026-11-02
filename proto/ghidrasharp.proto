@@ -232,11 +232,12 @@ message AnalyzerOutcome {
 message SeedOutcome {
   string kind = 1;        // "function" or "code"
   string address = 2;     // as stated
-  string outcome = 3;     // "created", "decoded", "existing" or "failed"
+  string outcome = 3;     // "created", "decoded", "existing", "named" or "failed"
   string reason = 4;      // on failed: define_function's refusal code, or "bad_address" or "undecodable"
   string detail = 5;      // on failed: the same in words
-  string name = 6;        // the function's name, on created and existing
+  string name = 6;        // the function's name, on created, existing and named
   string carved_from = 7; // the function this one was cut out of, when it was
+  string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one
 }
 
 message PlacedEntry {

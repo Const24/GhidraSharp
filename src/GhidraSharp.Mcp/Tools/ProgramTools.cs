@@ -152,7 +152,7 @@ public sealed class ProgramTools
         };
     }
 
-    // Rows only for what did not go through: a long seed file that worked has nothing to say place by place.
+    // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
     private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
     {
         function = Counted(seeds.Where(s => s.Kind == "function")),
@@ -164,6 +164,10 @@ public sealed class ProgramTools
         carved = seeds
             .Where(s => s.CarvedFrom is not null)
             .Select(s => new { address = s.Address, carved_from = s.CarvedFrom })
+            .ToList(),
+        replaced_names = seeds
+            .Where(s => s.ReplacedName is not null)
+            .Select(s => new { address = s.Address, name = s.Name, replaced_name = s.ReplacedName })
             .ToList(),
     };
 

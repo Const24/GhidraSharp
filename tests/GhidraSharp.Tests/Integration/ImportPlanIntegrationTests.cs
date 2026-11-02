@@ -323,6 +323,40 @@ public sealed class ImportPlanIntegrationTests
     }
 
     [Fact]
+    public async Task A_name_stated_for_a_function_analysis_also_found_is_the_name_it_gets()
+    {
+        await using var bench = new Bench();
+        var seeds = ToolReply.Field(
+            Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Sh2Image.Entry}\tfunction\tnamed_found\n{Sh2Image.LeafOne}\tfunction\n"))),
+            "seeds")!;
+
+        var entry = (await bench.WithClientAsync(c => c.GetSymbolsAtAsync(Sh2Image.Entry, Ct))).Single(s => s.IsPrimary);
+        Assert.Equal(("named_found", "USER_DEFINED"), (entry.Name, entry.Source));
+        var function = (Dictionary<string, int>)ToolReply.Field(seeds, "function")!;
+        Assert.Equal((1, 1), (function["named"], function["existing"]));
+        Assert.Empty((System.Collections.IEnumerable)ToolReply.Field(seeds, "replaced_names")!);
+    }
+
+    [Fact]
+    public async Task A_stated_name_that_takes_the_place_of_a_chosen_one_says_which()
+    {
+        await using var bench = new Bench();
+
+        // The first line makes the function and names it, so the second has a chosen name to take the place of.
+        var seeds = ToolReply.Field(
+            Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\tfirst_name\n{Sh2Image.Island}\tfunction\tsecond_name\n"))),
+            "seeds")!;
+
+        var named = await bench.WithClientAsync(c => c.ListFunctionsAsync(false, Ct));
+        Assert.Equal("second_name", Assert.Single(named, f => f.EntryPoint == Sh2Image.Island).Name);
+        var function = (Dictionary<string, int>)ToolReply.Field(seeds, "function")!;
+        Assert.Equal((1, 1), (function["created"], function["named"]));
+        var rendered = Rendered(ToolReply.Field(seeds, "replaced_names")!);
+        Assert.Contains("first_name", rendered, StringComparison.Ordinal);
+        Assert.Contains("second_name", rendered, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Function_seeds_run_highest_first_so_that_none_is_cut_out_of_another()
     {
         await using var bench = new Bench();

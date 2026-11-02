@@ -1688,11 +1688,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return SeedOutcome.failed("code", seed.stated(), refused.refusal(), refused.reason());
         }
         if (p.getListing().getInstructionAt(seed.at()) != null) {
-            return new SeedOutcome("code", seed.stated(), "existing", "", "", "", "");
+            return new SeedOutcome("code", seed.stated(), "existing", "", "", "", "", "");
         }
         new DisassembleCommand(seed.at(), null, true).applyTo(p, TaskMonitor.DUMMY);
         return p.getListing().getInstructionAt(seed.at()) != null
-                ? new SeedOutcome("code", seed.stated(), "decoded", "", "", "", "")
+                ? new SeedOutcome("code", seed.stated(), "decoded", "", "", "", "", "")
                 : SeedOutcome.failed("code", seed.stated(), "undecodable", "no instruction stands there after decoding");
     }
 
@@ -1717,8 +1717,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         DefineFunctionResult refused = refusalAt(p, seed.at());
         if (refused != null) {
             return ALREADY_A_FUNCTION.equals(refused.refusal())
-                    ? new SeedOutcome("function", seed.stated(), "existing", "", "",
-                            p.getFunctionManager().getFunctionAt(seed.at()).getName(), "")
+                    ? nameFoundFunction(p.getFunctionManager().getFunctionAt(seed.at()), seed)
                     : SeedOutcome.failed("function", seed.stated(), refused.refusal(), refused.reason());
         }
         DefineFunctionResult made = defineAt(p, seed.at(), seed.name());
@@ -1726,8 +1725,27 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return SeedOutcome.failed("function", seed.stated(), "undecodable", made.error());
         }
         return made.refusal().isEmpty()
-                ? new SeedOutcome("function", seed.stated(), "created", "", "", made.name(), made.carvedFrom())
+                ? new SeedOutcome("function", seed.stated(), "created", "", "", made.name(), made.carvedFrom(), "")
                 : SeedOutcome.failed("function", seed.stated(), made.refusal(), made.reason());
+    }
+
+    // A name in the seed file is the caller's word on what this function is called, whoever found the function.
+    private static SeedOutcome nameFoundFunction(Function found, LocatedSeed seed) {
+        String before = found.getName();
+        if (seed.name().isEmpty()) {
+            return new SeedOutcome("function", seed.stated(), "existing", "", "", before, "", "");
+        }
+        boolean placeholder = found.getSymbol().getSource() == SourceType.DEFAULT;
+        try {
+            found.setName(seed.name(), SourceType.USER_DEFINED);
+        } catch (ghidra.util.exception.DuplicateNameException | ghidra.util.exception.InvalidInputException e) {
+            return SeedOutcome.failed("function", seed.stated(), "name_refused", e.getMessage());
+        }
+        // A rename to the name it has leaves the source alone, and a name a caller stated is one later analysis must not take back.
+        found.getSymbol().setSource(SourceType.USER_DEFINED);
+        return before.equals(seed.name())
+                ? new SeedOutcome("function", seed.stated(), "existing", "", "", before, "", "")
+                : new SeedOutcome("function", seed.stated(), "named", "", "", seed.name(), "", placeholder ? "" : before);
     }
 
     private static void analyzeInTransaction(Program p) {

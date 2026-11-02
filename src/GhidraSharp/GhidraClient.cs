@@ -338,6 +338,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
                 Detail = NullIfEmpty(s.Detail),
                 Name = NullIfEmpty(s.Name),
                 CarvedFrom = NullIfEmpty(s.CarvedFrom),
+                ReplacedName = NullIfEmpty(s.ReplacedName),
             })],
         },
     };

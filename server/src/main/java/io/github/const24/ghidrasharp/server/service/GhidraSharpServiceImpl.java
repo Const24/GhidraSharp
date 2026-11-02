@@ -762,7 +762,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                         .setReason(nullToEmpty(seed.reason()))
                         .setDetail(nullToEmpty(seed.detail()))
                         .setName(nullToEmpty(seed.name()))
-                        .setCarvedFrom(nullToEmpty(seed.carvedFrom())));
+                        .setCarvedFrom(nullToEmpty(seed.carvedFrom()))
+                        .setReplacedName(nullToEmpty(seed.replacedName())));
             }
             reply.setImportReport(report);
         }

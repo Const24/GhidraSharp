@@ -203,7 +203,7 @@ public sealed record SeedOutcome
     /// <summary>The address as stated.</summary>
     public required string Address { get; init; }
 
-    /// <summary><c>created</c>, <c>decoded</c>, <c>existing</c> or <c>failed</c>.</summary>
+    /// <summary><c>created</c>, <c>decoded</c>, <c>existing</c>, <c>named</c> where a function already there took the stated name, or <c>failed</c>.</summary>
     public required string Outcome { get; init; }
 
     /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c> or <c>undecodable</c>.</summary>
@@ -212,11 +212,14 @@ public sealed record SeedOutcome
     /// <summary>On <c>failed</c>, the same in words.</summary>
     public string? Detail { get; init; }
 
-    /// <summary>The function's name, on <c>created</c> and <c>existing</c>.</summary>
+    /// <summary>The function's name, on <c>created</c>, <c>existing</c> and <c>named</c>.</summary>
     public string? Name { get; init; }
 
     /// <summary>The function this one was cut out of, when it was.</summary>
     public string? CarvedFrom { get; init; }
+
+    /// <summary>On <c>named</c>, the name it took the place of. <c>null</c> when that was Ghidra's placeholder, which nothing chose.</summary>
+    public string? ReplacedName { get; init; }
 }
 
 /// <summary>

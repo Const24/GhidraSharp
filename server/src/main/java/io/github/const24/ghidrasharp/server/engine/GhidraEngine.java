@@ -205,10 +205,11 @@ public interface GhidraEngine {
     }
 
     /** One seed's result: a failed seed is a row, and leaves the import standing. */
-    record SeedOutcome(String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom) {
+    record SeedOutcome(
+            String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
 
         public static SeedOutcome failed(String kind, String address, String reason, String detail) {
-            return new SeedOutcome(kind, address, "failed", reason, detail, "", "");
+            return new SeedOutcome(kind, address, "failed", reason, detail, "", "", "");
         }
     }
 
