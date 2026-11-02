@@ -1,0 +1,58 @@
+---
+paths:
+  - "Directory.Build.props"
+  - "Directory.Packages.props"
+  - ".editorconfig"
+  - "global.json"
+  - "nuget.config"
+  - ".gitattributes"
+  - ".gitignore"
+  - "**/*.csproj"
+  - "src/**/*.cs"
+  - "tests/**"
+---
+
+# The root build files, and what they do not enforce
+
+The build is the gate, with no lint step beside it to drift from it. Nothing in the chain sits above the
+repository root, so a clone builds the same on a fork or a runner.
+
+- **`Directory.Build.props`**: `LangVersion`, `Nullable`, `ImplicitUsings`,
+  `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `GenerateDocumentationFile`, and
+  `TreatWarningsAsErrors` unconditionally, one bar everywhere. Tune noise through `.editorconfig`
+  severities, never by making `TreatWarningsAsErrors` conditional; for work in progress,
+  `dotnet build -p:TreatWarningsAsErrors=false`.
+- **`.editorconfig`** (`root = true`): the style canon at warning severity, so the language server and the
+  build push the same way. Carve-outs live here: `CS1591` off for what is not a library (tests, bench, the
+  sample, and the MCP server, whose tools are described by `[Description]`), and `CA1707` and `CA1711` off
+  for xUnit naming. The glob for the latter is `[{tests,**/tests}/**.cs]`, because `**/tests/` alone does
+  not match the root `tests/` folder.
+- **`Directory.Packages.props`**: central package versions; a csproj's `PackageReference` carries none.
+- **`global.json`**: floors the SDK at 10.0.100, rolls forward across 10.0 bands
+  (`rollForward: latestFeature`), and selects the Microsoft.Testing.Platform runner.
+- **`nuget.config`**: clears the machine's feeds and names nuget.org. With central package management and
+  warnings as errors, a second HTTP feed in someone's user config is otherwise an `NU1507` restore error on
+  a clean clone.
+
+The part of `Directory.Build.props` and `.editorconfig` under the `shared-core` header is shared with a
+downstream consumer's copy and kept identical by hand; the header names its version, and what follows that
+part is this repository's own. Lock files are absent on purpose: they cost contributors and dependabot
+friction, and consumers are pinned by the nuspec.
+
+## Conventions the tooling does not enforce
+
+- File-scoped namespaces under `Const24.GhidraSharp`. The public surface is the hand-written records in
+  `Model.*.cs`, where a missing XML doc is a build error. A record carries a `Ghidra` prefix only where its
+  bare name would collide in a consumer's namespace (`Function`, `Symbol`, `Instruction`).
+- **Tests:** xUnit v3 on Microsoft.Testing.Platform. The test project is an `Exe`, with no `Test.Sdk` or
+  VSTest runner, and a skip is native, through `Prerequisite.Require`. The integration gate is
+  `[Trait("Category","Integration")]`. Java uses JUnit 5.
+- **The tests project generates no proto stubs of its own.** It reaches the generated types through
+  `InternalsVisibleTo`, and a `<Protobuf>` item there is a duplicate-type build break.
+- **`.gitattributes` forces LF** for source and `gradlew`; only `*.bat` stays CRLF, and `.editorconfig`
+  says `end_of_line = lf` to match.
+- **`src/GhidraSharp.Server/build/` is a tracked MSBuild folder**: it holds the `.targets` that copy the
+  server into a consumer's output, so a blanket `build/` rule in `.gitignore` must not hide it.
+- **`PublishJavaServerBesideApp`** in the MCP csproj runs after `Publish` and puts the Java server beside
+  the published dll; why it runs there, and what it has to stay out of, is
+  [D29](../../docs/mcp/decisions.md).

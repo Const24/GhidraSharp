@@ -1,0 +1,90 @@
+# The Java server
+
+Rules for `server/` and for the client code that starts it, beside the root [`CLAUDE.md`](../CLAUDE.md).
+Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bridge/decisions.md).
+
+## Building it
+
+- **Gradle needs `GHIDRA_INSTALL_DIR`**, and `build.gradle` stops at once when it is unset or holds no
+  Ghidra install.
+- **`options.release = 21` is load-bearing for a release.** Without it the class files carry whatever JDK
+  Gradle ran on, and a build on JDK 25 fails on the JDK 21 the README promises, with
+  `UnsupportedClassVersionError: class file version 69.0`. After a toolchain change, read the major version
+  out of a class in the jar (65 is Java 21): the build succeeds either way.
+- **The source-build loop:** `./gradlew writeServerArgs` writes the `@argfile` `build/ghidrasharp-java.args`;
+  launch with `java @build/ghidrasharp-java.args`, or hand it to `GhidraServerOptions.ArgFile`. The tests
+  take this path, and `installDist` produces the shippable dist.
+- **The dist is a build artifact.** After a new RPC, `./gradlew installDist` (delete the install folder
+  first if Gradle refuses a non-empty one); without it a consumer calling the RPC fails at run time with
+  "server does not implement 'X'", not at compile time.
+- **Ghidra's jars are on the main classpath only, never the test set**, so `./gradlew test` runs on any
+  machine.
+- **Protobuf is a pair.** C# `Google.Protobuf` 3.36.x and Java `protobuf-java` 4.36.x are one protobuf
+  release, pinned together, and `Ghidra/Debug/**` is off the classpath because it ships 4.31. Move one side
+  alone and the wire breaks.
+- **Check a Ghidra API with `javap` against the jars before writing to it.** It is not what an LLM
+  remembers: `DefinedDataIterator.definedStrings(Program)` does not exist, and the working call is
+  `DefinedDataIterator.byDataInstance(program, StringDataInstance::isString)`.
+
+## Running it
+
+- **`Ping().ServerVersion` is empty in a source build**, and that is correct: it is
+  `getImplementationVersion()`, read from the jar manifest, and an `@argfile` launch runs loose classes.
+  From the dist or the Release zip it reports the version. A hardcoded constant would let an unversioned
+  build claim one.
+- **`GHIDRASHARP_ENGINE=stub`** runs a real gRPC server over the transport-only `StubEngine`, with no Ghidra
+  install; any other value selects `GhidraLibraryEngine`.
+- **`GHIDRASHARP_PORT`** sets the listen port (default `50080`; 0 takes a free one). The line the server
+  prints is a contract: the client reads its port from it.
+- **Server resolution** in `GhidraServer.StartAsync`: an explicit `ServerDirectory`, then an explicit
+  `ArgFile`, then `GHIDRASHARP_SERVER_DIR`, then `AppContext.BaseDirectory/ghidrasharp-server`, which must
+  contain `lib/`. Explicit options beat the environment, and `GhidraServer.Locate` says which won.
+- **Spawned JVMs sit in a Windows job object** (`ProcessJob`), so they die with the host even on a hard
+  kill. Elsewhere only orderly disposal stops them, and a force-killed host leaks JVMs holding project
+  locks.
+
+## Pool memory
+
+`GhidraServerPool` runs N independent server JVMs: a server holds one program by design, so corpus-scale
+work means N instances, not N threads. Constants in `GhidraLibraryEngine.java` keep an N-way pool alive
+under memory pressure:
+
+- **`DECOMP_RECYCLE_EVERY = 1500` is the control on resident memory.** One `DecompInterface` owns one
+  native `decompile.exe`, whose memory only grows across a sweep, to several GB per server on a
+  90k-function binary. Disposing and rebinding the interface every 1500 functions resets it. The counter
+  is per engine, not per sweep, because that process outlives any one call: thousands of single
+  decompiles need recycling as much as one whole-program sweep.
+- **`DECOMP_MAX_INSTRUCTIONS = 50_000`**, below Ghidra's 100k default, is the only bound on one
+  pathological function. Its peak is in the native process, outside the JVM heap, where one such function
+  committed about 18 GB, so `-Xmx` cannot touch it. A function over the limit yields a failure marker, and
+  ordinary functions stay well under 20k instructions. Lower it to 20–30k if one still gets through at
+  high N.
+- **`DECOMP_MAX_PAYLOAD_MB = 50`** equals Ghidra's own default, so it adds no protection beyond the two
+  above; it is not the memory lever.
+- **`recycleDecompiler()` never throws.** On failure the binary's stream ends with `onCompleted`, not
+  `onError`, because `BatchExtractor` writes the `.c` only after the loop, and an abort would discard a
+  large binary's whole decompile. Each function the sweep did not reach still gets a row in
+  `.failures.tsv`.
+
+`GhidraServerPool.JvmMaxHeapMb` is a ceiling, not a reservation (there is no `-Xms`), so a small target
+stays well under 1 GB. On a small host, lower it toward host RAM divided by N.
+
+## Ghidra traps
+
+Each was invisible from the call site and expensive to find.
+
+- **Never end a transaction as aborted** (`GhidraLibraryEngine.mutate`). A writable program opened through
+  `GhidraProject` holds an outer transaction for its lifetime, so engine transactions nest, and aborting
+  one marks the whole transaction aborted: the next `SaveProgram` rolls back to the last save, persists
+  that, and reports success.
+- **`OpenProgram(projectPath:)` matches the program's name inside the project**, not the project's, and
+  fails when none matches. No RPC lists the programs in a project, so every caller carries the name, and
+  the MCP layer keeps it in a `.program` marker.
+- **`Ping` takes no engine lock.** A streaming sweep holds the lock for its whole length, so a liveness
+  check that took it would block for hours; the Ghidra version is cached after the first init.
+- **Offsets from different address spaces do not compare.** On a Harvard target a data-space reference
+  can fall numerically inside a code-space function; `AddressText` keeps the space, so `BatchExtractor`
+  leaves the attribution blank rather than naming the wrong function.
+- **Where addresses count words, the printed number is not a byte offset.** AVR8's code space prints byte 5
+  as `code:0002.1`, and every function body ends in that form. The text does not say how wide a word is,
+  so the client can order such addresses and only the server can add to one (B16, B17).

@@ -118,3 +118,10 @@ Streaming backpressure. `DecompileFunctions` writes without consulting `isReady(
 slower than the decompiler accumulates output in server heap. Doing it properly means moving
 production out from under the engine lock. Deferred, and recorded in B11 so it is not rediscovered as
 a mystery OOM.
+
+A list of the programs in a project. No RPC answers it, so every caller carries the program's name:
+the integration fixture, `bench/GhidraSharp.Parity`, and the MCP layer, which keeps it in a `.program`
+marker. Three callers make it a need rather than a guess, and it is not built yet.
+
+Typed data items in bulk, and an address-keyed xref graph. Neither is built, and both wait for a
+consumer that needs them.

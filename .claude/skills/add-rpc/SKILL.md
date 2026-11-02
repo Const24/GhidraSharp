@@ -1,0 +1,24 @@
+---
+name: add-rpc
+description: Add an RPC to the gRPC bridge through every layer, in order, ending in a rebuilt server dist. Use when adding an rpc to proto/ghidrasharp.proto or changing one end to end.
+---
+
+# Adding an RPC
+
+Miss a layer and it either does not compile or silently does nothing in the tests.
+
+1. `proto/ghidrasharp.proto`: the rpc and its request and reply messages.
+2. `GhidraEngine`, the Java interface, and any result records.
+3. `GhidraLibraryEngine`: the implementation against the Ghidra API, each call checked with `javap`
+   against the jars first (`server/CLAUDE.md`).
+4. `StubEngine`: the no-Ghidra stub.
+5. `GhidraSharpServiceImpl`: proto to engine and back.
+6. C#: the public record in `Model.<subject>.cs` and the async method in `GhidraClient.<subject>.cs`,
+   under the subject whose group the README lists the RPC in.
+7. `FakeEngine` and `FakeServer` in the tests: canned replies.
+8. Tests: a Java service test, a C# contract test against the fake, and an integration test if it
+   touches real Ghidra behaviour.
+9. The README's list of what is bridged gets the RPC's line, in the same commit.
+10. Rebuild the server dist: `server/gradlew -p server installDist`, with `GHIDRA_INSTALL_DIR` set, and the
+    install folder deleted first if Gradle refuses a non-empty one. The dist is a build artifact: without
+    this step a consumer calling the RPC fails at run time with "server does not implement 'X'".

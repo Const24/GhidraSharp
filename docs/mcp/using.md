@@ -81,6 +81,20 @@ Leave `--server-dir` out and the server beside the dll is still found, unless th
 `GHIDRASHARP_SERVER_DIR`. That variable wins over the folder beside the dll, so the copy runs the server it
 names, and the line at start says which won and what it passed over.
 
+Publish each build to a new folder: a session running from the old one holds its jars open, and the
+publish replaces `ghidrasharp-server/` whole. `--argfile <folder>/ghidrasharp-server/ghidrasharp-java.args`
+in place of `--server-dir` works too, and is the least forgiving launch, because the argfile is frozen at
+publish time:
+
+- **Its paths are absolute**, so a moved folder fails with `Could not find or load main class`.
+- **Its Ghidra jars are the ones `GHIDRA_INSTALL_DIR` named then**, so a new Ghidra needs a new publish.
+- **The java launcher reads it in the ANSI code page, and Gradle writes it in UTF-8**, so a folder path
+  with non-ASCII characters fails the same way.
+
+`--server-dir` builds the classpath at launch, which frees it from the Ghidra jars, and from the code page
+only for characters the code page holds, since the launcher reads its command line in ANSI too. A moved
+folder needs the flag moved with it, as the dll's path does.
+
 ## Opening a binary with no header
 
 A raw image, a decrypted payload, a memory dump: Ghidra has no container to read the processor from, so
