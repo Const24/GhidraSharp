@@ -143,7 +143,7 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 33 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 36 tools an agent calls directly. It keeps several
 programs open at once, caches analysed programs by content hash, and journals every rename and comment
 outside that cache so the analysis survives a cache wipe. `run_script` is off by default and not even
 listed when off.

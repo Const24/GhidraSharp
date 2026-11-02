@@ -132,11 +132,11 @@ ignored.
 
 | | |
 |---|---|
-| program | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `server_info` |
-| navigate | `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
+| program | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store` `verify_image` `server_info` |
+| navigate | `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
 | read code | `decompile` `function` `listing` |
 | structure | `survey_program` `call_graph` `anchors` `function_fingerprint` |
-| mark up | `rename` `comment` `bookmark` `set_type` `markup_history` `replay_markup` |
+| mark up | `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup` |
 | gated | `run_script` |
 
 A few are worth knowing about before you need them:

@@ -101,9 +101,15 @@ public sealed partial class GraphTools
     [GeneratedRegex(@"\bADDR\b")]
     private static partial Regex AddressMaskPattern();
 
-    private static bool IsRealName(string name) =>
-        !name.StartsWith("FUN_", StringComparison.Ordinal)
-        && !name.StartsWith("LAB_", StringComparison.Ordinal)
-        && !name.StartsWith("DAT_", StringComparison.Ordinal)
-        && !name.StartsWith("SUB_", StringComparison.Ordinal);
+    private static bool IsRealName(string name)
+    {
+        while (name.StartsWith("thunk_", StringComparison.Ordinal))
+        {
+            name = name["thunk_".Length..];
+        }
+        return !name.StartsWith("FUN_", StringComparison.Ordinal)
+            && !name.StartsWith("LAB_", StringComparison.Ordinal)
+            && !name.StartsWith("DAT_", StringComparison.Ordinal)
+            && !name.StartsWith("SUB_", StringComparison.Ordinal);
+    }
 }

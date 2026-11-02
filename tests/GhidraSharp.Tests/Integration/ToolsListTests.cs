@@ -106,6 +106,19 @@ public sealed class ToolsListTests
         Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task An_id_this_process_does_not_know_is_refused_with_where_known_binaries_are_listed()
+    {
+        await using var client = await StartAsync();
+
+        var arguments = RealArguments("function");
+        arguments["detail"] = "full";
+        var reply = await client.CallToolAsync("function", arguments, cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.Contains("list_store", Text(reply), StringComparison.Ordinal);
+    }
+
     // Every required option, against a program that does not exist: past the check, a call fails on that.
     private static Dictionary<string, object?> RealArguments(string tool) => tool switch
     {

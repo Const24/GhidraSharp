@@ -389,7 +389,7 @@ public sealed class GraphToolsTests
         var print = await GraphTools.FingerprintOf(server.Client, "0x1000", Ct);
 
         Assert.Equal(4, ToolReply.Field(print, "instruction_count"));
-        Assert.Equal(2, ToolReply.Field(print, "callee_count"));
+        Assert.Equal(3, ToolReply.Field(print, "callee_count"));
         Assert.Equal(["helper"], (IEnumerable<string>)ToolReply.Field(print, "named_callees")!);
         // What the engine masked, and the bracketed plain number it leaves to this side.
         Assert.Equal(3, ToolReply.Field(print, "masked_operands"));
@@ -661,7 +661,7 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
         Task.FromResult(new ListFunctionsReply
         {
             Success = true,
-            Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper" }, CallEntries = { "00003000", "00004000" } } },
+            Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper", "thunk_FUN_00005000" }, CallEntries = { "00003000", "00004000", "00005000" } } },
         });
 }
 

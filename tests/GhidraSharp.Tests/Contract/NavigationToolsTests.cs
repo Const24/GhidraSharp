@@ -3,6 +3,7 @@ using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Google.Protobuf;
 using Grpc.Core;
+using ModelContextProtocol;
 using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
@@ -206,6 +207,13 @@ public sealed class NavigationToolsTests
 
         Assert.Equal(4, ToolReply.Field(reply, "byte_length"));
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("sideways")]
+    public async Task An_xrefs_direction_it_does_not_know_is_refused_before_any_session_is_touched(string? direction) =>
+        await Assert.ThrowsAsync<McpException>(
+            () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", direction!, ct: Ct));
 }
 
 /// <summary>27,000 bytes of three-byte characters and a terminator, readable from any offset, as memory is.</summary>

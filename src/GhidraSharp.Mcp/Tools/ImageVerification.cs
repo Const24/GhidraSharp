@@ -63,7 +63,7 @@ internal static class ImageVerification
             return null;
         }
         var file = File.OpenRead(s.SourcePath);
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
+        var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
         if (string.Equals(hash, s.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             file.Position = 0;
@@ -106,7 +106,7 @@ internal static class ImageVerification
             }
             next = at;
         }
-        return new Walk(Convert.ToHexString(hash.GetHashAndReset()), mapped, differences, more, null);
+        return new Walk(Convert.ToHexStringLower(hash.GetHashAndReset()), mapped, differences, more, null);
     }
 
     // An address past the chunk's start comes from the server: a number added to one lands elsewhere where addresses count words.

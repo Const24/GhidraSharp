@@ -54,7 +54,8 @@ public sealed partial class SessionManager(
                 if (!_byId.TryGetValue(programId, out var found))
                 {
                     throw new McpException(
-                        $"no program '{programId}'; call open_program first (list_programs shows what is known)");
+                        $"no program '{programId}' is open; call open_program with its path or sha256 first (list_store lists " +
+                        "every binary this server has imported, and a program_id is prog_ and the first sixteen hex digits of its sha256)");
                 }
                 found.NoticeDeath();
                 // Take the lease under the same gate hold that saw it resident, or another call could

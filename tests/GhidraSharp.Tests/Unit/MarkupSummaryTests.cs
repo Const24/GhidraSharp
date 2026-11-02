@@ -102,6 +102,7 @@ public sealed class MarkupSummaryTests
     // Anything since the import, an edit or a script, means the project is no longer fresh.
     [InlineData("edit import edit", "edits 2, unsaved 1, before_last_import 1")]
     [InlineData("edit import run_script", "edits 1, before_last_import 1")]
+    [InlineData("edit import damaged_line", "edits 1, before_last_import 1")]
     // Appended once to an existing log to record where an existing project was placed: the edits above it
     // are in that project, not lost to a re-import.
     [InlineData("v1_edit migrated_import", "edits 1, save_unknown 1")]

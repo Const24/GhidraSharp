@@ -285,8 +285,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>
-    /// Record a writable JVM found dead, and how much had reached it with no save after it. The next
-    /// <c>writable_open</c> is what says those edits are gone; this says why.
+    /// Record a writable JVM found dead, why, and how much had reached it with no save after it.
     /// </summary>
     public Task AppendJvmDeathAsync(string sha256, int? exitCode, string? killedFor, int edits, int scripts) =>
         AppendLineAsync(sha256, new

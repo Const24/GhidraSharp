@@ -77,7 +77,7 @@ public sealed partial class NavigationTools
 
     // Encodings whose code unit is two bytes need a two-byte terminator on an even boundary.
     internal static (System.Text.Encoding Encoding, int UnitSize) ResolveEncoding(string encoding) =>
-        encoding.ToLowerInvariant() switch
+        encoding?.ToLowerInvariant() switch
         {
             "ascii" => (System.Text.Encoding.ASCII, 1),
             "utf8" => (System.Text.Encoding.UTF8, 1),

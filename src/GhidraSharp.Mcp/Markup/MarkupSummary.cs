@@ -51,6 +51,7 @@ internal sealed record MarkupSummary(
             if (entry.Kind == MarkupEntry.DamagedKind)
             {
                 damaged++;
+                sinceImport++;
             }
             else if (entry.Actor != MarkupEntry.Agent)
             {
@@ -138,7 +139,8 @@ internal sealed record MarkupSummary(
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (edits > format1Edits)
         {
-            note.Append(format1Edits > 0 ? " Each v:2 edit says what it replaced." : " Each edit says what it replaced.");
+            note.Append(format1Edits > 0 ? " Each v:2 edit says what it replaced" : " Each edit says what it replaced");
+            note.Append(", and a define_function the function it took its body from, if any.");
         }
         if (format1Edits > 0)
         {

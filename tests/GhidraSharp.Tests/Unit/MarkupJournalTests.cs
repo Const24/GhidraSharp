@@ -206,11 +206,11 @@ public sealed class MarkupJournalTests : IDisposable
     {
         // The default encoder writes ' < > & + as \uXXXX, so a grep for what an edit said misses it.
         using var journal = NewJournal();
-        const string Text = "it's <a> & b+c, русский текст, \"quoted\"\nsecond line";
+        const string Text = "it's <a> & b+c, texte accentué, 日本語, \"quoted\"\nsecond line";
         await journal.AppendCommentAsync(Sha, "1000", "Plate", null, Text);
 
         var raw = File.ReadAllText(FlatFile, new UTF8Encoding(false));
-        Assert.Contains("it's <a> & b+c, русский текст", raw, StringComparison.Ordinal);
+        Assert.Contains("it's <a> & b+c, texte accentué, 日本語", raw, StringComparison.Ordinal);
         Assert.DoesNotContain("\\u", raw, StringComparison.Ordinal);
         // One line per entry still holds, and the text comes back whole.
         Assert.Single(raw.TrimEnd('\n').Split('\n'));
@@ -445,7 +445,7 @@ public sealed class MarkupJournalTests : IDisposable
     public async Task A_script_source_is_kept_once_under_the_hash_of_its_bytes()
     {
         var ct = TestContext.Current.CancellationToken;
-        var bytes = Encoding.UTF8.GetBytes("println(\"кириллица\");\n");
+        var bytes = Encoding.UTF8.GetBytes("println(\"日本語のテキスト\");\n");
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
 
         using var journal = NewJournal();
@@ -458,7 +458,7 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal(bytes, await File.ReadAllBytesAsync(file, ct));
         // No temp file left behind, and nothing beside the journal but the folder itself.
         Assert.Single(Directory.GetFiles(Path.Combine(_root, "scripts")));
-        Assert.Equal("println(\"кириллица\");\n", await journal.ReadScriptSourceAsync(first, ct));
+        Assert.Equal("println(\"日本語のテキスト\");\n", await journal.ReadScriptSourceAsync(first, ct));
     }
 
     [Theory]

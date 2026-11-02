@@ -202,7 +202,7 @@ public sealed class ProgramSession
 
 /// <summary>What went with a JVM that died: everything that reached it since the last save.</summary>
 /// <param name="ExitCode">What it exited with, or <c>null</c> if that could not be read.</param>
-/// <param name="KilledFor">Which call this server killed it over, or <c>null</c> if it died by itself.</param>
+/// <param name="KilledFor">Why this server killed it, or <c>null</c> if it died by itself.</param>
 /// <param name="EditsHeld">Edits it held, with no save known to have reached them.</param>
 /// <param name="ScriptsHeld">Script runs it had, likewise, whose changes are not recorded.</param>
 /// <param name="SaveOnItsWay">A save had been sent and not answered, so what it held may be in the project after all.</param>
@@ -228,9 +228,12 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
         }
     }
 
-    private string Where =>
-        (SaveOnItsWay ? "That save may have landed, so whether they are in the project is unknown: read them back." : "None of it is in the project.") +
-        " markup_history lists the edits: those with no save between them and the next writable_open.";
+    private string Where => $"{Saved} markup_history {Listed}";
+
+    private string Saved =>
+        SaveOnItsWay ? "That save may have landed, so whether they are in the project is unknown: read them back." : "None of it is in the project.";
+
+    private const string Listed = "lists the edits: those with no save between them and the next writable_open.";
 
     private string LastWords => LastOutput.Length == 0 ? "" : $"\nIts last output:\n{LastOutput}";
 
@@ -246,7 +249,7 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
 
     /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
     internal string ToldOnClose =>
-        $"closed. Its JVM had already died ({Why}) holding {Held}. {Where}";
+        $"closed. Its JVM had already died ({Why}) holding {Held}. {Saved} Once open_program has opened it again, markup_history {Listed}";
 }
 
 /// <summary>

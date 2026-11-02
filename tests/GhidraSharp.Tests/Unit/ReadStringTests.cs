@@ -33,7 +33,9 @@ public sealed class ReadStringTests
         Assert.Equal(expected, text.GetString(bytes, 0, NavigationTools.TerminatorIndex(bytes, unit)));
     }
 
-    [Fact]
-    public void An_unknown_encoding_is_refused_rather_than_guessed() =>
-        Assert.Throws<McpException>(() => NavigationTools.ResolveEncoding("ebcdic"));
+    [Theory]
+    [InlineData("ebcdic")]
+    [InlineData(null)]
+    public void An_unknown_encoding_is_refused_rather_than_guessed(string? encoding) =>
+        Assert.Throws<McpException>(() => NavigationTools.ResolveEncoding(encoding!));
 }

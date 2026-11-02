@@ -224,14 +224,18 @@ public sealed partial class NavigationTools
         [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
     {
+        var kind = direction?.ToLowerInvariant();
+        if (kind is not ("to" or "from" or "function"))
+        {
+            throw new McpException($"unknown direction '{direction}'; use to, from, or function");
+        }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var client = lease.Session.Client;
-        var refs = direction.ToLowerInvariant() switch
+        var refs = kind switch
         {
             "to" => await client.GetReferencesToAsync(address, ct).ConfigureAwait(false),
             "from" => await client.GetReferencesFromAsync(address, ct).ConfigureAwait(false),
-            "function" => await client.GetFunctionReferencesAsync(address, ct).ConfigureAwait(false),
-            _ => throw new McpException($"unknown direction '{direction}'; use to, from, or function"),
+            _ => await client.GetFunctionReferencesAsync(address, ct).ConfigureAwait(false),
         };
         var rows = refs.Select(r => new
         {

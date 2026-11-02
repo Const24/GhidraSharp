@@ -249,7 +249,7 @@ public sealed class Sh2ImageTests
         await Assert.ThrowsAsync<McpException>(() => bench.DefineAsync("0x2040"));
     }
 
-    // Ghidra's command shrinks the function that held the address to what stands before the new entry.
+    // Ghidra's command gives the new function what it reaches, and the one that held the address keeps the rest.
     [Fact]
     public async Task A_start_inside_a_function_carves_that_function_and_says_so()
     {
@@ -386,6 +386,7 @@ public sealed class Sh2ImageTests
         Assert.Equal("matched", ToolReply.Field(reply, "verdict"));
         var bytes = ToolReply.Field(reply, "bytes")!;
         Assert.Equal((long)image.Length, ToolReply.Field(bytes, "mapped_bytes"));
+        Assert.Equal(ToolReply.Field(bytes, "recorded_sha256"), ToolReply.Field(bytes, "mapped_sha256"));
         Assert.Equal(true, ToolReply.Field(bytes, "compared_with_source"));
         Assert.Empty(Names(ToolReply.Field(bytes, "differences")!));
         var entry = ToolReply.Field(reply, "entry")!;

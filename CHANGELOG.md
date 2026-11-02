@@ -260,6 +260,19 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   placed had no processor on it. `list_store` still gives what the caller stated.
 - **`run_script` gives the compiler's diagnostic for a script that does not compile.** It said the class could not be
   found, and the diagnostic went nowhere.
+- **`set_type` says when it took the place of an instruction**: `type applied (was an instruction)`. It said only
+  `type applied`, and the journal alone held what it had displaced.
+- **`verify_image` gives `mapped_sha256` in lower case**, as `recorded_sha256` is, so the two read alike when they match.
+- **`function_fingerprint` leaves a thunk of an unnamed function, `thunk_FUN_…`, out of `named_callees`**, as it leaves
+  `FUN_…` out: the name holds an address, so moved code that hashed equal had unequal `named_callees`.
+- **`xrefs` refuses a `direction` it does not know, or none, before it touches the program**, and `read_string` refuses
+  a missing `encoding` by name. Both answered a missing one with a bare `NullReferenceException`.
+- **An id this process has not opened is refused with how to find it**: `list_store` lists every binary the server has
+  imported, and a `program_id` is `prog_` and the first sixteen hex digits of its sha256. The refusal pointed at
+  `list_programs`, which is empty in a new process.
+- **`prior_markup` no longer calls a program freshly imported when a line nobody can read follows the import**, since
+  that line may be an edit. A close after the JVM died says to open the program again to read `markup_history`, which
+  the closed id no longer reaches.
 - **Breaking: `function` and `decompile` refuse a name several functions have, and list each with its entry.** They used
   to answer with the first. `decompile` also fails as a tool error when no function answers, where it used to reply with
   `is_success` false, and now takes an address as `list_functions` and `imports` print it, `00401000` or

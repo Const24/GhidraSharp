@@ -84,7 +84,10 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// </summary>
     internal string LogTail => _log.ToString();
 
-    /// <summary>Which call this client killed the JVM over, past <see cref="GhidraServerOptions.CallLimit"/>, or <c>null</c> if it did not.</summary>
+    /// <summary>
+    /// Why this client killed the JVM past <see cref="GhidraServerOptions.CallLimit"/>, or <c>null</c> if it did not. The call it
+    /// names is the one that had waited longest, which need not be the one the JVM was stuck on.
+    /// </summary>
     public string? KilledFor { get; private set; }
 
     /// <summary>

@@ -216,7 +216,12 @@ public sealed class AnnotationTools
         s.NoteEdit();
         await journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type)
             .ConfigureAwait(false);
-        return applied.Replaced is null ? "type applied" : $"type applied (was {applied.Replaced})";
+        return applied switch
+        {
+            { Replaced: { } data } => $"type applied (was {data})",
+            { Displaced: "instruction" } => "type applied (was an instruction)",
+            _ => "type applied",
+        };
     }
 
     [McpServerTool(Name = "save_program")]

@@ -63,8 +63,8 @@ public sealed class JournalEditLinesTests
         await AnnotationTools.Bookmark(sessions, journal, id, "1002", "the note replaced", "crypto", ct);
         await AnnotationTools.Bookmark(sessions, journal, id, "1002", "no category", null, ct);
 
-        // A type displaces different things, and the reply only ever named a displaced data type.
-        await AnnotationTools.SetType(sessions, journal, id, "0x1004", "int", ct);
+        // A type displaces different things, and the reply names each.
+        Assert.Equal("type applied (was an instruction)", await AnnotationTools.SetType(sessions, journal, id, "0x1004", "int", ct));
         await AnnotationTools.SetType(sessions, journal, id, "1004", "float", ct);
         await AnnotationTools.SetType(sessions, journal, id, "0x1100", "int", ct);
 
