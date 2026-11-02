@@ -19,7 +19,7 @@ public sealed class CodeTools
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. The reply names the language and compiler spec it was decompiled under.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program. The reply names the language and compiler spec it was decompiled under.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -34,6 +34,12 @@ public sealed class CodeTools
     internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)
     {
         var function = await ResolveFunctionAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        if ((function.ThunkTargetEntry is not null || function.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
+            && await WhyNoCodeAsync(client, function.EntryPoint, ct).ConfigureAwait(false) == "imported")
+        {
+            throw new McpException(
+                $"'{function.Name}' at {function.EntryPoint} is an imported function: it has no code in this program to decompile");
+        }
         var d = await client.DecompileAtAsync(function.EntryPoint, ct: ct).ConfigureAwait(false);
         return new
         {
@@ -170,8 +176,8 @@ public sealed class CodeTools
         return page with { StoppedBy = stoppedBy, Notice = page.Notice ?? notice };
     }
 
-    // Only an empty read pays this call. The lookup by address also finds an imported function or its
-    // placeholder, and the list of what this program defines holds neither.
+    // The lookup by address also finds an imported function or its placeholder, and the list of what this
+    // program defines holds neither. Callers pay for the list only where an import is possible.
     private static async Task<string> WhyNoCodeAsync(GhidraClient client, string? entry, CancellationToken ct)
     {
         var functions = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);

@@ -282,7 +282,9 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 - **Breaking: `function` and `decompile` refuse a name several functions have, and list each with its entry.** They used
   to answer with the first. `decompile` also fails as a tool error when no function answers, where it used to reply with
   `is_success` false, and now takes an address as `list_functions` and `imports` print it, `00401000` or
-  `EXTERNAL:00000001`, which it used to look up as a name and not find. `function` takes the second form too.
+  `EXTERNAL:00000001`, which it used to look up as a name and not find. `function` takes the second form too. An
+  imported function, or a loader's placeholder for one, is refused as having no code in this program, where
+  `decompile` used to fail with an internal error on the one and give `halt_baddata()` as code for the other.
   ([B14](docs/bridge/decisions.md))
 - **Breaking: every paged reply says `has_more` and `next_offset`, and `decompile` and `function` say
   `returned_chars`, `total_chars` and `next_offset`.** They were `hasMore`, `nextOffset`, `returnedChars` and

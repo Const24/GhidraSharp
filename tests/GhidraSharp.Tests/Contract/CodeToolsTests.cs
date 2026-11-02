@@ -118,6 +118,30 @@ public sealed class CodeToolsTests
         Assert.Equal(AddressOnlyFake.Entry, ToolReply.Field(await CodeTools.FunctionOf(server.Client, default, address, full: false, offset: 0, Ct), "entry"));
     }
 
+    [Theory]
+    [InlineData(ImportedCodeFake.Import)]
+    [InlineData("0x" + ImportedCodeFake.Placeholder)]
+    public async Task Decompile_of_an_imported_function_is_refused_with_the_reason(string address)
+    {
+        await using var server = await FakeServer.StartAsync<ImportedCodeFake>();
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => CodeTools.DecompileOf(server.Client, default, address, offset: 0, Ct));
+
+        Assert.Contains("'imported_fn'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no code in this program", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_stub_that_forwards_to_an_import_still_decompiles()
+    {
+        await using var server = await FakeServer.StartAsync<ImportedCodeFake>();
+
+        var reply = await CodeTools.DecompileOf(server.Client, default, "0x" + ImportedCodeFake.Stub, offset: 0, Ct);
+
+        Assert.Equal(true, ToolReply.Field(reply, "is_success"));
+    }
+
     [Fact]
     public async Task A_name_that_finds_nothing_is_refused_and_not_read_as_an_address()
     {
@@ -178,6 +202,41 @@ internal sealed class AddressOnlyFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
         Task.FromResult(new DecompileReply { Success = request.Address == Entry, EntryAddress = request.Address });
+}
+
+/// <summary>
+/// An import, a loader's placeholder for it and a stub that forwards to it, each decompiled as the engine
+/// does: the import fails with an internal error, and the placeholder succeeds with a body that is no code.
+/// </summary>
+internal sealed class ImportedCodeFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const string Import = "EXTERNAL:00000001";
+    public const string Placeholder = "00003000";
+    public const string Stub = "00002000";
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Name.Length > 0
+            ? new FunctionDetailReply { Success = false, Error = "no function found at name " + request.Name }
+            : new FunctionDetailReply { Success = true, Function = At(request.Address.Replace("0x", "", StringComparison.Ordinal)) });
+
+    private static Protocol.FunctionDetail At(string address) => address switch
+    {
+        Import => new Protocol.FunctionDetail { Name = "imported_fn", EntryAddress = Import },
+        Placeholder => new Protocol.FunctionDetail { Name = "imported_fn", EntryAddress = Placeholder, ThunkTargetEntry = Import },
+        _ => new Protocol.FunctionDetail { Name = "stub", EntryAddress = Stub, ThunkTargetEntry = Import },
+    };
+
+    public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Address == Import
+            ? new DecompileReply { Success = false, Error = "Exception while decompiling: java.lang.IllegalArgumentException" }
+            : new DecompileReply { Success = true, EntryAddress = request.Address, CCode = "void f(void) { halt_baddata(); }" });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions = { new FunctionInfo { Name = "stub", EntryAddress = Stub, IsThunk = true, ThunkTargetEntry = Import } },
+        });
 }
 
 /// <summary>A function whose decompile comes back as a failure, the way the engine reports one: returned, not thrown.</summary>
