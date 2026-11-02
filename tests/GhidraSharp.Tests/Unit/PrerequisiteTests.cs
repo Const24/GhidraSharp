@@ -20,21 +20,14 @@ public sealed partial class PrerequisiteTests
         Assert.Equal(DocumentedVariable, Prerequisite.StrictVariable);
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("0")]
-    public void The_overload_every_gate_calls_skips_when_the_variable_is_off(string? value)
+    [InlineData(null, typeof(SkipException))]
+    [InlineData("0", typeof(SkipException))]
+    [InlineData("1", typeof(FailException))]
+    public void The_overload_every_gate_calls_reads_the_variable(string? value, Type thrown)
     {
         using var scope = new EnvVarScope(DocumentedVariable, value);
 
-        Assert.IsType<SkipException>(Thrown(() => Prerequisite.Require(false, "no engine here")));
-    }
-
-    [Fact]
-    public void The_overload_every_gate_calls_fails_when_the_variable_is_on()
-    {
-        using var scope = new EnvVarScope(DocumentedVariable, "1");
-
-        Assert.IsType<FailException>(Thrown(() => Prerequisite.Require(false, "no engine here")));
+        Assert.IsType(thrown, Thrown(() => Prerequisite.Require(false, "no engine here")));
     }
 
     [Fact]

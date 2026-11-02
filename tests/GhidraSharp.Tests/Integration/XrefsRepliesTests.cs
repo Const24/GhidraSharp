@@ -47,6 +47,29 @@ public sealed class XrefsRepliesTests
         Assert.Null(ToolReply.Field(page, "Absence"));
     }
 
+    // At the entry's second call: what that call points to, who points at its target, and for function every
+    // reference the containing body makes, its calls and a leaf's read alike.
+    [Theory]
+    [InlineData("from", "00401005", new[] { "00401005>00401030 UNCONDITIONAL_CALL" })]
+    [InlineData("to", LoadsSecondGlobal, new[] { "00401005>00401030 UNCONDITIONAL_CALL" })]
+    [InlineData("function", "00401005", new[]
+    {
+        "00401000>00401020 UNCONDITIONAL_CALL", "00401005>00401030 UNCONDITIONAL_CALL",
+        "0040100a>00401040 UNCONDITIONAL_CALL", "0040100f>00401050 UNCONDITIONAL_CALL",
+    })]
+    [InlineData("function", "00401025", new[] { "00401020>00404000 READ" })]
+    public async Task Xrefs_reads_the_references_its_direction_names(string direction, string address, string[] references)
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctions(), writable: false);
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, address, direction, ct: Ct);
+
+        var rows = ((IEnumerable<object>)ToolReply.Field(page, "Items")!)
+            .Select(r => $"{ToolReply.Field(r, "from")}>{ToolReply.Field(r, "to")} {ToolReply.Field(r, "type")}")
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(references, rows);
+    }
+
     // What imports gives for one nobody calls: not in memory, which alone would read as a bad address.
     [Fact]
     public async Task Xrefs_on_an_import_nothing_calls_names_the_import()

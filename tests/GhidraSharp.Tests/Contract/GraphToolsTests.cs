@@ -314,14 +314,19 @@ public sealed class GraphToolsTests
         Assert.Equal(stoppedBy, ToolReply.Field(reply, "stopped_by"));
     }
 
-    [Fact]
-    public async Task A_target_name_several_functions_have_is_refused_with_their_entries()
+    // An import of the name is listed with the functions: picking from a list that left it out gives the same
+    // not_reached a turn later.
+    [Theory]
+    [InlineData(CallGraphFake.Main, "dup", new[] { CallGraphFake.FirstDup, CallGraphFake.SecondDup })]
+    [InlineData(CallGraphFake.DirectCaller, "clash", new[] { CallGraphFake.ClashImport, CallGraphFake.Clash })]
+    [InlineData(CallGraphFake.DirectCaller, "crowded", new[] { CallGraphFake.CrowdedImport, CallGraphFake.FirstCrowded, CallGraphFake.SecondCrowded })]
+    public async Task A_target_name_that_is_more_than_one_thing_is_refused_with_each_entry(string start, string target, string[] entries)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
 
-        var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(() => Walk(server, CallGraphFake.Main, "path", target: "dup"));
+        var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(() => Walk(server, start, "path", target: target));
 
-        Assert.Equal([CallGraphFake.FirstDup, CallGraphFake.SecondDup], refused.Entries);
+        Assert.Equal(entries, refused.Entries);
     }
 
     [Fact]
@@ -332,68 +337,23 @@ public sealed class GraphToolsTests
         await Assert.ThrowsAsync<McpException>(() => Walk(server, CallGraphFake.Main, "path", target: "no_such_thing"));
     }
 
-    // No function has the name imports hands out when it has a namespace, so this is the only way to it by name.
+    // No function has the name imports hands out when it has a namespace, so an import is found as imports lists
+    // it. A thunk's forward is an edge, so a stub's name finds a direct call to its import, which a search for the
+    // stub alone would answer not_reached; the stub's address says which one, and is asked about that stub.
     [Theory]
-    [InlineData("Foo::import")]
-    [InlineData(CallGraphFake.Import)]
-    public async Task A_target_can_be_an_import_as_imports_lists_it(string target)
+    [InlineData(CallGraphFake.Main, "Foo::import", "reached", CallGraphFake.Import)]
+    [InlineData(CallGraphFake.Main, CallGraphFake.Import, "reached", CallGraphFake.Import)]
+    [InlineData(CallGraphFake.DirectCaller, "plain", "reached", CallGraphFake.PlainImport)]
+    [InlineData(CallGraphFake.DirectCaller, "scoped", "reached", CallGraphFake.ScopedImport)]
+    [InlineData(CallGraphFake.DirectCaller, CallGraphFake.PlainStub, "not_reached", CallGraphFake.PlainStub)]
+    public async Task A_target_is_the_entry_its_name_or_address_gives(string start, string target, string status, string entry)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
 
-        var reply = await Walk(server, CallGraphFake.Main, "path", target: target);
+        var reply = await Walk(server, start, "path", target: target);
 
-        Assert.Equal("reached", ToolReply.Field(reply, "goal_status"));
-        Assert.Equal(CallGraphFake.Import, ToolReply.Field(ToolReply.Field(reply, "target")!, "entry"));
-    }
-
-    // A thunk's forward is an edge, so the import loses nothing the stub had. A search for the stub alone answers
-    // not_reached here, for a caller the import's own row in down shows calling it.
-    [Theory]
-    [InlineData("plain", CallGraphFake.PlainImport)]
-    [InlineData("scoped", CallGraphFake.ScopedImport)]
-    public async Task A_name_a_stub_of_an_import_has_finds_a_direct_call_to_the_import(string target, string import)
-    {
-        await using var server = await FakeServer.StartAsync<CallGraphFake>();
-
-        var reply = await Walk(server, CallGraphFake.DirectCaller, "path", target: target);
-
-        Assert.Equal("reached", ToolReply.Field(reply, "goal_status"));
-        Assert.Equal(import, ToolReply.Field(ToolReply.Field(reply, "target")!, "entry"));
-    }
-
-    // An address says which one, and a caller asking about that stub is told about that stub.
-    [Fact]
-    public async Task The_address_of_a_stub_searches_for_that_stub_and_not_its_import()
-    {
-        await using var server = await FakeServer.StartAsync<CallGraphFake>();
-
-        var reply = await Walk(server, CallGraphFake.DirectCaller, "path", target: CallGraphFake.PlainStub);
-
-        Assert.Equal("not_reached", ToolReply.Field(reply, "goal_status"));
-        Assert.Equal(CallGraphFake.PlainStub, ToolReply.Field(ToolReply.Field(reply, "target")!, "entry"));
-    }
-
-    [Fact]
-    public async Task A_name_an_import_shares_with_a_function_that_is_no_stub_of_it_is_refused_with_both()
-    {
-        await using var server = await FakeServer.StartAsync<CallGraphFake>();
-
-        var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
-            () => Walk(server, CallGraphFake.DirectCaller, "path", target: "clash"));
-
-        Assert.Equal([CallGraphFake.ClashImport, CallGraphFake.Clash], refused.Entries);
-    }
-
-    // Picking from a list that left the import out gives the same not_reached a turn later.
-    [Fact]
-    public async Task A_refusal_of_a_name_several_functions_have_lists_an_import_of_that_name_too()
-    {
-        await using var server = await FakeServer.StartAsync<CallGraphFake>();
-
-        var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(
-            () => Walk(server, CallGraphFake.DirectCaller, "path", target: "crowded"));
-
-        Assert.Equal([CallGraphFake.CrowdedImport, CallGraphFake.FirstCrowded, CallGraphFake.SecondCrowded], refused.Entries);
+        Assert.Equal(status, ToolReply.Field(reply, "goal_status"));
+        Assert.Equal(entry, ToolReply.Field(ToolReply.Field(reply, "target")!, "entry"));
     }
 
     [Theory]

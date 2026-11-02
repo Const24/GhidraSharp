@@ -15,55 +15,33 @@ public sealed class ServerDiagnosticsTests
         Assert.All(run.Checks(), c => Assert.Equal(ServerDiagnostics.Ok, c.Status));
     }
 
-    [Fact]
-    public void An_argfile_built_against_another_install_fails()
+    // Ghidra reads its version from the layout, so a stale argfile reports the new version while running the old
+    // jars. A JDK found only on PATH is unknown: nothing here runs a process to read it, and a working setup must
+    // not be told it is broken.
+    [Theory]
+    [InlineData("argfile from another install", "argfile_ghidra", ServerDiagnostics.Failed)]
+    [InlineData("JDK below the install's minimum", "jdk", ServerDiagnostics.Failed)]
+    [InlineData("JDK only on PATH", "jdk", ServerDiagnostics.Unknown)]
+    [InlineData("no Ghidra in the install folder", "ghidra_install", ServerDiagnostics.Failed)]
+    [InlineData("no decompiler for this platform", "decompiler", ServerDiagnostics.Failed)]
+    [InlineData("a store that cannot be written", "store", ServerDiagnostics.Failed)]
+    public void A_broken_part_is_reported_by_its_own_check(string broken, string check, string status)
     {
-        // Ghidra reads its version from the layout, so a stale argfile reports the new version while running the old jars.
-        var run = new Scene { ArgFileInstall = "another-install" };
+        var run = broken switch
+        {
+            "argfile from another install" => new Scene { ArgFileInstall = "another-install" },
+            "JDK below the install's minimum" => new Scene { JdkVersion = "21.0.5" },
+            "JDK only on PATH" => new Scene { JdkVersion = null },
+            "no Ghidra in the install folder" => new Scene { WithGhidraFolder = false },
+            "no decompiler for this platform" => new Scene { WithDecompiler = false },
+            _ => new Scene(),
+        };
+        if (broken == "a store that cannot be written")
+        {
+            run.BlockTheStore();
+        }
 
-        Assert.Equal(ServerDiagnostics.Failed, run.StatusOf("argfile_ghidra"));
-    }
-
-    [Fact]
-    public void A_JDK_below_what_the_install_declares_fails()
-    {
-        var run = new Scene { JdkVersion = "21.0.5" };
-
-        Assert.Equal(ServerDiagnostics.Failed, run.StatusOf("jdk"));
-    }
-
-    [Fact]
-    public void A_JDK_found_only_on_PATH_is_unknown_and_not_a_failure()
-    {
-        // Nothing here runs a process, so it cannot read that one, and a working setup must not be told it is broken.
-        var run = new Scene { JdkVersion = null };
-
-        Assert.Equal(ServerDiagnostics.Unknown, run.StatusOf("jdk"));
-    }
-
-    [Fact]
-    public void An_install_folder_with_no_Ghidra_in_it_fails()
-    {
-        var run = new Scene { WithGhidraFolder = false };
-
-        Assert.Equal(ServerDiagnostics.Failed, run.StatusOf("ghidra_install"));
-    }
-
-    [Fact]
-    public void An_install_with_no_decompiler_for_this_platform_fails()
-    {
-        var run = new Scene { WithDecompiler = false };
-
-        Assert.Equal(ServerDiagnostics.Failed, run.StatusOf("decompiler"));
-    }
-
-    [Fact]
-    public void A_store_that_cannot_be_written_fails()
-    {
-        var run = new Scene();
-        run.BlockTheStore();
-
-        Assert.Equal(ServerDiagnostics.Failed, run.StatusOf("store"));
+        Assert.Equal(status, run.StatusOf(check));
     }
 
     [Fact]

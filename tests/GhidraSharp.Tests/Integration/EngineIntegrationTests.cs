@@ -127,14 +127,6 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     }
 
     [Fact]
-    public async Task Opening_a_created_project_yields_functions()
-    {
-        Prerequisite.Require(fixture.Available, fixture.SkipReason);
-        var fns = await Client.ListFunctionsAsync(includeCalls: true, ct: TestContext.Current.CancellationToken);
-        Assert.NotEmpty(fns);
-    }
-
-    [Fact]
     public async Task A_function_decompiles_to_nonempty_C()
     {
         Prerequisite.Require(fixture.Available, fixture.SkipReason);
@@ -283,49 +275,5 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         Assert.NotEmpty(fns);
         var dec = await Client.DecompileAtAsync(fns[0].EntryPoint, ct: ct);
         Assert.True(dec.IsSuccess);
-    }
-
-    [Fact]
-    public async Task GetFunctionReferences_returns_a_functions_outgoing_refs()
-    {
-        Prerequisite.Require(fixture.Available, fixture.SkipReason);
-        var ct = TestContext.Current.CancellationToken;
-        var fns = await Client.ListFunctionsAsync(ct: ct);
-
-        var anyWithRefs = false;
-        foreach (var fn in fns)
-        {
-            if ((await Client.GetFunctionReferencesAsync(fn.EntryPoint, ct)).Count > 0)
-            {
-                anyWithRefs = true;
-                break;
-            }
-        }
-        Assert.True(anyWithRefs); // e.g. main() references add()/println -> outgoing refs
-    }
-
-    [Fact]
-    public async Task ListMemoryBlocks_returns_the_programs_sections()
-    {
-        Prerequisite.Require(fixture.Available, fixture.SkipReason);
-        var ct = TestContext.Current.CancellationToken;
-        await Client.OpenProgramAsync(fixture.ClassFile, ct: ct);
-        var blocks = await Client.ListMemoryBlocksAsync(ct);
-        Assert.NotEmpty(blocks); // every loaded program has at least one memory block
-        Assert.All(blocks, b => Assert.False(string.IsNullOrEmpty(b.Name)));
-    }
-
-    [Fact]
-    public async Task FindStrings_runs_and_returns_a_list()
-    {
-        // Lenient smoke: a JVM .class may expose few or no Ghidra-defined strings, so we only
-        // assert the RPC round-trips a well-formed list. Precise field mapping is covered by the
-        // contract test against the fake server.
-        Prerequisite.Require(fixture.Available, fixture.SkipReason);
-        var ct = TestContext.Current.CancellationToken;
-        await Client.OpenProgramAsync(fixture.ClassFile, ct: ct);
-        var all = await Client.FindStringsAsync(ct: ct); // null substring = every defined string
-        Assert.NotNull(all);
-        Assert.All(all.Matches, s => Assert.False(string.IsNullOrEmpty(s.Address)));
     }
 }

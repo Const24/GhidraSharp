@@ -39,21 +39,15 @@ public sealed class InlineScriptTests
         Assert.Contains("scriptPath", ex.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void HeadlessScript_is_a_recognised_base_class()
+    [Theory]
+    [InlineData("GhidraScript")]
+    [InlineData("HeadlessScript")]
+    public void A_complete_class_keeps_its_own_name_and_body(string baseClass)
     {
-        var (fileName, _) = ScriptTools.PrepareInline(
-            "public class Batch extends HeadlessScript { public void run() {} }", Generated);
-        Assert.Equal("Batch.java", fileName);
-    }
+        var script = $$"""
+            import ghidra.app.script.{{baseClass}};
 
-    [Fact]
-    public void A_complete_class_keeps_its_own_name_and_body()
-    {
-        const string Script = """
-            import ghidra.app.script.GhidraScript;
-
-            public class CountFunctions extends GhidraScript {
+            public class CountFunctions extends {{baseClass}} {
                 @Override
                 public void run() throws Exception {
                     println("" + currentProgram.getFunctionManager().getFunctionCount());
@@ -61,40 +55,25 @@ public sealed class InlineScriptTests
             }
             """;
 
-        var (fileName, source) = ScriptTools.PrepareInline(Script, Generated);
+        var (fileName, source) = ScriptTools.PrepareInline(script, Generated);
 
         Assert.Equal("CountFunctions.java", fileName);
-        Assert.Equal(Script, source);   // untouched: the caller wrote a real script
+        Assert.Equal(script, source);
     }
 
-    [Fact]
-    public void Imports_in_a_snippet_are_lifted_above_the_generated_class()
+    // The reported failure: hoisting stopped at the first comment line, so a snippet opening with "// what this
+    // does" left every import after it inside run(), which javac reports as the generated class not being found.
+    [Theory]
+    [InlineData("")]
+    [InlineData("// count the functions\n")]
+    public void An_import_at_the_head_of_a_snippet_is_lifted_above_the_generated_class(string lead)
     {
-        var (_, source) = ScriptTools.PrepareInline("""
-            import ghidra.program.model.listing.Function;
-            for (Function f : currentProgram.getFunctionManager().getFunctions(true)) println(f.getName());
-            """, Generated);
+        var (_, source) = ScriptTools.PrepareInline(
+            lead + "import ghidra.program.model.listing.Function;\nprintln(\"hi\");\n", Generated);
 
         var importAt = source.IndexOf("import ghidra.program.model.listing.Function;", StringComparison.Ordinal);
         var classAt = source.IndexOf("public class", StringComparison.Ordinal);
-        Assert.True(importAt >= 0 && importAt < classAt, "the snippet's import must precede the class declaration");
-    }
-
-    [Fact]
-    public void Imports_after_a_comment_are_still_lifted()
-    {
-        // The reported failure: hoisting stopped at the first comment line, so a snippet opening with
-        // "// what this does" left every following import inside run() — illegal Java, reported as
-        // "the class could not be found", which points at the generated class and not at the line.
-        var (_, source) = ScriptTools.PrepareInline("""
-            // count the functions
-            import ghidra.program.model.listing.Function;
-            println("hi");
-            """, Generated);
-
-        var importAt = source.IndexOf("import ghidra.program.model.listing.Function;", StringComparison.Ordinal);
-        var classAt = source.IndexOf("public class", StringComparison.Ordinal);
-        Assert.True(importAt >= 0 && importAt < classAt, "a leading comment must not stop the hoisting");
+        Assert.InRange(importAt, 0, classAt);
     }
 
     [Fact]
