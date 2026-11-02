@@ -27,18 +27,6 @@ public sealed class CodeToolsTests
     }
 
     [Fact]
-    public async Task Full_detail_returns_the_code_and_no_error_when_the_decompile_works()
-    {
-        await using var server = await FakeServer.StartAsync<HappyFake>();
-
-        var reply = await CodeTools.FunctionOf(server.Client, default, "0x1000", full: true, offset: 0, Ct);
-
-        Assert.Null(ToolReply.Field(reply, "decompile_error"));
-        var code = Assert.IsType<TextBlock>(ToolReply.Field(reply, "decompilation"));
-        Assert.Contains("void fn", code.Text, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Full_detail_decompiles_the_function_it_resolved_and_not_the_first_of_that_name()
     {
         await using var server = await FakeServer.StartAsync<SharedNameFake>();
@@ -48,6 +36,7 @@ public sealed class CodeToolsTests
         Assert.Equal(SharedNameFake.SecondEntry, ToolReply.Field(reply, "entry"));
         var code = Assert.IsType<TextBlock>(ToolReply.Field(reply, "decompilation"));
         Assert.Equal(SharedNameFake.SecondCode, code.Text);
+        Assert.Null(ToolReply.Field(reply, "decompile_error"));
     }
 
     [Theory]

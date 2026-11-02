@@ -13,27 +13,20 @@ public sealed class NavigationToolsTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // The wrong conclusion to prevent: an import called from everywhere, looked for here, reads as absent.
-    [Fact]
-    public async Task An_empty_function_list_points_at_imports()
+    // On a page with rows the same notice would only teach a reader to skip the field.
+    [Theory]
+    [InlineData("CreateFileW", 0, true)]
+    [InlineData("fn", 1, false)]
+    public async Task A_function_list_points_at_imports_only_when_it_is_empty(string filter, int total, bool pointsAtImports)
     {
         await using var server = await FakeServer.StartAsync<HappyFake>();
 
-        var page = await NavigationTools.ListFunctionsOf(server.Client, "CreateFileW", 0, 100, Ct);
+        var page = await NavigationTools.ListFunctionsOf(server.Client, filter, 0, 100, Ct);
 
-        Assert.Equal(0, ToolReply.Field(page, nameof(Page<>.Total)));
-        Assert.Contains("imports", (string)ToolReply.Field(page, nameof(Page<>.Notice))!, StringComparison.Ordinal);
-    }
-
-    // On every non-empty page it would only teach a reader to skip the field.
-    [Fact]
-    public async Task A_function_list_with_rows_carries_no_caveat()
-    {
-        await using var server = await FakeServer.StartAsync<HappyFake>();
-
-        var page = await NavigationTools.ListFunctionsOf(server.Client, "fn", 0, 100, Ct);
-
-        Assert.Equal(1, ToolReply.Field(page, nameof(Page<>.Total)));
-        Assert.Null(ToolReply.Field(page, nameof(Page<>.Notice)));
+        Assert.Equal(total, ToolReply.Field(page, nameof(Page<>.Total)));
+        var notice = (string?)ToolReply.Field(page, nameof(Page<>.Notice));
+        Assert.Equal(pointsAtImports, notice is not null);
+        Assert.True(notice is null || notice.Contains("imports", StringComparison.Ordinal), notice);
     }
 
     // Hex is the one unbroken form, for copying bytes exactly, so a read small enough to afford it keeps it.

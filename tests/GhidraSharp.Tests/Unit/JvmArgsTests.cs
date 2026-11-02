@@ -1,74 +1,40 @@
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
-/// The launch args must place JVM options (the <c>-Xmx</c> heap cap + any extras) BEFORE the
-/// classpath / <c>@argfile</c> — the JVM ignores VM options that follow the main class. These tests
-/// pin that ordering and the default heap cap, using a temp argfile so no Ghidra/jars are needed.
-/// An explicit ArgFile beats the GHIDRASHARP_SERVER_DIR fallback (pinned in
-/// <see cref="ServerResolutionTests"/>), so these tests are parallel-safe outside that collection.
+/// JVM options go before the classpath <c>@argfile</c>, because the JVM ignores those that follow the main class.
+/// An explicit ArgFile beats the GHIDRASHARP_SERVER_DIR fallback (pinned in <see cref="ServerResolutionTests"/>),
+/// so these tests are parallel-safe outside that collection.
 /// </summary>
 public sealed class JvmArgsTests
 {
-    [Fact]
-    public void Default_options_prepend_the_heap_cap_and_the_OOM_kill_before_the_classpath()
+    private static void WithArgFile(Action<string> test)
     {
         var argFile = Path.GetTempFileName();
-        try
-        {
-            var args = GhidraServer.BuildLaunchArgs(new GhidraServerOptions { ArgFile = argFile });
-            Assert.Equal("-Xmx8192m", args[0]);                          // heap cap first
-            // On by default: a JVM that survives an OOM is alive-but-wedged, which the pool cannot
-            // heal because its only health signal is process exit.
-            Assert.Equal("-XX:+ExitOnOutOfMemoryError", args[1]);
-            Assert.Equal("@" + Path.GetFullPath(argFile), args[^1]);     // classpath last
-            Assert.Equal(3, args.Count);
-        }
+        try { test(argFile); }
         finally { File.Delete(argFile); }
     }
 
+    // The OOM kill is on by default: a JVM that survives an OOM is alive but wedged, which the pool cannot
+    // heal because its only health signal is process exit.
     [Fact]
-    public void The_OOM_kill_can_be_turned_off()
-    {
-        var argFile = Path.GetTempFileName();
-        try
-        {
-            var args = GhidraServer.BuildLaunchArgs(
-                new GhidraServerOptions { ArgFile = argFile, ExitOnOutOfMemory = false });
-            Assert.DoesNotContain(args, a => a.Contains("ExitOnOutOfMemoryError", StringComparison.Ordinal));
-        }
-        finally { File.Delete(argFile); }
-    }
+    public void Default_options_give_the_heap_cap_and_the_OOM_kill_then_the_classpath() =>
+        WithArgFile(argFile => Assert.Equal(
+            ["-Xmx8192m", "-XX:+ExitOnOutOfMemoryError", "@" + Path.GetFullPath(argFile)],
+            GhidraServer.BuildLaunchArgs(new GhidraServerOptions { ArgFile = argFile })));
 
-    [Fact]
-    public void A_null_heap_cap_emits_no_Xmx()
-    {
-        var argFile = Path.GetTempFileName();
-        try
-        {
-            var args = GhidraServer.BuildLaunchArgs(new GhidraServerOptions { ArgFile = argFile, JvmMaxHeapMb = null });
-            Assert.DoesNotContain(args, a => a.StartsWith("-Xmx", StringComparison.Ordinal));
-            Assert.Equal("@" + Path.GetFullPath(argFile), args[^1]);
-        }
-        finally { File.Delete(argFile); }
-    }
-
-    [Fact]
-    public void Custom_heap_then_extra_jvm_args_all_precede_the_classpath_in_order()
-    {
-        var argFile = Path.GetTempFileName();
-        try
-        {
-            var args = GhidraServer.BuildLaunchArgs(new GhidraServerOptions
+    [Theory]
+    [InlineData(null, true, null, "-XX:+ExitOnOutOfMemoryError")]
+    [InlineData(2048, false, null, "-Xmx2048m")]
+    [InlineData(2048, false, "-XX:+UseG1GC", "-Xmx2048m -XX:+UseG1GC")]
+    public void Each_option_is_given_only_when_set_and_all_precede_the_classpath(
+        int? maxHeapMb, bool exitOnOutOfMemory, string? extra, string expected) =>
+        WithArgFile(argFile => Assert.Equal(
+            [.. expected.Split(' '), "@" + Path.GetFullPath(argFile)],
+            GhidraServer.BuildLaunchArgs(new GhidraServerOptions
             {
                 ArgFile = argFile,
-                JvmMaxHeapMb = 2048,
-                ExitOnOutOfMemory = false,
-                JvmArgs = ["-XX:+UseG1GC"],
-            });
-            Assert.Equal("-Xmx2048m", args[0]);                          // -Xmx first
-            Assert.Equal("-XX:+UseG1GC", args[1]);                       // extras after -Xmx
-            Assert.Equal("@" + Path.GetFullPath(argFile), args[^1]);     // classpath last
-        }
-        finally { File.Delete(argFile); }
-    }
+                JvmMaxHeapMb = maxHeapMb,
+                ExitOnOutOfMemory = exitOnOutOfMemory,
+                JvmArgs = extra is null ? null : [extra],
+            })));
 }

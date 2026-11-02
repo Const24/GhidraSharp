@@ -151,28 +151,21 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal("better", renamed.Edits.Single(e => e.Kind == "rename").Wanted);
     }
 
+    // The first five are Ghidra's own name for the place, however its space is spelled; the rest only look like one.
     [Theory]
-    [InlineData("10", "FUN_00000010")]
-    [InlineData("code:0020", "FUN_code_0020")]
-    [InlineData("20", "FUN_code_0020")]
-    [InlineData("ram:10", "FUN_00000010")]
-    [InlineData("over::1000", "FUN_over__00001000")]
-    public async Task A_name_Ghidra_chose_is_not_wanted_however_the_space_is_spelled(string address, string name)
+    [InlineData("10", "FUN_00000010", false)]
+    [InlineData("code:0020", "FUN_code_0020", false)]
+    [InlineData("20", "FUN_code_0020", false)]
+    [InlineData("ram:10", "FUN_00000010", false)]
+    [InlineData("over::1000", "FUN_over__00001000", false)]
+    [InlineData("10", "FUN_my_thing", true)]
+    [InlineData("10", "FUN_beef", true)]
+    [InlineData("code:0020", "FUN_other_0020", true)]
+    public async Task A_defined_name_is_wanted_unless_it_is_the_one_Ghidra_gives_that_place(string address, string name, bool wanted)
     {
         var fold = await FoldAsync(Define(address, name));
 
-        Assert.Null(Assert.Single(fold.Edits).Wanted);
-    }
-
-    [Theory]
-    [InlineData("10", "FUN_my_thing")]
-    [InlineData("10", "FUN_beef")]
-    [InlineData("code:0020", "FUN_other_0020")]
-    public async Task A_name_that_only_looks_like_Ghidras_stays_wanted(string address, string name)
-    {
-        var fold = await FoldAsync(Define(address, name));
-
-        Assert.Equal(name, Assert.Single(fold.Edits).Wanted);
+        Assert.Equal(wanted ? name : null, Assert.Single(fold.Edits).Wanted);
     }
 
     [Fact]
