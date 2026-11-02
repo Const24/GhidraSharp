@@ -413,6 +413,60 @@ public sealed class ImportPlanIntegrationTests
     }
 
     [Fact]
+    public async Task A_wiped_store_applies_the_named_seed_file_its_journal_recorded()
+    {
+        await using var bench = new Bench();
+        var first = await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\tmade_by_hand\n"));
+        await bench.WipeStoreAsync();
+
+        var opened = await bench.OpenAsync(statePlacement: false);
+
+        Assert.Equal(true, ToolReply.Field(Import(opened), "placement_from_journal"));
+        Assert.Contains(Sh2Image.Island, await bench.FunctionEntriesAsync());
+        Assert.Equal(ToolReply.Field(first, "seeds_sha256"), ToolReply.Field(opened, "seeds_sha256"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_wiped_store_whose_named_seed_file_went_or_changed_is_refused_until_a_placement_is_stated(bool gone)
+    {
+        await using var bench = new Bench();
+        var path = bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\n");
+        await bench.OpenAsync(seedFile: path);
+        await bench.WipeStoreAsync();
+        if (gone)
+        {
+            File.Delete(path);
+        }
+        else
+        {
+            bench.NamedSeedFile("# something else\n");
+        }
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync(statePlacement: false));
+        Assert.Contains(path, refused.Message, StringComparison.Ordinal);
+
+        await bench.OpenAsync();
+        Assert.DoesNotContain(Sh2Image.Island, await bench.FunctionEntriesAsync());
+    }
+
+    [Fact]
+    public async Task A_wiped_store_whose_default_seed_file_changed_opens_and_says_so()
+    {
+        await using var bench = new Bench();
+        var path = bench.WriteSeeds($"{Sh2Image.Island}\tfunction\n");
+        await bench.OpenAsync();
+        await bench.WipeStoreAsync();
+        File.Delete(path);
+
+        var opened = await bench.OpenAsync(statePlacement: false);
+
+        Assert.Equal(true, ToolReply.Field(Import(opened), "placement_from_journal"));
+        Assert.Contains("applied none", Rendered(ToolReply.Field(Import(opened), "warnings")!), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Stating_a_placement_after_a_wipe_is_not_answered_from_the_journal()
     {
         await using var bench = new Bench();

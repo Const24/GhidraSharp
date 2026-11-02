@@ -262,7 +262,7 @@ public sealed class PersistStore(string baseDir)
         /// <summary>Analyzers turned on or off for this import, or <c>null</c>.</summary>
         public IReadOnlyDictionary<string, bool>? AnalyzerOptions { get; init; }
 
-        /// <summary>A seed file the caller named. Only a request says this: the store keeps its digest.</summary>
+        /// <summary>A seed file the caller named. A request and a journal's import line say this: the store keeps its digest.</summary>
         public string? SeedFile { get; init; }
 
         /// <summary>The sha256 of the seed file an import applied, or <c>null</c>.</summary>

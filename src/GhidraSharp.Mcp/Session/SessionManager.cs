@@ -502,6 +502,36 @@ public sealed class SessionManager(
         }
     }
 
+    // Nobody stated anything at this open, so nobody asked for another program: without the file its journal names,
+    // what got built would not be the program the journal's edits were made on, and every call after it would succeed.
+    private static void RequireSeedFileUnchanged(ImportPlacement placement)
+    {
+        if (placement.SeedFile is not { } path)
+        {
+            return;
+        }
+        var now = File.Exists(path) ? SeedList.Read(path).Sha256 : null;
+        if (now != placement.Seeds)
+        {
+            throw new McpException(
+                $"the last import of this program applied seedFile '{path}' (sha256 {placement.Seeds}), and that file " +
+                (now is null ? "is gone" : "now holds something else") +
+                ". Put it back to rebuild the same program, or state the placement with whatever seedFile it should have now.");
+        }
+    }
+
+    // The default file may change between imports, as adding to it is how a later one gets better. The open still has to
+    // say so, as it can leave out functions the journal's edits were made on and otherwise reads as a faithful rebuild.
+    private static ImportReport WithSeedsWarning(ImportReport? report, string? before, string? now) =>
+        (report ?? new ImportReport { Warnings = [], Analyzers = [], Seeds = [] }) with
+        {
+            Warnings =
+            [
+                .. report?.Warnings ?? [],
+                $"The last import applied seeds {before ?? "none"} and this one applied {now ?? "none"}, so this program can differ from the one the journal's edits were made on. replay_markup's baseline compares the two.",
+            ],
+        };
+
     // The language is chosen once, at import, and baked into the project. A caller who names a
     // different one for a cached binary is asking for something that will not happen — and would go on
     // believing it had, since everything afterwards succeeds. Naming the SAME id is the ordinary case
@@ -653,10 +683,13 @@ public sealed class SessionManager(
                 }
                 // A store wiped by hand leaves its placement on the journal's import line and nowhere else.
                 var placementFromJournal = false;
+                string? seedsLastTime = null;
                 if (spec.IsEmpty && ImportLines.LastPlacement(await journal.ReadAsync(sha, ct).ConfigureAwait(false)) is { } placement)
                 {
+                    RequireSeedFileUnchanged(placement);
                     spec = placement.ToSpec();
                     placementFromJournal = true;
+                    seedsLastTime = placement.Seeds;
                 }
                 var defaultSeeds = journal.SeedFilePathFor(sha);
                 var seedPath = spec.SeedFile ?? (File.Exists(defaultSeeds) ? defaultSeeds : null);
@@ -688,7 +721,9 @@ public sealed class SessionManager(
                     Instructions = created.InstructionCount,
                     FunctionEntries = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                         string.Join('\n', functions.Select(f => f.EntryPoint).Order(StringComparer.Ordinal))))),
-                    Report = created.ImportReport,
+                    Report = placementFromJournal && seedsLastTime != seeds?.Sha256
+                        ? WithSeedsWarning(created.ImportReport, seedsLastTime, seeds?.Sha256)
+                        : created.ImportReport,
                     Stated = spec,
                     PlacementFromJournal = placementFromJournal,
                 };

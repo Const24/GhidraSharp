@@ -11,23 +11,32 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="MemoryPlan">The memory plan.</param>
 /// <param name="Analyzers">The analyzer options.</param>
 /// <param name="Seeds">The sha256 of the seed file applied.</param>
+/// <param name="SeedFile">Its full path, when the caller named it rather than leaving it to the default.</param>
 internal sealed record ImportPlacement(
     [property: JsonPropertyName("language")] string? Language,
     [property: JsonPropertyName("base")] string? Base,
     [property: JsonPropertyName("entry")] string? Entry,
     [property: JsonPropertyName("memory_plan")] IReadOnlyList<MemoryPlanEntry>? MemoryPlan,
     [property: JsonPropertyName("analyzers")] IReadOnlyDictionary<string, bool>? Analyzers,
-    [property: JsonPropertyName("seeds")] string? Seeds)
+    [property: JsonPropertyName("seeds")] string? Seeds,
+    [property: JsonPropertyName("seed_file")] string? SeedFile = null)
 {
     /// <summary>What <paramref name="spec"/> states, or <c>null</c> when it left everything to the container.</summary>
     public static ImportPlacement? Of(PersistStore.ImportSpec spec) =>
         spec.IsEmpty
             ? null
-            : new ImportPlacement(spec.LanguageId, spec.BaseAddress, spec.EntryPoint, spec.MemoryPlan, spec.AnalyzerOptions, spec.SeedsSha256);
+            : new ImportPlacement(
+                spec.LanguageId,
+                spec.BaseAddress,
+                spec.EntryPoint,
+                spec.MemoryPlan,
+                spec.AnalyzerOptions,
+                spec.SeedsSha256,
+                spec.SeedFile is null ? null : Path.GetFullPath(spec.SeedFile));
 
-    /// <summary>The same as a request. The seeds stay with the file that holds them, so only their digest comes back.</summary>
+    /// <summary>The same as a request.</summary>
     public PersistStore.ImportSpec ToSpec() =>
-        new(Language, Base, Entry) { MemoryPlan = MemoryPlan, AnalyzerOptions = Analyzers, SeedsSha256 = Seeds };
+        new(Language, Base, Entry) { MemoryPlan = MemoryPlan, AnalyzerOptions = Analyzers, SeedFile = SeedFile, SeedsSha256 = Seeds };
 }
 
 /// <summary>Reads a journal's import lines, which say what a project was built from and what came of it.</summary>
