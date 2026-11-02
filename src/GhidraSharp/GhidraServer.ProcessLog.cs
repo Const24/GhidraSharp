@@ -4,8 +4,8 @@ public sealed partial class GhidraServer
 {
     /// <summary>
     /// The JVM's output, kept to a bounded tail. The pipes must go on being drained for the whole
-    /// process lifetime or a full pipe blocks the JVM, but nothing reads the output after startup —
-    /// so keeping all of it is a steady leak per server, for hours, times N in a pool.
+    /// process lifetime or a full pipe blocks the JVM, and only its end is ever read, into a message about
+    /// a failure — so keeping all of it is a steady leak per server, for hours, times N in a pool.
     /// </summary>
     private sealed class ProcessLog
     {
