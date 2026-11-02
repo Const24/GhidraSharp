@@ -84,6 +84,86 @@ public sealed class CallLimitContractTests
     }
 
     [Fact]
+    public async Task A_read_a_script_overtook_is_not_killed_for_how_long_the_script_takes()
+    {
+        // The read stands first in line and is no script, so the count ran through the script behind which it waits,
+        // and a script past the limit took the JVM and everything unsaved, with nothing wrong.
+        await using var run = await Watched.StartAsync(
+            TimeSpan.FromSeconds(1),
+            new OneLockEngine { ReadLosesTheRaceBy = TimeSpan.FromMilliseconds(300), ScriptTakes = TimeSpan.FromSeconds(4) });
+
+        var overtaken = run.Client.ListMemoryBlocksAsync(Ct);
+        await Task.Delay(100, Ct);
+        var script = run.Client.RunScriptAsync("long.java", ct: Ct);
+        await Task.WhenAll(overtaken, script);
+
+        Assert.False(run.Killed.IsCompleted);
+    }
+
+    [Fact]
+    public async Task A_script_its_caller_left_can_still_be_ended_by_the_limit()
+    {
+        // The limit is the way out of a script that never ends, so asking about a script nobody waits on would switch it off.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { ScriptNeverEnds = true });
+        using var leaves = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var script = run.Client.RunScriptAsync("endless.java", ct: leaves.Token);
+        await Task.Delay(100, Ct);
+        await leaves.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
+        var read = run.Client.ListMemoryBlocksAsync(Ct);
+
+        try
+        {
+            await run.Killed.WaitAsync(LongerThanTheKillTakes, Ct);
+        }
+        finally
+        {
+            run.Engine.Unstick();
+            await read;
+        }
+    }
+
+    [Fact]
+    public async Task A_reply_while_the_watch_asks_calls_off_the_kill()
+    {
+        // The false it hears was true when the engine said it, and by then the engine has moved on.
+        await using var run = await Watched.StartAsync(
+            TimeSpan.FromSeconds(1),
+            new OneLockEngine { CallTakes = TimeSpan.FromMilliseconds(1500), PingTakes = TimeSpan.FromSeconds(1) });
+
+        var read = run.Client.ListMemoryBlocksAsync(Ct);
+        await Task.Delay(100, Ct);
+        var script = run.Client.RunScriptAsync("behind.java", ct: Ct);
+        await Task.WhenAll(read, script);
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+
+        Assert.False(run.Killed.IsCompleted);
+    }
+
+    [Fact]
+    public async Task An_engine_that_answers_no_ping_is_killed_though_a_script_waits_in_line()
+    {
+        // Asking must not become a way to hold off the kill: a frozen JVM cannot say a script holds it.
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true, Frozen = true });
+
+        var stuck = run.Client.ListMemoryBlocksAsync(Ct);
+        await Task.Delay(100, Ct);
+        var script = run.Client.RunScriptAsync("behind.java", ct: Ct);
+
+        try
+        {
+            await run.Killed.WaitAsync(LongerThanTheKillTakes, Ct);
+        }
+        finally
+        {
+            run.Engine.Unstick();
+            await stuck;
+            await script;
+        }
+    }
+
+    [Fact]
     public async Task An_engine_nobody_is_asking_is_not_killed()
     {
         // The call a caller gave up on may have ended the moment after, and nothing says so. Counting it with
@@ -153,6 +233,7 @@ public sealed class CallLimitContractTests
     {
         private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly TaskCompletionSource _unstuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private volatile bool _scriptRunning;
 
         public void Dispose() => _lock.Dispose();
 
@@ -160,13 +241,32 @@ public sealed class CallLimitContractTests
 
         public bool Stuck { get; init; }
 
+        public bool Frozen { get; init; }
+
+        public bool ScriptNeverEnds { get; init; }
+
+        public TimeSpan ScriptTakes { get; init; }
+
+        public TimeSpan ReadLosesTheRaceBy { get; init; }
+
+        public TimeSpan PingTakes { get; init; }
+
         public void Unstick() => _unstuck.TrySetResult();
 
-        public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
-            Task.FromResult(new PingReply { Message = "pong" });
+        public override async Task<PingReply> Ping(PingRequest request, ServerCallContext context)
+        {
+            if (Frozen)
+            {
+                await _unstuck.Task;
+            }
+            var scriptRunning = _scriptRunning;
+            await Task.Delay(PingTakes, CancellationToken.None);
+            return new PingReply { Message = "pong", ScriptRunning = scriptRunning };
+        }
 
         public override async Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context)
         {
+            await Task.Delay(ReadLosesTheRaceBy, CancellationToken.None);
             await _lock.WaitAsync(CancellationToken.None);
             try
             {
@@ -182,12 +282,15 @@ public sealed class CallLimitContractTests
         public override async Task<RunScriptReply> RunScript(RunScriptRequest request, ServerCallContext context)
         {
             await _lock.WaitAsync(CancellationToken.None);
+            _scriptRunning = true;
             try
             {
+                await (ScriptNeverEnds ? _unstuck.Task : Task.Delay(ScriptTakes, CancellationToken.None));
                 return new RunScriptReply { Success = true };
             }
             finally
             {
+                _scriptRunning = false;
                 _lock.Release();
             }
         }

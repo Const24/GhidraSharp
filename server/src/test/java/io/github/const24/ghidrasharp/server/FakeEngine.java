@@ -8,6 +8,8 @@ import java.util.function.Consumer;
 
 /** A {@link GhidraEngine} returning known, canned data — lets the service mapping be tested with no Ghidra. */
 final class FakeEngine implements GhidraEngine {
+    boolean scriptRunning;
+
 
     /** What {@link #open} throws, for what the service does with an error no handler catches. */
     Error openFails;
@@ -20,6 +22,11 @@ final class FakeEngine implements GhidraEngine {
     @Override
     public String ghidraVersion() {
         return "test-version";
+    }
+
+    @Override
+    public boolean scriptRunning() {
+        return scriptRunning;
     }
 
     @Override

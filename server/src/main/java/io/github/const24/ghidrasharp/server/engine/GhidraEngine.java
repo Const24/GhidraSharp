@@ -19,6 +19,9 @@ public interface GhidraEngine {
     /** Version string reported to clients via {@code Ping} (e.g. the Ghidra release). */
     String ghidraVersion();
 
+    /** Whether a script holds the engine at this moment, answered as {@code Ping} is: without waiting for the engine. */
+    boolean scriptRunning();
+
     /** Open (importing + analyzing if requested) a program and make it current. */
     OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable);
 

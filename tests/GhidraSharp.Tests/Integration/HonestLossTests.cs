@@ -309,6 +309,49 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task A_read_a_script_overtook_is_not_killed_for_how_long_the_script_takes()
+    {
+        // The engine's lock promises no order, so a read sent just before a script can stand first in line behind it. The
+        // script comes through a second client here, which gives the race's outcome with no race in it.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_overtaken_", writable: true, callLimit: TimeSpan.FromSeconds(3));
+        var started = Path.Combine(run.Root, "started").Replace('\\', '/');
+        var release = Path.Combine(run.Root, "release").Replace('\\', '/');
+        var holder = await WriteScriptAsync(
+            run.Root,
+            $"new java.io.File(\"{started}\").createNewFile(); while (!new java.io.File(\"{release}\").exists()) {{ Thread.sleep(50); }}",
+            ct);
+        var quick = await WriteScriptAsync(run.Root, "", ct);
+        var server = run.Session.Server!;
+        await using var otherClient = GhidraClient.Connect($"http://127.0.0.1:{server.Port}");
+
+        var winner = otherClient.RunScriptAsync(holder, ct: ct);
+        await WaitForFileAsync(started, ct);
+        Assert.True((await server.Client.PingAsync(ct)).ScriptRunning);
+        var overtaken = server.Client.ListMemoryBlocksAsync(ct);
+        var behind = server.Client.RunScriptAsync(quick, ct: ct);
+        await Task.Delay(TimeSpan.FromSeconds(8), ct);
+        Assert.Null(server.KilledFor);
+
+        await File.WriteAllTextAsync(release, "", ct);
+        await winner;
+        await overtaken;
+        await behind;
+        Assert.False((await server.Client.PingAsync(ct)).ScriptRunning);
+    }
+
+    private static async Task<string> WriteScriptAsync(string dir, string body, CancellationToken ct)
+    {
+        var name = "Script" + Guid.NewGuid().ToString("N");
+        var path = Path.Combine(dir, name + ".java");
+        await File.WriteAllTextAsync(
+            path,
+            $"import ghidra.app.script.GhidraScript;\npublic class {name} extends GhidraScript {{\n    @Override public void run() throws Exception {{ {body} }}\n}}\n",
+            ct);
+        return path;
+    }
+
+    [Fact]
     public async Task An_import_whose_JVM_runs_out_of_memory_is_not_told_the_binary_has_no_header()
     {
         // Any failure of an import read as a headerless binary, so a caller short of heap went looking for a

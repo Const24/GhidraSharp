@@ -14,6 +14,10 @@ public sealed record ServerInfo
     /// <summary>The GhidraSharpServer's own version, e.g. <c>"0.2.0"</c> (empty if the server predates this field).
     /// Compare with your installed client package version to catch a client/server skew.</summary>
     public string ServerVersion { get; init; } = "";
+
+    /// <summary>Whether a script held the engine when the server answered. A ping does not wait for the engine, so this can tell
+    /// a script from a call stuck holding it. <c>false</c> from a server that predates this field.</summary>
+    public bool ScriptRunning { get; init; }
 }
 
 /// <summary>What made <see cref="GhidraServer"/> pick the server it runs, strongest first.</summary>

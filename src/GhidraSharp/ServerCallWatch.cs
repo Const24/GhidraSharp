@@ -21,6 +21,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
 
     private static readonly long ShortestTick = TimeSpan.FromMilliseconds(100).Ticks;
     private static readonly long LongestTick = TimeSpan.FromSeconds(5).Ticks;
+    private static readonly TimeSpan PatienceWithAPing = TimeSpan.FromSeconds(5);
 
     private readonly Action<string> _killFor;
     private readonly Func<RpcException, string, Task<Exception>> _explain;
@@ -33,6 +34,9 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     // One count for the engine and not one per call: a wait in a queue is no fault of the engine, and a retry is no
     // fresh start for it (B23).
     private int _ticksSinceAnswer;
+    private GhidraClient? _client;
+    private bool _asking;
+    private bool _disposed;
 
     /// <param name="killFor">Ends the server, given why.</param>
     /// <param name="explain">What a failure the transport reports should say, once the process has been asked, given the method.</param>
@@ -52,7 +56,17 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         }
     }
 
-    public void Dispose() => _timer?.Dispose();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+        }
+        _timer?.Dispose();
+    }
+
+    /// <summary>The client this watch sits in, through which it asks the engine before a kill.</summary>
+    public void AskThrough(GhidraClient client) => _client = client;
 
     /// <summary>The latest call its caller gave up on, if the engine has answered nothing since.</summary>
     public string? GivenUp
@@ -168,24 +182,74 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private void OnTick(object? state)
     {
         WaitingCall? overrun = null;
+        var askFirst = false;
         lock (_gate)
         {
             // Nobody asking is not silence. A long call first in line is rightly silent, and what is behind it only
             // waits for it, but a long call behind anything else is waiting too, and stops no count.
-            if (_waiting.Count == 0 || NoLimit.Contains(_waiting[0].Method))
+            if (_asking || _waiting.Count == 0 || NoLimit.Contains(_waiting[0].Method))
             {
                 return;
             }
             if (++_ticksSinceAnswer >= _ticksToLimit)
             {
                 overrun = _waiting[0];
+                // Only with a script in line: the limit is the way out of a script whose caller has left, so one nobody waits on is not asked about (B25).
+                askFirst = _asking = _waiting.Exists(call => call.Method == "RunScript");
             }
         }
-        if (overrun is not null)
+        if (askFirst)
         {
-            _timer?.Dispose();
-            _killFor($"nothing was answered for {_limitText} seconds, with '{overrun.Method}' waiting");
+            _ = AskThenKillAsync(overrun!);
         }
+        else if (overrun is not null)
+        {
+            Kill(overrun);
+        }
+    }
+
+    // A call sent just before a script can lose the race for the engine's lock, and it then stands first in line, is
+    // no script, and only waits for the script (B27).
+    private async Task AskThenKillAsync(WaitingCall overrun)
+    {
+        var scriptHoldsTheEngine = await AScriptHoldsTheEngineAsync().ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            if (scriptHoldsTheEngine)
+            {
+                _ticksSinceAnswer = 0;
+            }
+            // Or a reply came while this asked, and restarted the count itself.
+            if (_ticksSinceAnswer < _ticksToLimit)
+            {
+                _asking = false;
+                return;
+            }
+        }
+        Kill(overrun);
+    }
+
+    private async Task<bool> AScriptHoldsTheEngineAsync()
+    {
+        using var patience = new CancellationTokenSource(PatienceWithAPing);
+        try
+        {
+            return (await _client!.PingAsync(patience.Token).ConfigureAwait(false)).ScriptRunning;
+        }
+        catch (Exception)
+        {
+            return false;   // frozen or gone, and neither can vouch for a script
+        }
+    }
+
+    private void Kill(WaitingCall overrun)
+    {
+        _timer?.Dispose();
+        _killFor($"nothing was answered for {_limitText} seconds, with '{overrun.Method}' waiting");
     }
 
     private sealed class WaitingCall(string method)

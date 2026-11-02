@@ -363,10 +363,10 @@ kept them apart. ([D80](docs/mcp/decisions.md))
 An import or a resume now stops only when the last call waiting on it has left, and each caller's cancel ends that caller's wait. A
 retry behind a stop waits it out and starts afresh. ([D82](docs/mcp/decisions.md))
 
-### A very long script can be ended by the call limit
+### The call limit asks before it kills a JVM with a script in line
 
-The limit counts while a call sent just before a script is still waiting, so a script past `--call-limit-seconds` in that shape takes its
-JVM with it. Send a very long script with nothing else in flight. ([B26](docs/bridge/decisions.md))
+`Ping` now says whether a script holds the engine, as `ServerInfo.ScriptRunning`. A client's `CallLimit` asks that before a kill when a script
+waits behind the call it would kill over, so a script overtaking a read does not take its JVM with it. ([B27](docs/bridge/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 

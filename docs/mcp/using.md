@@ -39,7 +39,7 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 | `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
 | `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
 | `--max-open` | how many programs hold a JVM at once (default 4) |
-| `--call-limit-seconds` | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. A script first in line is not counted. One that overtook a call sent just before it is, so send a very long script with nothing else in flight ([B26](../bridge/decisions.md)) |
+| `--call-limit-seconds` | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. A script being waited on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)) |
 | `--jvm-max-heap-mb` | the ceiling of each program's JVM heap, default 8192. On a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native decompiler |
 | `--startup-timeout-seconds` | how long a JVM may take to listen and load Ghidra, default 120 |
 | `--dangerously-allow-scripts` | see below |

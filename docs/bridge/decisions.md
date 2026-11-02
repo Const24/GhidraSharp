@@ -409,3 +409,24 @@ work with it. The conditions are one read in flight as the script is sent, losin
 Not built: the engine saying so. `Ping` is off the lock, so a `script_running` field on its reply could tell a script holding the lock from a
 stuck read holding it, and a watch could ask before it kills. That is a wire field and a probe for a case nobody has met at the default, and
 the cost of the case is said out loud where a caller reads about the limit.
+
+## B27 — before a kill, a watch asks whether a script holds the engine
+
+**Accepted (supersedes B26, which accepted this shape rather than curing it, and its "Not built").** A read that a script overtook kept
+the count running through the script, and a script past the limit took the JVM and the unsaved work, with nothing wrong. So `PingReply`
+gains `script_running`, set under the engine's lock and read off it, which says what B23 could not: whether the lock is held by a
+script or by a call stuck holding it.
+
+At the limit, with a `RunScript` in line behind the call that would be killed over, the watch pings, with five seconds' patience. A script
+holding the engine restarts the count. Anything else kills as before: a false, which is also what a server older than the field says, or
+no answer, as a frozen JVM gives. Measured through the real server before the fix: a read waiting behind a script for 8 seconds under a
+limit of 3 was killed. Decisions inside it:
+
+- **Only with a script in line.** B25 leaves the limit as the way out of a script that never ends once its caller has gone. Asking
+  before every kill would switch that off, as such a script holds the engine for good.
+- **A restart and not a pause.** The script's end is a reply, which restarts the count anyway, and a script that outlasts a second limit
+  is asked about again.
+- **A reply that arrives during the asking wins over a false.** The ask takes time the engine may spend finishing, and killing on a stale
+  answer is the fault this exists to cure.
+
+B23's fair lock stays unbuilt, and this removes its only cost.

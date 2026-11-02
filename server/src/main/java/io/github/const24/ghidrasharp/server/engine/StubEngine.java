@@ -17,6 +17,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public boolean scriptRunning() {
+        return false;
+    }
+
+    @Override
     public OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable) {
         return OpenResult.failure("OpenProgram not implemented yet (StubEngine)");
     }

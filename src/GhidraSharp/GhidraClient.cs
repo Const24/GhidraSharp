@@ -49,7 +49,12 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     public static GhidraClient Connect(string address) => new(ChannelTo(address));
 
     /// <summary>Connect to a server this library started, which <paramref name="watch"/> can ask about itself.</summary>
-    internal static GhidraClient ConnectWatched(string address, ServerCallWatch watch) => new(ChannelTo(address), watch);
+    internal static GhidraClient ConnectWatched(string address, ServerCallWatch watch)
+    {
+        var client = new GhidraClient(ChannelTo(address), watch);
+        watch.AskThrough(client);
+        return client;
+    }
 
     private static GrpcChannel ChannelTo(string address)
     {
@@ -80,7 +85,7 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
     public async Task<ServerInfo> PingAsync(CancellationToken ct = default)
     {
         var reply = await _client.PingAsync(new PingRequest { Message = "ping" }, cancellationToken: ct);
-        return new ServerInfo { GhidraVersion = reply.GhidraVersion, ServerVersion = reply.ServerVersion };
+        return new ServerInfo { GhidraVersion = reply.GhidraVersion, ServerVersion = reply.ServerVersion, ScriptRunning = reply.ScriptRunning };
     }
 
     /// <summary>List the processor languages Ghidra supports — its language picker. Use a returned

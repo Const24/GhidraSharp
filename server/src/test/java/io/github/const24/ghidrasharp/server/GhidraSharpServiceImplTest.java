@@ -64,6 +64,14 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void ping_says_whether_a_script_holds_the_engine() {
+        PingRequest hello = PingRequest.newBuilder().build();
+        assertEquals(false, stub.ping(hello).getScriptRunning());
+        engine.scriptRunning = true;
+        assertEquals(true, stub.ping(hello).getScriptRunning());
+    }
+
+    @Test
     void listFunctions_maps_fields_and_calls() {
         ListFunctionsReply r = stub.listFunctions(ListFunctionsRequest.newBuilder().setIncludeCalls(true).build());
         assertTrue(r.getSuccess());

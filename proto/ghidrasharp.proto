@@ -146,6 +146,9 @@ message PingReply {
   string message = 1;
   string ghidra_version = 2;
   string server_version = 3;  // the GhidraSharpServer's own version, for the client compat check
+  // A script holds the engine's lock at this moment. Ping is answered off that lock, so this can tell a
+  // script from a call stuck holding it.
+  bool script_running = 4;
 }
 
 message OpenProgramRequest {

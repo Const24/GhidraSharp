@@ -135,6 +135,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // so an interactive session of thousands of single decompiles needs recycling exactly as a sweep does.
     private int sinceRecycle;
     private volatile String cachedGhidraVersion;
+    private volatile boolean scriptRunning;
     // What the loader found before any analyzer ran. Reported so a caller can see whether analysis
     // is what produced the functions, instead of running one to watch the count move.
     private int importedFunctionsBeforeAnalysis;
@@ -146,6 +147,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     @Override
     public String name() {
         return "ghidra-library";
+    }
+
+    @Override
+    public boolean scriptRunning() {
+        return scriptRunning;
     }
 
     @Override
@@ -1994,42 +2000,51 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     @Override
     public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled) {
         synchronized (lock) {
-            if (program == null) {
-                return ScriptResult.failure("no program open; call OpenProgram first");
-            }
-            File file = new File(scriptPath);
-            if (!file.isFile()) {
-                return ScriptResult.failure("script not found: " + scriptPath);
-            }
-            ghidra.app.plugin.core.osgi.BundleHost bundleHost = GhidraScriptUtil.acquireBundleHostReference();
+            scriptRunning = true;
             try {
-                ResourceFile source = new ResourceFile(file);
-                // The script's directory must be a known (enabled) source bundle before
-                // its provider can compile/load the class.
-                ResourceFile scriptDir = source.getParentFile();
-                if (scriptDir != null && bundleHost.getGhidraBundle(scriptDir) == null) {
-                    bundleHost.add(scriptDir, true, false);
-                }
-                GhidraScriptProvider provider = GhidraScriptUtil.getProvider(source);
-                if (provider == null) {
-                    return ScriptResult.failure("no GhidraScript provider for " + scriptPath);
-                }
-                GhidraScript script = provider.getScriptInstance(source, new PrintWriter(System.out));
-                if (args != null && !args.isEmpty()) {
-                    script.setScriptArgs(args.toArray(new String[0]));
-                }
-                GhidraState state = new GhidraState(null, null, program, null, null, null);
-                StringWriter out = new StringWriter();
-                StringWriter err = new StringWriter();
-                ScriptControls controls = new ScriptControls(
-                        new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(cancelled));
-                script.execute(state, controls);
-                return new ScriptResult(true, out.toString(), err.toString(), "");
-            } catch (Exception e) {
-                return ScriptResult.failure(describe(e));
+                return runScriptHoldingLock(scriptPath, args, cancelled);
             } finally {
-                GhidraScriptUtil.releaseBundleHostReference();
+                scriptRunning = false;
             }
+        }
+    }
+
+    private ScriptResult runScriptHoldingLock(String scriptPath, List<String> args, BooleanSupplier cancelled) {
+        if (program == null) {
+            return ScriptResult.failure("no program open; call OpenProgram first");
+        }
+        File file = new File(scriptPath);
+        if (!file.isFile()) {
+            return ScriptResult.failure("script not found: " + scriptPath);
+        }
+        ghidra.app.plugin.core.osgi.BundleHost bundleHost = GhidraScriptUtil.acquireBundleHostReference();
+        try {
+            ResourceFile source = new ResourceFile(file);
+            // The script's directory must be a known (enabled) source bundle before
+            // its provider can compile/load the class.
+            ResourceFile scriptDir = source.getParentFile();
+            if (scriptDir != null && bundleHost.getGhidraBundle(scriptDir) == null) {
+                bundleHost.add(scriptDir, true, false);
+            }
+            GhidraScriptProvider provider = GhidraScriptUtil.getProvider(source);
+            if (provider == null) {
+                return ScriptResult.failure("no GhidraScript provider for " + scriptPath);
+            }
+            GhidraScript script = provider.getScriptInstance(source, new PrintWriter(System.out));
+            if (args != null && !args.isEmpty()) {
+                script.setScriptArgs(args.toArray(new String[0]));
+            }
+            GhidraState state = new GhidraState(null, null, program, null, null, null);
+            StringWriter out = new StringWriter();
+            StringWriter err = new StringWriter();
+            ScriptControls controls = new ScriptControls(
+                    new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(cancelled));
+            script.execute(state, controls);
+            return new ScriptResult(true, out.toString(), err.toString(), "");
+        } catch (Exception e) {
+            return ScriptResult.failure(describe(e));
+        } finally {
+            GhidraScriptUtil.releaseBundleHostReference();
         }
     }
 

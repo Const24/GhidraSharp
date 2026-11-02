@@ -115,6 +115,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setMessage("pong: " + request.getMessage())
                     .setGhidraVersion(engine.ghidraVersion())
                     .setServerVersion(serverVersion())
+                    .setScriptRunning(engine.scriptRunning())
                     .build();
         } catch (Exception | LinkageError e) {
             // Ping is first contact, and this is where a misconfigured install shows up: a wrong

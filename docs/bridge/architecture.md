@@ -92,7 +92,7 @@ Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — s
 translates only the statuses whose raw form misleads; everything else keeps its status code. A client that
 `GhidraServer` started asks its process first, so a server that died says that, with its exit code and last output (B21).
 Given `CallLimit`, the same client ends a server that answers nothing for that long while a call waits on it, because nothing
-else can (B22, B23).
+else can, and with a script in line it first asks whether a script holds the engine (B22, B23, B27).
 
 ## Batch
 
