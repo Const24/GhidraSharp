@@ -294,8 +294,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   shared name could put another function's code beside this one's signature. An empty `callers` comes with
   `callers_scope`, saying what it did not count. ([D31](docs/mcp/decisions.md))
 - **`function` refuses a `detail` other than `summary` or `full`.** Any other value used to mean summary.
-- **`comment` refuses a `commentType` that is not one of its five names.** A number, or a comma-separated
-  list, used to land on some real comment slot. ([D32](docs/mcp/decisions.md))
+- **`comment` refuses a `commentType` that is not one of its five names.** A number, a comma-separated
+  list, or a blank, used to land on some real comment slot. ([D32](docs/mcp/decisions.md))
 - **Every tool refuses an option under a name it does not have, and says which names it has.** `details: "full"` used
   to return a summary, `comment_type: "Pre"` put the comment in the EOL slot, and `dir: "from"` returned the `to` rows.
   Names are matched exactly. ([D38](docs/mcp/decisions.md))
@@ -363,7 +363,7 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   re-analysis. A refusal comes back as a code rather than an exception, and leaves the program as it was. The tool
   journals the edit. ([D68](docs/mcp/decisions.md))
 - **`FindBytesAsync` and the `find_bytes` tool** search initialized, loaded, unmapped memory for a pattern with wildcards, and say
-  which blocks and how many bytes they covered and which blocks they could not. ([D69](docs/mcp/decisions.md))
+  which blocks and how many bytes they covered and which blocks they could not. A `start` past `end` is refused. ([D69](docs/mcp/decisions.md))
 - **The `verify_image` tool** checks that a raw import still holds its image where it was recorded going: base, bytes
   and entry, with the exact range of a patched byte. ([D71](docs/mcp/decisions.md))
 - **`GhidraMemoryBlock` gains `Loaded` and `Overlay`**, and `memory_map` reports them.

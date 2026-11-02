@@ -10,7 +10,6 @@ public sealed class OptionParsingTests
     [InlineData("plate", CommentType.Plate)]
     [InlineData("REPEATABLE", CommentType.Repeatable)]
     [InlineData(null, CommentType.Eol)]
-    [InlineData(" ", CommentType.Eol)]
     public void A_comment_type_is_read_by_name_in_any_case(string? value, CommentType expected) =>
         Assert.Equal(expected, AnnotationTools.ParseCommentType(value));
 
@@ -21,6 +20,8 @@ public sealed class OptionParsingTests
     [InlineData("1")]
     [InlineData("99")]
     [InlineData("Eol,Pre")]
+    [InlineData("")]
+    [InlineData(" ")]
     public void An_unknown_comment_type_is_refused(string value) =>
         Assert.Throws<McpException>(() => AnnotationTools.ParseCommentType(value));
 }

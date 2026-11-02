@@ -372,7 +372,7 @@ public sealed class AnnotationTools
 
     internal static CommentType ParseCommentType(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        if (value is null)
         {
             return CommentType.Eol;
         }

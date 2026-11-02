@@ -815,6 +815,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         return FindBytesResult.failure("bad end: " + end);
                     }
                 }
+                if (from != null && to != null && from.compareTo(to) > 0) {
+                    return FindBytesResult.failure("start " + from + " is past end " + to);
+                }
                 int capped = limit <= 0 ? DEFAULT_FIND_BYTES : Math.min(limit, MAX_FIND_BYTES);
 
                 Memory memory = program.getMemory();

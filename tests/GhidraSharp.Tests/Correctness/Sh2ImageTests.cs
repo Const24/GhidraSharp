@@ -366,12 +366,13 @@ public sealed class Sh2ImageTests
     }
 
     [Fact]
-    public async Task A_pattern_of_nothing_but_wildcards_is_refused()
+    public async Task A_pattern_of_nothing_but_wildcards_and_a_start_past_the_end_are_refused()
     {
         await using var bench = Bench.Create();
         await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
 
         await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("?? ??"));
+        await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("CA FE ?? ??", Sh2Image.MarkerThree, Sh2Image.MarkerTwo));
     }
 
     [Fact]
