@@ -68,7 +68,8 @@ public sealed class GhidraServerOptions
     /// <see cref="GhidraServerDiedException"/>, and whatever the program held unsaved is gone. Any answer restarts the
     /// count and a cancel does not. A script, an import and the whole-program sweep may rightly take hours, as may
     /// opening a program and listing the languages, one of which carries Ghidra's own start-up, so nothing is counted
-    /// while one of these is the oldest call waiting. Nothing can see the end of a call given up on, so a script sent
+    /// while one of these is the oldest call waiting, and a script waiting behind an older call is asked about before a
+    /// kill, so one that overtook that call costs nothing. Nothing can see the end of a call given up on, so a script sent
     /// after one should follow an ordinary call that has been answered, or the count stops with the engine still stuck.
     /// </summary>
     public TimeSpan? CallLimit { get; init; }
