@@ -37,6 +37,42 @@ public sealed partial class NavigationTools
         };
     }
 
+    [McpServerTool(Name = "data_type", ReadOnly = true)]
+    [Description("Get the full member layout of a named data type — struct/union fields with offsets, or enum constants.")]
+    public static async Task<object> DataType(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("Type name, simple (e.g. IMAGE_DOS_HEADER) or a full path.")] string name,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        var t = await s.Client.GetDataTypeAsync(name, ct).ConfigureAwait(false);
+        return new
+        {
+            kind = t.Kind,
+            name = t.Name,
+            total_length = t.TotalLength,
+            is_signed = t.IsSigned,
+            members = t.Members.Select(m => new
+            {
+                ordinal = m.Ordinal,
+                offset = m.Offset,
+                length = m.Length,
+                field = m.FieldName,
+                type = m.DataType,
+                comment = m.Comment,
+                is_bitfield = m.IsBitfield,
+            }).ToList(),
+            enum_constants = t.EnumConstants.Select(ec => new
+            {
+                name = ec.Name,
+                value = ec.Value,
+                comment = ec.Comment,
+            }).ToList(),
+        };
+    }
+
     [McpServerTool(Name = "instruction_detail", ReadOnly = true)]
     [Description("One instruction in full: structured operands and raw PCode — reach for it when the decompiler hides what an instruction really does (e.g. register arguments it drops).")]
     public static async Task<object> InstructionDetail(
@@ -225,42 +261,6 @@ public sealed partial class NavigationTools
                 function_entry = at.FunctionEntry,
                 scope = ReferencesScope,
             },
-        };
-    }
-
-    [McpServerTool(Name = "data_type", ReadOnly = true)]
-    [Description("Get the full member layout of a named data type — struct/union fields with offsets, or enum constants.")]
-    public static async Task<object> DataType(
-        SessionManager sessions,
-        [Description("The program_id to query.")] string programId,
-        [Description("Type name, simple (e.g. IMAGE_DOS_HEADER) or a full path.")] string name,
-        CancellationToken ct = default)
-    {
-        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var s = lease.Session;
-        var t = await s.Client.GetDataTypeAsync(name, ct).ConfigureAwait(false);
-        return new
-        {
-            kind = t.Kind,
-            name = t.Name,
-            total_length = t.TotalLength,
-            is_signed = t.IsSigned,
-            members = t.Members.Select(m => new
-            {
-                ordinal = m.Ordinal,
-                offset = m.Offset,
-                length = m.Length,
-                field = m.FieldName,
-                type = m.DataType,
-                comment = m.Comment,
-                is_bitfield = m.IsBitfield,
-            }).ToList(),
-            enum_constants = t.EnumConstants.Select(ec => new
-            {
-                name = ec.Name,
-                value = ec.Value,
-                comment = ec.Comment,
-            }).ToList(),
         };
     }
 }
