@@ -1,10 +1,5 @@
 namespace Const24.GhidraSharp;
 
-// Public, documented result types for the GhidraSharp API — the whole public
-// surface. The gRPC wire types (Const24.GhidraSharp.Protocol.*) never leak out
-// of GhidraClient. A record carries a Ghidra* prefix only where its bare name
-// would collide in a consumer's namespace (Function, Symbol, Instruction, ...).
-
 /// <summary>The captured output of a <see cref="GhidraClient.RunScriptAsync"/> call.</summary>
 public sealed record ScriptOutput
 {
