@@ -1,4 +1,5 @@
 using Const24.GhidraSharp.Mcp;
+using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -24,10 +25,31 @@ public sealed class McpOptionsTests
         Assert.Equal(defaults.StartupTimeout, server.StartupTimeout);
     }
 
+    [Fact]
+    public void A_call_limit_of_zero_is_no_limit() =>
+        Assert.Null(McpOptions.Parse(["--call-limit-seconds", "0"]).CallLimit);
+
+    [Fact]
+    public void Version_and_help_are_printed_instead_of_starting_the_server()
+    {
+        Assert.Equal(ServerInfoTools.Version, McpOptions.Printout(["--version"]));
+        Assert.Contains("--journal-dir <dir>", McpOptions.Printout(["--help"]), StringComparison.Ordinal);
+        Assert.Null(McpOptions.Printout(["--max-open", "2"]));
+    }
+
     [Theory]
-    [InlineData("--jvm-max-heap-mb")]
-    [InlineData("--startup-timeout-seconds")]
-    // Falling back to the default would leave a host believing it had capped what it had not.
-    public void A_value_that_is_not_a_positive_number_stops_the_start(string flag) =>
-        Assert.Throws<ArgumentException>(() => McpOptions.Parse([flag, "lots"]));
+    [InlineData("--jvm-max-heap-mb lots")]
+    [InlineData("--startup-timeout-seconds lots")]
+    [InlineData("--max-open eight")]
+    [InlineData("--max-open 0")]
+    [InlineData("--call-limit-seconds -1")]
+    [InlineData("--call-limit-seconds 1h")]
+    [InlineData("--jornal-dir X")]
+    [InlineData("--journal-dir")]
+    [InlineData("--jvm-max-heap-mb=700")]
+    [InlineData("store")]
+    [InlineData("--dangerously-allow-scripts yes")]
+    // Running on a default would leave a host believing it had set what it had not.
+    public void A_command_line_the_server_cannot_read_stops_the_start(string line) =>
+        Assert.Throws<ArgumentException>(() => McpOptions.Parse(line.Split(' ')));
 }

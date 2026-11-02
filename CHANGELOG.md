@@ -219,9 +219,15 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   `GhidraServer.Info`, `GhidraServer.Locate`, `GhidraServer.DiesWithHost`, `GhidraServer.CallGivenUp` and
   `ProgramInfo.CreatedWith`.
 - New: `list_store` lists every binary in the cache, and `--jvm-max-heap-mb` and `--startup-timeout-seconds` reach the
-  launch. An unreadable value for either stops the server from starting.
-- A script's `monitor` now reports its caller's cancel, so a script that checks it ends, and `list_programs` names a
-  call given up on with `call_given_up`. A script that does not check its monitor runs on as before.
+  launch.
+- **Breaking: the MCP server's command line is strict.** A flag it does not have, a flag with no value, and a number it
+  cannot read, `--max-open` and `--call-limit-seconds` included, stop it from starting with a line on stderr and exit
+  code 2. It used to start on the default without a word. `--version` and `--help` print and exit, where they used to
+  start the server. Check the arguments in your host's configuration.
+- `server_info` gives its `version` as the package does, `0.8.0`, where it said `0.8.0.0`.
+- A script's `monitor` now reports a client caller's cancel, and an MCP caller's forced close, so a script that checks
+  it ends. An MCP caller's own cancel does not reach it ([D41](docs/mcp/decisions.md)). `list_programs` names a call
+  given up on with `call_given_up`. A script that does not check its monitor runs on as before.
   ([B25](docs/bridge/decisions.md))
 - `IdentityStamp` is gone from the MCP assembly: nothing ever built one.
 ### MCP replies that changed: you may have to adjust what reads them
@@ -249,6 +255,11 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
 
 ### MCP replies that changed: you may have to adjust what reads them
 
+- **`open_program` and `list_programs` give every program's `language`, `base_address` and `compiler_spec`,** as the
+  program holds them. They gave them only for a raw import, as the caller had spelt them, so a program its container
+  placed had no processor on it. `list_store` still gives what the caller stated.
+- **`run_script` gives the compiler's diagnostic for a script that does not compile.** It said the class could not be
+  found, and the diagnostic went nowhere.
 - **Breaking: `function` and `decompile` refuse a name several functions have, and list each with its entry.** They used
   to answer with the first. `decompile` also fails as a tool error when no function answers, where it used to reply with
   `is_success` false, and now takes an address as `list_functions` and `imports` print it, `00401000` or

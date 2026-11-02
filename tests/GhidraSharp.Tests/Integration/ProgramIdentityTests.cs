@@ -50,6 +50,22 @@ public sealed class ProgramIdentityTests
     }
 
     [Fact]
+    public async Task A_program_its_container_placed_is_opened_and_listed_with_its_language_and_base()
+    {
+        var (image, _) = ElfWithImports.Build();
+        await using var bench = await ToolBench.OpenAsync(image, writable: false, baseAddress: null, language: null);
+
+        var opened = await bench.OpenToolAsync();
+        var listed = ((IEnumerable)ProgramTools.ListPrograms(bench.Sessions)).Cast<object>().Single();
+
+        foreach (var reply in new[] { opened, listed })
+        {
+            Assert.Equal("x86:LE:64:default", Field(reply, "language"));
+            Assert.NotNull(Field(reply, "base_address"));
+        }
+    }
+
+    [Fact]
     public async Task Decompile_output_names_the_language_and_compiler_spec_it_was_decompiled_under()
     {
         var run = Scene.Create();

@@ -10,7 +10,22 @@ using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-var options = McpOptions.Parse(args);
+if (McpOptions.Printout(args) is { } printout)
+{
+    Console.WriteLine(printout);
+    return 0;
+}
+
+McpOptions options;
+try
+{
+    options = McpOptions.Parse(args);
+}
+catch (ArgumentException refused)
+{
+    Console.Error.WriteLine("[GhidraSharp.Mcp] " + refused.Message);
+    return 2;
+}
 
 foreach (var line in ServerDiagnostics.StartupReport(options, Environment.GetEnvironmentVariable))
 {
@@ -108,3 +123,4 @@ _ = host.Services.GetRequiredService<ITransport>().MessageReader.Completion
     .ContinueWith(_ => lifetime.StopApplication(), TaskScheduler.Default);
 
 await host.RunAsync();
+return 0;

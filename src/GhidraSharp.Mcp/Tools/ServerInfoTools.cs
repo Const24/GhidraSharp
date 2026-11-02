@@ -9,6 +9,10 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class ServerInfoTools
 {
+    /// <summary>The version as the package states it: the assembly's own reads 0.8.0.0, and its informational one carries the source revision.</summary>
+    public static string Version { get; } =
+        typeof(ServerInfoTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
+
     [McpServerTool(Name = "server_info")]
     [Description(
         "The GhidraSharp MCP server's version, which Ghidra server it starts and what that passed over, and whether this " +
@@ -22,7 +26,7 @@ public sealed class ServerInfoTools
         var running = sessions.OpenSessions().Where(s => s.IsResident).Select(s => s.Server!);
         return new
         {
-            version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown",
+            version = Version,
             server = new { source = server.Source.ToString(), path = server.Path, passed_over = server.PassedOver },
             checks = ServerDiagnostics.Run(options, Environment.GetEnvironmentVariable)
                 .Append(ServerDiagnostics.JvmLifetime(running))

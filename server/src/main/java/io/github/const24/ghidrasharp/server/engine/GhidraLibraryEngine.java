@@ -10,6 +10,7 @@ import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.program.disassemble.Disassembler;
 import ghidra.program.disassemble.DisassemblerMessageListener;
 import ghidra.app.script.GhidraScript;
+import ghidra.app.script.GhidraScriptLoadException;
 import ghidra.app.script.GhidraScriptProvider;
 import ghidra.app.script.GhidraScriptUtil;
 import ghidra.app.script.GhidraState;
@@ -2248,7 +2249,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             if (provider == null) {
                 return ScriptResult.failure("no GhidraScript provider for " + scriptPath);
             }
-            GhidraScript script = provider.getScriptInstance(source, new PrintWriter(System.out));
+            StringWriter compiler = new StringWriter();
+            GhidraScript script;
+            try {
+                script = provider.getScriptInstance(source, new PrintWriter(compiler, true));
+            } catch (GhidraScriptLoadException e) {
+                // A compile error comes out as a class that could not be found, and javac's diagnostic only on the writer.
+                String diagnostic = compiler.toString().strip();
+                return ScriptResult.failure(diagnostic.isEmpty() ? describe(e) : "the script does not compile:\n" + diagnostic);
+            }
             if (args != null && !args.isEmpty()) {
                 script.setScriptArgs(args.toArray(new String[0]));
             }

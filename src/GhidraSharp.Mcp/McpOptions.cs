@@ -62,62 +62,85 @@ public sealed record McpOptions
         };
     }
 
-    // A cap that silently falls back to the default leaves a host believing it set one, so these refuse what they cannot read.
-    private static int? PositiveNumber(string flag, HashSet<string> flags, Dictionary<string, string> values)
+    private static readonly (string Name, string? Value, string Meaning)[] Flags =
+    [
+        ("--data-dir", "<dir>", "holds store/ and markup/ unless they are named apart; default: ghidrasharp-mcp in the user's local application data"),
+        ("--store-dir", "<dir>", "the analysed projects, a cache an import can rebuild"),
+        ("--journal-dir", "<dir>", "the markup journals, which nothing can rebuild"),
+        ("--source-dir", "<dir>", "binaries filed by sha256, for open_program by sha"),
+        ("--max-open", "<n>", "programs resident at once, one JVM each; default 4"),
+        ("--server-dir", "<dir>", "an unzipped ghidrasharp-server"),
+        ("--argfile", "<file>", "a Java @argfile that names the server's classpath"),
+        ("--ghidra", "<dir>", "the Ghidra install; default GHIDRA_INSTALL_DIR"),
+        ("--call-limit-seconds", "<n>", "how long a JVM may answer nothing before it is killed, 0 for never; default 1800"),
+        ("--jvm-max-heap-mb", "<n>", "each JVM's maximum heap"),
+        ("--startup-timeout-seconds", "<n>", "how long a JVM may take to come up"),
+        ("--dangerously-allow-scripts", null, "offer run_script, which runs any code with your privileges"),
+        ("--version", null, "print the version and exit"),
+        ("--help", null, "print this and exit"),
+    ];
+
+    /// <summary>What <c>--version</c> or <c>--help</c> asks to be printed instead of serving, or <c>null</c> when the server is to start.</summary>
+    public static string? Printout(string[] args)
     {
-        if (flags.Contains(flag))
-        {
-            throw new ArgumentException($"{flag} needs a value");
-        }
-        return !values.TryGetValue(flag, out var text)
-            ? null
-            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0
-                ? n
-                : throw new ArgumentException($"{flag} takes a positive whole number, not '{text}'");
+        ArgumentNullException.ThrowIfNull(args);
+        return args.Contains("--help")
+            ? "Usage: ghidrasharp-mcp [flags]\n" + string.Join('\n', Flags.Select(f => $"  {f.Name} {f.Value}".PadRight(36) + f.Meaning))
+            : args.Contains("--version") ? Tools.ServerInfoTools.Version : null;
     }
 
     /// <summary>Parse <paramref name="args"/> into options, applying defaults for unset paths.</summary>
+    /// <exception cref="ArgumentException">A flag this server does not have, a flag's missing value, or a number it cannot read: each would leave the host running on a default it believes it changed.</exception>
     public static McpOptions Parse(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        var flags = new HashSet<string>(StringComparer.Ordinal);
+        var switches = new HashSet<string>(StringComparer.Ordinal);
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < args.Length; i++)
         {
-            var a = args[i];
-            if (!a.StartsWith("--", StringComparison.Ordinal))
+            var (name, value, _) = Array.Find(Flags, f => f.Name == args[i]);
+            if (name is null)
             {
+                throw new ArgumentException($"'{args[i]}' is not a flag of this server; --help lists them");
+            }
+            if (value is null)
+            {
+                switches.Add(name);
                 continue;
             }
-            if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
-            {
-                values[a] = args[++i];
-            }
-            else
-            {
-                flags.Add(a);
-            }
+            values[name] = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                ? args[++i]
+                : throw new ArgumentException($"{name} needs a value: {value}");
         }
 
         var dataRoot = values.GetValueOrDefault("--data-dir")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ghidrasharp-mcp");
-
-        var startupSeconds = PositiveNumber("--startup-timeout-seconds", flags, values);
+        var callLimit = Number(values, "--call-limit-seconds", least: 0);
         return new McpOptions
         {
-            JvmMaxHeapMb = PositiveNumber("--jvm-max-heap-mb", flags, values),
-            StartupTimeout = startupSeconds is { } seconds2 ? TimeSpan.FromSeconds(seconds2) : null,
-            AllowScripts = flags.Contains("--dangerously-allow-scripts"),
+            JvmMaxHeapMb = Number(values, "--jvm-max-heap-mb", least: 1),
+            StartupTimeout = Number(values, "--startup-timeout-seconds", least: 1) is { } startup ? TimeSpan.FromSeconds(startup) : null,
+            AllowScripts = switches.Contains("--dangerously-allow-scripts"),
             StoreDir = values.GetValueOrDefault("--store-dir") ?? Path.Combine(dataRoot, "store"),
             JournalDir = values.GetValueOrDefault("--journal-dir") ?? Path.Combine(dataRoot, "markup"),
             SourceDir = values.GetValueOrDefault("--source-dir"),
-            MaxOpen = int.TryParse(values.GetValueOrDefault("--max-open"), out var n) && n > 0 ? n : 4,
+            MaxOpen = Number(values, "--max-open", least: 1) ?? 4,
             ServerDir = values.GetValueOrDefault("--server-dir"),
             ArgFile = values.GetValueOrDefault("--argfile"),
             GhidraInstallDir = values.GetValueOrDefault("--ghidra"),
-            CallLimit = int.TryParse(values.GetValueOrDefault("--call-limit-seconds"), out var seconds) && seconds >= 0
-                ? (seconds == 0 ? null : TimeSpan.FromSeconds(seconds))
-                : DefaultCallLimit,
+            CallLimit = callLimit switch
+            {
+                null => DefaultCallLimit,
+                0 => null,
+                var seconds => TimeSpan.FromSeconds(seconds.Value),
+            },
         };
     }
+
+    private static int? Number(Dictionary<string, string> values, string flag, int least) =>
+        !values.TryGetValue(flag, out var text)
+            ? null
+            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= least
+                ? n
+                : throw new ArgumentException($"{flag} takes a whole number from {least} up, not '{text}'");
 }

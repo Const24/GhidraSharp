@@ -167,6 +167,18 @@ public sealed class FlowGapsIntegrationTests
     private static string RowsOf(object effects) => JsonSerializer.Serialize(ToolReply.Field(effects, "rows"));
 
     [Fact]
+    public async Task A_script_that_does_not_compile_is_refused_with_the_compilers_own_diagnostic()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var refused = await Assert.ThrowsAsync<GhidraScriptFailedException>(() => RunAsync(bench, "int n = undeclaredName;"));
+
+        // It read as a missing class, and the line that says what is wrong went nowhere.
+        Assert.Contains("undeclaredName", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be found", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_script_says_what_it_renamed_commented_and_labelled_with_old_and_new()
     {
         await using var bench = await Bench.OpenAsync(Sh2Image.Build());

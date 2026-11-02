@@ -1,6 +1,6 @@
 namespace Const24.GhidraSharp.Mcp.Tools;
 
-/// <summary>One end of a call edge. The entry is what identifies it; a name is often shared (D55).</summary>
+/// <summary>One end of a call edge. The entry is what identifies it; a name is often shared (B13, D56).</summary>
 internal readonly record struct CallNode(string Name, string Entry);
 
 /// <summary>A recorded call, or a thunk's forward to what it stands for.</summary>

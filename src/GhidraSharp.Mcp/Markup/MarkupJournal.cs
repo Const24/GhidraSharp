@@ -41,7 +41,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine, replay.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine, replay.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
