@@ -408,7 +408,7 @@ public sealed class ImportPlanIntegrationTests
         var opened = await bench.OpenAsync(statePlacement: false);
 
         Assert.Equal(true, ToolReply.Field(Import(opened), "placement_from_journal"));
-        Assert.Equal("0x2000", ToolReply.Field(opened, "base_address"));
+        Assert.Equal("2000", ToolReply.Field(opened, "base_address"));
         Assert.Single(await bench.BlocksAsync(), b => b.Name == "code");
     }
 
