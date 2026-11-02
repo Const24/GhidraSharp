@@ -1908,3 +1908,9 @@ the bound a harness may read from it. A harness that kills a server after ten se
 has had stable releases since, and the tool moved to 2.3.0 with every other dependency when it went to `net10.0` only. What
 stands from D8 is the rule: one central pin in `Directory.Packages.props`, moved deliberately and to a stable release, and a
 move is checked against `tools/list` from a real server process, because an attribute the SDK ignores still compiles.
+
+## D91 — D19's case is a raw 8 KB SH-2 image, with no device named
+
+**Accepted (supersedes in D19: the device its first sentence names).** D19 opens with the report as it came in, naming the
+device the image was read from. Nothing in D19 turns on that device, and this repository names none of its consumers'
+domains: the case is a raw 8 KB SH-2 image with no container. D19's decisions stand as written.
