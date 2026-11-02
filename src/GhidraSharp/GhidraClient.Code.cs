@@ -219,7 +219,7 @@ public sealed partial class GhidraClient
     /// analysis produced.
     /// </summary>
     /// <param name="address">Where to start (hex); with no maximum, any address in the function.</param>
-    /// <param name="maxInstructions">Maximum instructions to return; 0 returns the whole function containing the address, in address order, even what lies below the address (or a default cap when not inside one).</param>
+    /// <param name="maxInstructions">Maximum instructions to return; 0 returns the whole function containing the address, in address order, even what lies below the address (or a default cap when not inside one). A read from the address stays in its address space.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
     public async Task<IReadOnlyList<GhidraInstruction>> GetInstructionsAsync(

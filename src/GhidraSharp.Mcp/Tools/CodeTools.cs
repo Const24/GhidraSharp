@@ -132,7 +132,7 @@ public sealed class CodeTools
         "says why the read ended: function_end, count, end_of_listing, default_window, not_disassembled for a " +
         "function with no instructions, or imported for one whose code is not in this program. Read each row's " +
         "address: the first can be below the address, as a function's body can start there, and with a count or " +
-        "a window it is the next instruction at or after it, however far on.")]
+        "a window it is the next instruction at or after it in its address space, however far on.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

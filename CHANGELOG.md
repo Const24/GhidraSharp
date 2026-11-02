@@ -341,6 +341,8 @@ journal's files or `markup_history`. ([D40](docs/mcp/decisions.md))
   `default_window` and that a `count` reads further, where it used to look like all there was. A `count` that runs out of instructions says
   `end_of_listing`, and one it stopped at says `count`. A function with nothing disassembled says `not_disassembled`, and an import or its
   placeholder says `imported`. ([D60](docs/mcp/decisions.md), [D65](docs/mcp/decisions.md))
+- **`listing` and `GetInstructionsAsync` read from an address only in its own address space.** Past the last code of that space they
+  went on into the next space Ghidra orders, such as an overlay, and gave its code as what followed the address. They now stop there.
 - **`xrefs` with no rows carries `absence`**: `address`, `address_in_memory`, `containing_function`, `function_entry` and `scope`, so an address off the map,
   one inside a function and one nothing refers to are three answers. A reply with rows does not change. ([D60](docs/mcp/decisions.md))
 - **Breaking: `find_strings` pages, and says `has_more` where it said `truncated`.** It takes `offset` and gives `next_offset`, so anything past

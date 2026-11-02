@@ -41,6 +41,34 @@ public sealed class ListingRepliesTests
         Assert.Equal("end_of_listing", ToolReply.Field(page, "StoppedBy"));
     }
 
+    // Code in another space is unrelated to this address, whichever of the two spaces Ghidra orders first.
+    [Theory]
+    [InlineData("00401100")]
+    [InlineData("overlay::00401100")]
+    public async Task Listing_past_the_last_code_of_an_address_space_does_not_go_on_into_another(string address)
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctions(), writable: true);
+        await bench.RunScriptAsync("AddOverlayWithCode", """
+            import ghidra.app.script.GhidraScript;
+
+            public class AddOverlayWithCode extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    var overlay = currentProgram.getMemory().createInitializedBlock(
+                        "overlay", toAddr(0x401000L), 0x200, (byte) 0, monitor, true);
+                    setBytes(overlay.getStart(), new byte[] { (byte) 0x90, (byte) 0x90, (byte) 0xC3 });
+                    disassemble(overlay.getStart());
+                }
+            }
+            """);
+
+        var window = await CodeTools.Listing(bench.Sessions, bench.ProgramId, address, ct: Ct);
+        var counted = await CodeTools.Listing(bench.Sessions, bench.ProgramId, address, count: 10, ct: Ct);
+
+        Assert.Equal(0, ToolReply.Field(window, "Total"));
+        Assert.Equal("end_of_listing", ToolReply.Field(window, "StoppedBy"));
+        Assert.Equal(0, ToolReply.Field(counted, "Total"));
+    }
+
     // A count equal to what is left is the case the reply cannot see without looking one past it.
     [Theory]
     [InlineData(LooseCodeInstructions - 1, LooseCodeInstructions - 1, "count")]
