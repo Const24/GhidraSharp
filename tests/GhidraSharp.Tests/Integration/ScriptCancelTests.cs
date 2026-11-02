@@ -20,7 +20,7 @@ public sealed class ScriptCancelTests
         await Assert.ThrowsAnyAsync<Exception>(() => script);
         var givenUp = run.Server.CallGivenUp;
 
-        // The engine lock came back only if the script ended: it used to run on, with every later call queued behind it.
+        // The engine lock comes back only if the script ends; run on, it queues every later call behind it.
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         bound.CancelAfter(TimeSpan.FromSeconds(30));
         await run.Server.Client.ListMemoryBlocksAsync(bound.Token);

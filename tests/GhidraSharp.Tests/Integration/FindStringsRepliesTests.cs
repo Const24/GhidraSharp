@@ -52,7 +52,6 @@ public sealed class FindStringsRepliesTests
         Assert.Equal(truncated, found.Truncated);
     }
 
-    // Anything past the ceiling used to be out of reach, whatever the caller did but guess a narrower substring.
     [Fact]
     public async Task Find_strings_reaches_every_match_by_paging()
     {

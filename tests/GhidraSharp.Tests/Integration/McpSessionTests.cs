@@ -86,8 +86,7 @@ public sealed class McpSessionTests
         try
         {
             var layout = await session.Client.GetDataTypeAsync("IMAGE_DOS_HEADER", ct);
-            // Same word ListDataTypes uses — the two used to disagree ("Structure" vs "struct"), so a
-            // caller filtering a list and checking a layout with one literal never matched.
+            // The word ListDataTypes uses, so a caller can filter a list and check a layout with one literal.
             Assert.Equal("Structure", layout.Kind);
             Assert.NotEmpty(layout.Members);
         }

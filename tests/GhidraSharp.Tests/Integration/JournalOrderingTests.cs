@@ -15,8 +15,8 @@ public sealed class JournalOrderingTests
     [Fact]
     public async Task A_line_is_down_before_the_next_write_reaches_the_engine()
     {
-        // The journal is held shut so that the first write has its reply and no line. Reply order used to
-        // be line order, and the engine's order could differ, with nothing to say which way round it was.
+        // The journal is held shut so that the first write has its reply and no line. Lines in reply order
+        // could differ from the engine's order, with nothing to say which way round it was.
         var options = ToolBench.RealEngine();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_order_").FullName;

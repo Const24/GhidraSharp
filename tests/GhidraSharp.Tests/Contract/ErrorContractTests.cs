@@ -108,9 +108,8 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     [Fact]
     public async Task SetBookmark_puts_the_text_in_the_comment_and_the_kind_in_the_type()
     {
-        // The argument that used to land in the wrong field: SetBookmarkAsync(addr, "table pointer")
-        // once created a bookmark whose TYPE was "table pointer", with an empty comment, and Ghidra
-        // creates unknown bookmark types on demand — so it succeeded silently.
+        // Ghidra creates an unknown bookmark type on demand, so text that lands in the type slot succeeds
+        // silently, as a bookmark of type "table pointer" with an empty comment.
         await using var fake = await FakeServer.StartAsync<CapturingFake>();
         var ex = await Assert.ThrowsAsync<GhidraException>(
             () => fake.Client.SetBookmarkAsync("0x1000", "table pointer", ct: TestContext.Current.CancellationToken));

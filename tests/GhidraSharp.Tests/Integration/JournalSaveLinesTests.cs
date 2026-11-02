@@ -75,7 +75,7 @@ public sealed class JournalSaveLinesTests
     public async Task A_save_does_not_vouch_for_edits_that_died_before_it()
     {
         // Each of these ends a JVM holding unsaved edits, and each is followed by a save with nothing
-        // to do: that used to clear them, so the journal called edits saved that no script can find.
+        // to do, which must not call them saved: they are in no project, and no script can find them.
         var options = ToolBench.RealEngine();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_lost_").FullName;

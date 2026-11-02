@@ -77,7 +77,7 @@ public sealed class NavigationToolsTests
     }
 
     // A text that ends before its bytes is not a terminator: three bytes of UTF-16 hold one character and half
-    // of another, and the half used to read as terminated. Memory that ends first is not a scan limit either.
+    // of another. Memory that ends first is not a scan limit either.
     [Theory]
     [InlineData(TextMemoryFake.Terminated, "ascii", 64, "KEY", true, null)]
     [InlineData(TextMemoryFake.AtBlockEnd, "ascii", 64, "EDGE", false, "end_of_memory")]

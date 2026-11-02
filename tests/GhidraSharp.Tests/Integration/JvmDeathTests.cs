@@ -18,7 +18,7 @@ public sealed class JvmDeathTests
     [Fact]
     public async Task A_JVM_that_dies_mid_call_is_described_to_the_caller_on_that_call()
     {
-        // It used to be told to download a server, for one this process had started and watched die.
+        // Not the advice to download a server: this process started that one and watched it die.
         const string LastWords = "last words of this JVM";
         const int ExitCode = 173;
         await using var run = await Program.OpenAsync("ghs_death_midcall_");

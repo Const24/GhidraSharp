@@ -189,7 +189,7 @@ public sealed class SharedStartTests
     public async Task A_retry_behind_an_import_still_stopping_gets_its_own_and_not_that_ones_cancel()
     {
         // What a host's timeout and an agent's retry look like from here. A JVM busy importing takes up to ten seconds
-        // to go, and a call landing in that time used to join the work being stopped and hear its cancel as its own.
+        // to go, and a call landing in that time must not join the work being stopped and hear its cancel as its own.
         var ct = TestContext.Current.CancellationToken;
         await using var run = Run.Start("ghs_start_retry_", imageSize: 0x40000);
         using var leaves = new CancellationTokenSource();
@@ -207,7 +207,7 @@ public sealed class SharedStartTests
     [Fact]
     public async Task A_server_shut_down_during_an_import_leaves_nothing_for_the_next_one_to_wait_on()
     {
-        // A caller's cancel now returns before the work has stopped, so the shutdown behind it has to wait for that or
+        // A caller's cancel returns before the work has stopped, so the shutdown behind it has to wait for that or
         // the process ends with a JVM still holding the project.
         var ct = TestContext.Current.CancellationToken;
         await using var run = Run.Start("ghs_start_shutdown_", imageSize: 0x40000);

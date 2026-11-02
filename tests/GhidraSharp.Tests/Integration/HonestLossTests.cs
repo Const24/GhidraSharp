@@ -108,8 +108,8 @@ public sealed class HonestLossTests
     [Fact]
     public async Task A_script_its_caller_left_on_a_read_only_program_is_ended_by_nothing_short_of_force()
     {
-        // The unsaved mark used to pin this JVM. Without it a read-only program whose caller had left read as
-        // idle, so the next open evicted it, and a long export went with no line to say so.
+        // A read-only program has no unsaved mark to keep it, so with its caller gone it reads as idle, and an
+        // eviction would end a long export with no line to say so.
         var ct = TestContext.Current.CancellationToken;
         await using var run = await Run.OpenAsync("ghs_loss_readonly_running_", writable: false, maxOpen: 1);
         var started = Path.Combine(run.Root, "started").Replace('\\', '/');

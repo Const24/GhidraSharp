@@ -56,7 +56,7 @@ public sealed class ToolsListTests
         Assert.All(tools, t => Assert.False(t.JsonSchema.GetProperty("additionalProperties").GetBoolean(), t.Name));
     }
 
-    // Each of these used to answer as if the option had not been given: a summary, a comment in the wrong
+    // Ignored, each of these answers as if the option had not been given: a summary, a comment in the wrong
     // slot, references in the other direction.
     [Theory]
     [InlineData("function", "details", "full", "detail")]

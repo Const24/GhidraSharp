@@ -4,9 +4,9 @@ using ModelContextProtocol;
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
-/// Ghidra compiles a script as a Java source file, so its class must be named after the file. Inline
-/// text used to be written to a name containing a fresh guid, which no caller could match — every
-/// inline script failed to compile, whatever it contained.
+/// Ghidra compiles a script as a Java source file, so its class must be named after the file. A file
+/// named with a fresh guid matches no class a caller can write, and every inline script then fails to
+/// compile, whatever it contains.
 /// </summary>
 public sealed class InlineScriptTests
 {

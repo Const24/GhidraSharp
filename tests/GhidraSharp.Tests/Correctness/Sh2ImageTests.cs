@@ -30,7 +30,7 @@ public sealed class Sh2ImageTests
         Assert.Equal([Sh2Image.Entry, Sh2Image.LeafOne, Sh2Image.LeafTwo], entries);
     }
 
-    // A wrong stated entry used to import and analyse to nothing, which reads as a poor image.
+    // Imported, a wrong stated entry analyses to nothing, which reads as a poor image.
     [Theory]
     [InlineData(Sh2Image.Undecodable)]
     [InlineData("0x2041")]

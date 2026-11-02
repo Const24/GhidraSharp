@@ -55,8 +55,8 @@ public sealed class JournalCancellationTests
     [Fact]
     public async Task An_edit_already_sent_when_its_caller_left_still_gets_its_line()
     {
-        // Sent, an edit waits on the engine lock and lands whether or not anyone still waits. A caller
-        // leaving during that wait used to skip the line, and the session's dirty flag with it.
+        // Sent, an edit waits on the engine lock and lands whether or not anyone still waits, so its line and
+        // the session's dirty flag cannot depend on the caller staying.
         var options = ToolBench.RealEngine();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_cancel_").FullName;

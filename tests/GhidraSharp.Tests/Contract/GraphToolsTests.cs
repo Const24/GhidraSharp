@@ -21,7 +21,7 @@ public sealed class GraphToolsTests
 
     private static List<object> Matches(object reply) => [.. (IEnumerable<object>)ToolReply.Field(reply, "matches")!];
 
-    // A target with no references used to leave no trace, so "nothing calls this" read like "this was not looked at".
+    // With no row of its own, "nothing calls this" reads like "this was not looked at".
     [Fact]
     public async Task A_target_with_no_references_is_accounted_for()
     {
@@ -198,7 +198,6 @@ public sealed class GraphToolsTests
             next = (int?)ToolReply.Field(page, "next_offset");
         }
 
-        // Past the 500 nodes the tool used to stop at, with no way to the rest.
         Assert.Equal(WideCallerFake.Callees, seen.Distinct().Count());
     }
 

@@ -183,9 +183,9 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     {
         // The regression this exists for: a program opened writable through GhidraProject carries an
         // outer transaction for its whole lifetime, so every edit is a NESTED entry — and ending one
-        // as aborted marks the whole transaction ABORTED. Save then rolled everything back to the
-        // last save and persisted the empty result, reporting success at every step. One routine
-        // failure between two good edits used to erase both.
+        // as aborted marks the whole transaction ABORTED. Save then rolls everything back to the
+        // last save and persists the empty result, reporting success at every step. One routine
+        // failure between two good edits erases both.
         Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
         await Client.OpenProgramAsync(fixture.ProgramName, projectPath: fixture.GprPath, writable: true, ct: ct);
@@ -233,9 +233,8 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task Opening_a_program_name_the_project_does_not_have_fails_instead_of_opening_another()
     {
-        // It used to fall back to the first program in the project and report success, so a caller
-        // keying on success analysed the wrong binary. Our own fixture lived off that fallback: it
-        // passed the PROJECT name and got the program anyway.
+        // A fallback to the first program reports success, so a caller keying on success analyses the
+        // wrong binary, and a caller passing the project's name for the program's never finds out.
         Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;
 

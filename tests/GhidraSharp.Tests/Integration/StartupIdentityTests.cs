@@ -21,7 +21,7 @@ public sealed class StartupIdentityTests
         foreign.Start();
         var taken = ((IPEndPoint)foreign.LocalEndpoint).Port;
 
-        // Any accept used to count as ready, so the caller got a client talking to whatever held the port.
+        // An accept alone is not ready: the caller would get a client talking to whatever holds the port.
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argFile, Port = taken }, Ct));
     }
@@ -53,7 +53,7 @@ public sealed class StartupIdentityTests
         var (argFile, _) = Gate();
         using var noInstall = new EnvVarScope("GHIDRA_INSTALL_DIR", null);
 
-        // It used to start, on a hardcoded path nobody had, and leave the failure to the first real call.
+        // At the start, not at the first real call, which is far from the cause.
         await Assert.ThrowsAsync<GhidraException>(() => GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argFile }, Ct));
     }
 
