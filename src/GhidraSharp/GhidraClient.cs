@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Const24.GhidraSharp.Protocol;
@@ -28,7 +26,6 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     // List replies (functions/symbols/data types) put the whole result in one
     // message; the default 4 MB receive cap can be exceeded on a large program.
     private const int MaxMessageBytes = 256 * 1024 * 1024;
-    private const int InitialReadBuffer = 1 << 20;   // capacity hint for a stitched read, nothing more
 
     private readonly GrpcChannel _channel;
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
@@ -85,95 +82,6 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     {
         var reply = await _client.PingAsync(new PingRequest { Message = "ping" }, cancellationToken: ct);
         return new ServerInfo { GhidraVersion = reply.GhidraVersion, ServerVersion = reply.ServerVersion, ScriptRunning = reply.ScriptRunning };
-    }
-
-    /// <summary>Decompile the function whose entry point is <paramref name="address"/> (hex, e.g. <c>0x21e0</c>).</summary>
-    /// <param name="address">Entry-point address of the function.</param>
-    /// <param name="timeoutSeconds">Decompiler timeout; 0 uses the server default.</param>
-    /// <param name="ct">Cancellation token.</param>
-    public Task<Decompilation> DecompileAtAsync(string address, int timeoutSeconds = 0, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        return DecompileAsync(new DecompileRequest { Address = address, TimeoutSeconds = timeoutSeconds }, ct);
-    }
-
-    /// <summary>Decompile the function named <paramref name="name"/>.</summary>
-    /// <param name="name">Function name (e.g. <c>FUN_000021e0</c> or a user-applied name).</param>
-    /// <param name="timeoutSeconds">Decompiler timeout; 0 uses the server default.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="AmbiguousFunctionNameException">Several functions have that name.</exception>
-    public Task<Decompilation> DecompileByNameAsync(string name, int timeoutSeconds = 0, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return DecompileAsync(new DecompileRequest { Name = name, TimeoutSeconds = timeoutSeconds }, ct);
-    }
-
-    private async Task<Decompilation> DecompileAsync(DecompileRequest request, CancellationToken ct)
-    {
-        var reply = await _client.DecompileFunctionAsync(request, cancellationToken: ct);
-        if (reply.AmbiguousEntries.Count > 0)
-        {
-            throw new AmbiguousFunctionNameException(request.Name, [.. reply.AmbiguousEntries], reply.Error);
-        }
-        return ToDecompilation(reply);
-    }
-
-    /// <summary>
-    /// List the functions the current program defines: not imported functions, nor the placeholder a
-    /// loader makes for one, which <see cref="ListImportsAsync"/> has. The result is a plain list,
-    /// ready to query with LINQ (e.g. <c>funcs.Where(f =&gt; f.Calls.Contains("..."))</c>).
-    /// </summary>
-    /// <param name="includeCalls">Populate each function's <see cref="GhidraFunction.Calls"/> (its callees); costs an extra pass server-side.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open.</exception>
-    public async Task<IReadOnlyList<GhidraFunction>> ListFunctionsAsync(bool includeCalls = false, CancellationToken ct = default)
-    {
-        var reply = await _client.ListFunctionsAsync(
-            new ListFunctionsRequest { IncludeCalls = includeCalls }, cancellationToken: ct);
-        if (!reply.Success)
-        {
-            throw new GhidraException($"ListFunctions failed: {reply.Error}");
-        }
-        return [.. reply.Functions.Select(f => ToFunction(f, includeCalls))];
-    }
-
-    /// <summary>
-    /// Batch decompile, streamed: one round trip, results arrive as they are
-    /// produced server-side. Pass <paramref name="all"/> to sweep the whole
-    /// program, or specific entry <paramref name="addresses"/> (hex).
-    /// </summary>
-    /// <remarks>Results arrive in request order — for <paramref name="all"/>, in ascending entry
-    /// address. A per-function failure carries the entry address it failed on, so a sweep can be
-    /// retried on exactly the functions that failed.</remarks>
-    /// <param name="addresses">Entry addresses to decompile (ignored when <paramref name="all"/> is true).</param>
-    /// <param name="all">Decompile every function <see cref="ListFunctionsAsync"/> lists.</param>
-    /// <param name="timeoutSeconds">Per-function decompiler timeout (0 = server default).</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="ArgumentException">Neither <paramref name="all"/> nor any address was given.</exception>
-    public async IAsyncEnumerable<Decompilation> DecompileManyAsync(
-        IEnumerable<string>? addresses = null,
-        bool all = false,
-        int timeoutSeconds = 0,
-        [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        var request = new DecompileFunctionsRequest { All = all, TimeoutSeconds = timeoutSeconds };
-        if (addresses is not null)
-        {
-            request.Addresses.AddRange(addresses);
-        }
-        // Asking for nothing used to complete instantly with zero results, which reads exactly like
-        // "this program has no functions".
-        if (!all && request.Addresses.Count == 0)
-        {
-            throw new ArgumentException(
-                $"nothing to decompile: pass {nameof(all)}: true, or at least one entry address.", nameof(addresses));
-        }
-
-        using var call = _client.DecompileFunctions(request, cancellationToken: ct);
-        await foreach (var reply in call.ResponseStream.ReadAllAsync(ct))
-        {
-            yield return ToDecompilation(reply);
-        }
     }
 
     /// <summary>
@@ -427,181 +335,6 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
         static List<MemoryBlockExtent> Extents(IEnumerable<BlockExtent> blocks) =>
             [.. blocks.Select(b => new MemoryBlockExtent { Name = b.Name, Start = b.Start, Size = b.Size })];
     }
-
-    /// <summary>Read <paramref name="length"/> raw bytes of program memory starting at <paramref name="address"/> (hex).</summary>
-    /// <remarks>The server answers a single request from at most one 1 MiB chunk, so a larger read is
-    /// issued as several requests and stitched together here — the method returns what it was asked for.
-    /// A short result therefore means memory genuinely ended (a block boundary), not that a cap was hit.</remarks>
-    /// <param name="address">Start address.</param>
-    /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, the address is invalid, the region is unreadable, or the read has to go on and the server, being older than this client, does not say where.</exception>
-    public async Task<byte[]> ReadBytesAsync(string address, int length, CancellationToken ct = default) =>
-        (await ReadMemoryAsync(address, length, ct).ConfigureAwait(false)).Bytes;
-
-    /// <summary>
-    /// <see cref="ReadBytesAsync"/>, and the address to go on from. Use that rather than adding a byte count to
-    /// an address, which is wrong where addresses count words.
-    /// </summary>
-    /// <param name="address">Start address.</param>
-    /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, the address is invalid, the region is unreadable, or the read has to go on and the server, being older than this client, does not say where.</exception>
-    public async Task<MemoryRead> ReadMemoryAsync(string address, int length, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
-
-        // Ask until satisfied, and let the server say when it has no more. Deliberately no assumption
-        // here about how much one request yields: encoding the server's chunk size in the client
-        // makes the loop silently truncate the day that size changes.
-        var collected = new List<byte>(Math.Min(length, InitialReadBuffer));
-        var next = address;
-        while (collected.Count < length && next is not null)
-        {
-            var reply = await _client.ReadBytesAsync(
-                new ReadBytesRequest { Address = next, Length = length - collected.Count }, cancellationToken: ct);
-            if (!reply.Success)
-            {
-                // Only the first request's failure belongs to the caller. A later one means readable
-                // memory ran out mid-read — a short result, not a reason to discard what the earlier
-                // requests already returned.
-                if (collected.Count > 0)
-                {
-                    break;
-                }
-                throw new GhidraException($"ReadBytes failed: {reply.Error}");
-            }
-            var chunk = reply.Data.Span;
-            if (chunk.IsEmpty)
-            {
-                break;
-            }
-            collected.AddRange(chunk);
-            // Stopping here would read as memory ending, on a read this server may have capped.
-            if (!reply.HasNextAddress && collected.Count < length)
-            {
-                throw new GhidraException("the server did not say where this read goes on: it is older than this client; update your server");
-            }
-            next = reply.NextAddress.Length > 0 ? reply.NextAddress : null;
-        }
-        return new MemoryRead { Bytes = [.. collected], NextAddress = collected.Count == length ? next : null };
-    }
-
-    /// <summary>
-    /// Read the disassembled instructions (the listing) Ghidra already has at
-    /// <paramref name="address"/>. Does not run the disassembler — it returns what
-    /// analysis produced.
-    /// </summary>
-    /// <param name="address">Where to start (hex); with no maximum, any address in the function.</param>
-    /// <param name="maxInstructions">Maximum instructions to return; 0 returns the whole function containing the address, in address order, even what lies below the address (or a default cap when not inside one).</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
-    public async Task<IReadOnlyList<GhidraInstruction>> GetInstructionsAsync(
-        string address, int maxInstructions = 0, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        var reply = await _client.GetInstructionsAsync(
-            new InstructionsRequest { Address = address, MaxInstructions = maxInstructions }, cancellationToken: ct);
-        if (!reply.Success)
-        {
-            throw new GhidraException($"GetInstructions failed: {reply.Error}");
-        }
-        return [.. reply.Instructions.Select(i => new GhidraInstruction
-        {
-            Address = i.Address,
-            Mnemonic = i.Mnemonic,
-            Representation = i.Representation,
-            Bytes = i.RawBytes.ToByteArray(),
-            Length = i.Length,
-            MaskedRepresentation = i.MaskedRepresentation,
-        })];
-    }
-
-    /// <summary>
-    /// What <paramref name="address"/> is: the memory block and the function holding it. Having neither is
-    /// an answer here, where <see cref="GetFunctionAtAsync"/> has to throw.
-    /// </summary>
-    /// <param name="address">The address to ask about (hex).</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, or the text is not an address.</exception>
-    public async Task<AddressDescription> DescribeAddressAsync(string address, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        var reply = await _client.DescribeAddressAsync(new DescribeAddressRequest { Address = address }, cancellationToken: ct);
-        if (!reply.Success)
-        {
-            throw new GhidraException($"DescribeAddress failed: {reply.Error}");
-        }
-        return new AddressDescription
-        {
-            Address = reply.Address,
-            MemoryBlock = reply.MemoryBlock.Length == 0 ? null : reply.MemoryBlock,
-            FunctionName = reply.FunctionName.Length == 0 ? null : reply.FunctionName,
-            FunctionEntry = reply.FunctionEntry.Length == 0 ? null : reply.FunctionEntry,
-        };
-    }
-
-    /// <summary>Full detail for the function whose entry point is <paramref name="address"/> (hex).</summary>
-    /// <param name="address">Entry-point address of the function.</param>
-    /// <param name="includeCallers">Populate <see cref="FunctionDetail.Callers"/>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, or no function at the address.</exception>
-    public Task<FunctionDetail> GetFunctionAtAsync(string address, bool includeCallers = true, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        return GetFunctionAsync(new FunctionRequest { Address = address, IncludeCallers = includeCallers }, ct);
-    }
-
-    /// <summary>Full detail for the function named <paramref name="name"/>.</summary>
-    /// <param name="name">Function name.</param>
-    /// <param name="includeCallers">Populate <see cref="FunctionDetail.Callers"/>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, or no such function.</exception>
-    /// <exception cref="AmbiguousFunctionNameException">Several functions have that name.</exception>
-    public Task<FunctionDetail> GetFunctionByNameAsync(string name, bool includeCallers = true, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return GetFunctionAsync(new FunctionRequest { Name = name, IncludeCallers = includeCallers }, ct);
-    }
-
-    private async Task<FunctionDetail> GetFunctionAsync(FunctionRequest request, CancellationToken ct)
-    {
-        var reply = await _client.GetFunctionAsync(request, cancellationToken: ct);
-        if (reply.AmbiguousEntries.Count > 0)
-        {
-            throw new AmbiguousFunctionNameException(request.Name, [.. reply.AmbiguousEntries], reply.Error);
-        }
-        if (!reply.Success || reply.Function is null)
-        {
-            throw new GhidraException($"GetFunction failed: {reply.Error}");
-        }
-        var f = reply.Function;
-        return new FunctionDetail
-        {
-            Name = f.Name,
-            EntryPoint = f.EntryAddress,
-            Signature = f.Signature,
-            ReturnType = f.ReturnType,
-            CallingConvention = f.CallingConvention,
-            NoReturn = f.NoReturn,
-            VarArgs = f.Varargs,
-            Inline = f.Inline,
-            Size = f.Size,
-            Parameters = [.. f.Parameters.Select(ToVariable)],
-            Locals = [.. f.LocalVariables.Select(ToVariable)],
-            // Null when they were not asked for, so "no callers" stays distinguishable from "not requested".
-            Callers = request.IncludeCallers ? [.. f.Callers] : null,
-            ThunkTargetEntry = f.ThunkTargetEntry.Length == 0 ? null : f.ThunkTargetEntry,
-        };
-    }
-
-    private static GhidraVariable ToVariable(Variable v) => new()
-    {
-        Name = v.Name,
-        DataType = v.DataType,
-        Storage = v.Storage,
-    };
 
     /// <summary>The defined data item at <paramref name="address"/> (hex). Check <see cref="DataItem.Defined"/> for "nothing there".</summary>
     /// <param name="address">The address to read.</param>
@@ -949,45 +682,6 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
         return Replaced(reply.Replaced);
     }
 
-    /// <summary>One instruction in full: structured operands and raw PCode, at <paramref name="address"/> (hex).</summary>
-    /// <param name="address">The instruction's address.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, no instruction there, or invalid address.</exception>
-    public async Task<GhidraInstructionDetail> GetInstructionDetailAsync(string address, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        var reply = await _client.GetInstructionDetailAsync(
-            new InstructionDetailRequest { Address = address }, cancellationToken: ct);
-        if (!reply.Success || reply.Instruction is null)
-        {
-            throw new GhidraException($"GetInstructionDetail failed: {reply.Error}");
-        }
-        var d = reply.Instruction;
-        return new GhidraInstructionDetail
-        {
-            Address = d.Address,
-            Mnemonic = d.Mnemonic,
-            Representation = d.Representation,
-            Bytes = d.RawBytes.ToByteArray(),
-            Length = d.Length,
-            Operands = [.. d.Operands.Select(o => new Operand
-            {
-                Index = o.Index,
-                Representation = o.Representation,
-                Type = o.Type,
-                Register = o.Register,
-                HasScalar = o.HasScalar,
-                Scalar = o.Scalar,
-            })],
-            Pcode = [.. d.Pcode.Select(p => new PcodeOp
-            {
-                Mnemonic = p.Mnemonic,
-                Output = p.Output,
-                Inputs = [.. p.Inputs],
-            })],
-        };
-    }
-
     private static List<GhidraSymbol> ToSymbols(ListSymbolsReply reply, string operation)
     {
         if (!reply.Success)
@@ -1004,40 +698,6 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
             IsGlobal = s.IsGlobal,
         })];
     }
-
-    private static GhidraFunction ToFunction(FunctionInfo f, bool includeCalls)
-    {
-        // An older server names callees and gives no entries, and a reader of the second list would
-        // find every function a leaf.
-        if (f.Calls.Count != f.CallEntries.Count)
-        {
-            throw new GhidraException(
-                $"the server gave '{f.Name}' {f.Calls.Count} callees and {f.CallEntries.Count} entries for them: it is older than this client; update your server");
-        }
-        return new()
-        {
-            Name = f.Name,
-            EntryPoint = f.EntryAddress,
-            Size = f.Size,
-            Body = [.. f.Body.Select(r => new AddressRange { Start = r.Start, End = r.End })],
-            ParameterCount = f.ParameterCount,
-            IsThunk = f.IsThunk,
-            // Null when they were not asked for, so a caller cannot mistake "not requested" for "a leaf".
-            Calls = includeCalls ? [.. f.Calls] : null,
-            CallEntries = includeCalls ? [.. f.CallEntries] : null,
-            ThunkTargetName = f.ThunkTargetName.Length == 0 ? null : f.ThunkTargetName,
-            ThunkTargetEntry = f.ThunkTargetEntry.Length == 0 ? null : f.ThunkTargetEntry,
-        };
-    }
-
-    private static Decompilation ToDecompilation(DecompileReply r) => new()
-    {
-        IsSuccess = r.Success,
-        EntryPoint = r.EntryAddress,
-        Signature = r.Signature,
-        CCode = r.CCode,
-        Error = r.Error,
-    };
 
     private static List<GhidraReference> ToReferences(ReferencesReply reply, string operation)
     {
