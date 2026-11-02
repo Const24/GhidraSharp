@@ -163,7 +163,7 @@ public sealed class MarkupSummaryTests
         Assert.False(summary.FreshlyImported);
         Assert.Equal(1, summary.BeforeLastImport);
         Assert.Equal(1, summary.Unsaved);
-        Assert.Contains("Edits from before the last import, which are not in this project: 1.", summary.Note, StringComparison.Ordinal);
+        Assert.Contains("Edits from before the last import, which are not in this project until replay_markup puts them back: 1.", summary.Note, StringComparison.Ordinal);
     }
 
     [Fact]

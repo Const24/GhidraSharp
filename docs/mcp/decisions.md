@@ -1697,3 +1697,49 @@ promise it more patience.
 other had to fit this server: a host's timeout may arrive here as a cancel, which stops an open only if nobody else waits on it (D82), or
 may not arrive at all, so it does not say whether the work stopped. What is always true is that opening again is safe. A marker on each
 result saying its content is untrusted is declined, as no host we use is known to read one.
+
+## D84 — the journal can be put back into a program, and it stays append-only
+
+**Accepted (supersedes D6's "It is read-only to the agent" and its deferred "canonical, replayable materialized-markup file"; builds the
+replay D40 left to a decision of its own).** A project is a cache and the journal is what survives it, but until now the only thing a caller
+could do with the journal after a rebuild was read it. `replay_markup` compares the journal's last word on each place with what the program
+holds and, with `dryRun` false, writes the difference.
+
+**Append-only is what stays, and read-only is what goes.** A tool now reads the journal and writes to the program, and it adds lines. No line
+is ever rewritten, so the journal still only grows. There is no materialized file either: the fold is computed from the lines on each call,
+since a second copy of the same facts would be one more thing to go stale.
+
+**Everything is compared before anything is written, by one rule.** A place holding what the journal wants is `existing`, with no write and no
+line. A place that is empty, holds a placeholder, or holds a value the journal itself once replaced is written. Anything else is `conflict`.
+So a second replay finds nothing to do, and a dry run on a program that already carries its journal has to find everything `existing`, which
+is the positive control to run before deleting a store. Bare bytes count as empty: `data_at` answers them with a type called `undefined`,
+which a real-engine run showed, and which said nothing anyone chose.
+
+**A conflict is the caller's call, and the journal wins by default,** because analysis can be run again and the journal cannot. Keeping the
+journal's value writes a line with actor `replay` holding what it displaced, since that value is on record nowhere else. A later fold skips
+that actor, so a replay never mistakes its own line for intent.
+
+**Script runs are refused and never executed.** A script is a record of something that ran and not of what it changed, and running code out of
+a log again is not something a report can make safe. The reply counts them under `refused`, and the `note` says so where a caller reading
+only counts will see it. A row gives the text's hash, how the run ended and the calls its text names, which is a hint and proves nothing
+when empty.
+
+**A journal is keyed by address, so a fold is good for one placement.** An edit written under an import at another image base fails with
+`other_base` instead of landing on the wrong bytes. Nothing maps addresses across two versions of a program here.
+
+- **A name with no symbol to take it becomes a label,** which needed a `CreateLabel` RPC because a rename needs a symbol. `function_missing` on
+  the row says the line replaced a default function name, as a label cannot bring that function back. Those are the seeds for the next import.
+- **A rename to the name a symbol already has now sets its source to `USER_DEFINED`,** where Ghidra used to leave it as it was. Analysis can
+  reach the same name as the journal, and a name someone stated is one later analysis must not take back (D27). Replay counts it `existing`
+  with no line, as nothing a reader compares has changed.
+- **Format 1 comments have no slot.** Finding the text in a slot recovers it, on a row saying `slot_recovered`. Otherwise it goes on `Eol` with
+  `assumed` true, so the guess can be told from a fact.
+- **Name clashes needed no retry.** Measured, a function and a label at different addresses may share a name, so a name in use elsewhere is not a
+  clash here. `duplicate_name` remains for a refusal the engine might still make, with no retry behind it.
+- **`define_function` goes first and highest first,** because a body stops at the next function's entry, then types, names, comments and
+  bookmarks. Types precede names since applying a type over code can remove what a name would have stood on.
+- **A replay that wrote says so in the journal:** one `replay` line with the digests of the journal it folded and the report it gave, what it
+  applied and whether it completed. A pass cut off after writing still leaves that line, with `completed` false.
+
+Rejected: keeping the report inside the program, where it would be lost with the store it describes, and any `-preScript` or other way of
+running a recorded script.

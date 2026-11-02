@@ -17,6 +17,14 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 public sealed record MarkupEntry
 {
     internal const string Agent = "agent";
+    internal const string ReplayActor = "replay";
+    internal const string RenameKind = "rename";
+    internal const string CommentKind = "comment";
+    internal const string BookmarkKind = "bookmark";
+    internal const string SetTypeKind = "set_type";
+    internal const string DefineFunctionKind = "define_function";
+    internal const string ScriptResultKind = "script_result";
+    internal const string ReplayKind = "replay";
     internal const string ImportKind = "import";
     internal const string SaveKind = "save";
     internal const string SaveAttemptKind = "save_attempt";
@@ -33,10 +41,10 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine, replay.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
-    /// <summary><c>agent</c> for what happened through this server; anything else records an old fact.</summary>
+    /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
     [JsonPropertyName("actor")] public string? Actor { get; init; }
 
     /// <summary>The address an edit applies to, in the one spelling.</summary>
@@ -60,13 +68,17 @@ public sealed record MarkupEntry
     /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
 
-    internal bool IsEdit => Kind is "rename" or "comment" or "bookmark" or "set_type" or "define_function";
+    internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind;
 
     /// <summary>A kind-specific field as text, or <c>null</c> when the line has none.</summary>
     public string? Detail(string name) =>
         Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    /// <summary>A kind-specific field as a count, or 0 when the line has none.</summary>
+    public int DetailCount(string name) =>
+        Details is not null && Details.TryGetValue(name, out var value) && value.TryGetInt32(out var count) ? count : 0;
 }
 
 /// <summary>
@@ -167,6 +179,70 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             old,
             @new,
         });
+
+    /// <summary>
+    /// Record what a replay displaced: a value nothing else on record holds. <paramref name="edit"/> says where, and
+    /// the actor keeps this line out of the next fold, which it would otherwise read as intent.
+    /// </summary>
+    internal Task AppendReplayEditAsync(string sha256, FoldedEdit edit, string? old, string? @new) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = edit.Kind,
+            actor = MarkupEntry.ReplayActor,
+            address = edit.Address,
+            slot = edit.Slot,
+            type = edit.BookmarkType,
+            category = edit.Category,
+            old,
+            @new,
+        });
+
+    /// <summary>
+    /// Record a replay that wrote to the program: the journal it folded, the report it gave, and what it applied, which
+    /// reached this JVM and no further until a save. <paramref name="completed"/> is false when it stopped part way.
+    /// </summary>
+    public Task AppendReplayAsync(string sha256, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts) =>
+        AppendLineAsync(sha256, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.ReplayKind,
+            actor = MarkupEntry.Agent,
+            journalSha256,
+            reportSha256,
+            onConflict,
+            completed,
+            applied,
+            conflicts,
+        });
+
+    /// <summary>The hash of a program's journal as it stands, earlier-layout lines first.</summary>
+    public async Task<string> DigestAsync(string sha256, CancellationToken ct)
+    {
+        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            using var all = new MemoryStream();
+            foreach (var path in new[] { FannedOutPathFor(sha256), PathFor(sha256) })
+            {
+                if (File.Exists(path))
+                {
+                    var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    await using (file.ConfigureAwait(false))
+                    {
+                        await file.CopyToAsync(all, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+            return Convert.ToHexStringLower(SHA256.HashData(all.ToArray()));
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
 
     /// <summary>
     /// Record a save about to be sent, because how one ended cannot always be known afterwards. The edits above

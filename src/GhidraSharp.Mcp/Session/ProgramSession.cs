@@ -47,6 +47,9 @@ public sealed class ProgramSession
     /// field null when its container stated them. Fixed at import; a reopen cannot change it.</summary>
     public PersistStore.ImportSpec? Import { get; init; }
 
+    /// <summary>Its image base when this session opened it, as the server prints it.</summary>
+    public string? ImageBase { get; init; }
+
     /// <summary>Functions in the program when this session opened it.</summary>
     public required int Functions { get; init; }
 

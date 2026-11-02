@@ -445,6 +445,7 @@ public sealed class SessionManager(
                     // Read back from the store, not from the argument: for a cached open the argument
                     // is empty and the store holds what the binary was actually imported as.
                     Import = store.ReadImport(sha),
+                    ImageBase = opened.ImageBase,
                     Functions = opened.FunctionCount,
                     RawImage = opened.RawImage,
                     Language = opened.LanguageId,

@@ -4,6 +4,7 @@ import io.github.const24.ghidrasharp.proto.AddressRange;
 import io.github.const24.ghidrasharp.proto.BlockExtent;
 import io.github.const24.ghidrasharp.proto.ByteMatch;
 import io.github.const24.ghidrasharp.proto.DefineFunctionReply;
+import io.github.const24.ghidrasharp.proto.CreateLabelRequest;
 import io.github.const24.ghidrasharp.proto.DefineFunctionRequest;
 import io.github.const24.ghidrasharp.proto.FindBytesReply;
 import io.github.const24.ghidrasharp.proto.FindBytesRequest;
@@ -283,6 +284,11 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setReplaced(nullToEmpty(r.replaced()))
                 .build());
         responseObserver.onCompleted();
+    }
+
+    @Override
+    public void createLabel(CreateLabelRequest request, StreamObserver<MarkupAckReply> responseObserver) {
+        respondMarkupAck(engine.createLabel(request.getAddress(), request.getName()), responseObserver);
     }
 
     @Override

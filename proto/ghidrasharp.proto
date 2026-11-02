@@ -57,6 +57,9 @@ service GhidraSharpService {
   // writable; the change is in-memory unless the program is later saved.
   rpc RenameSymbol(RenameSymbolRequest) returns (RenameSymbolReply);
 
+  // Put a label on an address that has no symbol, which RenameSymbol refuses.
+  rpc CreateLabel(CreateLabelRequest) returns (MarkupAckReply);
+
   // Read raw bytes from program memory.
   rpc ReadBytes(ReadBytesRequest) returns (ReadBytesReply);
 
@@ -337,6 +340,11 @@ message RenameSymbolReply {
   // because the caller journals the edit and the prior value exists only here: read it back
   // afterwards and it is already gone, read it before and there is a window in between.
   string replaced = 5;
+}
+
+message CreateLabelRequest {
+  string address = 1;
+  string name = 2;
 }
 
 message ReadBytesRequest {

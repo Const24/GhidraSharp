@@ -1,0 +1,578 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Session;
+
+namespace Const24.GhidraSharp.Mcp.Markup;
+
+/// <summary>One thing a replay has to say about a place, because a count alone would not be enough to act on.</summary>
+internal sealed record ReplayRow
+{
+    /// <summary>The edit's kind, or <c>run_script</c>.</summary>
+    [JsonPropertyName("kind")] public required string Kind { get; init; }
+
+    /// <summary>The bucket this row is counted under.</summary>
+    [JsonPropertyName("outcome")] public required string Outcome { get; init; }
+
+    /// <summary>Where, or <c>null</c> on a script.</summary>
+    [JsonPropertyName("address")] public string? Address { get; init; }
+
+    /// <summary>Why, from a closed set: the refusals of <c>define_function</c> and those in <see cref="ReplayReason"/>.</summary>
+    [JsonPropertyName("reason")] public string? Reason { get; init; }
+
+    /// <summary>A comment's type, when it was recovered or assumed.</summary>
+    [JsonPropertyName("slot")] public string? Slot { get; init; }
+
+    /// <summary><c>true</c> when a comment went on a slot its line did not name.</summary>
+    [JsonPropertyName("assumed")] public bool? Assumed { get; init; }
+
+    /// <summary>What the program holds there.</summary>
+    [JsonPropertyName("current")] public string? Current { get; init; }
+
+    /// <summary>What the journal wants there.</summary>
+    [JsonPropertyName("wanted")] public string? Wanted { get; init; }
+
+    /// <summary>On a conflict, whose value stands after this call: <c>journal</c> or <c>program</c>.</summary>
+    [JsonPropertyName("kept")] public string? Kept { get; init; }
+
+    /// <summary><c>true</c> when the line says a function stood there and none does now: a seed for the next import.</summary>
+    [JsonPropertyName("function_missing")] public bool? FunctionMissing { get; init; }
+
+    /// <summary>The engine's own words.</summary>
+    [JsonPropertyName("detail")] public string? Detail { get; init; }
+
+    /// <summary>When a script ran.</summary>
+    [JsonPropertyName("ts")] public string? Timestamp { get; init; }
+
+    /// <summary>The hash of a script's text, as the journal keeps it.</summary>
+    [JsonPropertyName("script_sha256")] public string? ScriptSha256 { get; init; }
+
+    /// <summary>How a script ended; absent when no line says.</summary>
+    [JsonPropertyName("script_outcome")] public string? ScriptOutcome { get; init; }
+
+    /// <summary><c>false</c> when a script's line holds only a path, so its text is gone.</summary>
+    [JsonPropertyName("source_kept")] public bool? SourceKept { get; init; }
+
+    /// <summary>Calls that change a program which a script's text names. A hint: an empty list proves nothing.</summary>
+    [JsonPropertyName("mentions")] public IReadOnlyList<string>? Mentions { get; init; }
+}
+
+/// <summary>Reasons a replay gives of its own; a <c>define_function</c> refusal is passed on under its own code.</summary>
+internal static class ReplayReason
+{
+    public const string ValueDiffers = "value_differs";
+    public const string InstructionInRange = "instruction_in_range";
+    public const string NoSymbol = "no_symbol";
+    public const string DuplicateName = "duplicate_name";
+    public const string RejectedName = "rejected_name";
+    public const string NameDidNotHold = "name_did_not_hold";
+    public const string UnresolvedType = "unresolved_type";
+    public const string OtherBase = "other_base";
+    public const string SlotRecovered = "slot_recovered";
+    public const string SlotAssumed = "slot_assumed";
+    public const string UnknownSlot = "unknown_slot";
+    public const string EngineRefused = "engine_refused";
+}
+
+/// <summary>
+/// One pass of a journal's fold over one program: each place is compared before anything is written, so a place
+/// that already holds what the journal wants takes no write and no line, and a second pass finds nothing to do.
+/// </summary>
+internal sealed class MarkupReplay(
+    ProgramSession session,
+    MarkupJournal journal,
+    JournalFold fold,
+    bool dryRun,
+    bool keepJournal,
+    CancellationToken ct)
+{
+    public const string Applied = "applied";
+    public const string Existing = "existing";
+    public const string Conflict = "conflict";
+    public const string Failed = "failed";
+    public const string Unmapped = "unmapped";
+    public const string Refused = "refused";
+
+    private const string Source = "USER_DEFINED";
+    private const string Placeholder = "DEFAULT";
+
+    private readonly GhidraClient _client = session.Client;
+    private readonly Dictionary<string, SortedDictionary<string, int>> _counts = new()
+    {
+        [Applied] = [],
+        [Existing] = [],
+        [Conflict] = [],
+        [Failed] = [],
+        [Unmapped] = [],
+        [Refused] = [],
+    };
+
+    private readonly List<ReplayRow> _rows = [];
+    private int _scriptsMentioningChange;
+
+    /// <summary>Walk every edit and then every script, stopping between them if <paramref name="caller"/> leaves.</summary>
+    public async Task RunAsync(CancellationToken caller)
+    {
+        foreach (var edit in fold.Edits)
+        {
+            caller.ThrowIfCancellationRequested();
+            await PlaceAsync(edit).ConfigureAwait(false);
+        }
+        foreach (var script in fold.Scripts)
+        {
+            await RefuseAsync(script).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>How many fell in <paramref name="bucket"/>, across every kind.</summary>
+    public int Total(string bucket) => _counts[bucket].Values.Sum();
+
+    /// <summary>The report, with one page of its rows.</summary>
+    public (object Reply, string Digest) Report(string journalSha256, string? imageBase, string onConflict, int offset, int limit)
+    {
+        var body = new
+        {
+            format = 1,
+            sha256 = session.Sha256,
+            image_base = imageBase,
+            dry_run = dryRun,
+            on_conflict = onConflict,
+            journal = new
+            {
+                sha256 = journalSha256,
+                entries = fold.Entries,
+                records = fold.Records,
+                damaged = fold.Damaged,
+                superseded = fold.Superseded,
+            },
+            applied = _counts[Applied],
+            existing = _counts[Existing],
+            conflict = _counts[Conflict],
+            failed = _counts[Failed],
+            unmapped = _counts[Unmapped],
+            refused = _counts[Refused],
+        };
+        var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, rows = _rows })));
+        return (new
+        {
+            body.format,
+            body.sha256,
+            body.image_base,
+            body.dry_run,
+            body.on_conflict,
+            body.journal,
+            body.applied,
+            body.existing,
+            body.conflict,
+            body.failed,
+            body.unmapped,
+            body.refused,
+            report_sha256 = digest,
+            rows = Paginate.Of(_rows, offset, limit),
+            note = Note(),
+        }, digest);
+    }
+
+    private string Note()
+    {
+        var note = new StringBuilder(dryRun
+            ? "Nothing was written: the buckets say what writing would do, except that a define_function or a set_type may still be refused when tried."
+            : "Written to this JVM: save_program keeps it.");
+        if (fold.Scripts.Count > 0)
+        {
+            note.Append(FormattableString.Invariant(
+                $" {fold.Scripts.Count} script runs are on record and none was run, so what they did is not replayed; {_scriptsMentioningChange} name a call that changes a program, which is a hint from their text and not proof either way."));
+        }
+        return note.ToString();
+    }
+
+    private async Task PlaceAsync(FoldedEdit edit)
+    {
+        if (edit.ImportBase is { } recorded && AddressForm.Normalize(session.ImageBase) is { } now && recorded != now)
+        {
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.OtherBase, Current = now, Wanted = recorded });
+            return;
+        }
+        AddressDescription where;
+        try
+        {
+            where = await _client.DescribeAddressAsync(edit.Address, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.EngineRefused, Detail = e.Message });
+            return;
+        }
+        if (where.MemoryBlock is null)
+        {
+            Count(Unmapped, edit, new ReplayRow { Kind = edit.Kind, Outcome = Unmapped, Address = edit.Address });
+            return;
+        }
+
+        var place = where.Address;
+        switch (edit.Kind)
+        {
+            case MarkupEntry.DefineFunctionKind:
+                await DefineAsync(edit, place).ConfigureAwait(false);
+                break;
+            case MarkupEntry.SetTypeKind:
+                await SetTypeAsync(edit, place).ConfigureAwait(false);
+                break;
+            case MarkupEntry.RenameKind:
+                await RenameAsync(edit, place).ConfigureAwait(false);
+                break;
+            case MarkupEntry.CommentKind:
+                await CommentAsync(edit, place).ConfigureAwait(false);
+                break;
+            default:
+                await BookmarkAsync(edit, place).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private async Task DefineAsync(FoldedEdit edit, string place)
+    {
+        var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
+        if (symbols.Any(symbol => symbol.SymbolType == "Function"))
+        {
+            // The function stands, but a name its line gave it may not.
+            if (edit.Wanted is null)
+            {
+                Count(Existing, edit);
+            }
+            else
+            {
+                await RenameAsync(edit, place).ConfigureAwait(false);
+            }
+            return;
+        }
+        if (dryRun)
+        {
+            Count(Applied, edit);
+            return;
+        }
+        var outcome = await _client.DefineFunctionAsync(place, edit.Wanted, ct).ConfigureAwait(false);
+        if (outcome.Refusal is null)
+        {
+            session.NoteEdit();
+            if (outcome.CarvedFrom is { } holder)
+            {
+                await journal.AppendReplayEditAsync(session.Sha256, edit, holder, outcome.Name).ConfigureAwait(false);
+            }
+            Count(Applied, edit);
+            return;
+        }
+        var bucket = outcome.Refusal == "not_in_memory" ? Unmapped : Failed;
+        Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
+    }
+
+    private async Task SetTypeAsync(FoldedEdit edit, string place)
+    {
+        // The caller's spelling is what the engine parses; it refuses a resolved path. The path is what compares.
+        var spelled = edit.Wanted!;
+        var wanted = TypeName(edit.ResolvedType ?? spelled);
+        var data = await _client.GetDataAtAsync(place, ct).ConfigureAwait(false);
+        var onCode = !data.Defined
+            && (await _client.GetInstructionsAsync(place, 1, ct).ConfigureAwait(false)) is [var first, ..]
+            && first.Address == place;
+        // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds.
+        var current = data.Defined && !data.DataType.StartsWith("undefined", StringComparison.Ordinal) ? data.DataType : null;
+        var standing = onCode
+            ? Standing.Conflict
+            : ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)]);
+        if (standing == Standing.Existing)
+        {
+            Count(Existing, edit);
+            return;
+        }
+        var row = standing == Standing.Conflict
+            ? new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Conflict,
+                Address = edit.Address,
+                Reason = onCode ? ReplayReason.InstructionInRange : ReplayReason.ValueDiffers,
+                Current = current,
+                Wanted = wanted,
+                Kept = keepJournal ? "journal" : "program",
+                Detail = onCode ? "keeping the journal clears the code there" : null,
+            }
+            : null;
+        if (dryRun || (row is not null && !keepJournal))
+        {
+            Count(row is null ? Applied : Conflict, edit, row);
+            return;
+        }
+        AppliedDataType applied;
+        try
+        {
+            applied = await _client.ApplyDataTypeAsync(place, spelled, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+            return;
+        }
+        session.NoteEdit();
+        if (applied.Displaced != "none")
+        {
+            await journal.AppendReplayEditAsync(session.Sha256, edit, applied.Replaced ?? applied.Displaced, spelled).ConfigureAwait(false);
+        }
+        Count(row is null ? Applied : Conflict, edit, row);
+    }
+
+    private async Task RenameAsync(FoldedEdit edit, string place)
+    {
+        var wanted = edit.Wanted!;
+        var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
+        if (symbols.FirstOrDefault(symbol => symbol.IsPrimary) is not { } primary)
+        {
+            await LabelAsync(edit, place, wanted).ConfigureAwait(false);
+            return;
+        }
+
+        var standing = ReplayRule.Of(primary.Name, wanted, edit.HeldEarlier, primary.Source == Placeholder);
+        if (standing == Standing.Existing)
+        {
+            // Analysis gave it the same name, which later analysis could take back. Writing the name changes its
+            // source and nothing a reader compares, so this stays an existing with no line of its own.
+            if (!dryRun && primary.Source != Source)
+            {
+                await _client.RenameSymbolAtAsync(place, wanted, ct).ConfigureAwait(false);
+                session.NoteEdit();
+            }
+            Count(Existing, edit);
+            return;
+        }
+        var row = standing == Standing.Conflict
+            ? new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Conflict,
+                Address = edit.Address,
+                Reason = ReplayReason.ValueDiffers,
+                Current = primary.Name,
+                Wanted = wanted,
+                Kept = keepJournal ? "journal" : "program",
+            }
+            : null;
+        if (dryRun || (row is not null && !keepJournal))
+        {
+            Count(row is null ? Applied : Conflict, edit, row);
+            return;
+        }
+        try
+        {
+            await _client.RenameSymbolAtAsync(place, wanted, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            var reason = e.Message.Contains("already used", StringComparison.Ordinal) ? ReplayReason.DuplicateName : ReplayReason.RejectedName;
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = reason, Current = primary.Name, Wanted = wanted, Detail = e.Message });
+            return;
+        }
+        session.NoteEdit();
+        if (row is not null)
+        {
+            await journal.AppendReplayEditAsync(session.Sha256, edit, primary.Name, wanted).ConfigureAwait(false);
+        }
+        var after = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
+        if (after.FirstOrDefault(symbol => symbol.IsPrimary)?.Name != wanted)
+        {
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.NameDidNotHold, Current = primary.Name, Wanted = wanted });
+            return;
+        }
+        Count(row is null ? Applied : Conflict, edit, row);
+    }
+
+    // Fresh analysis found no symbol here, and the name is still worth having. A function name recorded as replaced
+    // says a function stood here, which a label cannot bring back: that is a seed for the next import.
+    private async Task LabelAsync(FoldedEdit edit, string place, string wanted)
+    {
+        var row = new ReplayRow
+        {
+            Kind = edit.Kind,
+            Outcome = Applied,
+            Address = edit.Address,
+            Reason = ReplayReason.NoSymbol,
+            Wanted = wanted,
+            FunctionMissing = edit.HeldEarlier.Any(old => old.StartsWith("FUN_", StringComparison.Ordinal)) ? true : null,
+        };
+        if (!dryRun)
+        {
+            try
+            {
+                await _client.CreateLabelAsync(place, wanted, ct).ConfigureAwait(false);
+            }
+            catch (GhidraException e) when (e is not GhidraServerDiedException)
+            {
+                Count(Failed, edit, row with { Outcome = Failed, Reason = ReplayReason.RejectedName, Detail = e.Message });
+                return;
+            }
+            session.NoteEdit();
+        }
+        Count(Applied, edit, row);
+    }
+
+    private async Task CommentAsync(FoldedEdit edit, string place)
+    {
+        var present = await _client.GetCommentsAsync(place, ct).ConfigureAwait(false);
+        var wanted = edit.Wanted ?? "";
+        if (edit.Slot is null)
+        {
+            await SlotlessCommentAsync(edit, place, present, wanted).ConfigureAwait(false);
+            return;
+        }
+        if (!Enum.TryParse<CommentType>(edit.Slot, ignoreCase: true, out var slot))
+        {
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnknownSlot, Slot = edit.Slot });
+            return;
+        }
+        var current = TextOf(present, slot);
+        var standing = ReplayRule.Of(current, wanted, edit.HeldEarlier);
+        if (standing == Standing.Existing)
+        {
+            Count(Existing, edit);
+            return;
+        }
+        var row = standing == Standing.Conflict
+            ? new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Conflict,
+                Address = edit.Address,
+                Reason = ReplayReason.ValueDiffers,
+                Slot = edit.Slot,
+                Current = current,
+                Wanted = wanted,
+                Kept = keepJournal ? "journal" : "program",
+            }
+            : null;
+        if (!dryRun && (row is null || keepJournal))
+        {
+            await _client.SetCommentAsync(place, slot, wanted, ct).ConfigureAwait(false);
+            session.NoteEdit();
+            if (row is not null)
+            {
+                await journal.AppendReplayEditAsync(session.Sha256, edit, current, wanted).ConfigureAwait(false);
+            }
+        }
+        Count(row is null ? Applied : Conflict, edit, row);
+    }
+
+    // A format 1 comment names no slot. Finding its text says which it was, and that is the only way left to learn it.
+    private async Task SlotlessCommentAsync(FoldedEdit edit, string place, GhidraComments present, string wanted)
+    {
+        var holder = Enum.GetValues<CommentType>().Where(slot => TextOf(present, slot) == wanted).Select(slot => (CommentType?)slot).FirstOrDefault();
+        if (wanted.Length == 0)
+        {
+            Count(Existing, edit);
+        }
+        else if (holder is { } found)
+        {
+            Count(Existing, edit, new ReplayRow { Kind = edit.Kind, Outcome = Existing, Address = edit.Address, Reason = ReplayReason.SlotRecovered, Slot = found.ToString() });
+        }
+        else
+        {
+            if (!dryRun)
+            {
+                await _client.SetCommentAsync(place, CommentType.Eol, wanted, ct).ConfigureAwait(false);
+                session.NoteEdit();
+            }
+            Count(Applied, edit, new ReplayRow { Kind = edit.Kind, Outcome = Applied, Address = edit.Address, Reason = ReplayReason.SlotAssumed, Slot = nameof(CommentType.Eol), Assumed = true });
+        }
+    }
+
+    private async Task BookmarkAsync(FoldedEdit edit, string place)
+    {
+        var present = await _client.GetBookmarksAsync(place, ct).ConfigureAwait(false);
+        var match = present.FirstOrDefault(b => b.Type == edit.BookmarkType && b.Category == edit.Category);
+        var wanted = edit.Wanted ?? "";
+        var standing = match is null ? Standing.Apply : ReplayRule.Of(match.Comment, wanted, edit.HeldEarlier);
+        if (standing == Standing.Existing)
+        {
+            Count(Existing, edit);
+            return;
+        }
+        var row = standing == Standing.Conflict
+            ? new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Conflict,
+                Address = edit.Address,
+                Reason = ReplayReason.ValueDiffers,
+                Current = match?.Comment,
+                Wanted = wanted,
+                Kept = keepJournal ? "journal" : "program",
+            }
+            : null;
+        if (!dryRun && (row is null || keepJournal))
+        {
+            if (!Enum.TryParse<BookmarkType>(edit.BookmarkType, out var type))
+            {
+                Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.EngineRefused, Detail = $"unknown bookmark type '{edit.BookmarkType}'" });
+                return;
+            }
+            await _client.SetBookmarkAsync(place, wanted, edit.Category ?? "", type, ct).ConfigureAwait(false);
+            session.NoteEdit();
+            if (row is not null)
+            {
+                await journal.AppendReplayEditAsync(session.Sha256, edit, match?.Comment, wanted).ConfigureAwait(false);
+            }
+        }
+        Count(row is null ? Applied : Conflict, edit, row);
+    }
+
+    private async Task RefuseAsync(RecordedScript script)
+    {
+        var text = script.Source is { } source
+            ? await journal.ReadScriptSourceAsync(source, ct).ConfigureAwait(false)
+            : script.FormatOneText;
+        var bytes = Encoding.UTF8.GetBytes(text ?? "");
+        var mentions = ScriptMentions.Of(text);
+        if (mentions.Count > 0)
+        {
+            _scriptsMentioningChange++;
+        }
+        _counts[Refused][MarkupEntry.RunScriptKind] = _counts[Refused].GetValueOrDefault(MarkupEntry.RunScriptKind) + 1;
+        _rows.Add(new ReplayRow
+        {
+            Kind = MarkupEntry.RunScriptKind,
+            Outcome = Refused,
+            Timestamp = script.Timestamp,
+            ScriptSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            ScriptOutcome = script.Outcome,
+            SourceKept = HoldsOnlyAPath(script, text) ? false : null,
+            Mentions = mentions,
+        });
+    }
+
+    // Format 1 wrote the path of a script that came from a file, and the file is not this journal's to keep.
+    private static bool HoldsOnlyAPath(RecordedScript script, string? text) =>
+        text is null
+        || (script.Source is null && !text.Contains('\n', StringComparison.Ordinal) && (text.EndsWith(".java", StringComparison.OrdinalIgnoreCase) || text.EndsWith(".py", StringComparison.OrdinalIgnoreCase)));
+
+    private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null)
+    {
+        _counts[bucket][edit.Kind] = _counts[bucket].GetValueOrDefault(edit.Kind) + 1;
+        if (row is not null)
+        {
+            _rows.Add(row);
+        }
+    }
+
+    // A line keeps a type's full path or its name as the caller spelled it, and the listing prints the bare name.
+    private static string TypeName(string type) => type[(type.LastIndexOf('/') + 1)..];
+
+    private static string TextOf(GhidraComments comments, CommentType slot) => slot switch
+    {
+        CommentType.Eol => comments.Eol,
+        CommentType.Pre => comments.Pre,
+        CommentType.Post => comments.Post,
+        CommentType.Plate => comments.Plate,
+        CommentType.Repeatable => comments.Repeatable,
+        _ => throw new ArgumentOutOfRangeException(nameof(slot)),
+    };
+}

@@ -524,6 +524,25 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         return RenameAsync(new RenameSymbolRequest { OldName = oldName, NewName = newName }, ct);
     }
 
+    /// <summary>
+    /// Put a label on <paramref name="address"/>, which may have no symbol: <see cref="RenameSymbolAtAsync"/>
+    /// refuses one that has none. The program must have been opened with <c>writable: true</c>; the change is in-memory.
+    /// </summary>
+    /// <param name="address">Where (hex).</param>
+    /// <param name="name">The label.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The program is read-only, or the address or the name is invalid.</exception>
+    public async Task CreateLabelAsync(string address, string name, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var reply = await _client.CreateLabelAsync(new CreateLabelRequest { Address = address, Name = name }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"CreateLabel failed: {reply.Error}");
+        }
+    }
+
     private async Task<string?> RenameAsync(RenameSymbolRequest request, CancellationToken ct)
     {
         var reply = await _client.RenameSymbolAsync(request, cancellationToken: ct);

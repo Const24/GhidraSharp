@@ -607,6 +607,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 try {
                     mutate("GhidraSharp rename", () -> {
                         renamed.setName(newName.trim(), SourceType.USER_DEFINED);
+                        // A rename to the name it has leaves the source alone, and a name a caller stated
+                        // is one later analysis must not take back.
+                        if (renamed.getSource() != SourceType.USER_DEFINED) {
+                            renamed.setSource(SourceType.USER_DEFINED);
+                        }
                         return null;
                     });
                 } catch (ghidra.util.exception.DuplicateNameException e) {
@@ -1232,6 +1237,33 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return BookmarksResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public MarkupAckResult createLabel(String address, String name) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return MarkupAckResult.failure("no program open; call OpenProgram first");
+                }
+                Address addr = parseAddress(address);
+                if (addr == null) {
+                    return MarkupAckResult.failure("bad address: " + address);
+                }
+                if (name == null || name.isBlank()) {
+                    return MarkupAckResult.failure("name is required");
+                }
+                String rejected = screenName(name.trim());
+                if (rejected != null) {
+                    return MarkupAckResult.failure(rejected);
+                }
+                mutate("GhidraSharp label", () ->
+                        program.getSymbolTable().createLabel(addr, name.trim(), SourceType.USER_DEFINED));
+                return MarkupAckResult.ok("");
+            }
+        } catch (Exception e) {
+            return MarkupAckResult.failure(describe(e));
         }
     }
 

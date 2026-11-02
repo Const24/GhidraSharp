@@ -65,6 +65,9 @@ public interface GhidraEngine {
     /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; needs a writable program. */
     RenameResult renameSymbol(String address, String oldName, String newName);
 
+    /** Put a user-defined label on an address that may have no symbol. */
+    MarkupAckResult createLabel(String address, String name);
+
     /** Read {@code length} raw bytes of program memory starting at {@code address}. */
     BytesResult readBytes(String address, int length);
 

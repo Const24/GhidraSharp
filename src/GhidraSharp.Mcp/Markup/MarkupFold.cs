@@ -1,0 +1,204 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Const24.GhidraSharp.Mcp.Markup;
+
+/// <summary>The journal's last word on one place in a program: what a replay has to make true there.</summary>
+/// <param name="Kind">rename, comment, bookmark, set_type or define_function.</param>
+/// <param name="Address">Where, in the one spelling.</param>
+/// <param name="Slot">A comment's type; <c>null</c> on a format 1 comment, which did not record one.</param>
+/// <param name="BookmarkType">A bookmark's type.</param>
+/// <param name="Category">A bookmark's category.</param>
+/// <param name="Wanted">What the last line wrote. An empty comment means cleared. On a function, the name it was given; <c>null</c> when Ghidra chose that or a later rename took over.</param>
+/// <param name="ResolvedType">A type's full path, where the line has one.</param>
+/// <param name="HeldEarlier">What the journal says this place held before <paramref name="Wanted"/>. Finding one of these is the journal's own past, not a conflict.</param>
+/// <param name="ImportBase">The image base of the import the last line was written under, where a line says.</param>
+/// <param name="Timestamp">When the last line was written.</param>
+internal sealed record FoldedEdit(
+    string Kind,
+    string Address,
+    string? Slot,
+    string? BookmarkType,
+    string? Category,
+    string? Wanted,
+    string? ResolvedType,
+    IReadOnlyList<string> HeldEarlier,
+    string? ImportBase,
+    string? Timestamp);
+
+/// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
+/// <param name="Timestamp">When it ran.</param>
+/// <param name="Source">Where a format 2 line keeps its text.</param>
+/// <param name="FormatOneText">What a format 1 line held instead: the text, or only a path to it.</param>
+/// <param name="Outcome">How it ended, from its <c>script_result</c> line; <c>null</c> when no such line says.</param>
+internal sealed record RecordedScript(string? Timestamp, string? Source, string? FormatOneText, string? Outcome);
+
+/// <summary>A journal folded into intent, with every line accounted for.</summary>
+/// <param name="Edits">One per place, in the order a replay writes them.</param>
+/// <param name="Scripts">Every script run, none of which a replay executes.</param>
+/// <param name="Entries">Lines read: the edits, the scripts, and the three counts below.</param>
+/// <param name="Records">Lines that are not intent: imports, saves, script results, and anything another actor wrote.</param>
+/// <param name="Damaged">Lines that could not be read or placed.</param>
+/// <param name="Superseded">Edits a later line at the same place replaced.</param>
+internal sealed record JournalFold(
+    IReadOnlyList<FoldedEdit> Edits,
+    IReadOnlyList<RecordedScript> Scripts,
+    int Entries,
+    int Records,
+    int Damaged,
+    int Superseded);
+
+/// <summary>The journal as intent. A function of its lines alone, so it holds without Ghidra.</summary>
+internal static partial class MarkupFold
+{
+    private static readonly string[] Passes =
+        [MarkupEntry.DefineFunctionKind, MarkupEntry.SetTypeKind, MarkupEntry.RenameKind, MarkupEntry.CommentKind, MarkupEntry.BookmarkKind];
+
+    public static JournalFold Of(IReadOnlyList<MarkupEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit>();
+        var scripts = new List<RecordedScript>();
+        int records = 0, damaged = 0, superseded = 0;
+        string? importBase = null;
+
+        foreach (var entry in entries)
+        {
+            if (entry.Kind == MarkupEntry.DamagedKind)
+            {
+                damaged++;
+            }
+            else if (entry.Actor != MarkupEntry.Agent)
+            {
+                records++;
+            }
+            else if (entry.IsEdit)
+            {
+                if (entry.Address is not { } address)
+                {
+                    damaged++;
+                    continue;
+                }
+                var slot = entry.Kind == MarkupEntry.CommentKind ? entry.Detail("slot") : null;
+                var type = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("type") ?? nameof(GhidraSharp.BookmarkType.Note) : null;
+                var category = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("category") ?? "" : null;
+                var key = (entry.Kind!, address, slot, type, category);
+
+                var held = new List<string>();
+                if (places.TryGetValue(key, out var earlier))
+                {
+                    superseded++;
+                    held.AddRange(earlier.HeldEarlier);
+                    Keep(held, earlier.Wanted);
+                }
+                Keep(held, entry.Old);
+
+                // A rename says what the function is called now, and that function's own line no longer does.
+                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null);
+                if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function))
+                {
+                    places[functionKey] = function with { Wanted = null };
+                }
+
+                var wanted = entry.Kind == MarkupEntry.DefineFunctionKind && entry.New is { } name && GhidraChoseIt().IsMatch(name)
+                    ? null
+                    : entry.New;
+                places[key] = new FoldedEdit(
+                    entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp);
+            }
+            else if (entry.Kind == MarkupEntry.RunScriptKind)
+            {
+                scripts.Add(new RecordedScript(entry.Timestamp, entry.Detail("source"), entry.New, Outcome: null));
+            }
+            else
+            {
+                records++;
+                if (entry.Kind == MarkupEntry.ImportKind)
+                {
+                    importBase = entry.Detail("base");
+                }
+                else if (entry.Kind == MarkupEntry.ScriptResultKind)
+                {
+                    var run = scripts.FindLastIndex(s => s.Outcome is null && s.Source == entry.Detail("source"));
+                    if (run >= 0)
+                    {
+                        scripts[run] = scripts[run] with { Outcome = entry.Detail("outcome") };
+                    }
+                }
+            }
+        }
+
+        // OrderBy is stable, so within a pass the journal's own order holds. Functions go highest first
+        // because a body stops at the next function's entry, and that entry has to be there by then.
+        var edits = places.Values
+            .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
+            .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
+            .ToList();
+        return new JournalFold(edits, scripts, entries.Count, records, damaged, superseded);
+
+        static void Keep(List<string> held, string? value)
+        {
+            if (!string.IsNullOrEmpty(value) && !held.Contains(value))
+            {
+                held.Add(value);
+            }
+        }
+    }
+
+    private static ulong Offset(string address)
+    {
+        var digits = address[(address.LastIndexOf(':') + 1)..];
+        return ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset) ? offset : 0;
+    }
+
+    [GeneratedRegex("^FUN_[0-9a-fA-F]+$")]
+    private static partial Regex GhidraChoseIt();
+}
+
+/// <summary>Where a place stands against what the journal wants there.</summary>
+internal enum Standing
+{
+    /// <summary>It already holds that: nothing to write.</summary>
+    Existing,
+
+    /// <summary>It holds nothing anyone chose, or what the journal itself replaced: the write costs nothing.</summary>
+    Apply,
+
+    /// <summary>It holds something the journal never recorded, which a write would displace.</summary>
+    Conflict,
+}
+
+/// <summary>The one rule a replay reads a place by, for every kind of edit.</summary>
+internal static class ReplayRule
+{
+    public static Standing Of(string? current, string? wanted, IReadOnlyCollection<string> heldEarlier, bool currentIsPlaceholder = false)
+    {
+        if (string.Equals(current ?? "", wanted ?? "", StringComparison.Ordinal))
+        {
+            return Standing.Existing;
+        }
+        return string.IsNullOrEmpty(current) || currentIsPlaceholder || heldEarlier.Contains(current)
+            ? Standing.Apply
+            : Standing.Conflict;
+    }
+}
+
+/// <summary>
+/// The calls that change a program which a script's text names. A hint for whoever reads the row and never a
+/// classification: a script can change a program through a call this list has not heard of, and an empty
+/// answer does not make one read-only.
+/// </summary>
+internal static partial class ScriptMentions
+{
+    public static IReadOnlyList<string> Of(string? scriptText) =>
+        string.IsNullOrEmpty(scriptText)
+            ? []
+            : [.. ChangingCall().Matches(scriptText).Select(m => m.Value).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    [GeneratedRegex(
+        @"\b(addEntryPoint|addExternalEntryPoint|analyzeAll|analyzeChanges|applyTo|clearListing|createBookmark|createData|createFunction|" +
+        @"CreateFunctionCmd|createLabel|createMemoryBlock|createSymbol|disassemble|DisassembleCommand|removeBlock|removeData|removeFunction|" +
+        @"removeSymbol|setBytes|setComment|setEOLComment|setExecute|setImageBase|setName|setPlateComment|setPostComment|setPreComment|" +
+        @"setRepeatableComment|setReturnType|setThunkedFunction|setWrite|updateFunction)\b")]
+    private static partial Regex ChangingCall();
+}

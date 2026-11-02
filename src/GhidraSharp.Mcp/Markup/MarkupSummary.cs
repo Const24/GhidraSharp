@@ -17,6 +17,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Lost">Edits since the last import that no save reached before the next writable open.</param>
 /// <param name="SaveUnknown">Edits since the last import that no line says a save reached or missed: format 1 recorded no saves, and a save attempt with no save after it may have landed.</param>
 /// <param name="BeforeLastImport">Edits above the last import, which this project cannot hold.</param>
+/// <param name="Replayed">Edits replays have written into this project since its import; they count as unsaved until a save.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
 /// <param name="Quarantined">Projects set aside as damaged whose folders are still there, each of which may hold saved markup.</param>
@@ -29,6 +30,7 @@ internal sealed record MarkupSummary(
     int Lost,
     int SaveUnknown,
     int BeforeLastImport,
+    int Replayed,
     bool FreshlyImported,
     int DamagedLines,
     IReadOnlyList<PersistStore.QuarantinedEntry> Quarantined,
@@ -39,7 +41,7 @@ internal sealed record MarkupSummary(
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
     {
         int edits = 0, scripts = 0, damaged = 0, format1Edits = 0;
-        int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0;
+        int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
         var imported = false;
         string? last = null;
         List<PersistStore.QuarantinedEntry> quarantined = [];
@@ -99,10 +101,21 @@ internal sealed record MarkupSummary(
                     quarantined.Add(new PersistStore.QuarantinedEntry(path, entry.Detail("reason") ?? ""));
                 }
             }
+            else if (entry.Kind == MarkupEntry.ReplayKind)
+            {
+                // Those edits are in this project now, or in the row that said why not, and what it wrote is as unsaved as any edit.
+                var applied = entry.DetailCount("applied");
+                replayed += applied;
+                unsaved += applied;
+                beforeImport = 0;
+                sinceImport++;
+                last = entry.Timestamp;
+            }
             else if (entry.Kind == MarkupEntry.ImportKind)
             {
                 imported = true;
                 beforeImport = edits;
+                replayed = 0;
                 sinceImport = 0;
                 unsaved = 0;
                 carriedByAttempt = 0;
@@ -115,12 +128,12 @@ internal sealed record MarkupSummary(
 
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
-            edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, fresh, damaged, quarantined.Count));
+            edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
+            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined.Count));
     }
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, bool fresh, int damaged, int quarantined)
+        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, int replayed, bool fresh, int damaged, int quarantined)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (edits > format1Edits)
@@ -133,11 +146,15 @@ internal sealed record MarkupSummary(
         }
         if (fresh)
         {
-            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left.");
+            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left, and replay_markup puts it back.");
         }
         else if (beforeImport > 0)
         {
-            Count(note, "Edits from before the last import, which are not in this project", beforeImport);
+            Count(note, "Edits from before the last import, which are not in this project until replay_markup puts them back", beforeImport);
+        }
+        if (replayed > 0)
+        {
+            Count(note, "Edits replay_markup wrote into this project", replayed);
         }
         if (unsaved > 0)
         {

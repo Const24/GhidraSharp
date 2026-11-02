@@ -116,7 +116,7 @@ ignored.
 | navigate | `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
 | read code | `decompile` `function` `listing` |
 | structure | `survey_program` `call_graph` `anchors` `function_fingerprint` |
-| mark up | `rename` `comment` `bookmark` `set_type` `markup_history` |
+| mark up | `rename` `comment` `bookmark` `set_type` `markup_history` `replay_markup` |
 | gated | `run_script` |
 
 A few are worth knowing about before you need them:
@@ -147,6 +147,20 @@ caller, each import with where the image was placed, each writable JVM taking th
 which speaks for the edits since that last line. Together they separate edits that reached the project from edits
 that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
 reverting is a human operation on the file.
+
+`replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
+`applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
+before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
+what the store holds that the journal does not. With `dryRun` false it writes, and `save_program` keeps that. A second replay writes nothing.
+
+- **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
+  `keep_program`. A `set_type` conflict with reason `instruction_in_range` clears code if the journal's value is kept.
+- **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
+  That is a hint, and an empty list does not make a script read-only.
+- **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
+  once, and a label does not bring it back: define the function, or seed the next import with it.
+- **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
+- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on `Eol`.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM

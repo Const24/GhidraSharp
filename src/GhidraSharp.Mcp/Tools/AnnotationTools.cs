@@ -257,6 +257,66 @@ public sealed class AnnotationTools
         return "saved";
     }
 
+    [McpServerTool(Name = "replay_markup", Destructive = true)]
+    [Description(
+        "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
+        "the difference, in the order define_function, set_type, rename, comment, bookmark. For a project rebuilt " +
+        "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
+        "find everything existing. Every line is counted under applied, existing, conflict, failed, unmapped or " +
+        "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
+        "clean has a row. conflict means the place holds a value the journal never recorded; onConflict says whose " +
+        "stands, and keeping the journal's writes a line with actor replay holding what it displaced. A second replay " +
+        "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
+        "a hint and not proof. Writing needs a writable program, and save_program keeps it.")]
+    public static async Task<object> ReplayMarkup(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to compare with its journal.")] string programId,
+        [Description("Read and report, writing nothing. Defaults to true.")] bool dryRun = true,
+        [Description("Who wins where the program holds a value the journal never recorded: keep_journal (default), since analysis can be run again and the journal cannot, or keep_program."), AllowedValues("keep_journal", "keep_program")] string onConflict = "keep_journal",
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description(Paginate.LimitDescription)] int limit = 100,
+        CancellationToken ct = default)
+    {
+        if (onConflict is not ("keep_journal" or "keep_program"))
+        {
+            throw new McpException($"unknown onConflict '{onConflict}'; use keep_journal or keep_program");
+        }
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        if (!dryRun)
+        {
+            RequireWritable(s);
+        }
+        // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
+        using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var fold = MarkupFold.Of(await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false));
+        var journalSha = await journal.DigestAsync(s.Sha256, ct).ConfigureAwait(false);
+        var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);
+        var completed = false;
+        try
+        {
+            await replay.RunAsync(ct).ConfigureAwait(false);
+            completed = true;
+        }
+        finally
+        {
+            // A pass cut off has still written what it wrote.
+            if (!dryRun && (completed || replay.Total(MarkupReplay.Applied) > 0))
+            {
+                await journal.AppendReplayAsync(
+                    s.Sha256,
+                    journalSha,
+                    replay.Report(journalSha, s.ImageBase, onConflict, offset, limit).Digest,
+                    onConflict,
+                    completed,
+                    replay.Total(MarkupReplay.Applied),
+                    replay.Total(MarkupReplay.Conflict)).ConfigureAwait(false);
+            }
+        }
+        return replay.Report(journalSha, s.ImageBase, onConflict, offset, limit).Reply;
+    }
+
     [McpServerTool(Name = "markup_history", ReadOnly = true)]
     [Description(
         "The append-only journal of this program, oldest first and paginated: each edit with what it replaced, " +

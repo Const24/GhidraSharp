@@ -383,6 +383,16 @@ waits behind the call it would kill over, so a script overtaking a read does not
   or deconstructs the record. It now includes each function a sweep did not reach, so it can rise, and it no longer counts the message that
   ended the sweep. `DecompiledOk + DecompiledFailed` is `FunctionCount` whenever the sweep ran.
 
+### A rebuilt project gets its markup back
+
+- **New MCP tool `replay_markup`** compares the journal's last word on each place with the program and, with `dryRun` false, writes the
+  difference. It defaults to a dry run, reports every line under a count, and leaves script runs on record unexecuted. A second replay writes
+  nothing, and a dry run on a program carrying its journal is the check to run before deleting a store. ([D84](docs/mcp/decisions.md))
+- **The journal gains a `replay` kind and an `actor` of `replay`,** which any reader of those files has to expect. `prior_markup` gains
+  `replayed`.
+- **New `GhidraClient.CreateLabelAsync`**, on a new `CreateLabel` RPC, names an address no symbol stands on.
+- **`RenameSymbol` to the name a symbol already has now makes that symbol's source `USER_DEFINED`,** where it did nothing before.
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls

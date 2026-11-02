@@ -1,0 +1,195 @@
+using Const24.GhidraSharp.Mcp.Markup;
+
+namespace Const24.GhidraSharp.Tests.Unit;
+
+/// <summary>The journal as intent, read through the reader that real files go through.</summary>
+public sealed class MarkupFoldTests : IDisposable
+{
+    private const string Sha = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    private readonly string _root = Directory.CreateTempSubdirectory("ghs_fold_").FullName;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private async Task<JournalFold> FoldAsync(params string[] lines)
+    {
+        using var journal = new MarkupJournal(_root);
+        await File.WriteAllLinesAsync(journal.PathFor(Sha), lines, TestContext.Current.CancellationToken);
+        return MarkupFold.Of(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+    }
+
+    private static string Rename(string address, string? old, string name, string actor = "agent") =>
+        $$"""{"v":2,"ts":"t","kind":"rename","actor":"{{actor}}","address":"{{address}}","old":{{Quoted(old)}},"new":"{{name}}"}""";
+
+    private static string Comment(string address, string slot, string? old, string text) =>
+        $$"""{"v":2,"ts":"t","kind":"comment","actor":"agent","address":"{{address}}","slot":"{{slot}}","old":{{Quoted(old)}},"new":"{{text}}"}""";
+
+    private static string Bookmark(string address, string category, string note) =>
+        $$"""{"v":2,"ts":"t","kind":"bookmark","actor":"agent","address":"{{address}}","type":"Note","category":"{{category}}","old":null,"new":"{{note}}"}""";
+
+    private static string SetType(string address, string name) =>
+        $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"none","old":null,"new":"{{name}}"}""";
+
+    private static string Define(string address, string name) =>
+        $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"{{name}}"}""";
+
+    private static string Quoted(string? value) => value is null ? "null" : $"\"{value}\"";
+
+    [Fact]
+    public async Task The_last_line_at_a_place_wins_and_the_values_before_it_are_its_past()
+    {
+        var fold = await FoldAsync(Rename("10", "FUN_00000010", "first"), Rename("10", "first", "second"));
+
+        var edit = Assert.Single(fold.Edits);
+        Assert.Equal("second", edit.Wanted);
+        Assert.Equal(["FUN_00000010", "first"], edit.HeldEarlier);
+        Assert.Equal(1, fold.Superseded);
+    }
+
+    [Fact]
+    public async Task An_empty_comment_means_cleared_rather_than_nothing_to_do()
+    {
+        var fold = await FoldAsync(Comment("10", "Pre", null, "words"), Comment("10", "Pre", "words", ""));
+
+        var edit = Assert.Single(fold.Edits);
+        Assert.Equal("", edit.Wanted);
+        Assert.Contains("words", edit.HeldEarlier);
+    }
+
+    [Fact]
+    public async Task A_comment_type_and_a_bookmark_category_are_part_of_the_place()
+    {
+        var fold = await FoldAsync(
+            Comment("10", "Pre", null, "a"), Comment("10", "Post", null, "b"),
+            Bookmark("10", "one", "c"), Bookmark("10", "two", "d"));
+
+        Assert.Equal(4, fold.Edits.Count);
+        Assert.Equal(0, fold.Superseded);
+    }
+
+    [Fact]
+    public async Task Two_spellings_of_an_address_are_one_place()
+    {
+        var fold = await FoldAsync(
+            """{"ts":"t","sha256":"x","actor":"agent","tool":"rename","action":"rename","address":"0x00D7030","old":null,"new":"first"}""",
+            Rename("d7030", null, "second"));
+
+        Assert.Equal("second", Assert.Single(fold.Edits).Wanted);
+    }
+
+    [Fact]
+    public async Task A_format_1_comment_has_no_slot_to_key_on()
+    {
+        var fold = await FoldAsync(
+            """{"ts":"t","sha256":"x","actor":"agent","tool":"comment","action":"comment","address":"10","old":null,"new":"words"}""");
+
+        var edit = Assert.Single(fold.Edits);
+        Assert.Null(edit.Slot);
+        Assert.Equal("words", edit.Wanted);
+    }
+
+    [Fact]
+    public async Task A_line_by_another_actor_is_not_intent()
+    {
+        var fold = await FoldAsync(Rename("10", null, "chosen"), Rename("10", "displaced", "chosen", actor: "replay"));
+
+        Assert.Equal("chosen", Assert.Single(fold.Edits).Wanted);
+        Assert.Empty(fold.Edits[0].HeldEarlier);
+        Assert.Equal(1, fold.Records);
+    }
+
+    [Fact]
+    public async Task Every_line_is_accounted_for()
+    {
+        var fold = await FoldAsync(
+            """{"v":2,"ts":"t","kind":"import","actor":"agent","base":"1000"}""",
+            Rename("10", null, "first"),
+            Rename("10", "first", "second"),
+            """{"v":2,"ts":"t","kind":"run_script","actor":"agent","source":"scripts/a.java","args":[]}""",
+            """{"v":2,"ts":"t","kind":"script_result","actor":"agent","source":"scripts/a.java","outcome":"ok"}""",
+            """{"v":2,"ts":"t","kind":"save","actor":"agent"}""",
+            "not json",
+            """{"v":2,"ts":"t","kind":"rename","actor":"agent","new":"nowhere"}""",
+            Comment("20", "Eol", null, "words"));
+
+        Assert.Equal(9, fold.Entries);
+        Assert.Equal(fold.Entries, fold.Edits.Count + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
+        Assert.Equal(2, fold.Damaged);
+        Assert.Equal(1, fold.Superseded);
+    }
+
+    [Fact]
+    public async Task Functions_come_first_highest_first_and_then_types_names_comments_and_bookmarks()
+    {
+        var fold = await FoldAsync(
+            Bookmark("50", "c", "n"),
+            Comment("40", "Eol", null, "t"),
+            Rename("30", null, "n"),
+            SetType("20", "dword"),
+            Define("10", "low"),
+            Define("100", "high"));
+
+        Assert.Equal(
+            ["define_function:100", "define_function:10", "set_type:20", "rename:30", "comment:40", "bookmark:50"],
+            fold.Edits.Select(e => $"{e.Kind}:{e.Address}"));
+    }
+
+    [Fact]
+    public async Task A_function_keeps_a_name_it_was_given_but_not_one_Ghidra_chose_or_one_a_rename_replaced()
+    {
+        var given = await FoldAsync(Define("10", "chosen"));
+        Assert.Equal("chosen", Assert.Single(given.Edits).Wanted);
+
+        var defaulted = await FoldAsync(Define("10", "FUN_00000010"));
+        Assert.Null(Assert.Single(defaulted.Edits).Wanted);
+
+        var renamed = await FoldAsync(Define("10", "chosen"), Rename("10", "chosen", "better"));
+        Assert.Null(renamed.Edits.Single(e => e.Kind == "define_function").Wanted);
+        Assert.Equal("better", renamed.Edits.Single(e => e.Kind == "rename").Wanted);
+    }
+
+    [Fact]
+    public async Task An_edit_remembers_the_base_of_the_import_it_was_written_under()
+    {
+        var fold = await FoldAsync(
+            Rename("10", null, "before"),
+            """{"v":2,"ts":"t","kind":"import","actor":"agent","base":"1000"}""",
+            Rename("20", null, "under_one"),
+            """{"v":2,"ts":"t","kind":"import","actor":"agent","base":"2000"}""",
+            Rename("30", null, "under_two"));
+
+        Assert.Equal(["10:", "20:1000", "30:2000"], fold.Edits.Select(e => $"{e.Address}:{e.ImportBase}"));
+    }
+
+    [Fact]
+    public async Task A_script_run_keeps_how_it_ended_and_a_run_with_no_result_says_nothing()
+    {
+        var fold = await FoldAsync(
+            """{"v":2,"ts":"t1","kind":"run_script","actor":"agent","source":"scripts/a.java","args":[]}""",
+            """{"v":2,"ts":"t2","kind":"run_script","actor":"agent","source":"scripts/a.java","args":[]}""",
+            """{"v":2,"ts":"t3","kind":"script_result","actor":"agent","source":"scripts/a.java","outcome":"error"}""");
+
+        Assert.Equal([null, "error"], fold.Scripts.Select(s => s.Outcome));
+    }
+
+    [Theory]
+    [InlineData("same", "same", false, nameof(Standing.Existing))]
+    [InlineData("", "", false, nameof(Standing.Existing))]
+    [InlineData("", "wanted", false, nameof(Standing.Apply))]
+    [InlineData("FUN_00000010", "wanted", true, nameof(Standing.Apply))]
+    [InlineData("earlier", "wanted", false, nameof(Standing.Apply))]
+    [InlineData("other", "wanted", false, nameof(Standing.Conflict))]
+    [InlineData("other", "", false, nameof(Standing.Conflict))]
+    public void A_place_stands_by_what_it_holds(string current, string wanted, bool placeholder, string expected) =>
+        Assert.Equal(expected, ReplayRule.Of(current, wanted, ["earlier"], placeholder).ToString());
+
+    [Fact]
+    public void A_script_is_said_to_mention_what_its_text_names_and_nothing_more()
+    {
+        Assert.Equal(
+            ["createFunction", "disassemble"],
+            ScriptMentions.Of("var f = 1;\ndisassemble(a);\ncreateFunction(a, null);\ndisassemble(b);"));
+        Assert.Empty(ScriptMentions.Of("println(getFunctionAt(a));"));
+        Assert.Empty(ScriptMentions.Of(null));
+    }
+}

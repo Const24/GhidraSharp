@@ -110,6 +110,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 it replaced
 
 - `RenameSymbol` — name a function, label or global
+- `CreateLabel` — name an address no symbol stands on
 - `DefineFunction` — decode at an address and make a function there, with no re-analysis
 - `SetComment` / `GetComments` — comments, all five Ghidra types
 - `SetBookmark` / `GetBookmarks` — bookmarks

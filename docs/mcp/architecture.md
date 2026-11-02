@@ -78,6 +78,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `save` | `engineVersion` |
 | `jvm_death` | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it |
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
+| `replay` | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`: a `replay_markup` that wrote to the program |
 
 A null means nothing there, or not known yet. Every address goes through one normaliser (`AddressForm`).
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
@@ -86,6 +87,9 @@ between it and that line. So an edit above a `writable_open` with no save in bet
 JVM, unless a `save_attempt` with no `save` after it stands below the edit, when nobody knows (D49). One below the last
 save may still be held by a running JVM. That is what `prior_markup` on `open_program` reports, counted by
 `MarkupSummary`. A script's source sits out of line under `scripts/<sha256>.<ext>` beside the journal.
+
+`MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
+what differs (D84). Only `agent` edits are intent. A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
 means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
@@ -121,7 +125,7 @@ is additionally `OpenWorld`.
 | Navigate | `list_functions`, `list_symbols`, `imports`, `exports`, `xrefs`, `find_strings`, `find_bytes`, `read_bytes`, `read_string`, `data_at`, `data_type`, `instruction_detail` |
 | Read code | `decompile`, `function`, `listing` |
 | Reason over structure | `call_graph`, `anchors`, `function_fingerprint`, `survey_program` |
-| Mark up | `rename`, `define_function`, `comment`, `bookmark`, `set_type`, `markup_history` |
+| Mark up | `rename`, `define_function`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup` |
 | Gated | `run_script` |
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is

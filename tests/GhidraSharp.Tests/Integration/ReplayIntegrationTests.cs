@@ -1,0 +1,405 @@
+using System.Text;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+using Const24.GhidraSharp.Tests.Correctness;
+
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>A project rebuilt from nothing and given its journal back, on an image whose every answer is known.</summary>
+[Trait("Category", "Integration")]
+[Collection("Ghidra servers")]
+public sealed class ReplayIntegrationTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed class Bench : IAsyncDisposable
+    {
+        private readonly string _work = Directory.CreateTempSubdirectory("ghs_replay_").FullName;
+        private readonly GhidraServerOptions _options = McpToolRepliesTests.RealEngine();
+        private readonly PersistStore _store;
+        private readonly string _image;
+
+        public Bench()
+        {
+            _store = new PersistStore(Path.Combine(_work, "store"));
+            _image = Path.Combine(_work, "image.bin");
+            File.WriteAllBytes(_image, Sh2Image.Build());
+            Sha = PersistStore.Sha256OfFile(_image);
+            Journal = new MarkupJournal(Path.Combine(_work, "journal"));
+            Sessions = NewSessions();
+        }
+
+        public MarkupJournal Journal { get; }
+
+        public SessionManager Sessions { get; private set; }
+
+        public string Sha { get; }
+
+        public string ProgramId { get; private set; } = "";
+
+        private SessionManager NewSessions() =>
+            new(2, _options, _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+
+        public async Task<object> OpenAsync()
+        {
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, true, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, Ct);
+            ProgramId = (string)ToolReply.Field(opened, "program_id")!;
+            return opened;
+        }
+
+        // A store entry deleted by hand is the only way a project goes on purpose, and the journal outlives it.
+        public async Task RebuildAsync()
+        {
+            await Sessions.DisposeAsync();
+            Directory.Delete(_store.DirectoryFor(Sha), recursive: true);
+            Sessions = NewSessions();
+            await OpenAsync();
+        }
+
+        public Task<object> ReplayAsync(bool dryRun, string onConflict = "keep_journal") =>
+            AnnotationTools.ReplayMarkup(Sessions, Journal, ProgramId, dryRun, onConflict, ct: Ct);
+
+        public async Task<T> WithClientAsync<T>(Func<GhidraClient, Task<T>> read)
+        {
+            using var lease = await Sessions.LeaseAsync(ProgramId, Ct);
+            return await read(lease.Session.Client);
+        }
+
+        public async Task<string> RunScriptDirectlyAsync(string className, string body)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(_work, "script-" + className)).FullName;
+            var path = Path.Combine(folder, className + ".java");
+            await File.WriteAllTextAsync(path, $$"""
+                import ghidra.app.script.GhidraScript;
+                import ghidra.program.model.symbol.SourceType;
+
+                public class {{className}} extends GhidraScript {
+                    @Override protected void run() throws Exception {
+                        {{body}}
+                    }
+                }
+                """, Ct);
+            return await WithClientAsync(async client => (await client.RunScriptAsync(path, ct: Ct)).Stdout);
+        }
+
+        public Task<string> PrimaryNameAsync(string address) =>
+            WithClientAsync(async client => (await client.GetSymbolsAtAsync(address, Ct)).Single(s => s.IsPrimary).Name);
+
+        public async ValueTask DisposeAsync()
+        {
+            await Sessions.DisposeAsync();
+            Journal.Dispose();
+        }
+    }
+
+    private static int Total(object report, string bucket) =>
+        ((IReadOnlyDictionary<string, int>)ToolReply.Field(report, bucket)!).Values.Sum();
+
+    private static int Count(object report, string bucket, string kind) =>
+        ((IReadOnlyDictionary<string, int>)ToolReply.Field(report, bucket)!).GetValueOrDefault(kind);
+
+    private static IReadOnlyList<ReplayRow> Rows(object report) =>
+        ((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items;
+
+    private static void AssertAccountedFor(object report)
+    {
+        var journal = ToolReply.Field(report, "journal")!;
+        Assert.Equal(
+            (int)ToolReply.Field(journal, "entries")!,
+            (int)ToolReply.Field(journal, "records")! + (int)ToolReply.Field(journal, "damaged")! + (int)ToolReply.Field(journal, "superseded")!
+                + Total(report, "applied") + Total(report, "existing") + Total(report, "conflict")
+                + Total(report, "failed") + Total(report, "unmapped") + Total(report, "refused"));
+    }
+
+    [Fact]
+    public async Task A_rebuilt_project_gets_its_markup_back_and_a_second_replay_writes_nothing()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+        await AnnotationTools.DefineFunction(sessions, journal, id, Sh2Image.Island, "island", Ct);
+        await AnnotationTools.SetType(sessions, journal, id, Sh2Image.MarkerOne, "dword", Ct);
+        await AnnotationTools.Rename(sessions, journal, id, "0x" + Sh2Image.LeafOne, "leaf_one", Ct);
+        await AnnotationTools.Rename(sessions, journal, id, "0x" + Sh2Image.LeafOne, "leaf_one_better", Ct);
+        await AnnotationTools.Comment(sessions, journal, id, Sh2Image.LeafOne, "why", "Pre", Ct);
+        await AnnotationTools.Bookmark(sessions, journal, id, Sh2Image.LeafTwo, "note", "cat", Ct);
+        await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+
+        var control = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal(5, Total(control, "existing"));
+        Assert.Equal(0, Total(control, "applied"));
+        Assert.Equal(0, Total(control, "conflict"));
+        AssertAccountedFor(control);
+
+        await bench.RebuildAsync();
+        var fresh = MarkupSummary.Of(await journal.ReadAsync(bench.Sha, Ct));
+        Assert.True(fresh.FreshlyImported);
+        Assert.Contains("replay_markup", fresh.Note, StringComparison.Ordinal);
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        Assert.Empty(Rows(dry));
+        Assert.Equal(
+            ["bookmark", "comment", "define_function", "rename", "set_type"],
+            ((IReadOnlyDictionary<string, int>)ToolReply.Field(dry, "applied")!).Keys);
+        Assert.Equal(0, Total(dry, "existing"));
+        Assert.Empty(await bench.WithClientAsync(c => c.GetSymbolsAtAsync(Sh2Image.Island, Ct)));
+        using (var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct))
+        {
+            Assert.False(lease.Session.IsDirty);
+        }
+        AssertAccountedFor(dry);
+
+        var applied = await bench.ReplayAsync(dryRun: false);
+        Assert.Empty(Rows(applied));
+        Assert.Equal(5, Total(applied, "applied"));
+        AssertAccountedFor(applied);
+        Assert.Equal("island", await bench.PrimaryNameAsync(Sh2Image.Island));
+        Assert.Equal("leaf_one_better", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        Assert.Equal("why", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Pre);
+        Assert.Equal("note", Assert.Single(await bench.WithClientAsync(c => c.GetBookmarksAsync(Sh2Image.LeafTwo, Ct))).Comment);
+        Assert.Equal("dword", (await bench.WithClientAsync(c => c.GetDataAtAsync(Sh2Image.MarkerOne, Ct))).DataType);
+
+        var lines = (await journal.ReadAsync(bench.Sha, Ct)).Count;
+        var again = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(5, Total(again, "existing"));
+        Assert.Equal(0, Total(again, "applied"));
+        Assert.Equal(0, Total(again, "conflict"));
+        var after = await journal.ReadAsync(bench.Sha, Ct);
+        Assert.Equal(lines + 1, after.Count);
+        Assert.Equal("replay", after[^1].Kind);
+
+        var restored = MarkupSummary.Of(after);
+        Assert.False(restored.FreshlyImported);
+        Assert.Equal(0, restored.BeforeLastImport);
+        Assert.Equal(5, restored.Unsaved);
+        Assert.Equal(5, restored.Replayed);
+    }
+
+    [Fact]
+    public async Task A_value_the_journal_never_recorded_is_a_conflict_and_the_caller_says_who_wins()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.LeafOne, "from_journal", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.RenameSymbolAtAsync(Sh2Image.LeafOne, "from_elsewhere", Ct));
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var row = Assert.Single(Rows(dry));
+        Assert.Equal(1, Count(dry, "conflict", "rename"));
+        Assert.Equal(("value_differs", "from_elsewhere", "from_journal", "journal"), (row.Reason, row.Current, row.Wanted, row.Kept));
+
+        var keptProgram = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+        Assert.Equal("program", Assert.Single(Rows(keptProgram)).Kept);
+        Assert.Equal("from_elsewhere", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+
+        await bench.ReplayAsync(dryRun: false);
+        Assert.Equal("from_journal", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        var displaced = (await bench.Journal.ReadAsync(bench.Sha, Ct)).Single(line => line.Actor == "replay");
+        Assert.Equal(("rename", "from_elsewhere", "from_journal"), (displaced.Kind, displaced.Old, displaced.New));
+
+        var again = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(1, Total(again, "existing"));
+        Assert.Equal(0, Total(again, "conflict"));
+    }
+
+    [Fact]
+    public async Task A_rename_to_the_name_a_symbol_already_has_makes_it_the_callers()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.RunScriptDirectlyAsync(
+            "SeenByAnalysis", """currentProgram.getSymbolTable().createLabel(toAddr(0x2048), "seen", SourceType.ANALYSIS);""");
+        Assert.Equal("ANALYSIS", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2048", Ct))).Source);
+
+        await bench.WithClientAsync(c => c.RenameSymbolAtAsync("0x2048", "seen", Ct));
+
+        Assert.Equal("USER_DEFINED", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2048", Ct))).Source);
+    }
+
+    [Fact]
+    public async Task A_name_analysis_also_gave_is_existing_and_becomes_the_callers()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.RunScriptDirectlyAsync(
+            "SeenByAnalysis", """currentProgram.getSymbolTable().createLabel(toAddr(0x2048), "seen", SourceType.ANALYSIS);""");
+        await bench.Journal.AppendRenameAsync(bench.Sha, "2048", null, "seen");
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal(1, Count(dry, "existing", "rename"));
+        Assert.Equal("ANALYSIS", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2048", Ct))).Source);
+
+        var applied = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(1, Count(applied, "existing", "rename"));
+        Assert.Equal("USER_DEFINED", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2048", Ct))).Source);
+    }
+
+    [Fact]
+    public async Task A_name_with_no_symbol_left_to_take_it_becomes_a_label_and_says_if_a_function_stood_there()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.Journal.AppendRenameAsync(bench.Sha, "2044", "FUN_00002044", "was_a_function");
+        await bench.Journal.AppendRenameAsync(bench.Sha, "2048", null, "was_a_label");
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        Assert.Empty(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2044", Ct)));
+
+        var applied = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(2, Count(applied, "applied", "rename"));
+        Assert.Equal(
+            [("no_symbol", true), ("no_symbol", null)],
+            Rows(applied).Select(r => (r.Reason!, r.FunctionMissing)));
+        Assert.Equal(Rows(dry).Select(r => r.FunctionMissing), Rows(applied).Select(r => r.FunctionMissing));
+        Assert.Equal("was_a_function", await bench.PrimaryNameAsync("0x2044"));
+        Assert.Equal("USER_DEFINED", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2044", Ct))).Source);
+    }
+
+    [Fact]
+    public async Task A_format_1_comment_finds_its_slot_by_its_text_or_says_it_guessed_one()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Plate, "old words", Ct));
+        var lines = new[]
+        {
+            $$"""{"ts":"t","sha256":"{{bench.Sha}}","actor":"agent","tool":"comment","action":"comment","address":"0x{{Sh2Image.LeafOne}}","old":null,"new":"old words"}""",
+            $$"""{"ts":"t","sha256":"{{bench.Sha}}","actor":"agent","tool":"comment","action":"comment","address":"0x{{Sh2Image.LeafTwo}}","old":null,"new":"lost words"}""",
+        };
+        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), lines, Ct);
+
+        var report = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(1, Count(report, "existing", "comment"));
+        Assert.Equal(1, Count(report, "applied", "comment"));
+        Assert.Equal(
+            [("slot_recovered", "Plate", null), ("slot_assumed", "Eol", true)],
+            Rows(report).Select(r => (r.Reason!, r.Slot!, r.Assumed)));
+        Assert.Equal("lost words", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafTwo, Ct))).Eol);
+    }
+
+    [Fact]
+    public async Task An_edit_under_another_base_or_off_the_map_is_reported_and_not_placed()
+    {
+        await using var bench = new Bench();
+        var earlier = new[]
+        {
+            """{"v":2,"ts":"t","kind":"import","actor":"agent","base":"9000"}""",
+            """{"v":2,"ts":"t","kind":"rename","actor":"agent","address":"2020","old":null,"new":"under_another_base"}""",
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(bench.Journal.PathFor(bench.Sha))!);
+        await File.WriteAllLinesAsync(bench.Journal.PathFor(bench.Sha), earlier, Ct);
+        await bench.OpenAsync();
+        await bench.Journal.AppendRenameAsync(bench.Sha, "0x100000", null, "off_the_map");
+
+        var report = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(1, Count(report, "failed", "rename"));
+        Assert.Equal(1, Count(report, "unmapped", "rename"));
+        Assert.Equal("other_base", Rows(report).Single(r => r.Outcome == "failed").Reason);
+        Assert.NotEqual("under_another_base", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        AssertAccountedFor(report);
+    }
+
+    [Fact]
+    public async Task A_type_on_code_is_a_conflict_that_says_the_code_goes()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.LeafOne, "/dword", "none", null, "dword");
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var row = Assert.Single(Rows(dry));
+        Assert.Equal(("instruction_in_range", "journal"), (row.Reason, row.Kept));
+        Assert.Contains("clears the code", row.Detail, StringComparison.Ordinal);
+
+        var kept = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+        Assert.Equal(1, Count(kept, "conflict", "set_type"));
+        Assert.Single(await bench.WithClientAsync(c => c.GetInstructionsAsync(Sh2Image.LeafOne, 1, Ct)));
+    }
+
+    [Fact]
+    public async Task A_type_the_program_cannot_resolve_is_a_failed_row_with_the_engines_words()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/made_by_a_script", "none", null, "made_by_a_script");
+
+        var report = await bench.ReplayAsync(dryRun: false);
+
+        var row = Assert.Single(Rows(report));
+        Assert.Equal(("failed", "unresolved_type"), (row.Outcome, row.Reason));
+        Assert.False(string.IsNullOrEmpty(row.Detail));
+    }
+
+    [Fact]
+    public async Task Functions_and_labels_may_share_a_name_so_a_name_elsewhere_is_no_clash()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.RenameSymbolAtAsync(Sh2Image.LeafOne, "shared", Ct));
+        await bench.Journal.AppendRenameAsync(bench.Sha, Sh2Image.LeafTwo, null, "shared");
+
+        var report = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(1, Count(report, "applied", "rename"));
+        Assert.Equal("shared", await bench.PrimaryNameAsync(Sh2Image.LeafTwo));
+        Assert.Equal("shared", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+    }
+
+    [Fact]
+    public async Task A_thunk_given_its_own_name_holds_it_and_then_compares_equal()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.RunScriptDirectlyAsync(
+            "MakeThunk",
+            "var functions = currentProgram.getFunctionManager(); " +
+            "functions.getFunctionAt(toAddr(0x2030)).setThunkedFunction(functions.getFunctionAt(toAddr(0x2020)));");
+        Assert.StartsWith("thunk_", await bench.PrimaryNameAsync(Sh2Image.LeafTwo), StringComparison.Ordinal);
+        await bench.Journal.AppendRenameAsync(bench.Sha, Sh2Image.LeafTwo, null, "own_name");
+
+        var first = await bench.ReplayAsync(dryRun: false);
+        var second = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(1, Count(first, "applied", "rename"));
+        Assert.Equal("own_name", await bench.PrimaryNameAsync(Sh2Image.LeafTwo));
+        Assert.Equal(1, Count(second, "existing", "rename"));
+    }
+
+    [Fact]
+    public async Task A_script_on_record_is_refused_with_what_a_reader_needs_and_never_runs()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        const string Text = "void run() {\n  createFunction(toAddr(0x2040), \"made_by_script\");\n}";
+        var source = await bench.Journal.StoreScriptSourceAsync(Encoding.UTF8.GetBytes(Text), ".java", Ct);
+        await bench.Journal.AppendRunScriptAsync(bench.Sha, source, scriptPath: null, args: null);
+        await bench.Journal.AppendScriptResultAsync(bench.Sha, source, "ok", 0, null, null);
+
+        var report = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(1, Count(report, "refused", "run_script"));
+        var row = Assert.Single(Rows(report));
+        Assert.Equal(["createFunction"], row.Mentions);
+        Assert.Equal("ok", row.ScriptOutcome);
+        Assert.Contains(row.ScriptSha256!, source, StringComparison.Ordinal);
+        Assert.Contains("none was run", (string)ToolReply.Field(report, "note")!, StringComparison.Ordinal);
+        Assert.Empty(await bench.WithClientAsync(c => c.GetSymbolsAtAsync(Sh2Image.Island, Ct)));
+        AssertAccountedFor(report);
+    }
+
+    [Fact]
+    public async Task A_replay_that_would_write_needs_a_writable_program_and_a_known_conflict_rule()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => bench.ReplayAsync(dryRun: true, onConflict: "keep_both"));
+        Assert.Contains("keep_journal", refused.Message, StringComparison.Ordinal);
+    }
+}

@@ -155,6 +155,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public MarkupAckResult createLabel(String address, String name) {
+        return MarkupAckResult.failure("CreateLabel not implemented by the stub engine");
+    }
+
+    @Override
     public MarkupAckResult setBookmark(String address, String type, String category, String comment) {
         return MarkupAckResult.failure("SetBookmark not implemented yet (StubEngine)");
     }

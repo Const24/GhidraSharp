@@ -216,6 +216,11 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
+    public MarkupAckResult createLabel(String address, String name) {
+        return MarkupAckResult.ok("");
+    }
+
+    @Override
     public MarkupAckResult setBookmark(String address, String type, String category, String comment) {
         return MarkupAckResult.ok("the note that was here");
     }
