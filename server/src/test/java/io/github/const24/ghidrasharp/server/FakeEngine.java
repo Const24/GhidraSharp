@@ -177,6 +177,11 @@ final class FakeEngine implements GhidraEngine {
         return new ApplyDataTypeResult(true, data().data(), "", "undefined4", "/MyStructs/Header", "instruction");
     }
 
+    @Override
+    public DataTypePreview previewDataType(String address, String dataType) {
+        return new DataTypePreview(true, "", "undefined4", "instruction", "00003002");
+    }
+
     private static DataResult data() {
         return new DataResult(true, new DataItemInfo("00003000", "float", 4, "1.5", false, "", true), "");
     }

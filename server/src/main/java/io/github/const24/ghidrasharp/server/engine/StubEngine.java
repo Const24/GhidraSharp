@@ -119,6 +119,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public DataTypePreview previewDataType(String address, String dataType) {
+        return DataTypePreview.failure("PreviewDataType not implemented yet (StubEngine)");
+    }
+
+    @Override
     public ScriptResult runScript(String scriptPath, java.util.List<String> args, java.util.function.BooleanSupplier cancelled) {
         return ScriptResult.failure("RunScript not implemented yet (StubEngine)");
     }

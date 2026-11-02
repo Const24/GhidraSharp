@@ -90,6 +90,9 @@ public interface GhidraEngine {
     /** Apply {@code dataType} at {@code address}; needs a writable program. */
     ApplyDataTypeResult applyDataType(String address, String dataType);
 
+    /** What {@link #applyDataType} would take at this address, with nothing written. */
+    DataTypePreview previewDataType(String address, String dataType);
+
     /** Escape hatch: run a GhidraScript against the current program, capturing stdout/stderr. */
     ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled);
 
@@ -588,6 +591,14 @@ public interface GhidraEngine {
 
         public static ApplyDataTypeResult failure(String error) {
             return new ApplyDataTypeResult(false, null, error, "", "", "");
+        }
+    }
+
+    /** See {@link ApplyDataTypeResult} for {@code replaced} and {@code displaced}; {@code firstInstruction} is the lowest one it would clear. */
+    record DataTypePreview(boolean success, String error, String replaced, String displaced, String firstInstruction) {
+
+        public static DataTypePreview failure(String error) {
+            return new DataTypePreview(false, error, "", "", "");
         }
     }
 

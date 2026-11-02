@@ -32,6 +32,8 @@ import io.github.const24.ghidrasharp.proto.PingRequest;
 import com.google.protobuf.ByteString;
 import io.github.const24.ghidrasharp.proto.AckReply;
 import io.github.const24.ghidrasharp.proto.ApplyDataTypeReply;
+import io.github.const24.ghidrasharp.proto.PreviewDataTypeReply;
+import io.github.const24.ghidrasharp.proto.PreviewDataTypeRequest;
 import io.github.const24.ghidrasharp.proto.ApplyDataTypeRequest;
 import io.github.const24.ghidrasharp.proto.MarkupAckReply;
 import io.github.const24.ghidrasharp.proto.Bookmark;
@@ -472,6 +474,19 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
             reply.setData(toDataItem(r.data()));
         }
         responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void previewDataType(PreviewDataTypeRequest request, StreamObserver<PreviewDataTypeReply> responseObserver) {
+        GhidraEngine.DataTypePreview r = engine.previewDataType(request.getAddress(), request.getDataType());
+        responseObserver.onNext(PreviewDataTypeReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setReplaced(nullToEmpty(r.replaced()))
+                .setDisplaced(nullToEmpty(r.displaced()))
+                .setFirstInstruction(nullToEmpty(r.firstInstruction()))
+                .build());
         responseObserver.onCompleted();
     }
 

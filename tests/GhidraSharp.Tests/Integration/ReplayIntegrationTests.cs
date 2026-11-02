@@ -414,6 +414,45 @@ public sealed class ReplayIntegrationTests
     }
 
     [Fact]
+    public async Task A_type_reaching_code_past_its_first_byte_is_the_same_conflict_and_names_the_code()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0000201e", "/dword", "none", null, "dword");
+        Task<string> FirstInstructionFromLeafOneAsync() =>
+            bench.WithClientAsync(async c => (await c.GetInstructionsAsync(Sh2Image.LeafOne, 1, Ct)).Single().Address);
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var row = Assert.Single(Rows(dry));
+        Assert.Equal(("conflict", "instruction_in_range", "journal"), (row.Outcome, row.Reason, row.Kept));
+        Assert.Contains(Sh2Image.LeafOne, row.Detail, StringComparison.Ordinal);
+
+        var kept = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+        Assert.Equal(1, Count(kept, "conflict", "set_type"));
+        Assert.Equal(Sh2Image.LeafOne, await FirstInstructionFromLeafOneAsync());
+
+        var journalKept = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(1, Count(journalKept, "conflict", "set_type"));
+        Assert.NotEqual(Sh2Image.LeafOne, await FirstInstructionFromLeafOneAsync());
+    }
+
+    [Fact]
+    public async Task A_type_taking_data_past_its_first_byte_is_a_conflict_that_says_what_goes()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.ApplyDataTypeAsync("0x2052", "ushort", Ct));
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword");
+
+        var kept = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+
+        var row = Assert.Single(Rows(kept));
+        Assert.Equal(("data_in_range", "program"), (row.Reason, row.Kept));
+        Assert.Contains("ushort at", row.Current, StringComparison.Ordinal);
+        Assert.Equal("ushort", (await bench.WithClientAsync(c => c.GetDataAtAsync("0x2052", Ct))).DataType);
+    }
+
+    [Fact]
     public async Task A_type_the_program_cannot_resolve_is_a_failed_row_with_the_engines_words()
     {
         await using var bench = new Bench();

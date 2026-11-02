@@ -64,6 +64,7 @@ internal static class ReplayReason
 {
     public const string ValueDiffers = "value_differs";
     public const string InstructionInRange = "instruction_in_range";
+    public const string DataInRange = "data_in_range";
     public const string NoSymbol = "no_symbol";
     public const string DuplicateName = "duplicate_name";
     public const string RejectedName = "rejected_name";
@@ -180,7 +181,7 @@ internal sealed class MarkupReplay(
     private string Note()
     {
         var note = new StringBuilder(dryRun
-            ? "Nothing was written: the buckets say what writing would do, except that a define_function or a set_type may still be refused when tried."
+            ? "Nothing was written: the buckets say what writing would do, except that a define_function may still be refused when tried."
             : "Written to this JVM: save_program keeps it.");
         if (fold.Scripts.Count > 0)
         {
@@ -276,30 +277,38 @@ internal sealed class MarkupReplay(
         var spelled = edit.Wanted!;
         var wanted = TypeName(edit.ResolvedType ?? spelled);
         var data = await _client.GetDataAtAsync(place, ct).ConfigureAwait(false);
-        var onCode = !data.Defined
-            && (await _client.GetInstructionsAsync(place, 1, ct).ConfigureAwait(false)) is [var first, ..]
-            && first.Address == place;
         // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds.
         var current = data.Defined && !data.DataType.StartsWith("undefined", StringComparison.Ordinal) ? data.DataType : null;
-        var standing = onCode
-            ? Standing.Conflict
-            : ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)]);
+        var standing = ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)]);
         if (standing == Standing.Existing)
         {
             Count(Existing, edit);
             return;
         }
-        var row = standing == Standing.Conflict
+        DataTypePreview taking;
+        try
+        {
+            taking = await _client.PreviewDataTypeAsync(place, spelled, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+            return;
+        }
+        // A type's bytes run past the place it starts, and what they take there was never compared with anything.
+        var onCode = taking.FirstInstruction is not null;
+        var onDataPastStart = !onCode && taking.Replaced?.Contains(" at ", StringComparison.Ordinal) == true;
+        var row = onCode || onDataPastStart || standing == Standing.Conflict
             ? new ReplayRow
             {
                 Kind = edit.Kind,
                 Outcome = Conflict,
                 Address = edit.Address,
-                Reason = onCode ? ReplayReason.InstructionInRange : ReplayReason.ValueDiffers,
-                Current = current,
+                Reason = onCode ? ReplayReason.InstructionInRange : onDataPastStart ? ReplayReason.DataInRange : ReplayReason.ValueDiffers,
+                Current = onDataPastStart ? taking.Replaced : current,
                 Wanted = wanted,
                 Kept = keepJournal ? "journal" : "program",
-                Detail = onCode ? "keeping the journal clears the code there" : null,
+                Detail = onCode ? $"keeping the journal clears the code from {taking.FirstInstruction}" : null,
             }
             : null;
         if (dryRun || (row is not null && !keepJournal))

@@ -198,6 +198,15 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Displaced = "instruction",
         });
 
+    public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
+        Task.FromResult(new PreviewDataTypeReply
+        {
+            Success = true,
+            Replaced = "undefined4",
+            Displaced = "instruction",
+            FirstInstruction = "00003002",
+        });
+
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context)
     {
         var reply = new DataTypesReply { Success = true };
@@ -561,6 +570,9 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
         Task.FromResult(new ApplyDataTypeReply { Success = false, Error = Boom });
+
+    public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
+        Task.FromResult(new PreviewDataTypeReply { Success = false, Error = Boom });
 
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context) =>
         Task.FromResult(new DataTypesReply { Success = false, Error = Boom });

@@ -207,6 +207,9 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("/MyStructs/Header", applied.ResolvedPath);
         Assert.Equal("instruction", applied.Displaced);
 
+        var preview = await Client.PreviewDataTypeAsync("0x3000", "float", ct);
+        Assert.Equal(("undefined4", "instruction", "00003002"), (preview.Replaced, preview.Displaced, preview.FirstInstruction));
+
         var t = Assert.Single(await Client.ListDataTypesAsync(ct: ct));
         Assert.Equal("int", t.Name);
         Assert.Equal("BuiltIn", t.Kind);

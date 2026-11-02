@@ -81,6 +81,8 @@ service GhidraSharpService {
 
   // Apply a data type at an address (needs a writable program; in-memory unless saved).
   rpc ApplyDataType(ApplyDataTypeRequest) returns (ApplyDataTypeReply);
+  // What ApplyDataType would take at this address, with nothing written.
+  rpc PreviewDataType(PreviewDataTypeRequest) returns (PreviewDataTypeReply);
 
   // Escape hatch: run a GhidraScript against the current program and capture its
   // output. Untyped by design — for the long tail the typed RPCs do not cover.
@@ -638,6 +640,19 @@ message ApplyDataTypeReply {
   string replaced = 4;
   string resolved = 5;  // the full path of the type that landed, e.g. "/MyStructs/Header"
   string displaced = 6; // what its bytes held: "instruction", "data" or "none"
+}
+
+message PreviewDataTypeRequest {
+  string address = 1;
+  string data_type = 2;
+}
+
+message PreviewDataTypeReply {
+  bool success = 1;
+  string error = 2;              // what ApplyDataType would refuse with
+  string replaced = 3;           // as on ApplyDataTypeReply
+  string displaced = 4;          // as on ApplyDataTypeReply
+  string first_instruction = 5;  // the lowest instruction it would clear, wherever in its bytes that starts
 }
 
 message CommentsRequest {

@@ -602,6 +602,19 @@ public sealed record GhidraDataType
     public required int Length { get; init; }
 }
 
+/// <summary>What <see cref="GhidraClient.ApplyDataTypeAsync"/> would take at an address, with nothing written.</summary>
+public sealed record DataTypePreview
+{
+    /// <summary>The defined data it would take, in the form of <see cref="AppliedDataType.Replaced"/>.</summary>
+    public string? Replaced { get; init; }
+
+    /// <summary>What its bytes hold: <c>instruction</c>, <c>data</c> or <c>none</c>.</summary>
+    public required string Displaced { get; init; }
+
+    /// <summary>The lowest instruction it would clear, which can start past the address asked about.</summary>
+    public string? FirstInstruction { get; init; }
+}
+
 /// <summary>
 /// A data type applied at an address, together with the one it displaced. The displaced type is
 /// almost always the analyzer's rather than an analyst's, so nothing else records it: after the call

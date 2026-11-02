@@ -74,7 +74,8 @@ than from a read before or after, because the engine already holds it at the mom
 `ApplyDataType` also reports the full path of the type that landed and what its bytes held, because a name
 means whatever the program's types made of it, and `replaced` has nothing to say about code. It is the one
 multi-step mutation, so it refuses what `createData` would refuse before it clears anything, and `replaced` names
-all the defined data the clear takes, wherever that started (B20).
+all the defined data the clear takes, wherever that started (B20). `PreviewDataType` answers the same questions
+with nothing written (B29).
 
 ## Transport and process model
 

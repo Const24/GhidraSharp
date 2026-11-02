@@ -454,3 +454,14 @@ inside it:
 
 Cancellation and an environment failure still end `RunAsync` by throwing (B5), with no summaries, and write no row for a binary already
 failed. The exception says how far the run got, and those binaries have no file, so a rerun is what they need.
+
+## B29 — `PreviewDataType` says what `ApplyDataType` would take, with nothing written
+
+**Accepted.** A caller deciding whether a write costs anything had no way to ask. `replaced` and `displaced` come back only once the clear has
+run, and a client cannot work the range out for itself: a string's length is in the bytes it lands on, and on a word-addressed space only the
+server can add to an address (B16, B17). The replay's dry run looked for an instruction at the type's first byte, so `uint` two bytes before a
+function's entry predicted a clean write and the real run took the entry with it.
+
+It runs the checks `ApplyDataType` runs before clearing and the same walk of what the clear takes, so the two cannot disagree. A type's own
+refusal comes back as `ApplyDataType` would give it. `first_instruction` is the lowest instruction in the range, which is what a caller has to name
+when it warns about one.

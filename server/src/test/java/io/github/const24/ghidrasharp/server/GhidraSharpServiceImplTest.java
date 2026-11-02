@@ -360,4 +360,13 @@ class GhidraSharpServiceImplTest {
         assertEquals("/MyStructs/Header", r.getResolved());
         assertEquals("instruction", r.getDisplaced());
     }
+
+    @Test
+    void previewDataType_reports_what_a_write_would_take() {
+        PreviewDataTypeReply r = stub.previewDataType(
+                PreviewDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("Header").build());
+        assertEquals("undefined4", r.getReplaced());
+        assertEquals("instruction", r.getDisplaced());
+        assertEquals("00003002", r.getFirstInstruction());
+    }
 }

@@ -104,7 +104,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
 - `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered
-- `GetDataAt` / `ListDataTypes` / `ApplyDataType` — defined data and data types
+- `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types
 - `GetDataType` — a named struct/union/enum's full member layout
 
 **Writing findings back** — needs `writable: true`, in memory until saved, and each returns the value

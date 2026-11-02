@@ -41,6 +41,7 @@ import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
 import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.util.DefinedDataIterator;
@@ -57,6 +58,7 @@ import ghidra.framework.model.DomainFolder;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.listing.Program;
@@ -2133,43 +2135,20 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public ApplyDataTypeResult applyDataType(String address, String dataType) {
         try {
             synchronized (lock) {
-                if (program == null) {
-                    return ApplyDataTypeResult.failure("no program open; call OpenProgram first");
-                }
-                Address addr = parseAddress(address);
-                if (addr == null) {
-                    return ApplyDataTypeResult.failure("bad address: " + address);
-                }
-                DataType dt = resolveDataType(dataType);
-                if (dt == null) {
-                    return ApplyDataTypeResult.failure("unknown data type: " + dataType);
-                }
-
-                // Everything createData refuses that the clear below does not cure, asked first: refused
-                // after the clear, the caller gets an error while the code is gone from the listing.
-                // Sized as createData sizes it, because a string's length is in the bytes it lands on.
-                DataTypeInstance placed = DataTypeInstance.getDataTypeInstance(
-                        dt.clone(program.getDataTypeManager()),
-                        new MemoryBufferImpl(program.getMemory(), addr),
-                        false);
-                if (placed == null || placed.getLength() <= 0) {
-                    return ApplyDataTypeResult.failure(dataType + " has no length of its own at " + address);
-                }
-                Address last = addr.addNoWrap(placed.getLength() - 1);
-                if (!program.getMemory().contains(addr, last)) {
-                    return ApplyDataTypeResult.failure(
-                            placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
+                DataTypeFit fit = fitDataType(address, dataType);
+                if (fit.refusal() != null) {
+                    return ApplyDataTypeResult.failure(fit.refusal());
                 }
 
                 // What the clear takes is almost always the analyzer's, never the agent's — so unlike a
                 // rename it is in no journal entry anywhere, and this is its last moment.
-                ClearedUnits cleared = clearedBetween(addr, last);
+                ClearedUnits cleared = clearedBetween(fit.start(), fit.last());
 
                 // The only multi-step mutation here, and nothing known fails past the checks above. What
                 // did would leave the whole range cleared and untyped, the cost of never aborting: see mutate().
                 Data data = mutate("ApplyDataType", () -> {
-                    program.getListing().clearCodeUnits(addr, last, false);
-                    return program.getListing().createData(addr, dt);
+                    program.getListing().clearCodeUnits(fit.start(), fit.last(), false);
+                    return program.getListing().createData(fit.start(), fit.type());
                 });
                 return new ApplyDataTypeResult(
                         true, toDataItem(data), "", cleared.replaced(), nz(data.getDataType().getPathName()), cleared.displaced());
@@ -2177,6 +2156,59 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (Exception e) {
             return ApplyDataTypeResult.failure(describe(e));
         }
+    }
+
+    @Override
+    public DataTypePreview previewDataType(String address, String dataType) {
+        try {
+            synchronized (lock) {
+                DataTypeFit fit = fitDataType(address, dataType);
+                if (fit.refusal() != null) {
+                    return DataTypePreview.failure(fit.refusal());
+                }
+                ClearedUnits cleared = clearedBetween(fit.start(), fit.last());
+                return new DataTypePreview(true, "", cleared.replaced(), cleared.displaced(), cleared.firstInstruction());
+            }
+        } catch (Exception e) {
+            return DataTypePreview.failure(describe(e));
+        }
+    }
+
+    private record DataTypeFit(DataType type, Address start, Address last, String refusal) {
+
+        static DataTypeFit refused(String why) {
+            return new DataTypeFit(null, null, null, why);
+        }
+    }
+
+    // Everything createData refuses that the clear does not cure, asked first: refused after the clear, the
+    // caller gets an error while the code is gone from the listing.
+    private DataTypeFit fitDataType(String address, String dataType) throws Exception {
+        if (program == null) {
+            return DataTypeFit.refused("no program open; call OpenProgram first");
+        }
+        Address addr = parseAddress(address);
+        if (addr == null) {
+            return DataTypeFit.refused("bad address: " + address);
+        }
+        DataType dt = resolveDataType(dataType);
+        if (dt == null) {
+            return DataTypeFit.refused("unknown data type: " + dataType);
+        }
+        // Sized as createData sizes it, because a string's length is in the bytes it lands on.
+        DataTypeInstance placed = DataTypeInstance.getDataTypeInstance(
+                dt.clone(program.getDataTypeManager()),
+                new MemoryBufferImpl(program.getMemory(), addr),
+                false);
+        if (placed == null || placed.getLength() <= 0) {
+            return DataTypeFit.refused(dataType + " has no length of its own at " + address);
+        }
+        Address last = addr.addNoWrap(placed.getLength() - 1);
+        if (!program.getMemory().contains(addr, last)) {
+            return DataTypeFit.refused(
+                    placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
+        }
+        return new DataTypeFit(dt, addr, last, null);
     }
 
     @Override
@@ -2259,7 +2291,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private record ClearedUnits(String replaced, String displaced) {}
+    private record ClearedUnits(String replaced, String displaced, String firstInstruction) {}
 
     // What clearing this range takes with it, and a type's length can run past the unit at its start.
     // The clear also widens to a unit straddling either end, so the walk starts from the containing one.
@@ -2278,8 +2310,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         }
         String more = taken > CLEARED_NAMED_AT_MOST ? " and " + (taken - CLEARED_NAMED_AT_MOST) + " more" : "";
-        String displaced = listing.getInstructions(range, true).hasNext() ? "instruction" : taken > 0 ? "data" : "none";
-        return new ClearedUnits(String.join(", ", named) + more, displaced);
+        InstructionIterator instructions = listing.getInstructions(range, true);
+        String firstInstruction = instructions.hasNext() ? instructions.next().getAddress().toString() : "";
+        String displaced = !firstInstruction.isEmpty() ? "instruction" : taken > 0 ? "data" : "none";
+        return new ClearedUnits(String.join(", ", named) + more, displaced, firstInstruction);
     }
 
     private DataType resolveDataType(String name) {

@@ -1002,6 +1002,29 @@ public sealed class GhidraClient : IAsyncDisposable, IDisposable
         };
     }
 
+    /// <summary>What <see cref="ApplyDataTypeAsync"/> would take at <paramref name="address"/>, with nothing written.</summary>
+    /// <param name="address">Where the type would start.</param>
+    /// <param name="dataType">The type, spelled as for <see cref="ApplyDataTypeAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">Whatever <see cref="ApplyDataTypeAsync"/> would refuse before it cleared anything.</exception>
+    public async Task<DataTypePreview> PreviewDataTypeAsync(string address, string dataType, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataType);
+        var reply = await _client.PreviewDataTypeAsync(
+            new PreviewDataTypeRequest { Address = address, DataType = dataType }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"PreviewDataType failed: {reply.Error}");
+        }
+        return new DataTypePreview
+        {
+            Replaced = Replaced(reply.Replaced),
+            Displaced = reply.Displaced,
+            FirstInstruction = NullIfEmpty(reply.FirstInstruction),
+        };
+    }
+
     /// <summary>
     /// Escape hatch: run a GhidraScript file against the current program and capture its output.
     /// For the long tail the typed API does not cover — untyped by design.
