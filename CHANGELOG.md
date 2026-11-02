@@ -133,9 +133,9 @@ against an older server, so update the server with the client.
 - **The server exits when its client goes, whatever is still running,** and its JVM's project lock with it. That takes up to ten
   seconds, and about forty when an edit already sent to an engine that does not answer first waits out the host's shutdown timeout.
   ([D42, D89](docs/mcp/decisions.md))
-- **The server reads no settings and logs to stderr alone, at Information.** An `appsettings.json` in its working directory,
-  `DOTNET_ENVIRONMENT` and any `Logging__*` or `DOTNET_*` variable do nothing, and no line goes to the Windows event log, a
-  debugger or EventSource. To change the level, change the code. ([D92](docs/mcp/decisions.md))
+- **The server reads no settings and logs to stderr alone, at Information.** An `appsettings.json` in its working directory does
+  nothing, and neither does a configuration variable, `DOTNET_ENVIRONMENT` and `Logging__*` among them. No line goes to the
+  Windows event log, a debugger or EventSource. To change the level, change the code. ([D92](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 

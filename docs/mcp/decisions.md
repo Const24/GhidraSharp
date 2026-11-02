@@ -1939,8 +1939,8 @@ The empty builder has neither. What else went with the default, and why none of 
 
 - **The log level stays Information.** That default comes from `AddLogging`, which the empty builder still runs, and not
   from configuration.
-- **`Logging__*` and `DOTNET_*` variables are no longer read.** Nothing documented or set them. A level is changed in the
-  code.
+- **`Logging__*` and `DOTNET_*` variables are no longer read as configuration.** Nothing documented or set them. A level is
+  changed in the code. The runtime still reads its own, such as `DOTNET_ROOT`.
 - **The environment is always `Production`,** which it was unless `DOTNET_ENVIRONMENT` said otherwise, and nothing here reads
   it. Development would have added scope validation and user secrets.
 - **The content root is the dll's folder and not the working directory,** and nothing here reads it. The store, the journal
