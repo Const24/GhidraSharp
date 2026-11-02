@@ -917,10 +917,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     /**
-     * Why a proposed name cannot be used, or null if it can. Both rules are Ghidra's own — a local
+     * Why a proposed name cannot be used, or null if it can. Every rule is Ghidra's own — a local
      * list of bad prefixes would drift from the generator that produces them.
      */
     private static String screenName(Program program, String name) {
+        if (name.length() > SymbolUtilities.MAX_SYMBOL_NAME_LENGTH) {
+            return "a name of " + name.length() + " characters is longer than the "
+                    + SymbolUtilities.MAX_SYMBOL_NAME_LENGTH + " Ghidra takes";
+        }
         if (SymbolUtilities.containsInvalidChars(name)) {
             return "'" + name + "' is not a legal symbol name (spaces and punctuation are not allowed); "
                     + "use underscores";

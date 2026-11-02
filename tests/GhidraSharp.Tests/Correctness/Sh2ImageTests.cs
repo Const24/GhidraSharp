@@ -194,6 +194,21 @@ public sealed class Sh2ImageTests
         Assert.Equal(bookmarksBefore, await bench.ScriptAsync("CountErrorBookmarks", CountErrorBookmarks));
     }
 
+    [Fact]
+    public async Task A_name_longer_than_Ghidra_takes_is_refused_before_anything_is_decoded()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base, writable: true);
+
+        var reply = await bench.DefineAsync("0x" + Sh2Image.Island, new string('a', 2001));
+
+        Assert.Equal("name_refused", ToolReply.Field(reply, "refusal"));
+        Assert.Contains("2000", (string)ToolReply.Field(reply, "reason")!, StringComparison.Ordinal);
+        var atIsland = await bench.ScriptAsync(
+            "InstructionAtIsland", $"""println(getInstructionAt(toAddr(0x{Sh2Image.Island})) == null ? "none" : "decoded");""");
+        Assert.EndsWith("none", atIsland.Trim(), StringComparison.Ordinal);
+    }
+
     // A start inside an instruction, or off the alignment a language declares, can decode as something else.
     [Theory]
     [InlineData("x86:LE:32:default", new byte[] { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 }, "0x1001", "inside_instruction")]
