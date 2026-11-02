@@ -11,9 +11,6 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed partial class NavigationTools
 {
-    private const string StringsScope =
-        "only what Ghidra defined as a string: bytes it did not define as one were not searched, so this does not prove the text is absent.";
-
     private const string ReferencesScope =
         "only references analysis recorded: an indirect call or jump it did not resolve leaves none, so this does not prove nothing does.";
 
@@ -172,98 +169,6 @@ public sealed partial class NavigationTools
         var rows = all.Select(e => new { address = e.Address, name = e.Name }).ToList();
         return Paginate.Of(rows, offset, limit);
     }
-
-    [McpServerTool(Name = "find_strings", ReadOnly = true)]
-    [Description(
-        "Find defined strings whose text contains a substring (null = all), each with the addresses that " +
-        "reference it. Paginated by has_more and next_offset, with no total, because the search stops once it " +
-        "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
-        "mean the text is not in the program.")]
-    public static async Task<object> FindStrings(
-        SessionManager sessions,
-        [Description("The program_id to query.")] string programId,
-        [Description("Case-insensitive substring of the decoded text; null returns all.")] string? substring = null,
-        [Description("Row offset to start the page at.")] int offset = 0,
-        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
-        CancellationToken ct = default)
-    {
-        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        offset = Math.Max(0, offset);
-        // Every row carries its text and its full xref list, so an unclamped limit is the one call
-        // that can put a whole program's string table into a context window.
-        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
-        var end = (int)Math.Min((long)offset + limit, int.MaxValue);
-        var found = await lease.Session.Client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
-        var rows = found.Matches.Skip(offset).Select(f => new
-        {
-            address = f.Address,
-            text = f.Text,
-            is_unicode = f.IsUnicode,
-            xref_from = f.XrefFrom,
-        }).ToList();
-        return new
-        {
-            strings = rows,
-            offset,
-            limit,
-            // Say when the list was cut short: an agent that reads a capped result as the whole
-            // answer concludes a string is absent from the binary.
-            has_more = found.Truncated,
-            next_offset = found.Truncated ? end : (int?)null,
-            notice = rows.Count == 0 && found.Matches.Count > 0 ? "offset is past the end" : null,
-            absence = found.Matches.Count == 0 ? new { scope = StringsScope } : null,
-        };
-    }
-
-    [McpServerTool(Name = "find_bytes", ReadOnly = true)]
-    [Description(
-        "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
-        "'DE AD ?? 4?'. Each match says its block and the function holding it, in address order. searched says " +
-        "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
-        "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
-        "of bytes another block holds, so an address in one is never a match. Finding nothing " +
-        "means only that the pattern is not in what searched covers. A match can run across two adjacent blocks. " +
-        "Paginated by next_start: pass it as start, and it is null when no match is left.")]
-    public static async Task<object> FindBytes(
-        SessionManager sessions,
-        [Description("The program_id to query.")] string programId,
-        [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string pattern,
-        [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
-        [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
-        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
-        CancellationToken ct = default)
-    {
-        var (bytes, mask) = BytePattern.Parse(pattern);
-        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
-        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var found = await lease.Session.Client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
-        return new
-        {
-            matches = found.Matches.Select(m => new
-            {
-                address = m.Address,
-                block = m.Block,
-                function = m.FunctionName,
-                function_entry = m.FunctionEntry,
-            }).ToList(),
-            limit,
-            next_start = found.NextStart,
-            searched = new
-            {
-                bytes = found.SearchedBytes,
-                blocks = found.SearchedBlocks.Select(Extent).ToList(),
-                skipped_uninitialized = found.SkippedUninitialized.Select(Extent).ToList(),
-                skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
-                skipped_mapped = found.SkippedMapped.Select(Extent).ToList(),
-            },
-            absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
-        };
-
-        static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
-    }
-
-    private const string BytesScope =
-        "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
 
     [McpServerTool(Name = "xrefs", ReadOnly = true)]
     [Description(
