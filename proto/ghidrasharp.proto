@@ -561,7 +561,7 @@ message CreateProjectRequest {
   string language_id = 4;       // optional language/compiler-spec id
   bool analyze = 5;
 
-  // The two things a headerless image knows about itself that no container states.
+  // Where a headerless image runs and where its code starts, which no container states.
   // Both are hex, "0x" optional, and both are import-time only: the loader places the
   // bytes and analysis follows from there, so neither can be changed by reopening.
 

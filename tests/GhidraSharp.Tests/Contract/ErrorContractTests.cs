@@ -47,7 +47,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     public async Task Every_throwing_RPC_names_its_operation_and_carries_the_server_error(
         string operation, Func<GhidraClient, Task> call)
     {
-        var ex = await Assert.ThrowsAsync<GhidraException>(() => call(Client));
+        var ex = await Assert.ThrowsAnyAsync<GhidraException>(() => call(Client));
         Assert.StartsWith($"{operation} failed: ", ex.Message, StringComparison.Ordinal);
         Assert.Contains("boom", ex.Message, StringComparison.Ordinal);
     }

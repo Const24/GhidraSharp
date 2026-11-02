@@ -1546,8 +1546,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     /**
-     * Give a headerless image the two things its container never stated: where it runs, and where its
-     * code starts. Nothing here applies to a binary whose loader knew both.
+     * Give a headerless image what its container never stated: where it runs, how its memory is laid out and
+     * where its code starts. Nothing here applies to a binary whose loader knew them.
      *
      * <p>Order is the point. Rebasing after analysis would leave every reference resolved against the
      * old placement, and analysing before there is a single disassembled instruction finds nothing to

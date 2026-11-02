@@ -1089,7 +1089,7 @@ public sealed class JournalIntegrationTests
 
         // A failed run is exactly what the log is for: both lines, and why.
         const string Throwing = "throw new RuntimeException(\"deliberate failure\");";
-        await Assert.ThrowsAsync<GhidraException>(
+        await Assert.ThrowsAsync<GhidraScriptFailedException>(
             () => ScriptTools.RunScript(sessions, journal, id, inlineText: Throwing, ct: ct));
         lines = await journal.ReadAsync(sha, ct);
         Assert.Equal("run_script", lines[^2].Kind);

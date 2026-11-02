@@ -73,7 +73,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `set_type` | `address`, `resolved`, `displaced`, `old`, `new` |
 | `define_function` | `address`, `old` (the function it took its body from), `new` |
 | `run_script` | `source`, `scriptPath`, `args` |
-| `script_result` | `source`, `outcome`, `changed`, `stdoutBytes`, `stderr`, `error` |
+| `script_result` | `source`, `outcome`, `changed`, `effects_complete`, `effects`: what the program's change events said, and no record of intent (D85), `stdoutBytes`, `stderr`, `error` |
 | `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
 | `writable_open` | nothing: a new writable JVM took the project from disk |
 | `save_attempt` | nothing: a save was sent, and until a `save` follows nobody knows how it ended |

@@ -146,7 +146,7 @@ public sealed class MarkupJournalTests : IDisposable
 
         var line = OnlyLine();
         // No engine key: one directory per engine is set from outside, and the path says it already.
-        AssertFields(line, "v", "ts", "kind", "actor", "engineVersion", "sha256", "program", "processor", "compiler", "base", "entry", "functions");
+        AssertFields(line, "v", "ts", "kind", "actor", "engineVersion", "sha256", "program", "processor", "compiler", "base", "entry", "functions", "instructions", "function_entries", "placement");
         Assert.Equal("import", line.GetProperty("kind").GetString());
         Assert.Equal("12.2", line.GetProperty("engineVersion").GetString());
         Assert.Equal(Sha, line.GetProperty("sha256").GetString());
@@ -193,10 +193,10 @@ public sealed class MarkupJournalTests : IDisposable
         await journal.AppendScriptResultAsync(Sha, "scripts/x.java", "ok", 412, "warned", error: null);
 
         var line = OnlyLine();
-        AssertFields(line, "v", "ts", "kind", "actor", "source", "outcome", "changed", "stdoutBytes", "stderr", "error");
+        AssertFields(line, "v", "ts", "kind", "actor", "source", "outcome", "changed", "effects_complete", "effects", "stdoutBytes", "stderr", "error");
         Assert.Equal("script_result", line.GetProperty("kind").GetString());
         Assert.Equal("ok", line.GetProperty("outcome").GetString());
-        // Nothing can say yet whether a script changed the program. Null means not known, not "no".
+        // With no effects to go by, nothing can say whether it changed the program. Null means not known, not "no".
         Assert.Equal(JsonValueKind.Null, line.GetProperty("changed").ValueKind);
         Assert.Equal(412, line.GetProperty("stdoutBytes").GetInt32());
     }
