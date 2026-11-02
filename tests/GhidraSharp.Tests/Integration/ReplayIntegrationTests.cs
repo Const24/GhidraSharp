@@ -20,12 +20,17 @@ public sealed class ReplayIntegrationTests
         private readonly GhidraServerOptions _options = McpToolRepliesTests.RealEngine();
         private readonly PersistStore _store;
         private readonly string _image;
+        private readonly string _language;
+        private readonly string _placedAt;
 
-        public Bench()
+        public Bench(byte[]? image = null, string language = Sh2Image.Language, string placedAt = Sh2Image.Base)
         {
+            _language = language;
+            _placedAt = placedAt;
             _store = new PersistStore(Path.Combine(_work, "store"));
             _image = Path.Combine(_work, "image.bin");
-            File.WriteAllBytes(_image, Sh2Image.Build());
+            File.WriteAllBytes(_image, image ?? Sh2Image.Build());
+
             Sha = PersistStore.Sha256OfFile(_image);
             Journal = new MarkupJournal(Path.Combine(_work, "journal"));
             Sessions = NewSessions();
@@ -44,7 +49,7 @@ public sealed class ReplayIntegrationTests
 
         public async Task<object> OpenAsync()
         {
-            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, true, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, ct: Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, true, _language, _placedAt, _placedAt, ct: Ct);
             ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return opened;
         }
@@ -281,6 +286,28 @@ public sealed class ReplayIntegrationTests
             [("slot_recovered", "Plate", null), ("slot_assumed", "Eol", true)],
             Rows(report).Select(r => (r.Reason!, r.Slot!, r.Assumed)));
         Assert.Equal("lost words", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafTwo, Ct))).Eol);
+    }
+
+    [Fact]
+    public async Task A_function_Ghidra_named_with_its_space_in_the_name_comes_back_under_its_own_name()
+    {
+        var image = new byte[0x200];
+        Array.Fill(image, (byte)0xFF);
+        byte[] ret = [0x08, 0x95];
+        ret.CopyTo(image, 0);
+        ret.CopyTo(image, 0x40);
+        await using var bench = new Bench(image, "avr8:LE:16:default", "code:0000");
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "code:0020", ct: Ct);
+        await bench.RebuildAsync();
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal(1, Count(dry, "applied", "define_function"));
+
+        var real = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(1, Count(real, "applied", "define_function"));
+        Assert.Equal(0, Total(real, "failed"));
+        Assert.Equal("FUN_code_0020", await bench.PrimaryNameAsync("code:0020"));
     }
 
     [Fact]

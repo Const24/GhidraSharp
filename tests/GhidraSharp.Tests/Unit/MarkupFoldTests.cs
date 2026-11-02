@@ -148,6 +148,30 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal("better", renamed.Edits.Single(e => e.Kind == "rename").Wanted);
     }
 
+    [Theory]
+    [InlineData("10", "FUN_00000010")]
+    [InlineData("code:0020", "FUN_code_0020")]
+    [InlineData("20", "FUN_code_0020")]
+    [InlineData("ram:10", "FUN_00000010")]
+    [InlineData("over::1000", "FUN_over__00001000")]
+    public async Task A_name_Ghidra_chose_is_not_wanted_however_the_space_is_spelled(string address, string name)
+    {
+        var fold = await FoldAsync(Define(address, name));
+
+        Assert.Null(Assert.Single(fold.Edits).Wanted);
+    }
+
+    [Theory]
+    [InlineData("10", "FUN_my_thing")]
+    [InlineData("10", "FUN_beef")]
+    [InlineData("code:0020", "FUN_other_0020")]
+    public async Task A_name_that_only_looks_like_Ghidras_stays_wanted(string address, string name)
+    {
+        var fold = await FoldAsync(Define(address, name));
+
+        Assert.Equal(name, Assert.Single(fold.Edits).Wanted);
+    }
+
     [Fact]
     public async Task An_edit_remembers_the_base_of_the_import_it_was_written_under()
     {

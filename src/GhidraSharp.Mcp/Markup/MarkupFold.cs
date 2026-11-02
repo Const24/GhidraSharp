@@ -100,7 +100,7 @@ internal static partial class MarkupFold
                     places[functionKey] = function with { Wanted = null };
                 }
 
-                var wanted = entry.Kind == MarkupEntry.DefineFunctionKind && entry.New is { } name && GhidraChoseIt().IsMatch(name)
+                var wanted = entry.Kind == MarkupEntry.DefineFunctionKind && entry.New is { } name && GhidraChoseIt(name, address)
                     ? null
                     : entry.New;
                 places[key] = new FoldedEdit(
@@ -151,8 +151,24 @@ internal static partial class MarkupFold
         return ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset) ? offset : 0;
     }
 
-    [GeneratedRegex("^FUN_[0-9a-fA-F]+$")]
-    private static partial Regex GhidraChoseIt();
+    // Ghidra's own name for a function is FUN_ and its address, with the address's space where it prints one. Only the
+    // address tells that from a stated name: FUN_other_0020 is a legal name, and the engine refuses Ghidra's own as one.
+    private static bool GhidraChoseIt(string name, string address)
+    {
+        var parts = DefaultFunctionName().Match(name);
+        if (!parts.Success
+            || !ulong.TryParse(parts.Groups["offset"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset)
+            || offset != Offset(address))
+        {
+            return false;
+        }
+        var space = parts.Groups["space"].Value;
+        var colon = address.LastIndexOf(':');
+        return space.Length == 0 || colon < 0 || string.Equals(space, address[..colon].Replace(':', '_'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [GeneratedRegex("^FUN_(?:(?<space>.+)_)?(?<offset>[0-9a-fA-F]+)$")]
+    private static partial Regex DefaultFunctionName();
 }
 
 /// <summary>Where a place stands against what the journal wants there.</summary>
