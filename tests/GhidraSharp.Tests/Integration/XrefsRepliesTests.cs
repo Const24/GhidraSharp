@@ -70,7 +70,6 @@ public sealed class XrefsRepliesTests
         Assert.Equal(references, rows);
     }
 
-    // Only an import's thunks are followed: a thunk of code in this program is a function of its own, at another address.
     [Fact]
     public async Task Xrefs_to_a_function_of_this_program_leaves_out_the_calls_to_a_thunk_of_it()
     {

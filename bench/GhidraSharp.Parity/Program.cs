@@ -8,9 +8,8 @@ using Const24.GhidraSharp;
 // comparison with the pyghidra twin (../pyghidra_extract.py — same calls, same format).
 // Env: GHIDRASHARP_ARGFILE (java @argfile; defaults to server/build/ghidrasharp-java.args).
 
-// The program name is passed in rather than guessed. This used to open the project by the PROJECT
-// name and worked only because OpenProgram silently fell back to the first program; when that
-// fallback was removed as a correctness fix, this harness broke and reported it as a data mismatch.
+// OpenProgram matches the program's own name inside the project, not the project's, and a project does not
+// say what it holds, so the name is an argument (B12).
 if (args.Length < 3)
 {
     Console.Error.WriteLine("usage: GhidraSharp.Parity <project.gpr|dir> <out-dir> <program-name>");

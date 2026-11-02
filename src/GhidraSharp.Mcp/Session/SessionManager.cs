@@ -229,7 +229,7 @@ public sealed partial class SessionManager(
         }
     }
 
-    // Null is the ordinary case now: a suspended session has no server to shut down.
+    // Null is the ordinary case: a suspended session has no server to shut down.
     private static async ValueTask SafeDisposeAsync(GhidraServer? server)
     {
         if (server is null)

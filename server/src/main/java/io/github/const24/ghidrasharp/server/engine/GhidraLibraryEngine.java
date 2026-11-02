@@ -1040,7 +1040,6 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
 
                 List<InstructionInfo> out = new ArrayList<>();
-                // The listing orders its spaces one after another, and code in the next space does not follow this address.
                 Iterable<Instruction> walk = body != null
                         ? program.getListing().getInstructions(body, true)
                         : program.getListing().getInstructions(new AddressSet(addr, addr.getAddressSpace().getMaxAddress()), true);

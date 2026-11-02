@@ -41,7 +41,6 @@ public sealed class ListingRepliesTests
         Assert.Equal("end_of_listing", ToolReply.Field(page, "StoppedBy"));
     }
 
-    // Code in another space is unrelated to this address, whichever of the two spaces Ghidra orders first.
     [Theory]
     [InlineData("00401100")]
     [InlineData("overlay::00401100")]

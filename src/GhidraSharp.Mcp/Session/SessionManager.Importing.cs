@@ -47,7 +47,7 @@ public sealed partial class SessionManager
                 if (language.Length > 0)
                 {
                     // Checked here, against the server that is about to do the import, so a misspelled
-                    // id fails now with the spelling in hand instead of inside the loader.
+                    // id fails here, with the spelling in hand, rather than inside the loader.
                     await RequireKnownLanguageAsync(server.Client, language, ct).ConfigureAwait(false);
                 }
                 importUnfinished = true;
