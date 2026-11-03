@@ -39,7 +39,7 @@ public sealed record DefineFunctionOutcome
 /// <summary>A place a new function's flow reached and no instruction could be decoded at.</summary>
 public sealed record DecodingStop
 {
-    /// <summary>Where the next instruction would have started.</summary>
+    /// <summary>Where the flow went on to: the next instruction's place on a fall-through, or the target of a jump.</summary>
     public required string Address { get; init; }
 
     /// <summary>Why, as the Error bookmark decoding left says: a word no instruction encodes, data in the way, or memory that does not exist.</summary>

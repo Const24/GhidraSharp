@@ -935,6 +935,6 @@ message DefineFunctionReply {
 }
 
 message DecodingStop {
-  string address = 1;  // where the next instruction would have started
+  string address = 1;  // where the flow went on to: the next instruction's place on a fall-through, or a jump's target
   string reason = 2;   // the comment of the Error bookmark decoding left
 }
