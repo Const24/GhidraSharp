@@ -20,7 +20,8 @@ public sealed partial class ScriptTools
         "body is wrapped in run(), so: put any import lines at the very top (they are lifted above the " +
         "class) and declare helpers as local classes or lambdas, not as methods. " +
         "On a program opened read-only a script runs as on any other, and what it changes is not saved: the reply says " +
-        "writable false, and a notice says so. " +
+        "writable false, and a notice says so. A script that throws once it has started may have changed it too, and its " +
+        "error carries the same notice. " +
         "Nothing stops a script once it runs but ending its JVM: cancelling only stops the waiting, and until it ends other writes to " +
         "this program wait behind it. Cancel this call, then close_program with force: that is the way out of one that never ends. " +
         "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
@@ -116,6 +117,10 @@ public sealed partial class ScriptTools
             }
             throw;
         }
+        catch (GhidraScriptFailedException failed) when (ReadOnlyFailure(failed, session.Writable) is { } told)
+        {
+            throw told;
+        }
 
         // Keeps the turn after the caller goes, for as long as the script really runs: nothing stops one,
         // and a write sent to the engine behind it would wait where no cancel reaches.
@@ -156,6 +161,11 @@ public sealed partial class ScriptTools
     private const string ReadOnlyNotice =
         "This program is open read-only, so what this script changed will not be saved: it lasts until the program is " +
         "closed or evicted or its JVM ends. Run a script whose changes should be kept on a program opened with writable: true.";
+
+    // What a script did before it threw stands, so its caller needs the notice as much as one whose script ended. A script
+    // with no effects never started, and changed nothing.
+    internal static McpException? ReadOnlyFailure(GhidraScriptFailedException failed, bool writable) =>
+        writable || failed.Effects is null ? null : new McpException(failed.Message + Environment.NewLine + ReadOnlyNotice, failed);
 
     // The first rows here and all of them on the script_result line, as one script's renames can outrun any reply.
     private static object? EffectsReply(ScriptEffects? effects) => effects is null ? null : new

@@ -233,7 +233,7 @@ content, a decompiled string or a symbol name, can steer an agent into invoking 
 and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on, and
 until it ends other writes to that program wait behind it. `close_program` with force ends one that never does. On a program
 opened read-only a script runs as on any other, but nothing it changes is saved, and its reply says `writable` false with a
-`notice` saying so.
+`notice` saying so. A script that throws once it has started may have changed it too, and its error carries the same notice.
 
 ## When a call gets no answer
 

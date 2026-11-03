@@ -1991,3 +1991,14 @@ was, so that list reads as every code there is and leaves out one the server ret
 `name_refused` and `not_a_function`. The XML doc of `DefineFunctionOutcome.Refusal` and the proto comment on
 `DefineFunctionReply.refusal` had copied D68's list, and a test now holds them and the tool's description to the codes the
 server's source passes as refusals. The reasoning of D68 stands.
+
+## D96 — a script that throws on a read-only program gets D94's notice too
+
+**Accepted (adds to D94).** D94 put the notice on the reply of a script that ended. A script that throws comes back as a
+failure, and its text was the throw alone, though what it did before the throw stands: nothing around a script rolls it
+back, so on a read-only program that change is in memory and will not be saved, as an ended script's is. The failure now
+carries the same notice after the error, and the tool's description says so.
+
+- **Only once it has started.** A script that does not compile or is not found changed nothing, and its failure carries no
+  effects, which is how the tool tells the two apart.
+- **No `writable` field.** A failure is text, and the notice opens by saying the program is open read-only.

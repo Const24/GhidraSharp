@@ -126,6 +126,28 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task A_script_that_throws_after_a_change_on_a_read_only_program_is_told_its_changes_will_not_be_saved()
+    {
+        // The change stays in the program after the throw, and the failure said nothing more than the throw.
+        var ct = TestContext.Current.CancellationToken;
+        const string Script = "createLabel(toAddr(0x1000), \"kept_nowhere\", true); throw new RuntimeException(\"after the change\");";
+        await using var readOnly = await Run.OpenAsync("ghs_loss_readonly_threw_", writable: false);
+        await using var writable = await Run.OpenAsync("ghs_loss_writable_threw_", writable: true);
+
+        var onReadOnly = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => ScriptTools.RunScript(readOnly.Sessions, readOnly.Journal, readOnly.Id, inlineText: Script, ct: ct));
+        var onWritable = await Assert.ThrowsAsync<GhidraScriptFailedException>(
+            () => ScriptTools.RunScript(writable.Sessions, writable.Journal, writable.Id, inlineText: Script, ct: ct));
+        var after = await ScriptTools.RunScript(
+            readOnly.Sessions, readOnly.Journal, readOnly.Id, inlineText: "println(getSymbolAt(toAddr(0x1000)).getName());", ct: ct);
+
+        Assert.Contains("after the change", onReadOnly.Message, StringComparison.Ordinal);
+        Assert.Contains("will not be saved", onReadOnly.Message, StringComparison.Ordinal);
+        Assert.Contains("kept_nowhere", (string)Field(after, "stdout")!, StringComparison.Ordinal);
+        Assert.DoesNotContain("will not be saved", onWritable.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_script_its_caller_left_on_a_read_only_program_is_ended_by_nothing_short_of_force()
     {
         // A read-only program has no unsaved mark to keep it, so with its caller gone it reads as idle, and an
