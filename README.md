@@ -17,8 +17,8 @@ back — from C#, with no Python in the chain.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
 - **Built for agents too.** A stdio MCP server with 35 tools, 36 with scripts allowed: several programs
-  open at once, analysis cached by content hash, every rename and comment journaled so it survives a
-  cache wipe.
+  open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
+  and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
   capabilities and six instruction sets; one command reproduces it.
 - **The server comes in a package.** `Const24.GhidraSharp.Server` copies it into your build output, and
