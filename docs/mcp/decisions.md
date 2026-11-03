@@ -1982,3 +1982,12 @@ saved.
   known before it runs.
 - **No dirty mark.** A read-only JVM cannot save, so the mark could never clear and would pin the program in the pool for
   changes nobody can keep.
+
+## D95 — D68's list of refusal codes should include `conflict`
+
+**Accepted (corrects D68's "A refusal is a normal reply with a code" list).** D74 added `conflict` and left D68's list as it
+was, so that list reads as every code there is and leaves out one the server returns. The full set is `not_in_memory`,
+`no_bytes`, `unaligned`, `already_a_function`, `defined_data`, `inside_instruction`, `undecodable`, `conflict`,
+`name_refused` and `not_a_function`. The XML doc of `DefineFunctionOutcome.Refusal` and the proto comment on
+`DefineFunctionReply.refusal` had copied D68's list, and a test now holds them and the tool's description to the codes the
+server's source passes as refusals. The reasoning of D68 stands.

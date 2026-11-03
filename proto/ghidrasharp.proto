@@ -916,7 +916,7 @@ message DefineFunctionReply {
   string error = 2;
 
   // Empty when a function was made. Otherwise one of not_in_memory, no_bytes, unaligned, already_a_function,
-  // defined_data, inside_instruction, undecodable, name_refused, not_a_function.
+  // defined_data, inside_instruction, undecodable, conflict, name_refused, not_a_function.
   string refusal = 3;
   string reason = 4;
 

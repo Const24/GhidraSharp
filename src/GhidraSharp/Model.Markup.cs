@@ -5,8 +5,9 @@ public sealed record DefineFunctionOutcome
 {
     /// <summary>
     /// Why no function was made, or <c>null</c> when one was: <c>not_in_memory</c>, <c>no_bytes</c>, <c>unaligned</c>,
-    /// <c>already_a_function</c>, <c>defined_data</c>, <c>inside_instruction</c>, <c>undecodable</c>,
-    /// <c>name_refused</c> or <c>not_a_function</c>.
+    /// <c>already_a_function</c>, <c>defined_data</c>, <c>inside_instruction</c>, <c>undecodable</c>, <c>conflict</c>,
+    /// <c>name_refused</c> or <c>not_a_function</c>. <c>conflict</c> means the bytes decode, and the instruction or its
+    /// delay slot would run over code or data already there.
     /// </summary>
     public string? Refusal { get; init; }
 
