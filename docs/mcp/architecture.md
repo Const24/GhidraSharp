@@ -18,7 +18,9 @@ the whole conversation, and never sees a JVM, a project directory or a port.
                                     └── GhidraServer + GhidraClient (the bridge)
 
 stdout carries the protocol framing, so **every** log line goes to stderr. A stray `Console.Write`
-corrupts the session — that is why `ServerHost` configures logging before anything else in `Program.cs`.
+corrupts the session. So `Program.cs` writes to stdout only for `--help` and `--version`, which exit before the
+session starts; a refused option and the startup report go to stderr, and `ServerHost` then configures logging
+before any service is registered.
 Its host is the empty builder, with the console as the only log provider and no settings source, so nothing
 watches the working directory and nothing reaches the Windows event log (D92).
 
