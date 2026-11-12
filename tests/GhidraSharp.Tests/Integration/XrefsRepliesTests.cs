@@ -70,6 +70,21 @@ public sealed class XrefsRepliesTests
         Assert.Equal(references, rows);
     }
 
+    // Resolved against the bodies the server reports: the read sits inside the function at LoadsFirstGlobal, and the
+    // pointer in data inside none.
+    [Fact]
+    public async Task Xrefs_names_the_function_each_reference_comes_from()
+    {
+        await using var bench = await FindStringsRepliesTests.OpenWithReferencedStringAsync();
+
+        var page = await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, FindStringsRepliesTests.ReferencedString, ct: Ct);
+
+        var rows = ((IEnumerable<object>)ToolReply.Field(page, "Items")!)
+            .Select(r => $"{ToolReply.Field(r, "from")} {ToolReply.Field(r, "from_function")} {ToolReply.Field(r, "from_function_entry")}")
+            .Order(StringComparer.Ordinal);
+        Assert.Equal([$"{LoadsFirstGlobal} FUN_00401020 {LoadsFirstGlobal}", $"{FindStringsRepliesTests.PointerInData}  "], rows);
+    }
+
     [Fact]
     public async Task Xrefs_to_a_function_of_this_program_leaves_out_the_calls_to_a_thunk_of_it()
     {

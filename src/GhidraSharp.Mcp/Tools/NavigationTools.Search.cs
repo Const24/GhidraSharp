@@ -24,7 +24,9 @@ public sealed partial class NavigationTools
     [McpServerTool(Name = "find_strings", ReadOnly = true)]
     [Description(
         "Find defined strings whose text contains a substring (null = all), each with the addresses that " +
-        "reference it. Paginated by has_more and next_offset, with no total, because the search stops once it " +
+        "reference it in xref_from, and in xref_functions each function those addresses sit in, once, with its entry. " +
+        "xrefs_outside_functions counts the addresses no function holds, and is left out when there are none. " +
+        "Paginated by has_more and next_offset, with no total, because the search stops once it " +
         "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
         "mean the text is not in the program: a resource, a string stored with a length prefix and other text " +
         "analysis did not define are not, and find_bytes with text reaches them. An empty reply's absence says how " +
@@ -49,12 +51,28 @@ public sealed partial class NavigationTools
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var end = (int)Math.Min((long)offset + limit, int.MaxValue);
         var found = await client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
-        var rows = found.Matches.Skip(offset).Select(f => new
+        var page = found.Matches.Skip(offset).ToList();
+        var functions = page.Any(f => f.XrefFrom.Count > 0)
+            ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
+            : null;
+        var rows = page.Select(f =>
         {
-            address = f.Address,
-            text = f.Text,
-            is_unicode = f.IsUnicode,
-            xref_from = f.XrefFrom,
+            var holders = f.XrefFrom.Select(from => functions?.Containing(from)).ToList();
+            var outside = holders.Count(h => h is null);
+            return new
+            {
+                address = f.Address,
+                text = f.Text,
+                is_unicode = f.IsUnicode,
+                xref_from = f.XrefFrom,
+                // Beside xref_from rather than in it, so a reader of the address list finds it as it was. Each
+                // function once: a string read twice in one function is one function to read.
+                xref_functions = holders.OfType<GhidraFunction>()
+                    .DistinctBy(h => h.EntryPoint)
+                    .Select(h => new { name = h.Name, entry = h.EntryPoint })
+                    .ToList(),
+                xrefs_outside_functions = outside > 0 ? outside : (int?)null,
+            };
         }).ToList();
         return new
         {

@@ -6,8 +6,8 @@ using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 namespace Const24.GhidraSharp.Tests.Contract;
 
 /// <summary>
-/// <c>find_strings</c> and <c>find_bytes</c> over the real client and a fake server: what an empty search says it
-/// looked at, and what a row says about the function it sits in.
+/// <c>find_strings</c>, <c>find_bytes</c> and <c>xrefs</c> over the real client and a fake server: what an empty
+/// search says it looked at, and what a row says about the function it sits in.
 /// </summary>
 public sealed class SearchToolsTests
 {
@@ -80,17 +80,109 @@ public sealed class SearchToolsTests
             matches.Select(m => ((bool)ToolReply.Field(m, "in_function")!, (string?)ToolReply.Field(m, "function"))));
     }
 
-    /// <summary>Answers each search with the reply a test sets.</summary>
+    // A reference names the function it sits in, which is what a reader resolved by a call per row before; one from
+    // data names none, and the description says what that means.
+    [Fact]
+    public async Task An_xrefs_row_names_the_function_its_from_sits_in()
+    {
+        await using var server = await FakeServer.StartAsync(new SearchFake
+        {
+            References = { ReferenceFrom(InParse), ReferenceFrom(InData) },
+        });
+
+        var reply = await NavigationTools.XrefsOf(server.Client, "00402000", "to", 0, 0, Ct);
+
+        var rows = (IEnumerable<object>)ToolReply.Field(reply, "Items")!;
+        Assert.Equal<(string?, string?)>(
+            [("parse", "00401000"), (null, null)],
+            rows.Select(r => ((string?)ToolReply.Field(r, "from_function"), (string?)ToolReply.Field(r, "from_function_entry"))));
+    }
+
+    // Every function the program has is a large list, and an empty reply has no row to name one in.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 5)]
+    public async Task An_xrefs_reply_with_no_row_does_not_list_the_functions(int references, int offset)
+    {
+        var fake = new SearchFake();
+        for (var i = 0; i < references; i++)
+        {
+            fake.References.Add(ReferenceFrom(InParse));
+        }
+        await using var server = await FakeServer.StartAsync(fake);
+
+        await NavigationTools.XrefsOf(server.Client, "00402000", "to", offset, 0, Ct);
+
+        Assert.Equal(0, fake.FunctionLists);
+    }
+
+    // Two reads in one function are one function to read, and a pointer in data has none to name.
+    [Fact]
+    public async Task A_found_string_names_each_function_that_references_it_once()
+    {
+        await using var server = await FakeServer.StartAsync(new SearchFake
+        {
+            Strings = new FindStringsReply
+            {
+                Success = true,
+                Strings = { new FoundStringInfo { Address = "00402000", Text = "name", XrefFrom = { InParse, "00401008", InData } } },
+            },
+        });
+
+        var reply = await NavigationTools.FindStringsOf(server.Client, "name", 0, 0, Ct);
+
+        var found = Assert.Single((IEnumerable<object>)ToolReply.Field(reply, "strings")!);
+        var function = Assert.Single((IEnumerable<object>)ToolReply.Field(found, "xref_functions")!);
+        Assert.Equal(("parse", "00401000"), ((string?)ToolReply.Field(function, "name"), (string?)ToolReply.Field(function, "entry")));
+        Assert.Equal(1, ToolReply.Field(found, "xrefs_outside_functions"));
+    }
+
+    private const string InParse = "00401004";
+    private const string InData = "00405000";
+
+    private static Protocol.Reference ReferenceFrom(string from) =>
+        new() { FromAddress = from, ToAddress = "00402000", ReferenceType = "DATA", IsData = true };
+
+    /// <summary>Answers each search with the reply a test sets, over a program whose one function is parse.</summary>
     private sealed class SearchFake : ProtoSvc.GhidraSharpServiceBase
     {
         public FindStringsReply Strings { get; init; } = new() { Success = true };
 
         public FindBytesReply Bytes { get; init; } = new() { Success = true };
 
+        public List<Protocol.Reference> References { get; } = [];
+
+        public int FunctionLists { get; private set; }
+
         public override Task<FindStringsReply> FindStrings(FindStringsRequest request, ServerCallContext context) =>
             Task.FromResult(Strings);
 
         public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
             Task.FromResult(Bytes);
+
+        public override Task<ReferencesReply> GetReferencesTo(ReferencesRequest request, ServerCallContext context) =>
+            Task.FromResult(new ReferencesReply { Success = true, References = { References } });
+
+        public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+            Task.FromResult(new DescribeAddressReply { Success = true, Address = request.Address });
+
+        public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
+        {
+            FunctionLists++;
+            return Task.FromResult(new ListFunctionsReply
+            {
+                Success = true,
+                Functions =
+                {
+                    new FunctionInfo
+                    {
+                        Name = "parse",
+                        EntryAddress = "00401000",
+                        Size = 16,
+                        Body = { new Protocol.AddressRange { Start = "00401000", End = "0040100f" } },
+                    },
+                },
+            });
+        }
     }
 }

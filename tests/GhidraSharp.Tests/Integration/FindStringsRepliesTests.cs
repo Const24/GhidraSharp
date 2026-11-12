@@ -86,6 +86,44 @@ public sealed class FindStringsRepliesTests
         Assert.Equal(offset > 0, ToolReply.Field(page, "notice") is not null);
     }
 
+    // "match one" read by the code at LoadsFirstGlobal and pointed at from data no function covers, as a table of
+    // pointers would.
+    internal const string ReferencedString = "00401800";
+    internal const string PointerInData = "00401900";
+
+    internal static async Task<ToolBench> OpenWithReferencedStringAsync()
+    {
+        var bench = await OpenWithStringsAsync();
+        await bench.RunScriptAsync("ReferenceString", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.symbol.RefType;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class ReferenceString extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    var refs = currentProgram.getReferenceManager();
+                    refs.addMemoryReference(toAddr(0x401020L), toAddr(0x401800L), RefType.READ, SourceType.USER_DEFINED, 0);
+                    refs.addMemoryReference(toAddr(0x401900L), toAddr(0x401800L), RefType.DATA, SourceType.USER_DEFINED, 0);
+                }
+            }
+            """);
+        return bench;
+    }
+
+    [Fact]
+    public async Task A_found_string_names_the_function_that_reads_it_and_counts_the_reference_from_data()
+    {
+        await using var bench = await OpenWithReferencedStringAsync();
+
+        var page = await NavigationTools.FindStrings(bench.Sessions, bench.ProgramId, "match one", ct: Ct);
+
+        var found = Assert.Single((IEnumerable<object>)ToolReply.Field(page, "strings")!);
+        var function = Assert.Single((IEnumerable<object>)ToolReply.Field(found, "xref_functions")!);
+        Assert.Equal("FUN_00401020", ToolReply.Field(function, "name"));
+        Assert.Equal(LoadsFirstGlobal, ToolReply.Field(function, "entry"));
+        Assert.Equal(1, ToolReply.Field(found, "xrefs_outside_functions"));
+    }
+
     // Text as a resource keeps it: UTF-16 behind a count of its characters, in a block of its own, and no defined
     // string anywhere in that block.
     internal const string ResourceText = "hidden text";

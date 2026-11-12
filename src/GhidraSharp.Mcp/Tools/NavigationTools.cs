@@ -211,8 +211,9 @@ public sealed partial class NavigationTools
         "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +
         "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +
         "xref_address from imports — its IAT slot has no incoming references; a call through a stub analysis " +
-        "made a thunk of the import comes back with the stub in 'to' — or use anchors, which does the lookup by name " +
-        "and names the calling function. An empty reply carries absence, saying what the address is: " +
+        "made a thunk of the import comes back with the stub in 'to' — or use anchors, which does the lookup by name. " +
+        "A row names from_function with its from_function_entry, the function whose body holds from; a row without " +
+        "them comes from outside every function, as a pointer in data does. An empty reply carries absence, saying what the address is: " +
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
         "containing_function with its function_entry, where a reference to a function names that entry, and scope.")]
     public static async Task<object> Xrefs(
@@ -230,21 +231,36 @@ public sealed partial class NavigationTools
             throw new McpException($"unknown direction '{direction}'; use to, from, or function");
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var client = lease.Session.Client;
+        return await XrefsOf(lease.Session.Client, address, kind, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> XrefsOf(GhidraClient client, string address, string kind, int offset, int limit, CancellationToken ct)
+    {
         var refs = kind switch
         {
             "to" => await client.GetReferencesToAsync(address, ct).ConfigureAwait(false),
             "from" => await client.GetReferencesFromAsync(address, ct).ConfigureAwait(false),
             _ => await client.GetFunctionReferencesAsync(address, ct).ConfigureAwait(false),
         };
-        var rows = refs.Select(r => new
+        // Each from resolved to its function here rather than leaving it to a call per row; the list is paid for only
+        // when the page will have a row to name it in.
+        var functions = refs.Count > Math.Max(0, offset)
+            ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
+            : null;
+        var rows = refs.Select(r =>
         {
-            from = r.FromAddress,
-            to = r.ToAddress,
-            type = r.ReferenceType,
-            is_call = r.IsCall,
-            is_jump = r.IsJump,
-            is_data = r.IsData,
+            var holder = functions?.Containing(r.FromAddress);
+            return new
+            {
+                from = r.FromAddress,
+                from_function = holder?.Name,
+                from_function_entry = holder?.EntryPoint,
+                to = r.ToAddress,
+                type = r.ReferenceType,
+                is_call = r.IsCall,
+                is_jump = r.IsJump,
+                is_data = r.IsData,
+            };
         }).ToList();
         var page = Paginate.Of(rows, offset, limit);
         if (rows.Count > 0)
