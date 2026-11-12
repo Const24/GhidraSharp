@@ -213,6 +213,15 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+- **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
+  find it. A row without one comes from outside every function, as a pointer in data does.
+- **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
+  references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
+  `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
+  still hold text no string was defined for: a PE's resources hold strings its loader defined and text it did not.
+  `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or
+  not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings` always does.
+  `find_bytes` skips a block that is not loaded, so there only a defined string is found.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word

@@ -128,7 +128,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `GetFunctionReferences` — every reference out of a function's body, its table data-refs included
 - `ListImports` / `ListExports` — the import table grouped by library, and the exports; each import
   carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
-- `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop
+- `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop; it says
+  how many defined strings it read and which loaded blocks hold none
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered
 - `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types
 - `GetDataType` — a named struct/union/enum's full member layout

@@ -349,6 +349,17 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("00001500", Assert.Single(s.XrefFrom));
     }
 
+    // Dropped, both read as the answer for a program where Ghidra defined no string at all.
+    [Fact]
+    public async Task FindStrings_maps_what_was_searched()
+    {
+        var found = await Client.FindStringsAsync("config", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, found.SearchedStrings);
+        var block = Assert.Single(found.BlocksWithoutStrings);
+        Assert.Equal((".rsrc", "00005000", 512UL), (block.Name, block.Start, block.Size));
+    }
+
     [Fact]
     public async Task Imports_map_name_library_and_external_address()
     {

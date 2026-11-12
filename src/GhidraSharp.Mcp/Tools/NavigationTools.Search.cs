@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
@@ -8,7 +10,15 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed partial class NavigationTools
 {
     private const string StringsScope =
-        "only what Ghidra defined as a string: bytes it did not define as one were not searched, so this does not prove the text is absent.";
+        "only the searched_strings Ghidra defined as strings, so this does not prove the text is absent. Text it never " +
+        "defined as one was not searched, in any block: blocks_without_strings names the loaded blocks holding no defined " +
+        "string at all, and a block it leaves out can still hold such text beside its strings. find_bytes with text " +
+        "searches the raw bytes of the loaded blocks. A block that is not loaded is not listed, because find_bytes " +
+        "skips it.";
+
+    private const string NoStringsScope =
+        "nothing: Ghidra defined no string in this program, so this says nothing about the text. find_bytes with text " +
+        "searches the raw bytes of the loaded blocks.";
 
     private const string BytesScope =
         "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
@@ -16,9 +26,13 @@ public sealed partial class NavigationTools
     [McpServerTool(Name = "find_strings", ReadOnly = true)]
     [Description(
         "Find defined strings whose text contains a substring (null = all), each with the addresses that " +
-        "reference it. Paginated by has_more and next_offset, with no total, because the search stops once it " +
+        "reference it in xref_from, and in xref_functions each function those addresses sit in, once, with its entry. " +
+        "xrefs_outside_functions counts the addresses no function holds, and is left out when there are none. " +
+        "Paginated by has_more and next_offset, with no total, because the search stops once it " +
         "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
-        "mean the text is not in the program.")]
+        "mean the text is not in the program: text no loader or analysis defined as a string is not searched, in any " +
+        "block, including one that holds defined strings, and find_bytes with text reaches it in the loaded blocks. " +
+        "An empty reply's absence says how many defined strings were read and which loaded blocks hold none.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -28,18 +42,41 @@ public sealed partial class NavigationTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        return await FindStringsOf(lease.Session.Client, substring, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FindStringsOf(GhidraClient client, string? substring, int offset, int limit, CancellationToken ct)
+    {
         offset = Math.Max(0, offset);
         // Every row carries its text and its full xref list, so an unclamped limit is the one call
         // that can put a whole program's string table into a context window.
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var end = (int)Math.Min((long)offset + limit, int.MaxValue);
-        var found = await lease.Session.Client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
-        var rows = found.Matches.Skip(offset).Select(f => new
+        var found = await client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
+        var page = found.Matches.Skip(offset).ToList();
+        // Only a page with a reference pays for the function list (decision pending: xrefs and find_strings name the
+        // function a reference sits in from one function list per reply).
+        var functions = page.Any(f => f.XrefFrom.Count > 0)
+            ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
+            : null;
+        var rows = page.Select(f =>
         {
-            address = f.Address,
-            text = f.Text,
-            is_unicode = f.IsUnicode,
-            xref_from = f.XrefFrom,
+            var holders = f.XrefFrom.Select(from => functions?.Containing(from)).ToList();
+            var outside = holders.Count(h => h is null);
+            return new
+            {
+                address = f.Address,
+                text = f.Text,
+                is_unicode = f.IsUnicode,
+                xref_from = f.XrefFrom,
+                // Beside xref_from rather than in it, so a reader of the address list finds it as it was. Each
+                // function once: a string read twice in one function is one function to read.
+                xref_functions = holders.OfType<GhidraFunction>()
+                    .DistinctBy(h => h.EntryPoint)
+                    .Select(h => new { name = h.Name, entry = h.EntryPoint })
+                    .ToList(),
+                xrefs_outside_functions = outside > 0 ? outside : (int?)null,
+            };
         }).ToList();
         return new
         {
@@ -51,14 +88,28 @@ public sealed partial class NavigationTools
             has_more = found.Truncated,
             next_offset = found.Truncated ? end : (int?)null,
             notice = rows.Count == 0 && found.Matches.Count > 0 ? "offset is past the end" : null,
-            absence = found.Matches.Count == 0 ? new { scope = StringsScope } : null,
+            absence = found.Matches.Count == 0 ? StringsAbsence(found) : null,
         };
     }
+
+    // With no match the search read every defined string, so the count and the blocks are the whole program's
+    // (decision pending: find_strings says how many defined strings it read and which blocks hold none).
+    private static object StringsAbsence(StringSearch found) => new
+    {
+        scope = found.SearchedStrings == 0 ? NoStringsScope : StringsScope,
+        searched_strings = found.SearchedStrings,
+        blocks_without_strings = found.BlocksWithoutStrings.Select(Extent).ToList(),
+    };
+
+    private static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
 
     [McpServerTool(Name = "find_bytes", ReadOnly = true)]
     [Description(
         "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
-        "'DE AD ?? 4?'. Each match says its block and the function holding it, in address order. searched says " +
+        "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds it whether or not " +
+        "Ghidra defined it as a string. Give pattern or text. " +
+        "Each match says its block and the function holding it, in address order; in_function false means no " +
+        "function's body holds it, so it has no function or function_entry. searched says " +
         "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
         "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
         "of bytes another block holds, so an address in one is never a match. Finding nothing " +
@@ -67,22 +118,35 @@ public sealed partial class NavigationTools
     public static async Task<object> FindBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string pattern,
+        [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string? pattern = null,
+        [Description("Text to find as the bytes encoding writes for it, instead of pattern.")] string? text = null,
+        [Description("How text is written; ascii when omitted. ascii refuses a character outside it."),
+            AllowedValues("ascii", "utf-8", "utf-16le", "utf-16be")] string? encoding = null,
+        [Description("Match the ASCII letters of text in either case; other characters match exactly.")] bool ignoreCase = false,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
-        var (bytes, mask) = BytePattern.Parse(pattern);
-        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        var (bytes, mask) = Searched(pattern, text, encoding, ignoreCase);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var found = await lease.Session.Client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+        return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FindBytesOf(
+        GhidraClient client, byte[] bytes, byte[] mask, string? start, string? end, int limit, CancellationToken ct)
+    {
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        var found = await client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
         return new
         {
             matches = found.Matches.Select(m => new
             {
                 address = m.Address,
                 block = m.Block,
+                // Said, because the transport drops a null: a match outside every function would otherwise read like
+                // one whose function was left out.
+                in_function = m.FunctionEntry is not null,
                 function = m.FunctionName,
                 function_entry = m.FunctionEntry,
             }).ToList(),
@@ -98,7 +162,28 @@ public sealed partial class NavigationTools
             },
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };
+    }
 
-        static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
+    // Refused rather than one of them quietly ignored: an encoding beside a hex pattern reads as if it changed the bytes
+    // (decision pending: find_bytes finds text, written in an encoding the caller names).
+    internal static (byte[] Pattern, byte[] Mask) Searched(string? pattern, string? text, string? encoding, bool ignoreCase)
+    {
+        if (text is null)
+        {
+            if (pattern is null)
+            {
+                throw new McpException("give pattern, as hex, or text");
+            }
+            if (encoding is not null || ignoreCase)
+            {
+                throw new McpException("encoding and ignoreCase apply to text; a hex pattern is the bytes themselves");
+            }
+            return BytePattern.Parse(pattern);
+        }
+        if (pattern is not null)
+        {
+            throw new McpException("give pattern or text, not both");
+        }
+        return BytePattern.FromText(text, encoding ?? "ascii", ignoreCase);
     }
 }

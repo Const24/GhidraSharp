@@ -564,7 +564,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         FindStringsReply.Builder reply = FindStringsReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
-                .setTruncated(r.truncated());
+                .setTruncated(r.truncated())
+                .setSearchedStrings(r.searchedStrings());
+        r.blocksWithoutStrings().forEach(b -> reply.addBlocksWithoutStrings(toExtent(b)));
         for (GhidraEngine.FoundStringInfo s : r.strings()) {
             reply.addStrings(FoundStringInfo.newBuilder()
                     .setAddress(nullToEmpty(s.address()))

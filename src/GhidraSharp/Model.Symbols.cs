@@ -141,6 +141,19 @@ public sealed record StringSearch
 
     /// <summary>True when another match exists past the limit; raise the limit or narrow the search.</summary>
     public required bool Truncated { get; init; }
+
+    /// <summary>
+    /// The defined strings the search read, matching or not; 0 says Ghidra defined none, so nothing could match.
+    /// A truncated search counts only the strings up to the match past the limit.
+    /// </summary>
+    public long SearchedStrings { get; init; }
+
+    /// <summary>
+    /// The blocks <see cref="GhidraClient.FindBytesAsync"/> walks (initialized, loaded, unmapped) that hold no defined
+    /// string, where text can still sit as bytes. A block left out can hold such text too, beside the strings it does hold.
+    /// Empty when <see cref="Truncated"/>, because the search stopped before it read every block.
+    /// </summary>
+    public IReadOnlyList<MemoryBlockExtent> BlocksWithoutStrings { get; init; } = [];
 }
 
 /// <summary>One place a byte pattern matched.</summary>

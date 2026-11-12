@@ -682,7 +682,7 @@ public sealed class Sh2ImageTests
             AnnotationTools.DefineFunction(Sessions, Journal, ProgramId, address, name, Ct);
 
         public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100) =>
-            NavigationTools.FindBytes(Sessions, ProgramId, pattern, start, end, limit, Ct);
+            NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, limit: limit, ct: Ct);
 
         public async ValueTask DisposeAsync()
         {

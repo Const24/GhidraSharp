@@ -84,6 +84,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -2017,9 +2018,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ReferenceManager refMgr = program.getReferenceManager();
                 List<FoundStringInfo> out = new ArrayList<>();
                 boolean truncated = false;
+                Memory memory = program.getMemory();
+                long searched = 0;
+                // By start rather than by block object, which Ghidra does not promise to hand out once per block.
+                HashSet<Address> blocksWithStrings = new HashSet<>();
                 // Iterate the program's DEFINED strings and match on the actual decoded text
                 // (not the sanitized s_/u_ label), so multi-word / renamed / imported strings are found.
                 for (Data data : DefinedDataIterator.byDataInstance(program, StringDataInstance::isString)) {
+                    searched++;
+                    MemoryBlock holding = memory.getBlock(data.getAddress());
+                    if (holding != null) {
+                        blocksWithStrings.add(holding.getStart());
+                    }
                     StringDataInstance sdi = StringDataInstance.getStringDataInstance(data);
                     String text = sdi.getStringValue();
                     if (text == null) {
@@ -2042,7 +2052,19 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
                     out.add(new FoundStringInfo(data.getAddress().toString(), text, unicode, new ArrayList<>(xrefs)));
                 }
-                return new FindStringsResult(true, out, "", truncated);
+                // Only the blocks findBytes walks, since the list points there: the defined strings were read in a
+                // block that is not loaded too, but its raw bytes are searched by neither. Unknown past a stop, so a
+                // truncated search names none.
+                List<BlockExtent> withoutStrings = new ArrayList<>();
+                if (!truncated) {
+                    for (MemoryBlock block : memory.getBlocks()) {
+                        boolean walkedByFindBytes = !block.isMapped() && block.isInitialized() && block.isLoaded();
+                        if (walkedByFindBytes && !blocksWithStrings.contains(block.getStart())) {
+                            withoutStrings.add(new BlockExtent(block.getName(), block.getStart().toString(), block.getSize()));
+                        }
+                    }
+                }
+                return new FindStringsResult(true, out, "", truncated, searched, withoutStrings);
             }
         } catch (Exception e) {
             return FindStringsResult.failure(describe(e));

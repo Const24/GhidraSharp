@@ -350,7 +350,13 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<FindStringsReply> FindStrings(FindStringsRequest request, ServerCallContext context)
     {
         // Truncated on purpose: a false here would not distinguish "mapped" from "left at default".
-        var reply = new FindStringsReply { Success = true, Truncated = true };
+        var reply = new FindStringsReply
+        {
+            Success = true,
+            Truncated = true,
+            SearchedStrings = 7,
+            BlocksWithoutStrings = { new BlockExtent { Name = ".rsrc", Start = "00005000", Size = 512 } },
+        };
         reply.Strings.Add(new FoundStringInfo
         {
             Address = "00002000",
