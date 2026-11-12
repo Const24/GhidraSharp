@@ -124,28 +124,31 @@ public sealed class FindStringsRepliesTests
         Assert.Equal(1, ToolReply.Field(found, "xrefs_outside_functions"));
     }
 
-    // Text as a resource keeps it: UTF-16 behind a count of its characters, in a block of its own, and no defined
-    // string anywhere in that block. The same bytes sit in a block that is not loaded, which find_bytes skips.
-    internal const string ResourceText = "hidden text";
-    internal const string ResourceBlock = ".rsrc";
-    internal const string ResourceTextAt = "00600002";
+    // Text no string was defined for, written after analysis: UTF-16 behind a count of its characters, in three places.
+    // In ram it sits beside the four defined strings, as undefined text sits beside the strings a loader defined in a
+    // PE's resources. "blob" is a block of its own with no defined string in it. "notes" is not loaded.
+    private const string HiddenText = "hidden text";
+    private const string StringlessBlock = "blob";
     private const string NotLoadedBlock = "notes";
+    private const string HiddenTextInRam = "00401a02";
+    private const string HiddenTextInBlob = "00600002";
 
-    internal static async Task<ToolBench> OpenWithResourceTextAsync()
+    private static async Task<ToolBench> OpenWithHiddenTextAsync()
     {
         var bench = await OpenWithStringsAsync();
-        byte[] bytes = [(byte)ResourceText.Length, 0, .. Encoding.Unicode.GetBytes(ResourceText)];
+        byte[] bytes = [(byte)HiddenText.Length, 0, .. Encoding.Unicode.GetBytes(HiddenText)];
         var literal = string.Join(", ", bytes.Select(b => $"(byte) 0x{b:X2}"));
-        await bench.RunScriptAsync("AddResourceBlock", $$"""
+        await bench.RunScriptAsync("AddHiddenText", $$"""
             import ghidra.app.script.GhidraScript;
 
-            public class AddResourceBlock extends GhidraScript {
+            public class AddHiddenText extends GhidraScript {
                 @Override protected void run() throws Exception {
                     var memory = currentProgram.getMemory();
                     var other = currentProgram.getAddressFactory().getAddressSpace("OTHER").getAddress(0x100L);
-                    memory.createInitializedBlock("{{ResourceBlock}}", toAddr(0x600000L), 0x100, (byte) 0, monitor, false);
+                    memory.createInitializedBlock("{{StringlessBlock}}", toAddr(0x600000L), 0x100, (byte) 0, monitor, false);
                     memory.createInitializedBlock("{{NotLoadedBlock}}", other, 0x100, (byte) 0, monitor, false);
                     byte[] text = new byte[] { {{literal}} };
+                    setBytes(toAddr(0x401A00L), text);
                     setBytes(toAddr(0x600000L), text);
                     memory.setBytes(other, text);
                 }
@@ -154,44 +157,47 @@ public sealed class FindStringsRepliesTests
         return bench;
     }
 
-    // The search read the four strings the program defines, and the resource's block holds none of them. The block
-    // that is not loaded holds none either, but find_bytes, where the list points, does not walk it.
+    // The search read the four strings the program defines, and only "blob" holds none of them. ram holds the text too,
+    // but it holds strings, so the list is no map of where undefined text is. "notes" holds no string either, but
+    // find_bytes, where the list points, does not walk it.
     [Fact]
     public async Task Find_strings_that_misses_counts_what_it_read_and_names_the_loaded_blocks_holding_none()
     {
-        await using var bench = await OpenWithResourceTextAsync();
+        await using var bench = await OpenWithHiddenTextAsync();
 
-        var page = await NavigationTools.FindStrings(bench.Sessions, bench.ProgramId, ResourceText, ct: Ct);
+        var page = await NavigationTools.FindStrings(bench.Sessions, bench.ProgramId, HiddenText, ct: Ct);
 
+        Assert.Empty((IEnumerable<object>)ToolReply.Field(page, "strings")!);
         var absence = ToolReply.Field(page, "absence")!;
         Assert.Equal(4L, ToolReply.Field(absence, "searched_strings"));
         var blocks = ((IEnumerable<object>)ToolReply.Field(absence, "blocks_without_strings")!).Select(b => ToolReply.Field(b, "name"));
-        Assert.Equal([ResourceBlock], blocks);
+        Assert.Equal([StringlessBlock], blocks);
     }
 
-    // The way on that the absence names: the same text, as the bytes UTF-16 stores it in, found where it sits, and
-    // in either case when asked.
+    // The way on that the absence names: the same text, as the bytes UTF-16 stores it in, found in every loaded block
+    // that holds it, the one with defined strings too, and in either case when asked.
     [Theory]
-    [InlineData(ResourceText, false)]
+    [InlineData(HiddenText, false)]
     [InlineData("HIDDEN Text", true)]
     public async Task Find_bytes_with_text_finds_what_find_strings_could_not(string text, bool ignoreCase)
     {
-        await using var bench = await OpenWithResourceTextAsync();
+        await using var bench = await OpenWithHiddenTextAsync();
 
         var reply = await NavigationTools.FindBytes(
             bench.Sessions, bench.ProgramId, text: text, encoding: "utf-16le", ignoreCase: ignoreCase, ct: Ct);
 
-        var match = Assert.Single((IEnumerable<object>)ToolReply.Field(reply, "matches")!);
-        Assert.Equal(ResourceTextAt, ToolReply.Field(match, "address"));
-        Assert.Equal(ResourceBlock, ToolReply.Field(match, "block"));
-        Assert.Equal(false, ToolReply.Field(match, "in_function"));
+        var matches = (IEnumerable<object>)ToolReply.Field(reply, "matches")!;
+        Assert.Equal(
+            [(HiddenTextInRam, "ram"), (HiddenTextInBlob, StringlessBlock)],
+            matches.Select(m => ((string)ToolReply.Field(m, "address")!, (string)ToolReply.Field(m, "block")!)));
+        Assert.All(matches, m => Assert.Equal(false, ToolReply.Field(m, "in_function")));
     }
 
     // Asking for one match where four exist stops at the second, before it has read every block.
     [Fact]
     public async Task A_string_search_cut_short_names_no_block()
     {
-        await using var bench = await OpenWithResourceTextAsync();
+        await using var bench = await OpenWithHiddenTextAsync();
 
         var found = await bench.ClientCallAsync(c => c.FindStringsAsync(null, 1, Ct));
 

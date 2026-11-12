@@ -13,8 +13,8 @@ public sealed class SearchToolsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // "Not found" read as "not in the program" where the text sat in a resource Ghidra never made a string of. The
-    // count and the blocks say how much the search could see, and the scope says where the rest is reached.
+    // "Not found" read as "not in the program" where the text sat in bytes Ghidra never made a string of. The count
+    // and the blocks say how much the search could see, and the scope says where the rest is reached.
     [Fact]
     public async Task An_empty_string_search_says_how_many_strings_it_read_and_which_blocks_hold_none()
     {
@@ -24,7 +24,7 @@ public sealed class SearchToolsTests
             {
                 Success = true,
                 SearchedStrings = 3,
-                BlocksWithoutStrings = { new BlockExtent { Name = ".rsrc", Start = "00405000", Size = 512 } },
+                BlocksWithoutStrings = { new BlockExtent { Name = "blob", Start = "00405000", Size = 512 } },
             },
         });
 
@@ -33,7 +33,7 @@ public sealed class SearchToolsTests
         var absence = ToolReply.Field(reply, "absence")!;
         Assert.Equal(3L, ToolReply.Field(absence, "searched_strings"));
         var block = Assert.Single((IEnumerable<object>)ToolReply.Field(absence, "blocks_without_strings")!);
-        Assert.Equal(".rsrc", ToolReply.Field(block, "name"));
+        Assert.Equal("blob", ToolReply.Field(block, "name"));
         Assert.Equal("00405000", ToolReply.Field(block, "start"));
         Assert.Contains("find_bytes with text", (string)ToolReply.Field(absence, "scope")!, StringComparison.Ordinal);
     }

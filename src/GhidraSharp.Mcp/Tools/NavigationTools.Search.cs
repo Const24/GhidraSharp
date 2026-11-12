@@ -10,13 +10,15 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed partial class NavigationTools
 {
     private const string StringsScope =
-        "only the searched_strings Ghidra defined as strings. Text it did not define as one was not searched: a resource " +
-        "such as .rsrc, a string stored with a length prefix, a UTF-16 run analysis did not recognize, and anything in " +
-        "blocks_without_strings. So this does not prove the text is absent: find_bytes with text searches the raw bytes.";
+        "only the searched_strings Ghidra defined as strings, so this does not prove the text is absent. Text it never " +
+        "defined as one was not searched, in any block: blocks_without_strings names the loaded blocks holding no defined " +
+        "string at all, and a block it leaves out can still hold such text beside its strings. find_bytes with text " +
+        "searches the raw bytes of the loaded blocks. A block that is not loaded is not listed, because find_bytes " +
+        "skips it.";
 
     private const string NoStringsScope =
         "nothing: Ghidra defined no string in this program, so this says nothing about the text. find_bytes with text " +
-        "searches the raw bytes.";
+        "searches the raw bytes of the loaded blocks.";
 
     private const string BytesScope =
         "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
@@ -28,9 +30,9 @@ public sealed partial class NavigationTools
         "xrefs_outside_functions counts the addresses no function holds, and is left out when there are none. " +
         "Paginated by has_more and next_offset, with no total, because the search stops once it " +
         "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
-        "mean the text is not in the program: a resource, a string stored with a length prefix and other text " +
-        "analysis did not define are not, and find_bytes with text reaches them. An empty reply's absence says how " +
-        "many defined strings were read and which blocks hold none.")]
+        "mean the text is not in the program: text no loader or analysis defined as a string is not searched, in any " +
+        "block, including one that holds defined strings, and find_bytes with text reaches it in the loaded blocks. " +
+        "An empty reply's absence says how many defined strings were read and which loaded blocks hold none.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -104,8 +106,8 @@ public sealed partial class NavigationTools
     [McpServerTool(Name = "find_bytes", ReadOnly = true)]
     [Description(
         "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
-        "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds text Ghidra never " +
-        "defined as a string, such as a resource or a string stored with a length prefix. Give pattern or text. " +
+        "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds it whether or not " +
+        "Ghidra defined it as a string. Give pattern or text. " +
         "Each match says its block and the function holding it, in address order; in_function false means no " +
         "function's body holds it, so it has no function or function_entry. searched says " +
         "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
