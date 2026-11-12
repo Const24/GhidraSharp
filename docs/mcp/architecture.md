@@ -59,11 +59,23 @@ durable handle onto a scarce process.
 
 **The persist store** (`--store-dir`) is a content-addressed cache of analyzed `.gpr` projects, keyed
 by the binary's sha. It is regenerable in that the next open re-imports, though only a project holds what was saved in
-it. Beside each project sit two markers — `.program` for the domain-file name, `.import` for how a headerless
-image was placed (language, base, entry point, the compiler spec read back). `Heal` runs under the import lock before the cache is
+it. Beside each project sit three markers — `.program` for the domain-file name, `.import` for how a headerless
+image was placed (language, base, entry point, the compiler spec read back), and `.holder` for the server and JVM
+that last opened it, with their start times. Ghidra's own lock file names a user, a host and a time and no process,
+so an open refused because another process holds the project reads `.holder` to name that process and say whether
+it still runs. `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
 binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to `quarantine/` in the store, reported in the journal
 and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43). So is one an import left that this server saw end before its markers, whatever it holds, canceled imports among them (D81).
+
+A held project can still be read as a copy: `open_program` with `snapshot` copies the `.gpr` and `.rep` under the import
+lock into `snapshots/<sha prefix>.<server pid>.<time>` in the store and opens the copy read-only, under the program's
+usual `program_id`. A save the holder makes during the copy shows as a changed file list, and the copy is taken again.
+Nothing in the copy reaches the project, so `run_script` on it writes no journal line, which among the holder's lines
+would read as a script run on the project. `close_program` and shutdown delete the copy; one whose server is gone is
+deleted by the next snapshot taken. A session of the project itself whose JVM this server let go, suspended or dead, is
+resumed first; a resume refused as held ends that session as `close_program` would, and the copy takes its `program_id`
+with any death of its JVM nobody has been told of.
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that

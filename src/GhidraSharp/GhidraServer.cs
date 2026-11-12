@@ -28,6 +28,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     private GhidraServer(Process process, int port, ProcessLog log, TimeSpan? callLimit, bool diesWithHost)
     {
         _process = process;
+        ProcessId = process.Id;
         Port = port;
         DiesWithHost = diesWithHost;
         _log = log;
@@ -40,6 +41,9 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
 
     /// <summary>The port the server is listening on.</summary>
     public int Port { get; }
+
+    /// <summary>The server JVM's process id: the process that holds the lock on whatever project it has open.</summary>
+    public int ProcessId { get; }
 
     /// <summary>
     /// What this server answered when it started: the Ghidra it runs on and its own version, which is empty in a

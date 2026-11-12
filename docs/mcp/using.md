@@ -177,7 +177,9 @@ you see that the analyzer added nothing.
 `functions` means the functions this program defines, in every reply: it is `function_count` in
 `survey_program` and `total` in an unfiltered `list_functions`. Imported functions are counted apart, as
 `external_functions` and `external_function_count`, and listed by `imports`. A stub with code that jumps to one,
-such as a PLT entry, is a function of this program.
+such as a PLT entry, is a function of this program. An `open_program` of a program a script is running on leaves
+`functions` and `external_functions` out, and `not_counted` says why: counting needs the engine, which the script
+holds until it ends.
 
 All three placement values are fixed by the import. They are recorded against the cached project,
 reported by `list_programs`, and a later open naming a different one is refused rather than quietly
@@ -265,6 +267,22 @@ not moved: every open fails with Ghidra's own error, such as `Corrupt file`, unt
 below. To re-import a binary with a different processor or base, move its entry out of
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you. An import that has
 not finished is different: cancel it and open again with the right values, and it leaves nothing to move or to report.
+
+## A program another server holds
+
+Ghidra lets one process at a time hold a project. Two servers on one store, such as two agents' on one machine, cannot
+both open one binary: the second open is refused, and says which server process opened the project and through which JVM,
+how long ago, whether both still run, and what Ghidra's lock file says. A JVM still running after its server has exited
+holds the project until it is ended, which is what a server killed hard leaves behind off Windows.
+
+To read it without waiting, open it with `snapshot: true`: a read-only copy of the project as its holder last saved it,
+under the same `program_id`. The reply's `snapshot` says when the copy was taken and of which project. What the holder
+has not saved is not in it, nothing done on it reaches the project or the journal, and `close_program` deletes it. An
+open without `snapshot` is refused while the copy is open, so that nobody takes the copy for the project; close it and
+open again once the holder has let go. The copy needs the program in the store already, and a program this server has
+open is returned as it is. One this server had suspended, or whose JVM died, is opened again if it can be; if another
+process took the project meanwhile, the copy takes its place under the same `program_id`, and the reply's `jvm_death`
+says what a JVM that died took with it.
 
 ## run_script is off by default and not even listed
 

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
@@ -22,9 +23,11 @@ public sealed class ProgramTools
         "program and which runs it now. The id comes from the binary's content, so it means the same program " +
         "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
-        "imported ones, which imports lists. A headerless import also says what its entry came to: entry.decoded " +
+        "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
+        "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
         "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
-        "decodes nothing is refused.")]
+        "decodes nothing is refused. A project another process holds open is refused, naming that process; snapshot:true then " +
+        "opens a read-only copy of what it last saved.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -67,8 +70,20 @@ public sealed class ProgramTools
             "analysis found there. A seed that fails is a row in the reply. Omitted, <journal root>/<sha>.seeds.tsv is " +
             "used at an import if it exists.")]
         string? seedFile = null,
+        [Description(
+            "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
+            "open: what that process last saved, without waiting for it to let go. Changes it has not saved are not in the " +
+            "copy, nothing done on the copy reaches the project or the journal, and close_program deletes it. Needs the " +
+            "program in the store already. A program this server has open is returned as it is; one it had suspended, or " +
+            "whose JVM died, is opened again, and if another process took the project meanwhile the copy takes its place " +
+            "under the same program_id.")]
+        bool snapshot = false,
         CancellationToken ct = default)
     {
+        if (snapshot && writable)
+        {
+            throw new McpException("a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
+        }
         // All of these are import-time: they are baked into the cached project, so a reopen ignores them,
         // and naming a different one than the binary was imported with is refused rather than ignored.
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint)
@@ -77,7 +92,9 @@ public sealed class ProgramTools
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
         };
-        var s = await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+        var s = snapshot
+            ? await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false)
+            : await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
         var imported = s.ClaimImport();
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
@@ -90,8 +107,12 @@ public sealed class ProgramTools
         // Asked of the program rather than taken from the session: an open of a known program hands back
         // the session it has, and a script may have defined functions since (D33).
         using var lease = await sessions.LeaseAsync(s.ProgramId, ct).ConfigureAwait(false);
-        var functions = await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
-        var imports = await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
+        // A script holds the engine until it ends, and the count waited behind it, so an open of a program already
+        // open came back only when the script did. A count from before the script would read as today's.
+        // decision pending: an open under a running script leaves the counts out
+        var counted = !lease.Session.IsRunningAScript;
+        var functions = counted ? await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false) : null;
+        var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
         return new
         {
             program_id = s.ProgramId,
@@ -104,8 +125,15 @@ public sealed class ProgramTools
             memory_plan = s.Import?.MemoryPlan,
             analyzer_options = s.Import?.AnalyzerOptions,
             seeds_sha256 = s.Import?.SeedsSha256,
-            functions = functions.Count,
-            external_functions = imports.Count(i => i.IsFunction),
+            functions = functions?.Count,
+            external_functions = imports?.Count(i => i.IsFunction),
+            not_counted = counted ? null : NotCountedUnderAScript,
+            snapshot = s.Snapshot is not { } copy ? null : new
+            {
+                of_project = copy.OfProject,
+                taken_at = copy.TakenUtc,
+                note = SnapshotNote,
+            },
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
             // Only when this call did the import. A cached reopen runs no analyzer, and saying so
@@ -152,6 +180,15 @@ public sealed class ProgramTools
             jvm_death = death is null ? null : DeathRow(death, death.LastOutput),
         };
     }
+
+    private const string NotCountedUnderAScript =
+        "A script is running on this program, so functions and external_functions are left out: counting waits for the " +
+        "engine, which the script holds until it ends. list_programs shows script_running until then.";
+
+    private const string SnapshotNote =
+        "A read-only copy of the project as its holder last saved it, taken at taken_at: what the holder has not saved is not " +
+        "in it, nothing done on it reaches the project or the journal, and close_program deletes it. Once the holder has " +
+        "closed the project, close_program this and open it again without snapshot for the project itself.";
 
     // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
     private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
@@ -241,7 +278,8 @@ public sealed class ProgramTools
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
         "canceled it with nothing answered since: canceling ends the wait and not the work, so the JVM may " +
-        "still be on it, with later calls queued behind it. A script keeps running after its caller leaves.")]
+        "still be on it, with later calls queued behind it. A script keeps running after its caller leaves. snapshot marks a " +
+        "read-only copy of a project another process holds, which open_program made when asked for one.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -250,6 +288,7 @@ public sealed class ProgramTools
             program = s.ProgramName,
             source = s.SourcePath,
             writable = s.Writable,
+            snapshot = s.Snapshot is { } copy ? new { of_project = copy.OfProject, taken_at = copy.TakenUtc } : null,
             unsaved_changes = s.IsDirty,
             language = s.Language,
             base_address = s.ImageBase,

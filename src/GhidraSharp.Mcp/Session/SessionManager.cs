@@ -97,6 +97,7 @@ public sealed partial class SessionManager(
     public async Task<JvmDeath?> CloseAsync(string programId, bool force, CancellationToken ct)
     {
         ProgramSession session;
+        SharedStart? resuming;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -116,6 +117,7 @@ public sealed partial class SessionManager(
             }
             Unregister(found);
             session = found;
+            resuming = _resuming.GetValueOrDefault(programId);
         }
         finally
         {
@@ -124,6 +126,7 @@ public sealed partial class SessionManager(
         session.EndWrites();
         await RecordDeathAsync(session).ConfigureAwait(false);
         await SafeDisposeAsync(session.Server).ConfigureAwait(false);
+        await DeleteCopyAsync(session, resuming).ConfigureAwait(false);
         return session.ClaimUntoldDeath();
     }
 
@@ -295,6 +298,10 @@ public sealed partial class SessionManager(
         }
         // A caller's cancel returns before its work has stopped, and left behind, that work's JVM holds the project (D82).
         await Task.WhenAll(starting).ConfigureAwait(false);
+        foreach (var session in open)
+        {
+            await DeleteCopyAsync(session, resuming: null).ConfigureAwait(false);
+        }
         _gate.Dispose();
         _stopping.Dispose();
     }

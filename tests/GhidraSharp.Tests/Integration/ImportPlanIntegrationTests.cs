@@ -60,7 +60,7 @@ public sealed class ImportPlanIntegrationTests
                 plan,
                 analyzers,
                 seedFile,
-                Ct);
+                ct: Ct);
             ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return opened;
         }

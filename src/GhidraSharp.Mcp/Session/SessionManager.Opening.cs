@@ -10,7 +10,8 @@ public sealed partial class SessionManager
 
     /// <summary>
     /// Open <paramref name="shaOrPath"/> (a content sha or a binary path) and return its session.
-    /// A program already open at the requested writability is returned as-is. A fresh binary is
+    /// A program already open at the requested writability is returned as-is, and one open as a copy from
+    /// <see cref="OpenSnapshotAsync"/> is refused. A fresh binary is
     /// imported+analyzed into the persist store (blocking, minutes); a cached one reopens in seconds.
     /// </summary>
     /// <param name="shaOrPath">A content sha256 already in the store, or a path to the binary.</param>
@@ -33,6 +34,7 @@ public sealed partial class SessionManager
         {
             Task<ProgramSession?> pending;
             ProgramSession? known = null;
+            var joined = false;
             List<GhidraServer> toDispose = [];
 
             await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -42,6 +44,10 @@ public sealed partial class SessionManager
 
                 if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
+                    if (open.Snapshot is not null)
+                    {
+                        throw CopyInTheWay(open.ProgramId);
+                    }
                     open.NoticeDeath();
                     open.LastUsedUtc = DateTime.UtcNow;
                     if (open.Writable != writable)
@@ -79,6 +85,7 @@ public sealed partial class SessionManager
                 if (known is null && _opening.TryGetValue(sha, out var inFlight))
                 {
                     pending = inFlight.WaitAsync(ct);
+                    joined = true;
                 }
                 else if (known is null)
                 {
@@ -114,6 +121,16 @@ public sealed partial class SessionManager
             }
 
             var session = await pending.ConfigureAwait(false);
+            // The import joined placed the binary as its own caller said, and nothing had recorded that when this call
+            // checked: a second caller naming another base got the first one's program, and no word of it.
+            if (joined && session is not null)
+            {
+                RefuseImportChange(sha, spec);
+                if (session.Snapshot is not null)
+                {
+                    throw CopyInTheWay(session.ProgramId);
+                }
+            }
             // An open told to stop before this call came is gone, and the one joined may have opened at the other writability.
             if (session is null || session.Writable != writable)
             {
@@ -146,31 +163,7 @@ public sealed partial class SessionManager
                     await SafeDisposeAsync(server).ConfigureAwait(false);
                     throw new ObjectDisposedException(nameof(SessionManager));
                 }
-                var session = new ProgramSession
-                {
-                    ProgramId = ProgramSession.IdFor(sha),
-                    Sha256 = sha,
-                    SourcePath = sourcePath,
-                    GprPath = store.GprPathFor(sha),
-                    ProgramName = name,
-                    // Read back from the store, not from the argument: for a cached open the argument
-                    // is empty and the store holds what the binary was actually imported as.
-                    Import = store.ReadImport(sha),
-                    ImageBase = opened.ImageBase,
-                    Functions = opened.FunctionCount,
-                    RawImage = opened.RawImage,
-                    Language = opened.LanguageId,
-                    CompilerSpec = opened.CompilerSpec,
-                    CreatedWith = opened.CreatedWith,
-                    AnalyzedByServer = store.ReadAnalyzedByServer(sha),
-                    Imported = imported,
-                    Server = server,
-                    Writable = writable,
-                    LastUsedUtc = DateTime.UtcNow,
-                };
-                _byId[session.ProgramId] = session;
-                _shaToId[sha] = session.ProgramId;
-                return session;
+                return Register(sha, sourcePath, store.GprPathFor(sha), name, opened, imported, server, writable, snapshot: null);
             }
             finally
             {
@@ -191,6 +184,56 @@ public sealed partial class SessionManager
             try { _opening.Remove(sha); }
             finally { _gate.Release(); }
         }
+    }
+
+    // Called under the gate, once the project at gprPath has opened on server.
+    private ProgramSession Register(
+        string sha, string sourcePath, string gprPath, string name, ProgramInfo opened, ImportOutcome? imported,
+        GhidraServer server, bool writable, ProjectSnapshot? snapshot)
+    {
+        var session = new ProgramSession
+        {
+            ProgramId = ProgramSession.IdFor(sha),
+            Sha256 = sha,
+            SourcePath = sourcePath,
+            GprPath = gprPath,
+            Snapshot = snapshot,
+            ProgramName = name,
+            // Read back from the store, not from the argument: for a cached open the argument
+            // is empty and the store holds what the binary was actually imported as.
+            Import = store.ReadImport(sha),
+            ImageBase = opened.ImageBase,
+            Functions = opened.FunctionCount,
+            RawImage = opened.RawImage,
+            Language = opened.LanguageId,
+            CompilerSpec = opened.CompilerSpec,
+            CreatedWith = opened.CreatedWith,
+            AnalyzedByServer = store.ReadAnalyzedByServer(sha),
+            Imported = imported,
+            Server = server,
+            Writable = writable,
+            LastUsedUtc = DateTime.UtcNow,
+        };
+        _byId[session.ProgramId] = session;
+        _shaToId[sha] = session.ProgramId;
+        return session;
+    }
+
+    // Every open of a project goes through here, the first and each resume, as another process can take it in between.
+    private static async Task<ProgramInfo> OpenProjectAsync(
+        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct)
+    {
+        ProgramInfo opened;
+        try
+        {
+            opened = await server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException && e.Message.Contains(ProjectHolder.GhidraLockRefusal, StringComparison.Ordinal))
+        {
+            throw new ProjectHeldException(ProjectHolder.Refusal(gprPath), e);
+        }
+        ProjectHolder.Write(Path.GetDirectoryName(gprPath)!, server, writable);
+        return opened;
     }
 
     // An open that succeeds says this in prior_markup. One that fails gives its caller no program_id, and so
@@ -218,16 +261,40 @@ public sealed partial class SessionManager
             var full = Path.GetFullPath(shaOrPath);
             return (PersistStore.Sha256OfFile(full), full);
         }
+        // A folder and a mistyped path both used to read "neither a file nor a sha", which sent a caller to check a
+        // spelling that was right.
+        if (Directory.Exists(shaOrPath))
+        {
+            throw new McpException($"'{FullPathOf(shaOrPath)}' is a folder; pass the binary inside it");
+        }
         // Anything not an existing file is treated as a content sha, and it lands in filesystem
         // paths (store directory, journal file) — so it must be a sha and nothing else. A model can
         // be steered into passing a path fragment here by the very binary it is reading.
         var sha = shaOrPath.Trim().ToLowerInvariant();
-        if (!Sha256Pattern.IsMatch(sha))
+        if (Sha256Pattern.IsMatch(sha))
         {
-            throw new McpException(
-                $"'{shaOrPath}' is neither an existing file nor a 64-character sha256; " +
-                "pass a path to the binary, or the sha of one already in the store");
+            return (sha, resolver.ResolveSource(sha) ?? "");
         }
-        return (sha, resolver.ResolveSource(sha) ?? "");
+        // The full path, as a relative one resolves against this server's directory, which need not be its caller's.
+        throw new McpException(LooksLikeAPath(shaOrPath)
+            ? $"no file at '{FullPathOf(shaOrPath)}'; pass a path to the binary, or the sha of one already in the store"
+            : $"'{shaOrPath}' is neither an existing file nor a 64-character sha256; " +
+              "pass a path to the binary, or the sha of one already in the store");
+    }
+
+    private static bool LooksLikeAPath(string text) =>
+        text.Contains('/', StringComparison.Ordinal) || text.Contains('\\', StringComparison.Ordinal)
+        || Path.IsPathRooted(text) || Path.HasExtension(text);
+
+    private static string FullPathOf(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
     }
 }

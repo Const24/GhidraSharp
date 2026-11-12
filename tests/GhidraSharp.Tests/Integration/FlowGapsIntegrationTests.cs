@@ -191,6 +191,23 @@ public sealed class FlowGapsIntegrationTests
         Assert.DoesNotContain("GHIDRA_INSTALL_DIR", refused.Message, StringComparison.Ordinal);
     }
 
+    // An Error passed every handler and reached the caller as a bare UNKNOWN, with nothing to say it was the script's.
+    [Fact]
+    public async Task A_stack_overflow_a_script_causes_is_the_scripts_failure_and_the_engine_answers_after_it()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var refused = await Assert.ThrowsAsync<GhidraScriptFailedException>(() => RunAsync(bench, """
+            class Deep { int down(int n) { return down(n + 1) + 1; } }
+            println("" + new Deep().down(0));
+            """));
+        var after = await RunAsync(bench, "println(\"still here\");");
+
+        Assert.Contains("StackOverflowError", refused.Message, StringComparison.Ordinal);
+        Assert.NotNull(refused.Effects);
+        Assert.Contains("still here", (string)ToolReply.Field(after, "stdout")!, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_script_says_what_it_renamed_commented_and_labeled_with_old_and_new()
     {

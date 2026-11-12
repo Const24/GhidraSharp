@@ -23,6 +23,9 @@ public sealed class PersistStore(string baseDir)
     /// <summary>The project location passed to the Ghidra client for this sha.</summary>
     public string GprPathFor(string sha256) => Path.Combine(DirectoryFor(sha256), "prog.gpr");
 
+    // Its name is no two-letter fan-out folder, so Entries never takes it for one.
+    internal string SnapshotsDirectory => Path.Combine(baseDir, ProjectSnapshot.FolderName);
+
     /// <summary>The project name (the <c>&lt;name&gt;.gpr</c> stem) for this sha.</summary>
     public static string ProjectName => "prog";
 
@@ -396,10 +399,11 @@ public sealed class PersistStore(string baseDir)
     private const string QuarantineFolder = "quarantine";
     private static readonly TimeSpan LockSettleTime = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LockProbeInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan LockDeniedPatience = TimeSpan.FromSeconds(5);
 
     // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
     private static readonly string[] EntryFiles =
-        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ".program", ".language", ImportMarker];
+        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ".program", ".language", ImportMarker, ProjectHolder.FileName];
 
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two
@@ -412,6 +416,7 @@ public sealed class PersistStore(string baseDir)
         var dir = DirectoryFor(sha256);
         Directory.CreateDirectory(dir);
         var lockPath = Path.Combine(dir, ".import.lock");
+        DateTime? deniedSince = null;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -423,7 +428,16 @@ public sealed class PersistStore(string baseDir)
             }
             catch (IOException)
             {
-                // Held by another opener (this process or another) — back off and retry.
+                // Held by another opener (this process or another) — back off and retry. The next refusal is that
+                // opener's release racing, which gets a wait of its own however long ago an earlier one was.
+                deniedSince = null;
+                await Task.Delay(100, ct).ConfigureAwait(false);
+            }
+            // On Windows a lock file its holder has just deleted refuses every open as access denied until the last handle
+            // on it closes, a scanner's among them, and that failed an open racing the release. One refused for longer is a
+            // store this process cannot write.
+            catch (UnauthorizedAccessException) when (DateTime.UtcNow - (deniedSince ??= DateTime.UtcNow) < LockDeniedPatience)
+            {
                 await Task.Delay(100, ct).ConfigureAwait(false);
             }
         }

@@ -219,4 +219,22 @@ public sealed class SharedStartTests
         await run.AssertImportLockIsFreeAsync();
         await Assert.ThrowsAnyAsync<Exception>(() => open.WaitAsync(ANonEngineWait, ct));
     }
+
+    [Fact]
+    public async Task A_caller_joining_an_import_with_another_base_is_refused_and_not_handed_the_first_ones_program()
+    {
+        // Nothing recorded the first caller's base when the second checked, so the second got a program placed where
+        // it had not asked, and every call after that succeeded.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = Run.Start("ghs_start_placement_");
+        var held = await run.HoldImportLockAsync();
+
+        var first = run.OpenAsync(ct);
+        var second = run.Sessions.OpenAsync(run.Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x2000", null), ct);
+        held.Dispose();
+
+        Assert.True((await first.WaitAsync(EngineBound, ct)).IsResident);
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => second.WaitAsync(EngineBound, ct));
+        Assert.Contains("with baseAddress '0x1000', not '0x2000'", refused.Message, StringComparison.Ordinal);
+    }
 }
