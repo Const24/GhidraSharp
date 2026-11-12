@@ -516,11 +516,20 @@ public interface GhidraEngine {
     record FoundStringInfo(String address, String text, boolean unicode, List<String> xrefFrom) {
     }
 
-    /** Result of a find-strings query. */
-    record FindStringsResult(boolean success, List<FoundStringInfo> strings, String error, boolean truncated) {
+    /**
+     * Result of a find-strings query, with how many defined strings it read and the initialized blocks that
+     * hold none: a search over defined strings finds nothing where Ghidra defined nothing.
+     */
+    record FindStringsResult(
+            boolean success,
+            List<FoundStringInfo> strings,
+            String error,
+            boolean truncated,
+            long searchedStrings,
+            List<BlockExtent> blocksWithoutStrings) {
 
         public static FindStringsResult failure(String error) {
-            return new FindStringsResult(false, List.of(), error, false);
+            return new FindStringsResult(false, List.of(), error, false, 0L, List.of());
         }
     }
 

@@ -141,6 +141,18 @@ public sealed record StringSearch
 
     /// <summary>True when another match exists past the limit; raise the limit or narrow the search.</summary>
     public required bool Truncated { get; init; }
+
+    /// <summary>
+    /// The defined strings the search read, matching or not; 0 says Ghidra defined none, so nothing could match.
+    /// A truncated search counts only the strings up to the match past the limit.
+    /// </summary>
+    public long SearchedStrings { get; init; }
+
+    /// <summary>
+    /// Initialized blocks holding no defined string, where text can still sit as bytes, in a resource or wherever
+    /// analysis made no string. Empty when <see cref="Truncated"/>, because the search stopped before it read every block.
+    /// </summary>
+    public IReadOnlyList<MemoryBlockExtent> BlocksWithoutStrings { get; init; } = [];
 }
 
 /// <summary>One place a byte pattern matched.</summary>

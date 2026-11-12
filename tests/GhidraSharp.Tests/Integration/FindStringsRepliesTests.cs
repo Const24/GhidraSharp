@@ -85,4 +85,55 @@ public sealed class FindStringsRepliesTests
         Assert.Equal(scoped, ToolReply.Field(page, "absence") is not null);
         Assert.Equal(offset > 0, ToolReply.Field(page, "notice") is not null);
     }
+
+    // Text as a resource keeps it: UTF-16 behind a count of its characters, in a block of its own, and no defined
+    // string anywhere in that block.
+    internal const string ResourceText = "hidden text";
+    internal const string ResourceBlock = ".rsrc";
+    internal const string ResourceTextAt = "00600002";
+
+    internal static async Task<ToolBench> OpenWithResourceTextAsync()
+    {
+        var bench = await OpenWithStringsAsync();
+        byte[] bytes = [(byte)ResourceText.Length, 0, .. Encoding.Unicode.GetBytes(ResourceText)];
+        var literal = string.Join(", ", bytes.Select(b => $"(byte) 0x{b:X2}"));
+        await bench.RunScriptAsync("AddResourceBlock", $$"""
+            import ghidra.app.script.GhidraScript;
+
+            public class AddResourceBlock extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    currentProgram.getMemory().createInitializedBlock("{{ResourceBlock}}", toAddr(0x600000L), 0x100, (byte) 0, monitor, false);
+                    setBytes(toAddr(0x600000L), new byte[] { {{literal}} });
+                }
+            }
+            """);
+        return bench;
+    }
+
+    // The search read the four strings the program defines, and the resource's block holds none of them.
+    [Fact]
+    public async Task Find_strings_that_misses_counts_what_it_read_and_names_the_blocks_holding_none()
+    {
+        await using var bench = await OpenWithResourceTextAsync();
+
+        var page = await NavigationTools.FindStrings(bench.Sessions, bench.ProgramId, ResourceText, ct: Ct);
+
+        var absence = ToolReply.Field(page, "absence")!;
+        Assert.Equal(4L, ToolReply.Field(absence, "searched_strings"));
+        var blocks = ((IEnumerable<object>)ToolReply.Field(absence, "blocks_without_strings")!).Select(b => ToolReply.Field(b, "name"));
+        Assert.Equal([ResourceBlock], blocks);
+    }
+
+    // Asking for one match where four exist stops at the second, before it has read every block.
+    [Fact]
+    public async Task A_string_search_cut_short_names_no_block()
+    {
+        await using var bench = await OpenWithResourceTextAsync();
+
+        var found = await bench.ClientCallAsync(c => c.FindStringsAsync(null, 1, Ct));
+
+        Assert.True(found.Truncated);
+        Assert.Equal(2, found.SearchedStrings);
+        Assert.Empty(found.BlocksWithoutStrings);
+    }
 }

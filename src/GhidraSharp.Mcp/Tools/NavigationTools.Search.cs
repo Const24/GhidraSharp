@@ -8,7 +8,13 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed partial class NavigationTools
 {
     private const string StringsScope =
-        "only what Ghidra defined as a string: bytes it did not define as one were not searched, so this does not prove the text is absent.";
+        "only the searched_strings Ghidra defined as strings. Text it did not define as one was not searched: a resource " +
+        "such as .rsrc, a string stored with a length prefix, a UTF-16 run analysis did not recognize, and anything in " +
+        "blocks_without_strings. So this does not prove the text is absent: find_bytes with text searches the raw bytes.";
+
+    private const string NoStringsScope =
+        "nothing: Ghidra defined no string in this program, so this says nothing about the text. find_bytes with text " +
+        "searches the raw bytes.";
 
     private const string BytesScope =
         "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
@@ -18,7 +24,9 @@ public sealed partial class NavigationTools
         "Find defined strings whose text contains a substring (null = all), each with the addresses that " +
         "reference it. Paginated by has_more and next_offset, with no total, because the search stops once it " +
         "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
-        "mean the text is not in the program.")]
+        "mean the text is not in the program: a resource, a string stored with a length prefix and other text " +
+        "analysis did not define are not, and find_bytes with text reaches them. An empty reply's absence says how " +
+        "many defined strings were read and which blocks hold none.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -28,12 +36,17 @@ public sealed partial class NavigationTools
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        return await FindStringsOf(lease.Session.Client, substring, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FindStringsOf(GhidraClient client, string? substring, int offset, int limit, CancellationToken ct)
+    {
         offset = Math.Max(0, offset);
         // Every row carries its text and its full xref list, so an unclamped limit is the one call
         // that can put a whole program's string table into a context window.
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var end = (int)Math.Min((long)offset + limit, int.MaxValue);
-        var found = await lease.Session.Client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
+        var found = await client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
         var rows = found.Matches.Skip(offset).Select(f => new
         {
             address = f.Address,
@@ -51,9 +64,19 @@ public sealed partial class NavigationTools
             has_more = found.Truncated,
             next_offset = found.Truncated ? end : (int?)null,
             notice = rows.Count == 0 && found.Matches.Count > 0 ? "offset is past the end" : null,
-            absence = found.Matches.Count == 0 ? new { scope = StringsScope } : null,
+            absence = found.Matches.Count == 0 ? StringsAbsence(found) : null,
         };
     }
+
+    // With no match the search read every defined string, so the count and the blocks are the whole program's.
+    private static object StringsAbsence(StringSearch found) => new
+    {
+        scope = found.SearchedStrings == 0 ? NoStringsScope : StringsScope,
+        searched_strings = found.SearchedStrings,
+        blocks_without_strings = found.BlocksWithoutStrings.Select(Extent).ToList(),
+    };
+
+    private static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
 
     [McpServerTool(Name = "find_bytes", ReadOnly = true)]
     [Description(
@@ -98,7 +121,5 @@ public sealed partial class NavigationTools
             },
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };
-
-        static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
     }
 }

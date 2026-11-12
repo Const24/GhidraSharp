@@ -188,6 +188,8 @@ public sealed partial class GhidraClient
                 IsUnicode = s.IsUnicode,
                 XrefFrom = [.. s.XrefFrom],
             })],
+            SearchedStrings = (long)reply.SearchedStrings,
+            BlocksWithoutStrings = Extents(reply.BlocksWithoutStrings),
         };
     }
 
@@ -236,8 +238,8 @@ public sealed partial class GhidraClient
             SkippedNotLoaded = Extents(reply.SkippedNotLoaded),
             SkippedMapped = Extents(reply.SkippedMapped),
         };
-
-        static List<MemoryBlockExtent> Extents(IEnumerable<BlockExtent> blocks) =>
-            [.. blocks.Select(b => new MemoryBlockExtent { Name = b.Name, Start = b.Start, Size = b.Size })];
     }
+
+    private static List<MemoryBlockExtent> Extents(IEnumerable<BlockExtent> blocks) =>
+        [.. blocks.Select(b => new MemoryBlockExtent { Name = b.Name, Start = b.Start, Size = b.Size })];
 }

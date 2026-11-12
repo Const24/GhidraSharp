@@ -290,6 +290,17 @@ class GhidraSharpServiceImplTest {
         assertTrue(r.getTruncated());
     }
 
+    // Both read as zero and empty when dropped, which is the answer for a program where Ghidra defined no string.
+    @Test
+    void findStrings_maps_what_was_searched() {
+        FindStringsReply r = stub.findStrings(FindStringsRequest.newBuilder().setSubstring("config").build());
+        assertEquals(7L, r.getSearchedStrings());
+        assertEquals(1, r.getBlocksWithoutStringsCount());
+        assertEquals(".rsrc", r.getBlocksWithoutStrings(0).getName());
+        assertEquals("00005000", r.getBlocksWithoutStrings(0).getStart());
+        assertEquals(512L, r.getBlocksWithoutStrings(0).getSize());
+    }
+
     @Test
     void createProject_passes_the_raw_placement_to_the_engine() {
         // A headerless image is unopenable without these two, and they are easy to add to the proto and
