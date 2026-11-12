@@ -27,16 +27,25 @@ breaking: no call, field or type was removed or renamed.
   cap is cut.
 - `anchors` did not say that a row found under the targets of two replies comes in both, so a sum over replies counts it twice.
   The description says so.
-- `set_type` over data and an instruction answered `type applied (was short)`, naming the data and not the instruction it
-  displaced. It says `(was short, and an instruction)`, as the journal line does.
 - `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. Ghidra
   keeps an image base in the default space only, so the two ask for the same program. An entry point still compares with its
   space.
 - `call_graph` refusing a target name several imports share listed each import twice: as itself and as the loader's placeholder.
 - A `call_graph` search that met a function with no code decoded read it as a function that calls nothing, and could answer
   `not_reached`. It answers `goal_status: "unknown"` with `stopped_by: "not_disassembled"`.
-- `define_function` promised that a refusal leaves the program as it was. After `not_a_function` the code it decoded stays, with
-  no journal line, and the description says so.
+
+The two `anchors` lines are about the paging D62 brought, which the entry's line on `matched_targets` and `next_target_offset`
+calls new in 0.8.0; the sweep may fold them into that line instead.
+
+### Lines already in the 0.8.0 entry to amend
+
+These behaviors are new in 0.8.0, which is not published, so they are corrections to the entry's own lines and not `Fixed`.
+
+- The `DefineFunctionAsync` line says a refusal "leaves the program as it was". It should read: a refusal comes back as a code
+  and, except after `not_a_function`, leaves the program as it was; after `not_a_function` the code decoding made stays, with no
+  journal line. The proto's `DefineFunction` comment, the `define_function` description and `DefineFunctionOutcome` say so.
+- The line on `set_type` taking the place of an instruction gains a case: over data and an instruction it says
+  `type applied (was short, and an instruction)`, as the journal line does, where it named the data alone.
 
 ## Decisions to number
 
@@ -80,7 +89,9 @@ already reads. Where no instruction stands at the entry, `goal_status` is `unkno
 **Accepted (amends D68's "A refused call writes nothing", for `not_a_function` only).** The checks before the first write cover
 every refusal but `not_a_function`, which is Ghidra's `CreateFunctionCmd` failing after `DisassembleCommand` has decoded from the
 address. The engine's `mutate` always commits, so that code stays, with the Error bookmarks decoding left, and the MCP host
-writes no journal line for a refusal. The descriptions of `define_function` and `DefineFunctionOutcome` say so.
+writes no journal line for a refusal. The proto's `DefineFunction` comment, the `define_function` description and
+`DefineFunctionOutcome` say so, and `RefusalCodesTests` holds each of them to except every refusal the engine's `defineAt` gives,
+since that runs after the decoding.
 
 - **Not cleared.** Clearing what `DisassembleCommand.getDisassembledAddressSet()` holds would make the promise true for the
   instructions, not for the bookmarks or the context. No input reaches `not_a_function` now, since the long name that did is
