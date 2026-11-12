@@ -13,7 +13,7 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   many bytes lie between the address and the first instruction. Null from an older server and in a read of a function.
 - `listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`, and its notice says what
   is at the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory.
-- `ReadDataAsAsync` and `data_at` `as_type` read the bytes at an address as a type, value and pointer target included,
+- `ReadDataAsAsync` and `data_at` `asType` read the bytes at an address as a type, value and pointer target included,
   with nothing written. `DataAtRequest.data_type` carries the type; the item's `Defined` is false, and `data_at`'s
   notice says what the program defines there. A type whose bytes run past memory or into uninitialized memory is
   refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses that answer
@@ -35,7 +35,7 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
 - `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes
   on, past undefined bytes nothing disassembled, read as code at the address asked for.
 - `GetDataAt` and `data_at` on undefined bytes said `Defined` true for the one-byte item of type `undefined` Ghidra
-  answers with, which reads as data someone defined. `Defined` is now false there, and `data_at` points at `as_type`.
+  answers with, which reads as data someone defined. `Defined` is now false there, and `data_at` points at `asType`.
 
 ## Decision drafts
 

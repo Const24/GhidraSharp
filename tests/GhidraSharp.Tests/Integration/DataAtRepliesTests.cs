@@ -45,7 +45,7 @@ public sealed class DataAtRepliesTests
 
         Assert.False((bool)ToolReply.Field(reply, "defined")!);
         Assert.Equal("undefined", ToolReply.Field(reply, "data_type"));
-        Assert.Contains("as_type", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+        Assert.Contains("asType", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
     }
 
     [Fact]

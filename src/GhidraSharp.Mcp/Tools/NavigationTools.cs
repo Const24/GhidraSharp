@@ -16,7 +16,7 @@ public sealed partial class NavigationTools
 
     [McpServerTool(Name = "data_at", ReadOnly = true)]
     [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer. " +
-        "Undefined bytes come back as one byte of type undefined with defined false, and as_type reads them as a type.")]
+        "Undefined bytes come back as one byte of type undefined with defined false, and asType reads them as a type.")]
     public static async Task<object> DataAt(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -42,8 +42,8 @@ public sealed partial class NavigationTools
         else if (!d.Defined)
         {
             notice = d.DataType.Length == 0
-                ? $"no data item starts at {d.Address}. as_type reads the bytes there as a type."
-                : $"the bytes at {d.Address} are undefined. as_type reads them as a type without defining it.";
+                ? $"no data item starts at {d.Address}. asType reads the bytes there as a type."
+                : $"the bytes at {d.Address} are undefined. asType reads them as a type without defining it.";
         }
         return new
         {
