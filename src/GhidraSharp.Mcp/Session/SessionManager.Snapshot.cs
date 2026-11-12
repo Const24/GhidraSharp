@@ -8,7 +8,9 @@ public sealed partial class SessionManager
     /// Open a read-only copy of the project of <paramref name="shaOrPath"/>, for a project another process holds: what
     /// that process last saved, to read now rather than once it lets go. The copy is deleted when the program is closed,
     /// and nothing done on it reaches the project. A program this server has open already is returned as it is, as a
-    /// copy is for a project held elsewhere.
+    /// copy is for a project held elsewhere. One whose JVM this server let go, suspended or dead, is brought back, and if
+    /// another process has taken the project meanwhile, the copy takes its place under the same program_id, with any
+    /// death of that JVM nobody has been told of.
     /// </summary>
     /// <param name="shaOrPath">A content sha256 already in the store, or a path to a binary that is.</param>
     /// <param name="import">Checked against how the binary was imported, as for <see cref="OpenAsync"/>.</param>
@@ -20,6 +22,7 @@ public sealed partial class SessionManager
         var (sha, sourcePath) = ResolveInput(shaOrPath);
         RefuseImportChange(sha, import ?? new PersistStore.ImportSpec(null, null, null));
 
+        JvmDeath? carried = null;
         while (true)
         {
             Task<ProgramSession?> pending;
@@ -81,9 +84,55 @@ public sealed partial class SessionManager
             {
                 continue;
             }
-            await EnsureResidentAsync(session, ct).ConfigureAwait(false);
+            try
+            {
+                await EnsureResidentAsync(session, ct).ConfigureAwait(false);
+            }
+            catch (ProjectHeldException) when (session.Snapshot is null)
+            {
+                // This server's own session of the project had let its JVM go, and another process took the project
+                // meanwhile: what a copy is for. Returned as it is, it met that refusal again with the same advice.
+                carried = await GiveWayToCopyAsync(session).ConfigureAwait(false) ?? carried;
+                continue;
+            }
+            if (carried is not null)
+            {
+                session.InheritUntoldDeath(carried);
+            }
             return session;
         }
+    }
+
+    // Ends a session of the project itself that has no JVM, as close_program would, for a copy to take its place. Returns
+    // its death nobody has been told of. Nothing is ended when it is gone or back already, and the caller looks again.
+    private async Task<JvmDeath?> GiveWayToCopyAsync(ProgramSession session)
+    {
+        await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (!_byId.TryGetValue(session.ProgramId, out var current) || !ReferenceEquals(current, session))
+            {
+                return null;
+            }
+            session.NoticeDeath();
+            if (session.IsResident || _resuming.ContainsKey(session.ProgramId))
+            {
+                return null;
+            }
+            if (Volatile.Read(ref session.BusyCount) > 0 || session.IsRunningAScript)
+            {
+                throw new McpException($"'{session.ProgramId}' is busy with another call; retry once it finishes");
+            }
+            Unregister(session);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        session.EndWrites();
+        await RecordDeathAsync(session).ConfigureAwait(false);
+        await SafeDisposeAsync(session.Server).ConfigureAwait(false);
+        return session.ClaimUntoldDeath();
     }
 
     private async Task<ProgramSession> SnapshotAndRegisterAsync(string sha, string sourcePath, CancellationToken ct)

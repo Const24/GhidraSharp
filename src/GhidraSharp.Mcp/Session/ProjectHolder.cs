@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using ModelContextProtocol;
 using static System.FormattableString;
 
 namespace Const24.GhidraSharp.Mcp.Session;
@@ -242,3 +243,6 @@ internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmP
         return plain.ToString();
     }
 }
+
+/// <summary>An open refused because another process holds the project, with <see cref="ProjectHolder.Refusal"/> as its text.</summary>
+internal sealed class ProjectHeldException(string message, Exception inner) : McpException(message, inner);

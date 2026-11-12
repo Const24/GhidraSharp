@@ -29,7 +29,9 @@ whoever merges it moves these lines in and numbers the decisions.
 - **`open_program` takes `snapshot`,** which opens a read-only copy of a project another process holds: what that process last
   saved, without waiting for it. The reply's `snapshot` says when the copy was taken and of which project, `list_programs`
   marks it, `close_program` deletes it, and `run_script` on it writes no journal line. An open without `snapshot` is refused
-  while the copy is open. (decision pending: a held project is read through a copy, not through Ghidra's lock-free view of it)
+  while the copy is open. A program this server had suspended, or whose JVM died, is opened again if it can be, and if another
+  process took the project meanwhile the copy takes its place under the same `program_id`, with `jvm_death` saying what a
+  dead JVM took with it. (decision pending: a held project is read through a copy, not through Ghidra's lock-free view of it)
 
 ### Fixed
 
@@ -85,6 +87,12 @@ was still there, or what to end.
 - **Deleted on `close_program` and on shutdown,** after the JVM has gone; a copy whose server died is deleted by the next
   snapshot taken, once its pid is gone or belongs to a process started after the copy.
 - **A program this server has open is returned as it is,** as a copy is for a project held elsewhere.
+- **One whose JVM this server let go gives way to the copy when another process has the project.** A suspended session, or
+  one whose JVM died, is resumed first, since the project may be free. Returned as it was, its resume met the holder's
+  refusal, whose advice is `snapshot: true`, so the advice led back to itself. A resume refused as held ends that session as
+  `close_program` would, writing the journal line for a dead writable JVM, and the copy takes its `program_id`. A death of that
+  JVM nobody has been told of goes to the copy, so the open's `jvm_death` still says what it took. Rejected: a refusal that
+  says to `close_program` first, which is one more round trip to the same place.
 
 ### An open under a running script leaves the counts out
 

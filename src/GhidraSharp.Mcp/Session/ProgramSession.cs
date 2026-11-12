@@ -152,6 +152,9 @@ public sealed class ProgramSession
     /// <summary>A death the journal has no line for yet, for the one that will write it.</summary>
     internal JvmDeath? ClaimUnrecordedDeath() => Interlocked.Exchange(ref _unrecordedDeath, null);
 
+    /// <summary>A death of the session this one took the place of under the same id, which nobody has been told of yet.</summary>
+    internal void InheritUntoldDeath(JvmDeath death) => Interlocked.CompareExchange(ref _untoldDeath, death, null);
+
     /// <summary>
     /// How many tool calls are using this session right now. A session is only safe to evict, reopen
     /// or dispose at zero: the client call runs outside the manager's lock, so disposing a busy

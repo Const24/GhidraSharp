@@ -74,7 +74,9 @@ public sealed class ProgramTools
             "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
             "open: what that process last saved, without waiting for it to let go. Changes it has not saved are not in the " +
             "copy, nothing done on the copy reaches the project or the journal, and close_program deletes it. Needs the " +
-            "program in the store already; a program this server has open is returned as it is.")]
+            "program in the store already. A program this server has open is returned as it is; one it had suspended, or " +
+            "whose JVM died, is opened again, and if another process took the project meanwhile the copy takes its place " +
+            "under the same program_id.")]
         bool snapshot = false,
         CancellationToken ct = default)
     {

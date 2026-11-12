@@ -230,7 +230,7 @@ public sealed partial class SessionManager
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException && e.Message.Contains(ProjectHolder.GhidraLockRefusal, StringComparison.Ordinal))
         {
-            throw new McpException(ProjectHolder.Refusal(gprPath), e);
+            throw new ProjectHeldException(ProjectHolder.Refusal(gprPath), e);
         }
         ProjectHolder.Write(Path.GetDirectoryName(gprPath)!, server, writable);
         return opened;

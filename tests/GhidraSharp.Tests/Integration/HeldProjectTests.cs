@@ -1,7 +1,7 @@
+using System.Diagnostics;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
-using ModelContextProtocol;
 using static System.FormattableString;
 
 namespace Const24.GhidraSharp.Tests.Integration;
@@ -45,6 +45,14 @@ public sealed class HeldProjectTests
         public Task<ProgramSession> OpenAsync(SessionManager sessions, bool writable) =>
             sessions.OpenAsync(_image, writable, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
 
+        // Another binary, whose open takes the one slot each server has and so suspends the program.
+        public async Task OpenAnotherAsync(SessionManager sessions)
+        {
+            var another = Path.ChangeExtension(_image, ".other.bin");
+            await File.WriteAllBytesAsync(another, [.. X86Image.FiveFunctions(), 0x90], Ct);
+            await sessions.OpenAsync(another, writable: false, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
+        }
+
         public async ValueTask DisposeAsync()
         {
             await Other.DisposeAsync();
@@ -61,7 +69,7 @@ public sealed class HeldProjectTests
         await using var two = await TwoServers.StartAsync("ghs_held_refused_");
         var held = await two.OpenAsync(two.Holder, writable: false);
 
-        var refused = await Assert.ThrowsAsync<McpException>(() => two.OpenAsync(two.Other, writable: false));
+        var refused = await Assert.ThrowsAsync<ProjectHeldException>(() => two.OpenAsync(two.Other, writable: false));
 
         Assert.Contains(Invariant($"through JVM process {held.Server!.ProcessId}, and both are running"), refused.Message, StringComparison.Ordinal);
         Assert.Contains($"names user '{Environment.UserName}'", refused.Message, StringComparison.Ordinal);
@@ -93,5 +101,46 @@ public sealed class HeldProjectTests
         await two.Other.CloseAsync(copy.ProgramId, force: false, Ct);
 
         Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public async Task A_snapshot_of_a_program_this_server_suspended_while_another_took_it_reads_a_copy_under_its_id()
+    {
+        // The server resumed its own suspended session on the project itself, the holder refused that, and the refusal
+        // sent the caller to snapshot: true again, which met the same refusal.
+        await using var two = await TwoServers.StartAsync("ghs_held_suspended_");
+        var own = await two.OpenAsync(two.Other, writable: false);
+        await two.OpenAnotherAsync(two.Other);
+        Assert.False(own.IsResident);
+        await two.OpenAsync(two.Holder, writable: false);
+        var refused = await Assert.ThrowsAsync<ProjectHeldException>(() => two.Other.LeaseAsync(own.ProgramId, Ct));
+        Assert.StartsWith("Another process holds the project", refused.Message, StringComparison.Ordinal);
+
+        var copy = await two.Other.OpenSnapshotAsync(own.Sha256, ct: Ct);
+
+        Assert.Equal(own.ProgramId, copy.ProgramId);
+        Assert.NotNull(copy.Snapshot);
+        using var lease = await two.Other.LeaseAsync(copy.ProgramId, Ct);
+        Assert.Equal(5, (await lease.Session.Client.ListFunctionsAsync(false, Ct)).Count);
+    }
+
+    [Fact]
+    public async Task A_copy_taking_the_place_of_a_session_whose_jvm_died_with_an_edit_carries_that_death()
+    {
+        // The session giving way to the copy was the only one that knew its JVM had died holding an edit.
+        await using var two = await TwoServers.StartAsync("ghs_held_died_");
+        var own = await two.OpenAsync(two.Other, writable: true);
+        await AnnotationTools.Comment(two.Other, two.OtherJournal, own.ProgramId, X86Image.ReturnsOne, "never saved", ct: Ct);
+        using (var jvm = Process.GetProcessById(own.Server!.ProcessId))
+        {
+            jvm.Kill();
+            await jvm.WaitForExitAsync(Ct);
+        }
+        await two.OpenAsync(two.Holder, writable: false);
+
+        var copy = await two.Other.OpenSnapshotAsync(own.Sha256, ct: Ct);
+
+        Assert.NotNull(copy.Snapshot);
+        Assert.Equal(1, copy.ClaimUntoldDeath()?.EditsHeld);
     }
 }

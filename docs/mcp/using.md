@@ -239,7 +239,9 @@ under the same `program_id`. The reply's `snapshot` says when the copy was taken
 has not saved is not in it, nothing done on it reaches the project or the journal, and `close_program` deletes it. An
 open without `snapshot` is refused while the copy is open, so that nobody takes the copy for the project; close it and
 open again once the holder has let go. The copy needs the program in the store already, and a program this server has
-open is returned as it is.
+open is returned as it is. One this server had suspended, or whose JVM died, is opened again if it can be; if another
+process took the project meanwhile, the copy takes its place under the same `program_id`, and the reply's `jvm_death`
+says what a JVM that died took with it.
 
 ## run_script is off by default and not even listed
 

@@ -73,7 +73,9 @@ lock into `snapshots/<sha prefix>.<server pid>.<time>` in the store and opens th
 usual `program_id`. A save the holder makes during the copy shows as a changed file list, and the copy is taken again.
 Nothing in the copy reaches the project, so `run_script` on it writes no journal line, which among the holder's lines
 would read as a script run on the project. `close_program` and shutdown delete the copy; one whose server is gone is
-deleted by the next snapshot taken.
+deleted by the next snapshot taken. A session of the project itself whose JVM this server let go, suspended or dead, is
+resumed first; a resume refused as held ends that session as `close_program` would, and the copy takes its `program_id`
+with any death of its JVM nobody has been told of.
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
