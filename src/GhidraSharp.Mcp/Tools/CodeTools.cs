@@ -55,8 +55,8 @@ public sealed class CodeTools
 
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
-        "Function detail by name or address: 'summary' for the prototype, 'full' to also include parameters, " +
-        "locals, callers and decompiled C. When the decompiler fails, 'full' still returns the rest, with " +
+        "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
+        "locals, callers and decompiled C. size counts the addresses its body holds, which can lie in several runs. When the decompiler fails, 'full' still returns the rest, with " +
         "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
         "function, which no callers list can show, and unresolved_call_sites its calls with no known target: counts " +
         "of what is known to be missing, and zero does not mean complete.")]
@@ -97,6 +97,7 @@ public sealed class CodeTools
                 signature = fd.Signature,
                 return_type = fd.ReturnType,
                 calling_convention = fd.CallingConvention,
+                size = fd.Size,
                 unattributed_call_refs = gaps.UnattributedCallRefs,
                 unresolved_call_sites = gaps.UnresolvedCallSites,
             };
@@ -113,6 +114,7 @@ public sealed class CodeTools
             signature = fd.Signature,
             return_type = fd.ReturnType,
             calling_convention = fd.CallingConvention,
+            size = fd.Size,
             parameters = fd.Parameters.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             locals = fd.Locals.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             callers = fd.Callers,

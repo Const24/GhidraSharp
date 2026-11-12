@@ -75,6 +75,17 @@ public sealed class CodeToolsTests
         Assert.Null(reply.GetType().GetProperty("decompilation"));
     }
 
+    // Without it a summary sends the caller to list_functions, or to a full read, to learn how big it is.
+    [Fact]
+    public async Task Summary_says_how_many_addresses_the_body_holds()
+    {
+        await using var server = await FakeServer.StartAsync<SharedNameFake.NoDecompile>();
+
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x2000", full: false, offset: 0, Ct);
+
+        Assert.Equal(SharedNameFake.SecondSize, ToolReply.Field(reply, "size"));
+    }
+
     [Fact]
     public async Task An_empty_callers_list_says_what_it_did_not_look_at()
     {
@@ -276,6 +287,7 @@ internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
 
     public const string SecondEntry = "00002000";
     public const string SecondCode = "int second(void) { return 2; }\n";
+    public const ulong SecondSize = 6;
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(Second());
@@ -288,7 +300,7 @@ internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
     private static FunctionDetailReply Second() => new()
     {
         Success = true,
-        Function = new Protocol.FunctionDetail { Name = "dup", EntryAddress = SecondEntry, Signature = "int dup(void)" },
+        Function = new Protocol.FunctionDetail { Name = "dup", EntryAddress = SecondEntry, Signature = "int dup(void)", Size = SecondSize },
     };
 
     internal sealed class NoDecompile : ProtoSvc.GhidraSharpServiceBase

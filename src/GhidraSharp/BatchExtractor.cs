@@ -93,14 +93,14 @@ public sealed record AnchorOptions
     public bool Enabled { get; init; } = true;
 
     /// <summary>
-    /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets, J2534). A symbol counts as an
+    /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets, devices). A symbol counts as an
     /// anchor when its name contains any of these (case-insensitive). The name is the symbol's own, without its
     /// namespaces, so a fragment holding <c>::</c>, as a C++ import's name in <see cref="GhidraClient.ListImportsAsync"/>
     /// does, matches nothing.
     /// </summary>
     public IReadOnlyCollection<string> Apis { get; init; } = DefaultApis;
 
-    /// <summary>The default anchor-API set: file I/O + WinCrypt + registry + sockets + J2534 PassThru.</summary>
+    /// <summary>The default anchor-API set: file I/O + WinCrypt + registry + sockets + device calls.</summary>
     public static readonly IReadOnlyCollection<string> DefaultApis =
     [
         "CreateFile", "ReadFile", "WriteFile", "fopen", "fread", "fwrite", "_read", "MapViewOfFile", "GetModuleFileName",
