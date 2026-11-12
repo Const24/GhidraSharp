@@ -60,7 +60,7 @@ public sealed class DataAtRepliesTests
         Assert.Equal(4, ToolReply.Field(read, "length"));
         Assert.Equal("12345678h", ToolReply.Field(read, "value"));
         Assert.False((bool)ToolReply.Field(read, "defined")!);
-        Assert.Equal($"read as dword, writing nothing: the program defines no data item at {Word}.", ToolReply.Field(read, "notice"));
+        Assert.Equal("read as dword, writing nothing: the program defines nothing on these 4 bytes.", ToolReply.Field(read, "notice"));
         Assert.Equal("undefined", ToolReply.Field(after, "data_type"));
     }
 
@@ -73,6 +73,38 @@ public sealed class DataAtRepliesTests
 
         Assert.Equal("3FC00000h", ToolReply.Field(read, "value"));
         Assert.Equal($"read as dword, writing nothing: the program defines float at {Float}.", ToolReply.Field(read, "notice"));
+    }
+
+    // Asked only what starts at the address, each of these said the program defines no data item there: a read
+    // inside the float, one whose bytes run into it from below, and one over the entry's CALL.
+    [Theory]
+    [InlineData("0040190a", "word", "the program defines float at 401908 on these 2 bytes.")]
+    [InlineData("00401906", "dword", "the program defines float at 401908 on these 4 bytes.")]
+    [InlineData(Entry, "dword", "these 4 bytes hold code, from the instruction at 00401000.")]
+    public async Task A_read_over_what_starts_elsewhere_says_what_the_program_holds_on_its_bytes(
+        string address, string asType, string holds)
+    {
+        await using var bench = await OpenWithBytesAsync();
+
+        var read = await NavigationTools.DataAt(bench.Sessions, bench.ProgramId, address, asType: asType, ct: Ct);
+
+        Assert.Equal($"read as {asType}, writing nothing: {holds}", ToolReply.Field(read, "notice"));
+    }
+
+    // function at an address inside data sends the caller here, and "no data item starts at" sent them nowhere.
+    [Theory]
+    [InlineData("0040190a", "0040190a is inside the data item at 00401908, which data_at gives from there.")]
+    [InlineData(Entry, "an instruction starts at 00401000, not data.")]
+    [InlineData("00401001", "00401001 is inside the instruction at 00401000, not data.")]
+    [InlineData("00700000", "no memory block holds 00700000, so there are no bytes to read.")]
+    public async Task An_address_no_item_starts_at_says_what_is_there(string address, string says)
+    {
+        await using var bench = await OpenWithBytesAsync();
+
+        var reply = await NavigationTools.DataAt(bench.Sessions, bench.ProgramId, address, ct: Ct);
+
+        Assert.False((bool)ToolReply.Field(reply, "defined")!);
+        Assert.StartsWith(says, (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
     }
 
     [Fact]

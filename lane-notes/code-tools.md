@@ -15,8 +15,8 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   is at the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory.
 - `ReadDataAsAsync` and `data_at` `asType` read the bytes at an address as a type, value and pointer target included,
   with nothing written. `DataAtRequest.data_type` carries the type; the item's `Defined` is false, and `data_at`'s
-  notice says what the program defines there. A type whose bytes run past memory or into uninitialized memory is
-  refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses that answer
+  notice says what the program holds on every byte the type covers: a data item that starts below the address or
+  further in, or code. A type whose bytes run past memory or into uninitialized memory is refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses that answer
   rather than pass it off as the reading.
 - `GhidraInstruction.StackVariables` and `listing`'s `stack_variables` name the stack variables a row's operands refer
   to, as `function` names its locals and parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`.
@@ -36,6 +36,8 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   on, past undefined bytes nothing disassembled, read as code at the address asked for.
 - `GetDataAt` and `data_at` on undefined bytes said `Defined` true for the one-byte item of type `undefined` Ghidra
   answers with, which reads as data someone defined. `Defined` is now false there, and `data_at` points at `asType`.
+- `data_at` at an address no item starts at said only that no data item starts there, even where `function` had sent
+  the caller to it. It now says what is there: the inside of a data item, with where it starts, or an instruction.
 
 ## Decision drafts
 
@@ -87,8 +89,10 @@ Decisions inside it:
   type, no length of its own, past the memory there), so a reading and a later `set_type` agree on length. Bytes that
   are not all initialized are refused too: Ghidra's value for them is `??`, which reads as bytes that are there.
 - **`defined` is false for a reading**, whatever the program holds there, because the item is not in the program. The
-  host says what the program defines at the address in the notice, from a second `GetDataAt`, so a dword read over a
-  float does not pass for the program's dword.
+  host says what the program holds on the bytes in the notice, so a dword read over a float does not pass for the
+  program's dword. It asks `PreviewDataType`, which walks every byte the type would cover from the unit straddling its
+  start, and not a second `GetDataAt`, which answers only for an item that starts at the address: a read inside an
+  item, one that runs into an item from below, and one over code all came back as "no data item" that way.
 - **A client call of its own, `ReadDataAsAsync`**, which refuses an answer from a server older than the field: that
   server ignores the type and answers with the program's item, and every such answer is either defined or has no type,
   which a reading never is.

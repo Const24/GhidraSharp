@@ -172,7 +172,9 @@ A few are worth knowing about before you need them:
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
 - **`data_at`** — undefined bytes come back as one byte of type `undefined` with `defined` false. `asType` reads the
   bytes as a type, a value and a pointer target included, with nothing written: `defined` stays false and the notice
-  says what the program defines there. A type whose bytes run past memory, or into memory with no bytes, is refused.
+  says what the program holds on every byte the type covers, a data item that starts below the address or further in,
+  or code. A type whose bytes run past memory, or into memory with no bytes, is refused. At an address no item starts
+  at, the notice says what is there instead: the inside of a data item, with where it starts, or an instruction.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.
