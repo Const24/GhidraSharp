@@ -116,8 +116,11 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `ListFunctions` — every function the program defines, the runs of addresses in its body, its callees by name and entry
   address, and what a thunk forwards to, built to query client-side with LINQ; `FunctionIndex` answers which holds an address
 - `GetFunction` — one function in full: typed signature, parameters, locals, callers
-- `DescribeAddress` — what an address is: the block and the function holding it, where neither is an answer and not an error
-- `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked
+- `DescribeAddress` — what an address is: the block and the function holding it, and whether an instruction, defined data or
+  undefined bytes are there, where none of them is an answer and not an error
+- `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked,
+  the stack variables its operands refer to, and the constants in them;
+  `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `ReadBytes` — raw program memory, for a pure-C# byte/table layer
 
@@ -131,7 +134,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop; it says
   how many defined strings it read and which loaded blocks hold none
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered
-- `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types
+- `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types; `ReadDataAs`
+  reads the bytes at an address as a type with nothing written
 - `GetDataType` — a named struct/union/enum's full member layout
 
 **Writing findings back** — needs `writable: true`, in memory until saved, and each returns the value

@@ -15,16 +15,38 @@ public sealed partial class NavigationTools
         "only references analysis recorded: an indirect call or jump it did not resolve leaves none, so this does not prove nothing does.";
 
     [McpServerTool(Name = "data_at", ReadOnly = true)]
-    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer.")]
+    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer. " +
+        "Undefined bytes come back as one byte of type undefined with defined false, and asType reads them as a type.")]
     public static async Task<object> DataAt(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("The address to read (hex).")] string address,
+        [Description("A type to read the bytes there as, by name or path: dword, float, char[16], int *. Nothing is " +
+            "written, so defined is false, and the notice says what the program holds on those bytes, wherever it " +
+            "starts.")] string? asType = null,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
-        var d = await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+        var reading = !string.IsNullOrWhiteSpace(asType);
+        var d = reading
+            ? await s.Client.ReadDataAsAsync(address, asType!, ct).ConfigureAwait(false)
+            : await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+        string? notice = null;
+        if (reading)
+        {
+            // A typed value reads as what the program holds unless the reply says it is not. GetDataAt answers only
+            // for an item that starts at the address, so the preview, which walks every byte the type would cover,
+            // says what is there: an item starting below it, one further in, or an instruction.
+            var held = await s.Client.PreviewDataTypeAsync(address, asType!, ct).ConfigureAwait(false);
+            notice = ReadingNotice(d, held);
+        }
+        else if (!d.Defined)
+        {
+            notice = d.DataType.Length == 0
+                ? NoItemNotice(d.Address, await s.Client.DescribeAddressAsync(address, ct).ConfigureAwait(false))
+                : $"the bytes at {d.Address} are undefined. asType reads them as a type without defining it.";
+        }
         return new
         {
             address = d.Address,
@@ -34,8 +56,44 @@ public sealed partial class NavigationTools
             is_pointer = d.IsPointer,
             pointer_target = d.PointerTarget,
             defined = d.Defined,
+            notice,
         };
     }
+
+    // Replaced names an item bare where it starts at the address and with " at <address>" elsewhere, so a lone
+    // bare name is the item at the address, and anything else is passed on as the server wrote it.
+    private static string ReadingNotice(DataItem read, DataTypePreview held)
+    {
+        var holds = new List<string>();
+        if (held.FirstInstruction is { } code)
+        {
+            holds.Add($"these {read.Length} bytes hold code, from the instruction at {code}");
+        }
+        if (held.Replaced is { } data)
+        {
+            holds.Add(data.Contains(" at ", StringComparison.Ordinal) || data.Contains(", ", StringComparison.Ordinal)
+                ? $"the program defines {data} on these {read.Length} bytes"
+                : $"the program defines {data} at {read.Address}");
+        }
+        return $"read as {read.DataType}, writing nothing: "
+            + (holds.Count == 0 ? $"the program defines nothing on these {read.Length} bytes" : string.Join("; ", holds))
+            + ".";
+    }
+
+    // GetDataAt answers only for an item that starts at the address, so where none does it says nothing of
+    // what is there instead.
+    private static string NoItemNotice(string address, AddressDescription at) => at.CodeUnit switch
+    {
+        "instruction" when at.CodeUnitStart == at.Address =>
+            $"an instruction starts at {address}, not data. asType reads its bytes as a type.",
+        "instruction" =>
+            $"{address} is inside the instruction at {at.CodeUnitStart}, not data. asType reads the bytes there as a type.",
+        "data" =>
+            $"{address} is inside the data item at {at.CodeUnitStart}, which data_at gives from there. asType reads " +
+            $"the bytes from {address} as a type.",
+        _ when at.MemoryBlock is null => $"no memory block holds {address}, so there are no bytes to read.",
+        _ => $"no data item starts at {address}. asType reads the bytes there as a type.",
+    };
 
     [McpServerTool(Name = "data_type", ReadOnly = true)]
     [Description("Get the full member layout of a named data type — struct/union fields with offsets, or enum constants.")]

@@ -63,7 +63,7 @@ public sealed class SplitBodyTests
 
         Assert.Equal(6, ToolReply.Field(page, "Total"));
         var first = ((System.Collections.IEnumerable)ToolReply.Field(page, "Items")!).Cast<object>().First();
-        Assert.Equal(SplitBelowEntry, ToolReply.Field(first, "address"));
+        Assert.Equal(SplitBelowEntry, ToolReply.Field(first, "Address"));
         Assert.Equal("function_end", ToolReply.Field(page, "StoppedBy"));
     }
 

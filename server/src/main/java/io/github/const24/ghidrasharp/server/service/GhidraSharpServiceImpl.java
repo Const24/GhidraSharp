@@ -388,6 +388,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setMemoryBlock(nullToEmpty(r.memoryBlock()))
                 .setFunctionName(nullToEmpty(r.functionName()))
                 .setFunctionEntry(nullToEmpty(r.functionEntry()))
+                .setCodeUnit(nullToEmpty(r.codeUnit()))
+                .setCodeUnitStart(nullToEmpty(r.codeUnitStart()))
                 .build());
         responseObserver.onCompleted();
     }
@@ -399,6 +401,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         InstructionsReply.Builder reply = InstructionsReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()));
+        if (r.skippedBytes() >= 0) {
+            reply.setSkippedBytes(r.skippedBytes());
+        }
 
         for (GhidraEngine.InstructionInfo i : r.instructions()) {
             reply.addInstructions(Instruction.newBuilder()
@@ -408,6 +413,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setRawBytes(ByteString.copyFrom(i.rawBytes()))
                     .setLength(i.length())
                     .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
+                    .addAllStackVariables(i.stackVariables())
+                    .addAllConstants(i.constants())
                     .build());
         }
 
@@ -462,7 +469,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void getDataAt(DataAtRequest request, StreamObserver<DataReply> responseObserver) {
-        respondData(engine.dataAt(request.getAddress()), responseObserver);
+        respondData(engine.dataAt(request.getAddress(), request.getDataType()), responseObserver);
     }
 
     @Override

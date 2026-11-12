@@ -140,7 +140,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public AddressResult describeAddress(String address) {
-        return new AddressResult(true, "00001008", ".text", "fn1", "00001000", "");
+        return new AddressResult(true, "00001008", ".text", "fn1", "00001000", "instruction", "00001006", "");
     }
 
     @Override
@@ -150,8 +150,10 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public InstructionsResult instructionsAt(String address, int maxInstructions) {
+        // A read with a count goes in address order, and this one starts two bytes short of its first instruction.
         return new InstructionsResult(true,
-                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR")), "");
+                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR", List.of("local_8"), List.of("0x10"))),
+                maxInstructions > 0 ? 2 : -1, "");
     }
 
     @Override
@@ -169,8 +171,11 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult dataAt(String address) {
-        return data();
+    public DataResult dataAt(String address, String dataType) {
+        // A reading echoes the type it was asked for, so a test sees the request carried it.
+        return dataType.isEmpty()
+                ? data()
+                : new DataResult(true, new DataItemInfo("00003000", dataType, 4, "3FC00000h", false, "", false), "");
     }
 
     @Override

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Runtime.ExceptionServices;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -19,7 +20,7 @@ public sealed class CodeTools
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program. The reply names the language and compiler spec it was decompiled under.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. The reply names the language and compiler spec it was decompiled under.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -33,7 +34,7 @@ public sealed class CodeTools
 
     internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)
     {
-        var function = await ResolveFunctionAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        var function = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
         if ((function.ThunkTargetEntry is not null || function.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
             && await WhyNoCodeAsync(client, function.EntryPoint, ct).ConfigureAwait(false) == "imported")
         {
@@ -55,8 +56,12 @@ public sealed class CodeTools
 
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
-        "Function detail by name or address: 'summary' for the prototype, 'full' to also include parameters, " +
-        "locals, callers and decompiled C. When the decompiler fails, 'full' still returns the rest, with " +
+        "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
+        "locals, callers and decompiled C, 'calls' for what its code calls, the data it refers to, with names, types " +
+        "and values, and the constants in its operands, without decompiling. size counts the addresses its body " +
+        "holds, which can lie in several runs. " +
+        "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
+        "or no memory. When the decompiler fails, 'full' still returns the rest, with " +
         "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
         "function, which no callers list can show, and unresolved_call_sites its calls with no known target: counts " +
         "of what is known to be missing, and zero does not mean complete.")]
@@ -64,28 +69,142 @@ public sealed class CodeTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("A function name or an address in it. A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
-        [Description("'summary' (default) or 'full'."), AllowedValues("summary", "full")] string detail = "summary",
+        [Description("'summary' (default), 'full' or 'calls'."), AllowedValues("summary", "full", "calls")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         CancellationToken ct = default)
     {
-        var full = ParseDetail(detail);
+        var level = ParseDetail(detail);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FunctionOf(lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, full, offset, ct).ConfigureAwait(false);
+        var client = lease.Session.Client;
+        return level == Detail.Calls
+            ? await CallsOf(client, nameOrAddress, ct).ConfigureAwait(false)
+            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, ct).ConfigureAwait(false);
     }
 
+    internal enum Detail { Summary, Full, Calls }
+
     // Refused before the lease, so a typo does not pay to bring a suspended program back.
-    internal static bool ParseDetail(string detail) =>
+    internal static Detail ParseDetail(string detail) =>
         detail?.ToLowerInvariant() switch
         {
-            "full" => true,
-            "summary" => false,
-            _ => throw new McpException($"unknown detail '{detail}'; use summary or full"),
+            "full" => Detail.Full,
+            "summary" => Detail.Summary,
+            "calls" => Detail.Calls,
+            _ => throw new McpException($"unknown detail '{detail}'; use summary, full or calls"),
         };
+
+    // Past this many places, naming each would cost a large function two calls a place; the rest are listed unnamed.
+    internal const int NamedPlacesAtMost = 100;
+
+    private const int ValueAtMost = 200;
+
+    internal const string CallsScope =
+        "calls and data hold the references analysis recorded from the body, so an indirect call it did not resolve " +
+        "is in neither: unresolved_call_sites counts those.";
+
+    // What the code calls, reads and compares against, without the decompile (decision pending: function detail
+    // calls lists what a function calls, reads and compares against).
+    internal static async Task<object> CallsOf(GhidraClient client, string nameOrAddress, CancellationToken ct)
+    {
+        var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        if (fd.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
+        {
+            throw new McpException(
+                $"'{fd.Name}' at {fd.EntryPoint} is an imported function: it has no code in this program to call or refer to anything");
+        }
+        var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
+        var refs = await client.GetFunctionReferencesAsync(fd.EntryPoint, ct).ConfigureAwait(false);
+        var rows = await client.GetInstructionsAsync(fd.EntryPoint, 0, ct).ConfigureAwait(false);
+
+        // A stack reference is a local, which function 'full' and listing's stack_variables name already.
+        var calls = ByTarget(refs.Where(r => r.IsCall));
+        var reads = ByTarget(refs.Where(r => r.IsData && !r.IsCall && !r.ToAddress.StartsWith("Stack[", StringComparison.Ordinal)));
+        var places = calls.Concat(reads).Select(t => t.To).Distinct(StringComparer.Ordinal).ToList();
+
+        var names = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var to in places.Take(NamedPlacesAtMost))
+        {
+            names[to] = await PrimaryNameAsync(client, to, ct).ConfigureAwait(false);
+        }
+        var items = new Dictionary<string, DataItem?>(StringComparer.Ordinal);
+        foreach (var to in reads.Select(t => t.To).Where(names.ContainsKey))
+        {
+            items[to] = await DefinedDataAtAsync(client, to, ct).ConfigureAwait(false);
+        }
+
+        return new
+        {
+            name = fd.Name,
+            entry = fd.EntryPoint,
+            signature = fd.Signature,
+            size = fd.Size,
+            calls = calls.Select(t => new { to = t.To, name = names.GetValueOrDefault(t.To), from = t.From }).ToList(),
+            data = reads.Select(t =>
+            {
+                var item = items.GetValueOrDefault(t.To);
+                return new
+                {
+                    to = t.To,
+                    name = names.GetValueOrDefault(t.To),
+                    data_type = item?.DataType,
+                    value = item is null ? null : Cut(item.Value),
+                    from = t.From,
+                };
+            }).ToList(),
+            constants = rows
+                .SelectMany(i => i.Constants.Select(c => (Value: c, At: i.Address)))
+                .GroupBy(c => c.Value, StringComparer.Ordinal)
+                .Select(g => new { value = g.Key, at = g.Select(c => c.At).Distinct(StringComparer.Ordinal).ToList() })
+                .ToList(),
+            unattributed_call_refs = gaps.UnattributedCallRefs,
+            unresolved_call_sites = gaps.UnresolvedCallSites,
+            notice = places.Count > NamedPlacesAtMost
+                ? $"it calls or refers to {places.Count} places, and the first {NamedPlacesAtMost} are named: the rest " +
+                  "have no name, data_type or value here, which function and data_at give for each."
+                : null,
+            scope = CallsScope,
+        };
+    }
+
+    // In order of first use, as the body is walked in address order.
+    private static List<(string To, List<string> From)> ByTarget(IEnumerable<GhidraReference> refs) =>
+        [.. refs.GroupBy(r => r.ToAddress, StringComparer.Ordinal)
+            .Select(g => (g.Key, g.Select(r => r.FromAddress).Distinct(StringComparer.Ordinal).ToList()))];
+
+    private static async Task<string?> PrimaryNameAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            var symbols = await client.GetSymbolsAtAsync(address, ct).ConfigureAwait(false);
+            return (symbols.FirstOrDefault(s => s.IsPrimary) ?? (symbols.Count > 0 ? symbols[0] : null))?.Name;
+        }
+        catch (GhidraException)
+        {
+            // A place the server cannot read as an address, such as a register: unnamed, not the whole reply lost.
+            return null;
+        }
+    }
+
+    private static async Task<DataItem?> DefinedDataAtAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            var item = await client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+            return item.Defined ? item : null;
+        }
+        catch (GhidraException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Cut(string value) =>
+        value.Length == 0 ? null : value.Length <= ValueAtMost ? value : value[..ValueAtMost] + "...";
 
     internal static async Task<object> FunctionOf(
         GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
     {
-        var fd = await ResolveFunctionAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
+        var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
 
         if (!full)
@@ -97,6 +216,7 @@ public sealed class CodeTools
                 signature = fd.Signature,
                 return_type = fd.ReturnType,
                 calling_convention = fd.CallingConvention,
+                size = fd.Size,
                 unattributed_call_refs = gaps.UnattributedCallRefs,
                 unresolved_call_sites = gaps.UnresolvedCallSites,
             };
@@ -113,6 +233,7 @@ public sealed class CodeTools
             signature = fd.Signature,
             return_type = fd.ReturnType,
             calling_convention = fd.CallingConvention,
+            size = fd.Size,
             parameters = fd.Parameters.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             locals = fd.Locals.Select(p => new { name = p.Name, type = p.DataType, storage = p.Storage }).ToList(),
             callers = fd.Callers,
@@ -132,7 +253,11 @@ public sealed class CodeTools
         "says why the read ended: function_end, count, end_of_listing, default_window, not_disassembled for a " +
         "function with no instructions, or imported for one whose code is not in this program. Read each row's " +
         "address: the first can be below the address, as a function's body can start there, and with a count or " +
-        "a window it is the next instruction at or after it in its address space, however far on.")]
+        "a window it is the next instruction at or after it in its address space, however far on. When that is not " +
+        "the address, first_row_at and skipped_bytes say how far on, and the notice says what is at the address: " +
+        "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory. A row whose " +
+        "operands refer to the stack names the variables there in stack_variables, as function names its locals " +
+        "and parameters, where the text gives a register and an offset.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -149,14 +274,16 @@ public sealed class CodeTools
         var bound = count > 0 ? count : DefaultWindow;
         // One past the bound, which is the only way to tell stopping at it from running out exactly there.
         var asked = holdingFunction is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
-        var read = await client.GetInstructionsAsync(address, asked, ct).ConfigureAwait(false);
-        var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new
+        var listing = await client.ReadListingAsync(address, asked, ct).ConfigureAwait(false);
+        var read = listing.Instructions;
+        var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new ListingRow
         {
-            address = i.Address,
-            mnemonic = i.Mnemonic,
-            text = i.Representation,
-            bytes_hex = Convert.ToHexString(i.Bytes),
-            length = i.Length,
+            Address = i.Address,
+            Mnemonic = i.Mnemonic,
+            Text = i.Representation,
+            BytesHex = Convert.ToHexString(i.Bytes),
+            Length = i.Length,
+            StackVariables = i.StackVariables.Count > 0 ? i.StackVariables : null,
         }).ToList();
 
         var stoppedBy = holdingFunction is not null
@@ -170,10 +297,38 @@ public sealed class CodeTools
             "end_of_listing" when rows.Count == 0 => "nothing is disassembled at or after this address.",
             _ => null,
         };
+        // A read in address order starts at the next instruction however far on, and a first row that moved
+        // reads as code at the address unless the reply says otherwise (decision pending: a listing that starts past
+        // its address says how far).
+        var skipped = holdingFunction is null && rows.Count > 0 && listing.SkippedBytes is > 0 ? listing.SkippedBytes : null;
+        if (skipped is not null)
+        {
+            var at = holding ?? await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+            var skip = $"no instruction at {at.Address}{WhatIsAt(at)}. The first row is {skipped} bytes on, at {rows[0].Address}.";
+            notice = notice is null ? skip : $"{skip} {notice}";
+        }
         // count<=0 means "the whole containing function", and the survey tool deliberately points at
         // the biggest ones — so this default is exactly where an unpaged dump would hurt.
         var page = Paginate.Of(rows, offset, limit);
-        return page with { StoppedBy = stoppedBy, Notice = page.Notice ?? notice };
+        return page with
+        {
+            StoppedBy = stoppedBy,
+            Notice = page.Notice ?? notice,
+            FirstRowAt = skipped is null ? null : rows[0].Address,
+            SkippedBytes = skipped,
+        };
+    }
+
+    private static string WhatIsAt(AddressDescription at)
+    {
+        var start = at.CodeUnitStart is not null && at.CodeUnitStart != at.Address ? at.CodeUnitStart : null;
+        return at.MemoryBlock is null ? ": no memory is there" : at.CodeUnit switch
+        {
+            "instruction" => $": it is inside the instruction at {start}",
+            "data" => start is null ? ": defined data is there" : $": it is inside the data item at {start}",
+            "undefined" => ": the bytes there are undefined, not disassembled",
+            _ => "",
+        };
     }
 
     // The lookup by address also finds an imported function or its placeholder, and the list of what this
@@ -205,6 +360,78 @@ public sealed class CodeTools
             return await client.GetFunctionAtAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary><see cref="ResolveFunctionAsync"/>, which says what is at an address no function holds.</summary>
+    internal static Task<FunctionDetail> ResolveOrSayWhatIsThereAsync(
+        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct) =>
+        OrWhatIsThereAsync(
+            client, nameOrAddress, !nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase),
+            () => ResolveFunctionAsync(client, nameOrAddress, includeCallers, ct), ct);
+
+    /// <summary>The function holding an address, or a refusal that says what is there instead.</summary>
+    internal static Task<FunctionDetail> FunctionAtOrSayWhatIsThereAsync(
+        GhidraClient client, string address, bool includeCallers, CancellationToken ct) =>
+        OrWhatIsThereAsync(client, address, triedAsName: false, () => client.GetFunctionAtAsync(address, includeCallers, ct), ct);
+
+    // GetFunction fails alike for no function, no program and a bad address (D60), and "no function found"
+    // reads as a dead end where code no function covers is the usual find on a raw image. So the failure
+    // is asked about, and only an answer that no function holds the address replaces it (decision pending: an
+    // address no function holds is refused with what is there).
+    private static async Task<FunctionDetail> OrWhatIsThereAsync(
+        GhidraClient client, string asked, bool triedAsName, Func<Task<FunctionDetail>> lookup, CancellationToken ct)
+    {
+        ExceptionDispatchInfo failed;
+        try
+        {
+            return await lookup().ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not (AmbiguousFunctionNameException or GhidraServerDiedException) && IsAddressShaped(asked))
+        {
+            failed = ExceptionDispatchInfo.Capture(e);
+        }
+
+        AddressDescription? at = null;
+        try
+        {
+            at = await client.DescribeAddressAsync(asked, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // Not an address the server can read, which the first failure says better.
+        }
+        if (at is null || at.FunctionName is not null)
+        {
+            failed.Throw();
+        }
+        throw new McpException(NoFunctionHolds(at, triedAsName ? asked : null));
+    }
+
+    // A name tried first is named too: "dead" meant as a name reads the refusal of address 0xdead otherwise.
+    internal static string NoFunctionHolds(AddressDescription at, string? triedName)
+    {
+        var name = triedName is null ? "" : $"no function is named '{triedName}', and ";
+        var where = $"{name}no function holds {at.Address}";
+        if (at.MemoryBlock is null)
+        {
+            return $"{where}, and nothing is there: no memory block holds that address. memory_map lists the blocks.";
+        }
+        var start = at.CodeUnitStart is not null && at.CodeUnitStart != at.Address ? at.CodeUnitStart : null;
+        return at.CodeUnit switch
+        {
+            "instruction" when start is null =>
+                $"{where}: an instruction is there, in block {at.MemoryBlock}, code no function covers. define_function makes one from it.",
+            "instruction" =>
+                $"{where}: it is inside the instruction at {start}, in block {at.MemoryBlock}, code no function covers. define_function makes one from where that code starts.",
+            "data" =>
+                $"{where}: defined data is there{(start is null ? "" : $", in the item at {start}")}, in block {at.MemoryBlock}, and not code. data_at says what it is.",
+            "undefined" =>
+                $"{where}: the bytes there, in block {at.MemoryBlock}, are undefined, neither code nor data. define_function disassembles from there and makes a function, where they hold code.",
+            _ => $"{where}, in block {at.MemoryBlock}.",
+        };
+    }
+
+    private static bool IsAddressShaped(string value) =>
+        value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || CouldBeAnAddress(value);
 
     // Bare hex, or as a tool prints one in a space of its own: ram:00401000, EXTERNAL:00000001. A qualified
     // name has two colons together, so Foo::bad is not one.

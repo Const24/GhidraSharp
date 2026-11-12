@@ -81,8 +81,11 @@ public interface GhidraEngine {
     /** What an address is, where having no block or no function is an answer and not a failure. */
     AddressResult describeAddress(String address);
 
-    /** The defined data item at {@code address} (or an undefined marker if none). */
-    DataResult dataAt(String address);
+    /**
+     * The defined data item at {@code address} (or an undefined marker if none), or with {@code dataType} set, the
+     * bytes there read as that type, writing nothing.
+     */
+    DataResult dataAt(String address, String dataType);
 
     /** Data types known to the program, optionally filtered by name. */
     DataTypesResult listDataTypes(String nameContains);
@@ -373,12 +376,15 @@ public interface GhidraEngine {
         }
     }
 
-    /** What an address is; memoryBlock and the function are empty where nothing holds it. */
+    /**
+     * What an address is; memoryBlock, the function and the code unit are empty where nothing holds it. codeUnit is
+     * "instruction", "data" or "undefined", and codeUnitStart where that unit starts.
+     */
     record AddressResult(boolean success, String address, String memoryBlock, String functionName,
-                         String functionEntry, String error) {
+                         String functionEntry, String codeUnit, String codeUnitStart, String error) {
 
         public static AddressResult failure(String error) {
-            return new AddressResult(false, "", "", "", "", error);
+            return new AddressResult(false, "", "", "", "", "", "", error);
         }
     }
 
@@ -397,11 +403,20 @@ public interface GhidraEngine {
             String representation,
             byte[] rawBytes,
             int length,
-            String maskedRepresentation) {
+            String maskedRepresentation,
+            List<String> stackVariables,
+            List<String> constants) {
     }
 
-    /** Result of a disassembly-listing query. */
-    record InstructionsResult(boolean success, List<InstructionInfo> instructions, String error) {
+    /**
+     * Result of a disassembly-listing query. skippedBytes is how many bytes an address-order read passed before its
+     * first instruction, and negative where it does not apply: nothing read, or a whole function's body.
+     */
+    record InstructionsResult(boolean success, List<InstructionInfo> instructions, long skippedBytes, String error) {
+
+        public InstructionsResult(boolean success, List<InstructionInfo> instructions, String error) {
+            this(success, instructions, -1, error);
+        }
 
         public static InstructionsResult failure(String error) {
             return new InstructionsResult(false, List.of(), error);

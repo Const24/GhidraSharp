@@ -53,15 +53,17 @@ public sealed class CodeToolsTests
 
         Assert.Contains("summary", refused.Message, StringComparison.Ordinal);
         Assert.Contains("full", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("calls", refused.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("full", true)]
-    [InlineData("FULL", true)]
-    [InlineData("summary", false)]
-    [InlineData("Summary", false)]
-    public void Both_details_are_read_in_any_case(string detail, bool full) =>
-        Assert.Equal(full, CodeTools.ParseDetail(detail));
+    [InlineData("full", "Full")]
+    [InlineData("FULL", "Full")]
+    [InlineData("summary", "Summary")]
+    [InlineData("Summary", "Summary")]
+    [InlineData("Calls", "Calls")]
+    public void Each_detail_is_read_in_any_case(string detail, string level) =>
+        Assert.Equal(level, CodeTools.ParseDetail(detail).ToString());
 
     [Fact]
     public async Task Summary_carries_only_the_prototype()
@@ -73,6 +75,17 @@ public sealed class CodeToolsTests
 
         Assert.Equal("dup", ToolReply.Field(reply, "name"));
         Assert.Null(reply.GetType().GetProperty("decompilation"));
+    }
+
+    // Without it a summary sends the caller to list_functions, or to a full read, to learn how big it is.
+    [Fact]
+    public async Task Summary_says_how_many_addresses_the_body_holds()
+    {
+        await using var server = await FakeServer.StartAsync<SharedNameFake.NoDecompile>();
+
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x2000", full: false, offset: 0, Ct);
+
+        Assert.Equal(SharedNameFake.SecondSize, ToolReply.Field(reply, "size"));
     }
 
     [Fact]
@@ -132,6 +145,19 @@ public sealed class CodeToolsTests
         Assert.Contains("no code in this program", refused.Message, StringComparison.Ordinal);
     }
 
+    // An import's entry is not in memory, so the engine has no body to walk and would fail on it unexplained.
+    [Fact]
+    public async Task Calls_detail_of_an_imported_function_is_refused_with_the_reason()
+    {
+        await using var server = await FakeServer.StartAsync<ImportedCodeFake>();
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => CodeTools.CallsOf(server.Client, ImportedCodeFake.Import, Ct));
+
+        Assert.Contains("'imported_fn'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no code in this program", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_stub_that_forwards_to_an_import_still_decompiles()
     {
@@ -150,6 +176,75 @@ public sealed class CodeToolsTests
         await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, default, "Foo::bad", full: false, offset: 0, Ct));
     }
 
+    // "no function found" was all four tools said, and code no function covers is the usual find on a raw image.
+    [Theory]
+    [InlineData("instruction", NoFunctionFake.Asked, "an instruction is there")]
+    [InlineData("instruction", "00003ffe", "inside the instruction at 00003ffe")]
+    [InlineData("data", NoFunctionFake.Asked, "defined data is there")]
+    [InlineData("undefined", NoFunctionFake.Asked, "are undefined")]
+    [InlineData("", "", "no memory block holds")]
+    public async Task An_address_no_function_holds_is_refused_with_what_is_there(string unit, string start, string says)
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(new DescribeAddressReply
+        {
+            Success = true,
+            Address = NoFunctionFake.Asked,
+            MemoryBlock = unit.Length == 0 ? "" : ".text",
+            CodeUnit = unit,
+            CodeUnitStart = start,
+        }));
+
+        foreach (var read in Reads(server.Client, "0x4000"))
+        {
+            var refused = await Assert.ThrowsAsync<McpException>(read);
+            Assert.Contains("no function holds " + NoFunctionFake.Asked, refused.Message, StringComparison.Ordinal);
+            Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    // What the engine said is the better answer wherever the address does not settle it.
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "fn")]
+    public async Task A_failure_the_address_does_not_explain_is_passed_on(bool described, string function)
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(described
+            ? new DescribeAddressReply { Success = true, Address = NoFunctionFake.Asked, MemoryBlock = ".text", FunctionName = function, FunctionEntry = "00003000" }
+            : new DescribeAddressReply { Success = false, Error = "bad address" }));
+
+        foreach (var read in Reads(server.Client, "0x4000"))
+        {
+            var refused = await Assert.ThrowsAsync<GhidraException>(read);
+            Assert.Contains(NoFunctionFake.Failure, refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_name_that_could_be_an_address_is_refused_as_both()
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(new DescribeAddressReply
+        {
+            Success = true,
+            Address = "0000dead",
+            MemoryBlock = ".text",
+            CodeUnit = "undefined",
+            CodeUnitStart = "0000dead",
+        }));
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => CodeTools.FunctionOf(server.Client, default, "dead", full: false, offset: 0, Ct));
+
+        Assert.StartsWith("no function is named 'dead', and no function holds 0000dead", refused.Message, StringComparison.Ordinal);
+    }
+
+    private static Func<Task<object>>[] Reads(GhidraClient client, string address) =>
+    [
+        () => CodeTools.FunctionOf(client, default, address, full: false, offset: 0, Ct),
+        () => CodeTools.DecompileOf(client, default, address, offset: 0, Ct),
+        () => GraphTools.FingerprintOf(client, address, Ct),
+        () => GraphTools.CallGraphOf(client, address, "down", depth: null, target: null, offset: 0, limit: 100, Ct),
+    ];
+
     [Fact]
     public async Task A_listed_caller_needs_no_caveat()
     {
@@ -159,6 +254,69 @@ public sealed class CodeToolsTests
 
         Assert.Equal(["caller_a"], (IEnumerable<string>)ToolReply.Field(reply, "callers")!);
         Assert.Null(ToolReply.Field(reply, "callers_scope"));
+    }
+
+    // Each place named costs a call, so a function that calls many pays for the first hundred and says the rest are
+    // unnamed, rather than paying for all or dropping names without a word.
+    [Fact]
+    public async Task Calls_detail_names_the_first_hundred_places_and_says_the_rest_are_unnamed()
+    {
+        await using var server = await FakeServer.StartAsync<ManyCalleesFake>();
+
+        var reply = await CodeTools.CallsOf(server.Client, "0x1000", Ct);
+
+        var calls = ((System.Collections.IEnumerable)ToolReply.Field(reply, "calls")!).Cast<object>().ToList();
+        Assert.Equal(ManyCalleesFake.Callees, calls.Count);
+        Assert.Equal(CodeTools.NamedPlacesAtMost, calls.Count(c => ToolReply.Field(c, "name") is not null));
+        Assert.Null(ToolReply.Field(calls[^1], "name"));
+        Assert.Equal(CodeTools.NamedPlacesAtMost, ManyCalleesFake.SymbolLookups);
+        Assert.Contains($"{ManyCalleesFake.Callees} places", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>A function that calls more places than <c>calls</c> names, each by its own address.</summary>
+internal sealed class ManyCalleesFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const int Callees = CodeTools.NamedPlacesAtMost + 1;
+
+    private static int _symbolLookups;
+
+    public static int SymbolLookups => Volatile.Read(ref _symbolLookups);
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Name.Length > 0
+            ? new FunctionDetailReply { Success = false, Error = "no function found at name " + request.Name }
+            : new FunctionDetailReply
+            {
+                Success = true,
+                Function = new Protocol.FunctionDetail { Name = "fn", EntryAddress = "00001000", Signature = "void fn(void)" },
+            });
+
+    public override Task<ReferencesReply> GetFunctionReferences(ReferencesRequest request, ServerCallContext context)
+    {
+        var reply = new ReferencesReply { Success = true };
+        reply.References.Add(Enumerable.Range(0, Callees).Select(i => new Reference
+        {
+            FromAddress = $"{0x1000 + (i * 5):x8}",
+            ToAddress = $"{0x8000 + (i * 0x10):x8}",
+            ReferenceType = "UNCONDITIONAL_CALL",
+            IsCall = true,
+        }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply { Success = true });
+
+    public override Task<ListSymbolsReply> GetSymbolsAt(SymbolsAtRequest request, ServerCallContext context)
+    {
+        Interlocked.Increment(ref _symbolLookups);
+        var reply = new ListSymbolsReply { Success = true };
+        reply.Symbols.Add(new Protocol.GhidraSymbol { Name = "f_" + request.Address, Address = request.Address, IsPrimary = true });
+        return Task.FromResult(reply);
     }
 }
 
@@ -181,6 +339,19 @@ internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
         Task.FromResult(new DecompileReply { Success = true, CCode = "the wrong function", EntryAddress = request.Address });
+}
+
+/// <summary>No function anywhere, as the engine refuses one, and an address described as the test says.</summary>
+internal sealed class NoFunctionFake(DescribeAddressReply described) : ProtoSvc.GhidraSharpServiceBase
+{
+    public const string Asked = "00004000";
+    public const string Failure = "no function found at address";
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply { Success = false, Error = Failure + " " + request.Address });
+
+    public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+        Task.FromResult(described);
 }
 
 /// <summary>No name finds anything here, and any address finds one function, as the engine answers both.</summary>
@@ -276,6 +447,7 @@ internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
 
     public const string SecondEntry = "00002000";
     public const string SecondCode = "int second(void) { return 2; }\n";
+    public const ulong SecondSize = 6;
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(Second());
@@ -288,7 +460,7 @@ internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
     private static FunctionDetailReply Second() => new()
     {
         Success = true,
-        Function = new Protocol.FunctionDetail { Name = "dup", EntryAddress = SecondEntry, Signature = "int dup(void)" },
+        Function = new Protocol.FunctionDetail { Name = "dup", EntryAddress = SecondEntry, Signature = "int dup(void)", Size = SecondSize },
     };
 
     internal sealed class NoDecompile : ProtoSvc.GhidraSharpServiceBase

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -18,7 +19,7 @@ public sealed class ToolsListTests
     {
         var tools = await ToolsAsync();
 
-        Assert.Equal(["summary", "full"], Values(tools, "function", "detail"));
+        Assert.Equal(["summary", "full", "calls"], Values(tools, "function", "detail"));
         Assert.Equal(["up", "down", "path"], Values(tools, "call_graph", "direction"));
         Assert.Equal(["to", "from", "function"], Values(tools, "xrefs", "direction"));
         Assert.Equal(["ascii", "utf8", "utf16", "utf16le", "utf16be"], Values(tools, "read_string", "encoding"));
@@ -48,6 +49,29 @@ public sealed class ToolsListTests
 
         Assert.True(tools.Count >= 30, $"only {tools.Count} tools listed");
         Assert.All(tools, t => Assert.False(t.JsonSchema.GetProperty("additionalProperties").GetBoolean(), t.Name));
+    }
+
+    // A caller who sends an option under the name a description gives it is refused when that name is the
+    // reply-field spelling: data_at said as_type, and the schema takes asType. program_id is the field
+    // open_program returns the id in, and the descriptions that say it name that value.
+    [Fact]
+    public async Task Each_description_names_an_option_as_the_schema_takes_it()
+    {
+        var tools = await ToolsAsync();
+
+        var options = (from t in tools
+                       from p in Properties(t).EnumerateObject()
+                       let snake = Regex.Replace(p.Name, "(?<=[a-z0-9])([A-Z])", "_$1").ToLowerInvariant()
+                       where snake != p.Name && snake != "program_id"
+                       select (Tool: t, Option: p.Name, Snake: snake)).ToList();
+        var misnamed = options
+            .Where(o => Descriptions(o.Tool).Any(text => Regex.IsMatch(text, $@"\b{o.Snake}\b")))
+            .Select(o => $"{o.Tool.Name} says {o.Snake} for {o.Option}")
+            .ToList();
+
+        // A scan that read no options would pass the line below for ever.
+        Assert.Contains(options, o => o.Tool.Name == "data_at" && o.Option == "asType");
+        Assert.Empty(misnamed);
     }
 
     // Ignored, each of these answers as if the option had not been given: a summary, a comment in the wrong
@@ -144,6 +168,11 @@ public sealed class ToolsListTests
     }
 
     private static JsonElement Properties(McpClientTool tool) => tool.JsonSchema.GetProperty("properties");
+
+    private static IEnumerable<string> Descriptions(McpClientTool tool) =>
+        Properties(tool).EnumerateObject()
+            .Select(p => p.Value.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "")
+            .Prepend(tool.Description);
 
     private static List<string> Values(IList<McpClientTool> tools, string tool, string parameter) =>
         [.. Properties(tools.Single(t => t.Name == tool))

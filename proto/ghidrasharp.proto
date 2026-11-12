@@ -413,12 +413,23 @@ message Instruction {
   // representation with what moves with the code replaced by ADDR: whatever Ghidra prints as an
   // address, and a value read relative to the program counter
   string masked_representation = 6;
+  // The stack variables of the function holding it that its operands refer to, by the names its locals and
+  // parameters carry, as the text gives a register and an offset: [EBP + -0x4c] where the frame says Stack[-0x50]:4.
+  // Empty outside a function, and where analysis recorded no stack reference.
+  repeated string stack_variables = 7;
+  // The constants in its operands, as the text prints them: a scalar with no register beside it, which would make it
+  // a displacement, and no reference made from its operand, which makes it an address. In operand order.
+  repeated string constants = 8;
 }
 
 message InstructionsReply {
   bool success = 1;
   repeated Instruction instructions = 2;
   string error = 3;
+  // In a read in address order, how many bytes lie between the address and the first instruction: 0 when one
+  // starts there. Unset when nothing was read, and in a read of a whole function, whose first row can lie below.
+  // Worked out by the engine, as where addresses count words the printed numbers do not subtract to it.
+  optional uint64 skipped_bytes = 4;
 }
 
 message FunctionRequest {
@@ -467,10 +478,17 @@ message DescribeAddressReply {
   string memory_block = 4;    // name of the block holding it; empty if none does
   string function_name = 5;   // the function whose body holds it; empty if none does
   string function_entry = 6;
+  // What the listing holds there: "instruction", "data" for defined data, or "undefined" for bytes nothing
+  // defines. Empty where nothing can be: no memory there, or an import's EXTERNAL: address.
+  string code_unit = 7;
+  string code_unit_start = 8;  // where that instruction or data item starts, below address when inside it
 }
 
 message DataAtRequest {
   string address = 1;  // hex
+  // Empty: the item the program defines there. A type name or path: the bytes there read as that type, with nothing
+  // written, so the reply's defined is false and its type is this one, whatever the program holds there.
+  string data_type = 2;
 }
 
 message DataItem {

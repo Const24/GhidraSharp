@@ -176,6 +176,16 @@ public sealed record AddressDescription
 
     /// <summary>The entry point of <see cref="FunctionName"/>, which is what identifies it.</summary>
     public required string? FunctionEntry { get; init; }
+
+    /// <summary>
+    /// What the listing holds there: <c>"instruction"</c>, <c>"data"</c> for defined data, or <c>"undefined"</c> for
+    /// bytes nothing defines. <c>null</c> where nothing can be, as for <see cref="MemoryBlock"/>, and from a server
+    /// older than this client, which does not say.
+    /// </summary>
+    public string? CodeUnit { get; init; }
+
+    /// <summary>Where that instruction or data item starts: below <see cref="Address"/> when the address is inside it.</summary>
+    public string? CodeUnitStart { get; init; }
 }
 
 /// <summary>A single disassembled machine instruction from the program listing.</summary>
@@ -202,6 +212,35 @@ public sealed record GhidraInstruction
     /// <c>bsr ADDR</c> and <c>mov.l @(0x1028,pc),r1</c> becomes <c>mov.l @(ADDR,pc),r1</c>.
     /// </summary>
     public required string MaskedRepresentation { get; init; }
+
+    /// <summary>
+    /// The stack variables of the function holding it that its operands refer to, by the names
+    /// <see cref="FunctionDetail.Locals"/> and <see cref="FunctionDetail.Parameters"/> carry: the text gives a register
+    /// and an offset, <c>[EBP + -0x4c]</c>, where the frame says <c>Stack[-0x50]:4</c>. Empty outside a function, where
+    /// analysis recorded no stack reference, and from an older server.
+    /// </summary>
+    public IReadOnlyList<string> StackVariables { get; init; } = [];
+
+    /// <summary>
+    /// The constants in its operands, in operand order, as <see cref="Representation"/> prints them: <c>0x10</c>,
+    /// <c>-0x1</c>. A scalar with a register beside it is a displacement, <c>[EBP + -0x4]</c>, and one whose operand
+    /// analysis made a reference from is an address, so neither is here. Empty from an older server.
+    /// </summary>
+    public IReadOnlyList<string> Constants { get; init; } = [];
+}
+
+/// <summary>Instructions read from the listing, and how far the read went before the first of them.</summary>
+public sealed record ListingRead
+{
+    /// <summary>The instructions, in address order.</summary>
+    public required IReadOnlyList<GhidraInstruction> Instructions { get; init; }
+
+    /// <summary>
+    /// In a read in address order, how many bytes lie between the address and the first instruction: 0 when one
+    /// starts there. <c>null</c> when nothing was read, in a read of a whole function, whose first instruction can lie
+    /// below the address, and from a server older than this client.
+    /// </summary>
+    public required ulong? SkippedBytes { get; init; }
 }
 
 /// <summary>

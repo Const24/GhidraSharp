@@ -79,7 +79,7 @@ public sealed partial class GraphTools
         GhidraClient client, string address, string direction, int? depth, string? target, int offset, int limit, CancellationToken ct)
     {
         var limitDepth = Math.Clamp(depth ?? (direction == "path" ? MaxDepth : 1), 0, MaxDepth);
-        var detail = await client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
+        var detail = await CodeTools.FunctionAtOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
 
         // One RPC gives every call edge, so the walk costs one ListFunctions whichever way it goes.
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);

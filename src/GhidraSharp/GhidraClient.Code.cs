@@ -190,8 +190,9 @@ public sealed partial class GhidraClient
     };
 
     /// <summary>
-    /// What <paramref name="address"/> is: the memory block and the function holding it. Having neither is
-    /// an answer here, where <see cref="GetFunctionAtAsync"/> has to throw.
+    /// What <paramref name="address"/> is: the memory block and the function holding it, and whether an
+    /// instruction, defined data or undefined bytes are there. Having none of them is an answer here, where
+    /// <see cref="GetFunctionAtAsync"/> has to throw.
     /// </summary>
     /// <param name="address">The address to ask about (hex).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -210,6 +211,8 @@ public sealed partial class GhidraClient
             MemoryBlock = reply.MemoryBlock.Length == 0 ? null : reply.MemoryBlock,
             FunctionName = reply.FunctionName.Length == 0 ? null : reply.FunctionName,
             FunctionEntry = reply.FunctionEntry.Length == 0 ? null : reply.FunctionEntry,
+            CodeUnit = reply.CodeUnit.Length == 0 ? null : reply.CodeUnit,
+            CodeUnitStart = reply.CodeUnitStart.Length == 0 ? null : reply.CodeUnitStart,
         };
     }
 
@@ -223,7 +226,18 @@ public sealed partial class GhidraClient
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
     public async Task<IReadOnlyList<GhidraInstruction>> GetInstructionsAsync(
-        string address, int maxInstructions = 0, CancellationToken ct = default)
+        string address, int maxInstructions = 0, CancellationToken ct = default) =>
+        (await ReadListingAsync(address, maxInstructions, ct).ConfigureAwait(false)).Instructions;
+
+    /// <summary>
+    /// <see cref="GetInstructionsAsync"/>, and how many bytes the read passed before its first instruction, which
+    /// the instructions alone cannot say where addresses count words.
+    /// </summary>
+    /// <param name="address">Where to start (hex); with no maximum, any address in the function.</param>
+    /// <param name="maxInstructions">Maximum instructions to return; 0 returns the whole function containing the address, as <see cref="GetInstructionsAsync"/> does.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
+    public async Task<ListingRead> ReadListingAsync(string address, int maxInstructions = 0, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         var reply = await _client.GetInstructionsAsync(
@@ -232,15 +246,21 @@ public sealed partial class GhidraClient
         {
             throw new GhidraException($"GetInstructions failed: {reply.Error}");
         }
-        return [.. reply.Instructions.Select(i => new GhidraInstruction
+        return new ListingRead
         {
-            Address = i.Address,
-            Mnemonic = i.Mnemonic,
-            Representation = i.Representation,
-            Bytes = i.RawBytes.ToByteArray(),
-            Length = i.Length,
-            MaskedRepresentation = i.MaskedRepresentation,
-        })];
+            Instructions = [.. reply.Instructions.Select(i => new GhidraInstruction
+            {
+                Address = i.Address,
+                Mnemonic = i.Mnemonic,
+                Representation = i.Representation,
+                Bytes = i.RawBytes.ToByteArray(),
+                Length = i.Length,
+                MaskedRepresentation = i.MaskedRepresentation,
+                StackVariables = [.. i.StackVariables],
+                Constants = [.. i.Constants],
+            })],
+            SkippedBytes = reply.HasSkippedBytes ? reply.SkippedBytes : null,
+        };
     }
 
     /// <summary>One instruction in full: structured operands and raw PCode, at <paramref name="address"/> (hex).</summary>

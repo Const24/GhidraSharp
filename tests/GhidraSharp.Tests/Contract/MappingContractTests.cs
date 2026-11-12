@@ -107,6 +107,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(".text", at.MemoryBlock);
         Assert.Equal("fn1", at.FunctionName);
         Assert.Equal("00001000", at.FunctionEntry);
+        Assert.Equal("instruction", at.CodeUnit);
+        Assert.Equal("00001006", at.CodeUnitStart);
     }
 
     [Fact]
@@ -182,6 +184,28 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task ReadDataAs_asks_for_the_bytes_read_as_the_type_it_names()
+    {
+        var d = await Client.ReadDataAsAsync("0x3000", "dword", TestContext.Current.CancellationToken);
+
+        Assert.Equal("dword", d.DataType);
+        Assert.Equal("3FC00000h", d.Value);
+        Assert.False(d.Defined);
+    }
+
+    // An older server ignores the type and answers with the program's float, which would pass for a dword read.
+    [Fact]
+    public async Task ReadDataAs_refuses_an_answer_from_a_server_that_does_not_read_as_a_type()
+    {
+        await using var server = await FakeServer.StartAsync<DataAtWithoutReadingFake>();
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(
+            () => server.Client.ReadDataAsAsync("0x3000", "dword", TestContext.Current.CancellationToken));
+
+        Assert.Contains("predates reading as a type", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Data_and_types_map()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -225,6 +249,34 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("mov r1,r2", ins.Representation);
         Assert.Equal(new byte[] { 0x12, 0x34 }, ins.Bytes);
         Assert.Equal(2, ins.Length);
+    }
+
+    // Null and zero differ: zero says an instruction starts at the address, null that nothing measured it.
+    [Fact]
+    public async Task ReadListing_says_how_far_a_read_in_address_order_went_before_its_first_instruction()
+    {
+        var counted = await Client.ReadListingAsync("0x0ffe", 5, TestContext.Current.CancellationToken);
+        var whole = await Client.ReadListingAsync("0x0ffe", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2UL, counted.SkippedBytes);
+        Assert.Null(whole.SkippedBytes);
+        Assert.Equal("00001000", Assert.Single(counted.Instructions).Address);
+    }
+
+    [Fact]
+    public async Task Instructions_name_the_stack_variables_they_refer_to()
+    {
+        var row = Assert.Single(await Client.GetInstructionsAsync("0x1000", ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal(["local_8"], row.StackVariables);
+    }
+
+    [Fact]
+    public async Task Instructions_give_the_constants_their_operands_hold()
+    {
+        var row = Assert.Single(await Client.GetInstructionsAsync("0x1000", ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal(["0x10"], row.Constants);
     }
 
     [Fact]
@@ -394,4 +446,15 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var green = Assert.Single(e.EnumConstants, c => c.Name == "GREEN");
         Assert.Equal(1L, green.Value);
     }
+}
+
+/// <summary>A server older than <c>DataAtRequest.data_type</c>: it answers with the program's item whatever it is asked.</summary>
+internal sealed class DataAtWithoutReadingFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+{
+    public override Task<Protocol.DataReply> GetDataAt(Protocol.DataAtRequest request, Grpc.Core.ServerCallContext context) =>
+        Task.FromResult(new Protocol.DataReply
+        {
+            Success = true,
+            Data = new Protocol.DataItem { Address = "00003000", DataType = "float", Length = 4, Value = "1.5", Defined = true },
+        });
 }

@@ -222,8 +222,28 @@ A few are worth knowing about before you need them:
   `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or
   not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings` always does.
   `find_bytes` skips a block that is not loaded, so there only a defined string is found.
+- **`data_at`** — undefined bytes come back as one byte of type `undefined` with `defined` false. `asType` reads the
+  bytes as a type, a value and a pointer target included, with nothing written: `defined` stays false and the notice
+  says what the program holds on every byte the type covers, a data item that starts below the address or further in,
+  or code. A type whose bytes run past memory, or into memory with no bytes, is refused. At an address no item starts
+  at, the notice says what is there instead: the inside of a data item, with where it starts, or an instruction.
+- **`function` with `detail` `calls`** — what the code calls, the data it refers to and the constants in its operands,
+  without decompiling. Each call and data place comes once, with every `from` that refers to it, and the first 100 are
+  named; a data place the program defines gives its `data_type` and `value`, so a string reads as its text. A constant
+  is a scalar operand as the text prints it, `0x2a`, with no register beside it and no reference made from its operand:
+  `[EBP + -0x4]` is a local, which `listing` names in `stack_variables`, and a scalar analysis made a reference from is
+  an address, listed in `data` or `calls`. Like `xrefs`, it holds only references analysis recorded, and
+  `unresolved_call_sites` counts the calls it could not resolve. An imported function has no code in the program, so
+  it is refused, as `decompile` refuses it.
+- **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
+  there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
+  `define_function` makes a function where code is.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
-  instructions and a `count` reads further.
+  instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
+  `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes
+  nothing disassembled, data, the inside of an instruction, or no memory. A row whose operands refer to the stack
+  names the variables there in `stack_variables`, as `function` names its locals and parameters: the text gives
+  `[EBP + -0x4]` where the frame says `Stack[-0x8]:4`.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding

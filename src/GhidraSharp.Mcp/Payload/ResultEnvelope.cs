@@ -20,6 +20,14 @@ public sealed record Page<T>(
     /// <summary>What an empty page can and cannot say, on a tool where empty alone misleads.</summary>
     [JsonPropertyName("absence")]
     public object? Absence { get; init; }
+
+    /// <summary>On a read from an address no row starts at, where the first row is.</summary>
+    [JsonPropertyName("first_row_at")]
+    public string? FirstRowAt { get; init; }
+
+    /// <summary>How many bytes lie between the address the read was asked for and <see cref="FirstRowAt"/>.</summary>
+    [JsonPropertyName("skipped_bytes")]
+    public ulong? SkippedBytes { get; init; }
 }
 
 /// <summary>In-band pagination for list results — MCP has no <c>tools/call</c> pagination of its own.</summary>

@@ -87,6 +87,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             MemoryBlock = ".text",
             FunctionName = "fn1",
             FunctionEntry = "00001000",
+            CodeUnit = "instruction",
+            CodeUnitStart = "00001006",
         });
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
@@ -185,8 +187,18 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             },
         };
 
-    public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context) =>
-        Task.FromResult(Data());
+    // A reading echoes the type it was asked for, so a test sees the request carried it.
+    public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context)
+    {
+        var reply = Data();
+        if (request.DataType.Length > 0)
+        {
+            reply.Data.DataType = request.DataType;
+            reply.Data.Value = "3FC00000h";
+            reply.Data.Defined = false;
+        }
+        return Task.FromResult(reply);
+    }
 
     public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
         Task.FromResult(new ApplyDataTypeReply
@@ -225,7 +237,14 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Representation = "mov r1,r2",
             RawBytes = ByteString.CopyFrom(0x12, 0x34),
             Length = 2,
+            StackVariables = { "local_8" },
+            Constants = { "0x10" },
         });
+        // A read with a count goes in address order, and this one starts two bytes short of its instruction.
+        if (request.MaxInstructions > 0)
+        {
+            reply.SkippedBytes = 2;
+        }
         return Task.FromResult(reply);
     }
 

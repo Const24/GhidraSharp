@@ -15,6 +15,34 @@ public sealed partial class GhidraClient
         return ToDataItem(reply, "GetDataAt");
     }
 
+    /// <summary>
+    /// The bytes at <paramref name="address"/> read as <paramref name="dataType"/>, with nothing written to the
+    /// program: its value and pointer target as a defined item of that type would give them, whatever the program
+    /// holds there. <see cref="DataItem.Defined"/> is false; <see cref="GetDataAtAsync"/> says what the program holds.
+    /// </summary>
+    /// <param name="address">The address to read (hex).</param>
+    /// <param name="dataType">A type name or path, as <see cref="ApplyDataTypeAsync"/> takes it: <c>dword</c>,
+    /// <c>char[16]</c>, <c>int *</c>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, the address is invalid, no type has that name, or
+    /// the type's bytes run past the memory there or are not all initialized.</exception>
+    public async Task<DataItem> ReadDataAsAsync(string address, string dataType, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataType);
+        var reply = await _client.GetDataAtAsync(new DataAtRequest { Address = address, DataType = dataType }, cancellationToken: ct);
+        var item = ToDataItem(reply, "GetDataAt");
+        // A server older than the field ignores it and answers with the program's item, which would pass for the
+        // reading. A reading is never defined and always has a type, and every such answer misses one of the two.
+        if (item.Defined || item.DataType.Length == 0)
+        {
+            throw new GhidraException(
+                $"GetDataAt answered with what the program holds at {item.Address} and not the bytes read as {dataType}: "
+                + "the server predates reading as a type. Rebuild or update it.");
+        }
+        return item;
+    }
+
     private static DataItem ToDataItem(DataReply reply, string operation)
     {
         if (!reply.Success || reply.Data is null)

@@ -108,6 +108,34 @@ class GhidraSharpServiceImplTest {
         assertEquals(".text", r.getMemoryBlock());
         assertEquals("fn1", r.getFunctionName());
         assertEquals("00001000", r.getFunctionEntry());
+        assertEquals("instruction", r.getCodeUnit());
+        assertEquals("00001006", r.getCodeUnitStart());
+    }
+
+    // Unset and zero differ: zero says an instruction starts at the address, unset that nothing measured it.
+    @Test
+    void getInstructions_says_how_far_an_address_order_read_went_before_its_first_row() {
+        InstructionsReply counted = stub.getInstructions(
+                InstructionsRequest.newBuilder().setAddress("0x0ffe").setMaxInstructions(5).build());
+        InstructionsReply whole = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x0ffe").build());
+
+        assertTrue(counted.hasSkippedBytes());
+        assertEquals(2L, counted.getSkippedBytes());
+        assertFalse(whole.hasSkippedBytes());
+    }
+
+    @Test
+    void getInstructions_names_the_stack_variables_a_row_refers_to() {
+        InstructionsReply r = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x1000").build());
+
+        assertEquals(List.of("local_8"), r.getInstructions(0).getStackVariablesList());
+    }
+
+    @Test
+    void getInstructions_gives_the_constants_a_row_holds() {
+        InstructionsReply r = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x1000").build());
+
+        assertEquals(List.of("0x10"), r.getInstructions(0).getConstantsList());
     }
 
     @Test
@@ -156,6 +184,13 @@ class GhidraSharpServiceImplTest {
         assertEquals("float", r.getData().getDataType());
         assertEquals(4, r.getData().getLength());
         assertEquals("1.5", r.getData().getValue());
+    }
+
+    @Test
+    void getDataAt_passes_a_type_to_read_as_on_to_the_engine() {
+        DataReply r = stub.getDataAt(DataAtRequest.newBuilder().setAddress("0x3000").setDataType("dword").build());
+        assertEquals("dword", r.getData().getDataType());
+        assertFalse(r.getData().getDefined());
     }
 
     @Test

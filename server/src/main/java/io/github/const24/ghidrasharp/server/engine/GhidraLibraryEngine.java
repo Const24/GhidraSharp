@@ -28,7 +28,12 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.data.DataTypeInstance;
 import ghidra.program.model.data.DataTypeManager;
+import ghidra.program.model.data.Pointer;
+import ghidra.program.model.data.TypeDef;
 import ghidra.program.model.data.Union;
+import ghidra.docking.settings.Settings;
+import ghidra.program.model.mem.MemBuffer;
+import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.ExternalManager;
 import ghidra.program.model.symbol.Namespace;
@@ -70,6 +75,7 @@ import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.ReferenceManager;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
+import ghidra.program.model.symbol.StackReference;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolUtilities;
@@ -1034,17 +1040,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
                 MemoryBlock block = program.getMemory().getBlock(addr);
                 Function fn = program.getFunctionManager().getFunctionContaining(addr);
+                CodeUnit unit = program.getListing().getCodeUnitContaining(addr);
                 return new AddressResult(
                         true,
                         addr.toString(),
                         block == null ? "" : block.getName(),
                         fn == null ? "" : fn.getName(),
                         fn == null ? "" : fn.getEntryPoint().toString(),
+                        codeUnitKind(unit),
+                        unit == null ? "" : unit.getMinAddress().toString(),
                         "");
             }
         } catch (Exception e) {
             return AddressResult.failure(describe(e));
         }
+    }
+
+    // Bytes nothing defines come back as a Data too, of an undefined type, so a Data alone does not say "data".
+    private static String codeUnitKind(CodeUnit unit) {
+        if (unit == null) {
+            return "";
+        }
+        if (unit instanceof Instruction) {
+            return "instruction";
+        }
+        return unit instanceof Data data && data.isDefined() ? "data" : "undefined";
     }
 
     @Override
@@ -1079,23 +1099,29 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
 
                 List<InstructionInfo> out = new ArrayList<>();
+                long skipped = -1;
                 Iterable<Instruction> walk = body != null
                         ? program.getListing().getInstructions(body, true)
                         : program.getListing().getInstructions(new AddressSet(addr, addr.getAddressSpace().getMaxAddress()), true);
                 for (Instruction ins : walk) {
-                    out.add(toInstruction(ins));
+                    if (out.isEmpty() && body == null) {
+                        // Counted as addresses, so where addresses count words it is still bytes.
+                        Address first = ins.getAddress();
+                        skipped = first.equals(addr) ? 0 : new AddressSet(addr, first.previous()).getNumAddresses();
+                    }
+                    out.add(toInstruction(ins, stackVariables(ins)));
                     if (out.size() >= cap) {
                         break;
                     }
                 }
-                return new InstructionsResult(true, out, "");
+                return new InstructionsResult(true, out, skipped, "");
             }
         } catch (Exception e) {
             return InstructionsResult.failure(describe(e));
         }
     }
 
-    private static InstructionInfo toInstruction(Instruction ins) {
+    private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables) {
         byte[] bytes;
         try {
             bytes = ins.getBytes();
@@ -1108,7 +1134,55 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ins.toString(),
                 bytes,
                 ins.getLength(),
-                maskedRepresentation(ins));
+                maskedRepresentation(ins),
+                stackVariables,
+                constants(ins));
+    }
+
+    // A scalar is a constant where nothing makes it an address or an offset: no reference analysis made from its
+    // operand, and no register beside it, which would make it a displacement from a frame, a base or the program
+    // counter (decision pending: function detail calls lists what a function calls, reads and compares against).
+    private static List<String> constants(Instruction ins) {
+        List<String> values = new ArrayList<>();
+        for (int operand = 0; operand < ins.getNumOperands(); operand++) {
+            List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
+            if (pieces == null || ins.getOperandReferences(operand).length > 0
+                    || pieces.stream().anyMatch(p -> p instanceof Register)) {
+                continue;
+            }
+            for (Object piece : pieces) {
+                if (piece instanceof Scalar scalar) {
+                    values.add(scalar.toString());
+                }
+            }
+        }
+        return values;
+    }
+
+    // Named from the stack references analysis recorded, and not drawn into the text, which is hashed and compared
+    // across programs whose variables are named apart (decision pending: a listing row names the stack variables
+    // it refers to).
+    private List<String> stackVariables(Instruction ins) {
+        List<String> names = new ArrayList<>();
+        Function fn = null;
+        for (int operand = 0; operand < ins.getNumOperands(); operand++) {
+            for (Reference ref : ins.getOperandReferences(operand)) {
+                if (!(ref instanceof StackReference stack)) {
+                    continue;
+                }
+                if (fn == null) {
+                    fn = program.getFunctionManager().getFunctionContaining(ins.getAddress());
+                    if (fn == null) {
+                        return names;
+                    }
+                }
+                Variable variable = fn.getStackFrame().getVariableContaining(stack.getStackOffset());
+                if (variable != null && !names.contains(variable.getName())) {
+                    names.add(variable.getName());
+                }
+            }
+        }
+        return names;
     }
 
     /**
@@ -1902,9 +1976,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult dataAt(String address) {
+    public DataResult dataAt(String address, String dataType) {
         try {
             synchronized (lock) {
+                if (dataType != null && !dataType.isEmpty()) {
+                    return readDataAs(address, dataType);
+                }
                 if (program == null) {
                     return DataResult.failure("no program open; call OpenProgram first");
                 }
@@ -2401,6 +2478,41 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return new ClearedUnits(String.join(", ", named) + more, displaced, firstInstruction);
     }
 
+    // The type lands on a buffer over memory and not in the listing, so the program is left as it was, and the
+    // item is not defined data (decision pending: data_at reads bytes as a type without defining it).
+    private DataResult readDataAs(String address, String dataType) throws Exception {
+        DataTypeFit fit = fitDataType(address, dataType);
+        if (fit.refusal() != null) {
+            return DataResult.failure(fit.refusal());
+        }
+        int length = (int) (fit.last().subtract(fit.start()) + 1);
+        int read;
+        try {
+            read = program.getMemory().getBytes(fit.start(), new byte[length]);
+        } catch (MemoryAccessException e) {
+            read = 0;
+        }
+        // A value read off uninitialized memory would be Ghidra's "??", which reads as bytes that are there.
+        if (read < length) {
+            return DataResult.failure(length + " bytes of " + dataType + " at " + address
+                    + " are not all initialized memory, so they hold no value to read");
+        }
+        DataType type = fit.type().clone(program.getDataTypeManager());
+        MemBuffer bytes = new MemoryBufferImpl(program.getMemory(), fit.start());
+        Settings settings = type.getDefaultSettings();
+        Object value = type.getValue(bytes, settings, length);
+        DataType base = type instanceof TypeDef def ? def.getBaseDataType() : type;
+        boolean pointer = base instanceof Pointer;
+        return new DataResult(true, new DataItemInfo(
+                fit.start().toString(),
+                type.getDisplayName(),
+                length,
+                type.getRepresentation(bytes, settings, length),
+                pointer,
+                pointer && value instanceof Address pointed ? pointed.toString() : "",
+                false), "");
+    }
+
     private DataType resolveDataType(String name) {
         DataTypeManager dtm = program.getDataTypeManager();
         DataType dt = dtm.getDataType(name);
@@ -2428,7 +2540,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 data.getDefaultValueRepresentation(),
                 data.isPointer(),
                 target,
-                true);
+                // The listing answers undefined bytes with an item of type undefined, which is no defined data.
+                data.isDefined());
     }
 
     private static String kindOf(DataType dt) {

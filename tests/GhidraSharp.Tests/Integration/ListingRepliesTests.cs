@@ -84,6 +84,61 @@ public sealed class ListingRepliesTests
         Assert.Equal(stoppedBy, ToolReply.Field(page, "StoppedBy"));
     }
 
+    // The first row moved on silently, so it read as code at the address asked for.
+    [Theory]
+    [InlineData("00401700", 5, "the bytes there are undefined", LooseCode, 0x100UL)]
+    [InlineData("00401700", 0, "the bytes there are undefined", LooseCode, 0x100UL)]
+    [InlineData("00401001", 3, "it is inside the instruction at 00401000", "00401005", 4UL)]
+    public async Task Listing_from_an_address_with_no_instruction_says_how_far_on_the_first_row_is(
+        string address, int count, string says, string firstRow, ulong skipped)
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, address, count: count, ct: Ct);
+
+        Assert.Equal(firstRow, ToolReply.Field(page, "FirstRowAt"));
+        Assert.Equal(skipped, ToolReply.Field(page, "SkippedBytes"));
+        var notice = (string)ToolReply.Field(page, "Notice")!;
+        Assert.StartsWith($"no instruction at {address}: {says}", notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Listing_from_an_instruction_says_nothing_of_skipping()
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, LooseCode, count: 5, ct: Ct);
+
+        Assert.Null(ToolReply.Field(page, "FirstRowAt"));
+        Assert.Null(ToolReply.Field(page, "SkippedBytes"));
+        Assert.Null(ToolReply.Field(page, "Notice"));
+    }
+
+    // The text says [EBP + -0x4] where function's locals say Stack[-0x8]:4, and nothing tied the two.
+    [Fact]
+    public async Task Listing_names_the_stack_variables_a_row_refers_to_as_function_names_its_locals()
+    {
+        var image = new byte[0x1000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x000, 0xE8, 0xFB, 0x00, 0x00, 0x00);      // CALL 0x401100
+        Put(0x005, 0xC3);                              // RET
+        Put(0x100, 0x55, 0x89, 0xE5);                  // PUSH EBP; MOV EBP,ESP
+        Put(0x103, 0x83, 0xEC, 0x08);                  // SUB ESP,8
+        Put(0x106, 0xC7, 0x45, 0xFC, 7, 0, 0, 0);      // MOV dword ptr [EBP-4],7
+        Put(0x10D, 0x8B, 0x45, 0xFC);                  // MOV EAX,dword ptr [EBP-4]
+        Put(0x110, 0xC9);                              // LEAVE
+        Put(0x111, 0xC3);                              // RET
+        await using var bench = await ToolBench.OpenAsync(image, writable: true);
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, "00401100", ct: Ct);
+        var rows = ((System.Collections.IEnumerable)ToolReply.Field(page, "Items")!).Cast<Mcp.Payload.ListingRow>().ToList();
+        var function = await bench.ClientCallAsync(c => c.GetFunctionAtAsync("0x401100", false, Ct));
+
+        var local = Assert.Single(function.Locals, l => l.Storage == "Stack[-0x8]:4");
+        Assert.Equal([local.Name], Assert.Single(rows, r => r.Address == "0040110d").StackVariables);
+        Assert.Null(Assert.Single(rows, r => r.Address == "00401100").StackVariables);
+    }
+
     // An empty read of a function reads as a function with no code, which is a different thing.
     [Fact]
     public async Task Listing_a_function_with_nothing_disassembled_says_so()
