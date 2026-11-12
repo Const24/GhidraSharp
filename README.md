@@ -39,7 +39,9 @@ operations.
 ## Requirements
 
 - **.NET 10 or later.** The client and the MCP tool target `net10.0`.
-- **JDK 25 for Ghidra 12.2 and later, JDK 21 or later for Ghidra 12.1.x**, to run the server.
+- **JDK 25 for Ghidra 12.2 and later, JDK 21 or later for Ghidra 12.1.x**, 64-bit, to run the server.
+  `StartAsync` runs `GhidraServerOptions.JavaExe`, else `JAVA_HOME`'s java, else the first on `PATH`, and
+  `GhidraServer.LocateJava` says which, with its version and architecture, without running it.
 - **Ghidra 12.1 or later**, with `GHIDRA_INSTALL_DIR` pointing at it.
 
 The JDK and Ghidra are not shipped with the packages.

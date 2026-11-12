@@ -175,13 +175,15 @@ either (D83). What an agent should know before its first call is sent at `initia
 
 Where an error is worth more than a stack trace, the tool spends words: an import that fails on a
 headerless binary names `list_languages` and the shape of the id it needs, rather than passing on
-`LoadException: No load spec found` (D19).
+`LoadException: No load spec found` (D19). A JVM that does not start names the java it ran, as the client
+says it, and `SessionManager` adds which of `JAVA_HOME` and `GHIDRA_INSTALL_DIR` neither a flag nor this
+process's environment gives, since a client may start the server with only part of the user's.
 
 ## Configuration
 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
 the root and everything else defaults under it; `--store-dir`, `--journal-dir`, `--source-dir`,
-`--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--dangerously-allow-scripts` override
+`--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override
 individually.
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one

@@ -28,12 +28,15 @@ dotnet tool install -g Const24.GhidraSharp.Mcp   # needs .NET 10
 The tool does not carry the server. Download `ghidrasharp-server-<version>.zip` from
 [Releases](https://github.com/Const24/GhidraSharp/releases), unzip it anywhere, and point
 `--server-dir` at the unzipped folder. The host also needs a Ghidra install (`GHIDRA_INSTALL_DIR`)
-and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x).
+and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x), found through
+`JAVA_HOME`, else as the first java on `PATH`. An MCP client may hand the server neither variable: see
+[a client that passes on only part of your environment](#a-client-that-passes-on-only-part-of-your-environment).
 
 | flag | |
 |---|---|
 | `--server-dir` | the unzipped server folder, or `ghidrasharp-server/` in a copy you published; or `--argfile` for a source build or that copy |
 | `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
+| `--java` | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH` |
 | `--data-dir` | root for everything below; each can be set individually |
 | `--store-dir` | the cache of analyzed projects. The next open re-imports what is gone from it, but what was saved in a project is only there |
 | `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
@@ -53,6 +56,44 @@ binary in the cache, open or not.
 least-recently-used program is suspended: its JVM goes, its `program_id` stays valid, and the next
 call through that id brings it back from the cache in seconds. Raise it if you interleave many
 binaries and have the RAM — each JVM is around 1 GB.
+
+## A client that passes on only part of your environment
+
+An MCP client may start a stdio server with a short list of variables rather than your whole environment. A
+client built on the reference TypeScript SDK does: on Windows `PATH`, `TEMP`, `APPDATA`, `USERPROFILE` and
+fourteen more of the system's own, elsewhere `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER`, and on top of
+them what the server's entry names in `env`. `JAVA_HOME` and `GHIDRA_INSTALL_DIR` are on neither list.
+
+Without `JAVA_HOME` the server runs the first java on `PATH`, which can be a runtime another program put there:
+a 32-bit Java 8 refuses the 8192 MB heap ceiling and exits before the server listens. Without
+`GHIDRA_INSTALL_DIR` or `--ghidra`, Ghidra does not load. Give the server both in its entry, as variables:
+
+```jsonc
+{
+  "mcpServers": {
+    "ghidra": {
+      "command": "ghidrasharp-mcp",
+      "args": ["--server-dir", "C:\\path\\to\\ghidrasharp-server"],
+      "env": {
+        "JAVA_HOME": "C:\\path\\to\\jdk-25",
+        "GHIDRA_INSTALL_DIR": "C:\\path\\to\\ghidra_12.2_PUBLIC"
+      }
+    }
+  }
+}
+```
+
+or as flags, `"--java", "C:\\path\\to\\jdk-25\\bin\\java.exe", "--ghidra", "C:\\path\\to\\ghidra_12.2_PUBLIC"` in
+`args`. `server_info` names the java a start would run, what chose it, and its version and architecture, read
+from its files without running it, and fails a 32-bit one. A start that fails says which java it ran and which of
+the two variables neither a flag nor the server's environment gives.
+
+**Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
+minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is
+often a minute or less: raise it for this server, in whatever setting and unit the client has for it. A call
+that came with a progress token gets a report every ten seconds ([D83](decisions.md)), and whether that restarts
+the client's count is up to the client. A timeout on the client's side does not say whether the open stopped,
+and calling `open_program` again is safe: it joins an open still running, or starts it again.
 
 ## Running a copy you built
 
