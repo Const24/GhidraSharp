@@ -14,6 +14,16 @@ public sealed class McpOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(300), server.StartupTimeout);
     }
 
+    // A client that passes on only part of its environment leaves no JAVA_HOME, and this is the way around it from args.
+    [Fact]
+    public void The_java_flag_reaches_the_JVM_launch()
+    {
+        var java = Path.Combine("jdk", "bin", "java");
+
+        Assert.Equal(java, McpOptions.Parse(["--java", java]).ToServerOptions().JavaExe);
+        Assert.Contains("--java <file>", McpOptions.Printout(["--help"]), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void With_neither_flag_the_library_defaults_stand()
     {

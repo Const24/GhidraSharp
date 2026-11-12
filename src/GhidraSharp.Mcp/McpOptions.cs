@@ -30,6 +30,9 @@ public sealed record McpOptions
     /// <summary>Java <c>@argfile</c> from a source build or a published copy. A ServerDir given beside it wins, and this is not read.</summary>
     public string? ArgFile { get; init; }
 
+    /// <summary>The java each program's JVM runs, or <c>null</c> for <c>JAVA_HOME</c>'s, else the first on <c>PATH</c>. A client that passes on only part of its environment leaves the server no <c>JAVA_HOME</c>.</summary>
+    public string? JavaExe { get; init; }
+
     /// <summary>Ghidra install passed to the server (else it uses <c>GHIDRA_INSTALL_DIR</c>).</summary>
     public string? GhidraInstallDir { get; init; }
 
@@ -56,6 +59,7 @@ public sealed record McpOptions
             ServerDirectory = ServerDir,
             ArgFile = ArgFile,
             GhidraInstallDir = GhidraInstallDir,
+            JavaExe = JavaExe,
             CallLimit = CallLimit,
             JvmMaxHeapMb = JvmMaxHeapMb ?? defaults.JvmMaxHeapMb,
             StartupTimeout = StartupTimeout ?? defaults.StartupTimeout,
@@ -72,6 +76,7 @@ public sealed record McpOptions
         ("--server-dir", "<dir>", "an unzipped ghidrasharp-server"),
         ("--argfile", "<file>", "a Java @argfile that names the server's classpath"),
         ("--ghidra", "<dir>", "the Ghidra install; default GHIDRA_INSTALL_DIR"),
+        ("--java", "<file>", "the java to run; default JAVA_HOME's, else the first on PATH"),
         ("--call-limit-seconds", "<n>", "how long a JVM may answer nothing before it is killed, 0 for never; default 1800"),
         ("--jvm-max-heap-mb", "<n>", "each JVM's maximum heap"),
         ("--startup-timeout-seconds", "<n>", "how long a JVM may take to come up"),
@@ -128,6 +133,7 @@ public sealed record McpOptions
             ServerDir = values.GetValueOrDefault("--server-dir"),
             ArgFile = values.GetValueOrDefault("--argfile"),
             GhidraInstallDir = values.GetValueOrDefault("--ghidra"),
+            JavaExe = values.GetValueOrDefault("--java"),
             CallLimit = callLimit switch
             {
                 null => DefaultCallLimit,
