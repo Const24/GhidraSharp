@@ -102,7 +102,8 @@ internal static class ServerDiagnostics
         const string name = "ghidra_install";
         if (install is null)
         {
-            return new Check(name, Failed, "No Ghidra install is named.", "Pass --ghidra or set GHIDRA_INSTALL_DIR.");
+            return new Check(name, Failed, "No Ghidra install is named.",
+                "Pass --ghidra, or set GHIDRA_INSTALL_DIR in the env of this server's entry: an MCP client may start a server with only part of your environment.");
         }
         return properties is null
             ? new Check(name, Failed, $"'{install}' has no Ghidra/application.properties, so it is not a Ghidra install.", "Point --ghidra or GHIDRA_INSTALL_DIR at the folder that holds Ghidra/.")
@@ -153,7 +154,8 @@ internal static class ServerDiagnostics
             ? new Check(name, Ok, described)
             : new Check(name, Failed, $"{described}, and this Ghidra declares {min}{(max == int.MaxValue ? " or newer" : $" to {max}")}.", remedy);
 
-        static string Arch(Architecture architecture) => architecture.ToString().ToLowerInvariant();
+        static string Arch(Architecture architecture) =>
+            architecture is Architecture.X86 or Architecture.Arm ? $"32-bit {architecture.ToString().ToLowerInvariant()}" : architecture.ToString().ToLowerInvariant();
     }
 
     // The leading number. Any Java before 9 is below every Ghidra this server runs on, whether it says "1.8.0_511" or,

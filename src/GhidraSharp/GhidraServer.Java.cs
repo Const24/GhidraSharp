@@ -67,7 +67,8 @@ public sealed partial class GhidraServer
         {
             return null;
         }
-        return known == Architecture.X86 ? "32-bit x86" : known == Architecture.Arm ? "32-bit Arm" : known.ToString();
+        var name = known.ToString().ToLowerInvariant();
+        return known is Architecture.X86 or Architecture.Arm ? $"32-bit {name}" : name;
     }
 
     private static string? JavaUnder(string? home)
