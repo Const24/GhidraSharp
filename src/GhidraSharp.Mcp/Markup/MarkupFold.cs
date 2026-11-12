@@ -39,7 +39,7 @@ internal sealed record RecordedScript(string? Timestamp, string? Source, string?
 /// <param name="Edits">One per place, in the order a replay writes them.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
 /// <param name="Entries">Lines read: the edits, the scripts, and the three counts below.</param>
-/// <param name="Records">Lines that are not intent: imports, saves, script results, and anything another actor wrote.</param>
+/// <param name="Records">Lines that are not intent: imports, saves, script results, corrections, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
 /// <param name="Superseded">Edits a later line at the same place replaced.</param>
 internal sealed record JournalFold(
@@ -70,6 +70,15 @@ internal static partial class MarkupFold
             if (entry.Kind == MarkupEntry.DamagedKind)
             {
                 damaged++;
+            }
+            else if (entry.Kind == MarkupEntry.CorrectionKind)
+            {
+                // From any actor, as no tool writes one. decision pending: a correction line names the slot a format 1 comment held
+                records++;
+                if (entry.Detail("of") == MarkupEntry.CommentKind && entry.Address is { } address && entry.Detail("slot") is { Length: > 0 } slot)
+                {
+                    SettleFormatOneSlot(address, slot);
+                }
             }
             else if (entry.Actor != MarkupEntry.Agent)
             {
@@ -156,6 +165,36 @@ internal static partial class MarkupFold
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ToList();
         return new JournalFold(edits, scripts, entries.Count, records, damaged, superseded);
+
+        // The format 1 comment standing at the address goes to the slot the line names, where a replay takes it as stated.
+        // A comment already in that slot is the earlier or the later of the two, and the earlier is the later one's past.
+        void SettleFormatOneSlot(string address, string slot)
+        {
+            var formatOneKey = (MarkupEntry.CommentKind, address, (string?)null, (string?)null, (string?)null);
+            if (!places.TryGetValue(formatOneKey, out var formatOne) || formatOne is null)
+            {
+                return;
+            }
+            places[formatOneKey] = null;
+            var settled = formatOne with { Slot = slot, SlotContested = false };
+            var key = (MarkupEntry.CommentKind, address, (string?)slot, (string?)null, (string?)null);
+            if (places.TryGetValue(key, out var there) && there is not null)
+            {
+                superseded++;
+                var (later, earlier) = WrittenAfter(settled, there) ? (settled, there) : (there, settled);
+                var held = later.HeldEarlier.ToList();
+                earlier.HeldEarlier.ToList().ForEach(value => Keep(held, value));
+                Keep(held, earlier.Wanted);
+                settled = later with { HeldEarlier = held };
+            }
+            places[key] = settled;
+        }
+
+        // Only a time both lines state puts a format 1 line after the other, and the slot's own line wins any doubt.
+        static bool WrittenAfter(FoldedEdit edit, FoldedEdit other) =>
+            DateTimeOffset.TryParse(edit.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            && DateTimeOffset.TryParse(other.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var otherAt)
+            && at > otherAt;
 
         static void Keep(List<string> held, string? value)
         {

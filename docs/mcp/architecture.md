@@ -85,6 +85,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `jvm_death` | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it |
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
 | `replay` | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`: a `replay_markup` that wrote to the program |
+| `correction` | `of`, `address`, `slot`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot |
 
 A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`), and a format 1
 `address` that does not read as one, such as a symbol name a caller passed, is left as it was written.
