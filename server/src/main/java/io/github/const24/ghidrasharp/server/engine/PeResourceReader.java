@@ -36,6 +36,11 @@ final class PeResourceReader {
 
     // A string table block or a version resource is a few KB; a size past this is a damaged entry, not one to read.
     private static final int MAX_DECODED_BYTES = 4 << 20;
+    // What one call may read from the image plus the characters it may reply with. Directories, names and data can
+    // overlap, and every row repeats its type's name, so a crafted image of a megabyte can describe gigabytes of
+    // reading and of reply. At three UTF-8 bytes a character the reply stays under the 256 MB message limit both
+    // ends set; an image a linker wrote spends about what its directory, names and decoded resources take in the file.
+    static final long REPLY_BUDGET = 32 << 20;
     private static final int DIRECTORY_HEADER = 16;
     private static final int DIRECTORY_ENTRY = 8;
     private static final int HIGH_BIT = 0x80000000;
@@ -60,11 +65,19 @@ final class PeResourceReader {
 
     private final Image image;
     private final long directoryRva;
+    private final long budget;
     private final Set<Long> visited = new HashSet<>();
+    private final Set<Long> decodedEntries = new HashSet<>();
+    private long spent;
 
     PeResourceReader(Image image, long directoryRva) {
+        this(image, directoryRva, REPLY_BUDGET);
+    }
+
+    PeResourceReader(Image image, long directoryRva, long budget) {
         this.image = image;
         this.directoryRva = directoryRva;
+        this.budget = budget;
     }
 
     /**
@@ -100,13 +113,16 @@ final class PeResourceReader {
     /**
      * Every resource whose type and id match the filters, in directory order.
      *
-     * @throws IllegalStateException the root of the directory is not in the image.
+     * @throws IllegalStateException the root of the directory is not in the image, or reading the resources that
+     *     match and replying with them would pass the budget of one call.
      */
     List<PeResource> read(String typeFilter, String idFilter) {
         Key wantedType = Key.parse(typeFilter, true);
         Key wantedId = Key.parse(idFilter, false);
         List<PeResource> out = new ArrayList<>();
         visited.clear();
+        decodedEntries.clear();
+        spent = 0;
         List<Entry> types = entries(0);
         if (types == null) {
             throw new IllegalStateException("the resource directory at " + image.addressOf(directoryRva)
@@ -119,7 +135,7 @@ final class PeResourceReader {
             }
             List<Entry> resources = children(type);
             if (resources == null) {
-                out.add(unreadable(type, none, none, "the directory of its type is not in program memory"));
+                keep(out, unreadable(type, none, none, "the directory of its type is not in program memory"));
                 continue;
             }
             for (Entry resource : resources) {
@@ -128,15 +144,50 @@ final class PeResourceReader {
                 }
                 List<Entry> languages = children(resource);
                 if (languages == null) {
-                    out.add(unreadable(type, resource, none, "the directory of its languages is not in program memory"));
+                    keep(out, unreadable(type, resource, none,
+                            "the directory of its languages is not in program memory"));
                     continue;
                 }
                 for (Entry language : languages) {
-                    out.add(resource(type, resource, language));
+                    keep(out, resource(type, resource, language));
                 }
             }
         }
         return out;
+    }
+
+    private void keep(List<PeResource> out, PeResource row) {
+        spend(characters(row));
+        out.add(row);
+    }
+
+    private boolean readImage(long rva, byte[] into) {
+        spend(into.length);
+        return image.read(rva, into);
+    }
+
+    private void spend(long amount) {
+        spent += amount;
+        if (spent > budget) {
+            throw new IllegalStateException("reading the resources that match and replying with them takes more than "
+                    + budget + " bytes, past what one call may; ask for one type, or one type and id");
+        }
+    }
+
+    // The row's characters, and a few for each number and message around them.
+    private static long characters(PeResource row) {
+        long count = 32 + row.typeName().length() + row.name().length() + row.address().length() + row.error().length();
+        for (ResourceString string : row.strings()) {
+            count += 8 + string.text().length() + string.address().length();
+        }
+        VersionResource version = row.version();
+        if (version != null) {
+            count += 64 + 16L * version.translations().size();
+            for (VersionString string : version.strings()) {
+                count += 8 + string.table().length() + string.key().length() + string.value().length();
+            }
+        }
+        return count;
     }
 
     // A level that holds a data entry where a directory belongs is read as if the levels below it were 0. Null when
@@ -157,12 +208,12 @@ final class PeResourceReader {
             return List.of();
         }
         byte[] header = new byte[DIRECTORY_HEADER];
-        if (!image.read(directoryRva + offset, header)) {
+        if (!readImage(directoryRva + offset, header)) {
             return null;
         }
         int count = u16(header, 12) + u16(header, 14);
         byte[] table = new byte[count * DIRECTORY_ENTRY];
-        if (!image.read(directoryRva + offset + DIRECTORY_HEADER, table)) {
+        if (!readImage(directoryRva + offset + DIRECTORY_HEADER, table)) {
             return null;
         }
         List<Entry> out = new ArrayList<>(count);
@@ -178,11 +229,11 @@ final class PeResourceReader {
 
     private String nameAt(long offset) {
         byte[] length = new byte[2];
-        if (!image.read(directoryRva + offset, length)) {
+        if (!readImage(directoryRva + offset, length)) {
             return "";
         }
         byte[] text = new byte[u16(length, 0) * 2];
-        return image.read(directoryRva + offset + 2, text) ? new String(text, StandardCharsets.UTF_16LE) : "";
+        return readImage(directoryRva + offset + 2, text) ? new String(text, StandardCharsets.UTF_16LE) : "";
     }
 
     private PeResource resource(Entry type, Entry resource, Entry language) {
@@ -190,7 +241,7 @@ final class PeResourceReader {
             return unreadable(type, resource, language, "a directory stands where its data entry belongs");
         }
         byte[] dataEntry = new byte[16];
-        if (!image.read(directoryRva + language.target(), dataEntry)) {
+        if (!readImage(directoryRva + language.target(), dataEntry)) {
             return unreadable(type, resource, language, "its data entry is not in program memory");
         }
         String typeName = type.name() != null ? type.name() : typeName(type.id());
@@ -205,13 +256,19 @@ final class PeResourceReader {
             return new PeResource(type.id(), typeName, resource.id(), resourceName, language.id(), address, size,
                     codePage, "", List.of(), null);
         }
+        // Entries a linker writes each have their own data entry; many leading to one would decode it once each.
+        if (!decodedEntries.add(language.target())) {
+            return new PeResource(type.id(), typeName, resource.id(), resourceName, language.id(), address, size,
+                    codePage, "its data entry is the one an earlier entry leads to, and was decoded there",
+                    List.of(), null);
+        }
         byte[] data = size > MAX_DECODED_BYTES ? null : new byte[(int) size];
         String error;
         List<ResourceString> strings = List.of();
         VersionResource version = null;
         if (data == null) {
             error = "its size of " + size + " bytes is past what a " + typeName + " resource holds";
-        } else if (!image.read(rva, data)) {
+        } else if (!readImage(rva, data)) {
             error = "its data is not in program memory";
         } else if (type.id() == RT_STRING) {
             List<ResourceString> found = new ArrayList<>();

@@ -172,7 +172,8 @@ A few are worth knowing about before you need them:
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
 - **`resources`** — a PE image's string tables and version resource, read from program memory. A string's `id` is the
   number a program loads it by, and `id` with type `STRINGTABLE` finds that one string, though the directory files it under
-  `block` `id / 16 + 1`. An empty reply carries `absence`, which says whether the program is a PE image at all.
+  `block` `id / 16 + 1`. An empty reply carries `absence`, which says whether the program is a PE image at all. A
+  directory that would take more than 32 MB to read and reply with fails and says to ask for one type, or one type and id.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word

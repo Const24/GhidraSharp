@@ -169,7 +169,10 @@ public sealed partial class GhidraClient
     /// <c>n</c> is in block <c>n / 16 + 1</c>.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, or the resource directory's root is not in program memory.</exception>
+    /// <exception cref="GhidraException">
+    /// No program is open, the resource directory's root is not in program memory, or the resources that match take
+    /// more than 32 MB to read and reply with: ask for one type, or one type and id.
+    /// </exception>
     public async Task<ProgramResources> ListResourcesAsync(string? type = null, string? id = null, CancellationToken ct = default)
     {
         var reply = await _client.ListResourcesAsync(

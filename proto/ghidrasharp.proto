@@ -147,7 +147,8 @@ service GhidraSharpService {
 
   // A PE image's resources, read from the resource directory in program memory: each one's type, id, language and
   // where its data sits, with a string table's strings and a version resource's fields decoded. Any other format
-  // has none, and the reply names the format rather than failing.
+  // has none, and the reply names the format rather than failing. A call whose reading of the image and reply together
+  // pass 32 MB fails and says to ask for one type, or one type and id.
   rpc ListResources(ListResourcesRequest) returns (ListResourcesReply);
 
   // The programs a project on disk holds, each with the path OpenProgram takes. The project is read, not opened:

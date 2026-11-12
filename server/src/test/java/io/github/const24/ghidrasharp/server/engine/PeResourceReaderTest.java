@@ -2,6 +2,7 @@ package io.github.const24.ghidrasharp.server.engine;
 
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.PeResource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -117,6 +118,65 @@ class PeResourceReaderTest {
         // The id level leads back to the root, which was read already.
         image.put32(DIRECTORY + idsAt + 20, 0x8000_0000);
         assertTrue(read(image, "", "").isEmpty());
+    }
+
+    @Test
+    void a_data_entry_that_two_entries_lead_to_is_decoded_once() {
+        Image image = new Image(new Section()
+                .add(6, 1, 1033, stringBlock(Map.of(0, "first")))
+                .add(6, 1, 1031, stringBlock(Map.of(0, "second"))));
+        int languagesAt = languagesOfFirstResource(image);
+        // The second language leads to the first one's data entry.
+        image.put32(DIRECTORY + languagesAt + 28, image.u32(DIRECTORY + languagesAt + 20));
+
+        List<PeResource> found = read(image, "", "");
+
+        assertEquals(2, found.size(), () -> "found " + found);
+        assertEquals(List.of("first"), found.get(0).strings().stream().map(GhidraEngine.ResourceString::text).toList());
+        PeResource repeat = found.get(1);
+        assertEquals(1031, repeat.language());
+        assertEquals("its data entry is the one an earlier entry leads to, and was decoded there", repeat.error());
+        assertTrue(repeat.strings().isEmpty());
+        assertEquals(found.get(0).address(), repeat.address());
+    }
+
+    @Test
+    void a_call_that_would_read_or_reply_past_its_budget_fails_and_says_how_to_narrow() {
+        // A type's name rides on every row: 600 resources under a name of 65535 characters would reply with 39 million.
+        String longName = "N".repeat(65535);
+        Section named = new Section();
+        for (int id = 1; id <= 600; id++) {
+            named.add(longName, id, 0, new byte[4]);
+        }
+        Image replying = new Image(named);
+        assertEquals(1, read(replying, longName, "7").size());
+        assertPastBudget(() -> read(replying, longName, ""));
+
+        // Distinct data entries can each claim the same 4 MB, and nine of them read 36 MB to reply with nothing.
+        Section shared = new Section().add(6, 1, 0, new byte[4 << 20]);
+        for (int language = 1; language < 9; language++) {
+            shared.add(6, 1, language, new byte[32]);
+        }
+        Image reading = new Image(shared);
+        assertEquals(9, read(reading, "", "").size());
+        int first = reading.u32(DIRECTORY + languagesOfFirstResource(reading) + 20);
+        for (int language = 1; language < 9; language++) {
+            reading.put32(DIRECTORY + first + 16 * language, reading.u32(DIRECTORY + first));
+            reading.put32(DIRECTORY + first + 16 * language + 4, reading.u32(DIRECTORY + first + 4));
+        }
+        assertPastBudget(() -> read(reading, "", ""));
+    }
+
+    private static void assertPastBudget(Executable call) {
+        var thrown = assertThrows(IllegalStateException.class, call);
+        assertEquals("reading the resources that match and replying with them takes more than "
+                + PeResourceReader.REPLY_BUDGET + " bytes, past what one call may; ask for one type, or one type and id",
+                thrown.getMessage());
+    }
+
+    private static int languagesOfFirstResource(Image image) {
+        int idsAt = image.u32(DIRECTORY + 20) & 0x7FFF_FFFF;
+        return image.u32(DIRECTORY + idsAt + 20) & 0x7FFF_FFFF;
     }
 
     @Test
