@@ -97,6 +97,39 @@ public sealed class FunctionRepliesTests
         Assert.Contains("imported_fn", refused.Message, StringComparison.Ordinal);
     }
 
+    // "no function found" said nothing of the code there, which on a raw image is the usual find.
+    [Fact]
+    public async Task An_address_no_function_holds_is_refused_with_what_is_there()
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+        await bench.RunScriptAsync("DefineADword", """
+            import ghidra.app.script.GhidraScript;
+
+            public class DefineADword extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    createDWord(toAddr(0x401900L));
+                }
+            }
+            """);
+
+        foreach (var (address, says) in new[]
+        {
+            ("0x" + LooseCode, "an instruction is there"),
+            ("0x401902", "defined data is there, in the item at 00401900"),
+            ("0x401700", "are undefined"),
+            ("0x900000", "no memory block holds"),
+        })
+        {
+            var function = await Assert.ThrowsAsync<McpException>(
+                () => CodeTools.Function(bench.Sessions, bench.ProgramId, address, ct: Ct));
+            var fingerprint = await Assert.ThrowsAsync<McpException>(
+                () => GraphTools.FunctionFingerprint(bench.Sessions, bench.ProgramId, address, Ct));
+
+            Assert.Contains(says, function.Message, StringComparison.Ordinal);
+            Assert.Equal(function.Message, fingerprint.Message);
+        }
+    }
+
     // A hash of no text looks like any other hash, and two such functions look like one.
     [Fact]
     public async Task A_fingerprint_of_a_function_with_no_instructions_is_refused()

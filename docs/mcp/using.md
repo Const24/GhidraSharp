@@ -170,6 +170,9 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+- **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
+  there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
+  `define_function` makes a function where code is.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word

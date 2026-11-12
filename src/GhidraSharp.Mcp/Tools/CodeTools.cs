@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Runtime.ExceptionServices;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -19,7 +20,7 @@ public sealed class CodeTools
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program. The reply names the language and compiler spec it was decompiled under.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. The reply names the language and compiler spec it was decompiled under.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -33,7 +34,7 @@ public sealed class CodeTools
 
     internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)
     {
-        var function = await ResolveFunctionAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        var function = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
         if ((function.ThunkTargetEntry is not null || function.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
             && await WhyNoCodeAsync(client, function.EntryPoint, ct).ConfigureAwait(false) == "imported")
         {
@@ -56,7 +57,9 @@ public sealed class CodeTools
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
-        "locals, callers and decompiled C. size counts the addresses its body holds, which can lie in several runs. When the decompiler fails, 'full' still returns the rest, with " +
+        "locals, callers and decompiled C. size counts the addresses its body holds, which can lie in several runs. " +
+        "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
+        "or no memory. When the decompiler fails, 'full' still returns the rest, with " +
         "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
         "function, which no callers list can show, and unresolved_call_sites its calls with no known target: counts " +
         "of what is known to be missing, and zero does not mean complete.")]
@@ -85,7 +88,7 @@ public sealed class CodeTools
     internal static async Task<object> FunctionOf(
         GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
     {
-        var fd = await ResolveFunctionAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
+        var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
 
         if (!full)
@@ -207,6 +210,78 @@ public sealed class CodeTools
             return await client.GetFunctionAtAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary><see cref="ResolveFunctionAsync"/>, which says what is at an address no function holds.</summary>
+    internal static Task<FunctionDetail> ResolveOrSayWhatIsThereAsync(
+        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct) =>
+        OrWhatIsThereAsync(
+            client, nameOrAddress, !nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase),
+            () => ResolveFunctionAsync(client, nameOrAddress, includeCallers, ct), ct);
+
+    /// <summary>The function holding an address, or a refusal that says what is there instead.</summary>
+    internal static Task<FunctionDetail> FunctionAtOrSayWhatIsThereAsync(
+        GhidraClient client, string address, bool includeCallers, CancellationToken ct) =>
+        OrWhatIsThereAsync(client, address, triedAsName: false, () => client.GetFunctionAtAsync(address, includeCallers, ct), ct);
+
+    // GetFunction fails alike for no function, no program and a bad address (D60), and "no function found"
+    // reads as a dead end where code no function covers is the usual find on a raw image. So the failure
+    // is asked about, and only an answer that no function holds the address replaces it (decision pending: an
+    // address no function holds is refused with what is there).
+    private static async Task<FunctionDetail> OrWhatIsThereAsync(
+        GhidraClient client, string asked, bool triedAsName, Func<Task<FunctionDetail>> lookup, CancellationToken ct)
+    {
+        ExceptionDispatchInfo failed;
+        try
+        {
+            return await lookup().ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not (AmbiguousFunctionNameException or GhidraServerDiedException) && IsAddressShaped(asked))
+        {
+            failed = ExceptionDispatchInfo.Capture(e);
+        }
+
+        AddressDescription? at = null;
+        try
+        {
+            at = await client.DescribeAddressAsync(asked, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // Not an address the server can read, which the first failure says better.
+        }
+        if (at is null || at.FunctionName is not null)
+        {
+            failed.Throw();
+        }
+        throw new McpException(NoFunctionHolds(at, triedAsName ? asked : null));
+    }
+
+    // A name tried first is named too: "dead" meant as a name reads the refusal of address 0xdead otherwise.
+    internal static string NoFunctionHolds(AddressDescription at, string? triedName)
+    {
+        var name = triedName is null ? "" : $"no function is named '{triedName}', and ";
+        var where = $"{name}no function holds {at.Address}";
+        if (at.MemoryBlock is null)
+        {
+            return $"{where}, and nothing is there: no memory block holds that address. memory_map lists the blocks.";
+        }
+        var start = at.CodeUnitStart is not null && at.CodeUnitStart != at.Address ? at.CodeUnitStart : null;
+        return at.CodeUnit switch
+        {
+            "instruction" when start is null =>
+                $"{where}: an instruction is there, in block {at.MemoryBlock}, code no function covers. define_function makes one from it.",
+            "instruction" =>
+                $"{where}: it is inside the instruction at {start}, in block {at.MemoryBlock}, code no function covers. define_function makes one from where that code starts.",
+            "data" =>
+                $"{where}: defined data is there{(start is null ? "" : $", in the item at {start}")}, in block {at.MemoryBlock}, and not code. data_at says what it is.",
+            "undefined" =>
+                $"{where}: the bytes there, in block {at.MemoryBlock}, are undefined, neither code nor data. define_function disassembles from there and makes a function, where they hold code.",
+            _ => $"{where}, in block {at.MemoryBlock}.",
+        };
+    }
+
+    private static bool IsAddressShaped(string value) =>
+        value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || CouldBeAnAddress(value);
 
     // Bare hex, or as a tool prints one in a space of its own: ram:00401000, EXTERNAL:00000001. A qualified
     // name has two colons together, so Foo::bad is not one.

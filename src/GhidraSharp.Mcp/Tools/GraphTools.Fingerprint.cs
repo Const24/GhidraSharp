@@ -32,7 +32,7 @@ public sealed partial class GraphTools
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function entry address, or any address inside it.")] string address,
+        [Description("A function entry address, or any address inside it. One no function holds is refused with what is there.")] string address,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -41,7 +41,7 @@ public sealed partial class GraphTools
 
     internal static async Task<object> FingerprintOf(GhidraClient client, string address, CancellationToken ct)
     {
-        var detail = await client.GetFunctionAtAsync(address, includeCallers: false, ct).ConfigureAwait(false);
+        var detail = await CodeTools.FunctionAtOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
         // The lookup by address also finds an imported function or its placeholder, and the list holds
         // neither. Without this, callees of 0 read as a leaf.

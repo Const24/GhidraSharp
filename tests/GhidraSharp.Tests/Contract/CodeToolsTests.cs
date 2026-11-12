@@ -161,6 +161,75 @@ public sealed class CodeToolsTests
         await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, default, "Foo::bad", full: false, offset: 0, Ct));
     }
 
+    // "no function found" was all four tools said, and code no function covers is the usual find on a raw image.
+    [Theory]
+    [InlineData("instruction", NoFunctionFake.Asked, "an instruction is there")]
+    [InlineData("instruction", "00003ffe", "inside the instruction at 00003ffe")]
+    [InlineData("data", NoFunctionFake.Asked, "defined data is there")]
+    [InlineData("undefined", NoFunctionFake.Asked, "are undefined")]
+    [InlineData("", "", "no memory block holds")]
+    public async Task An_address_no_function_holds_is_refused_with_what_is_there(string unit, string start, string says)
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(new DescribeAddressReply
+        {
+            Success = true,
+            Address = NoFunctionFake.Asked,
+            MemoryBlock = unit.Length == 0 ? "" : ".text",
+            CodeUnit = unit,
+            CodeUnitStart = start,
+        }));
+
+        foreach (var read in Reads(server.Client, "0x4000"))
+        {
+            var refused = await Assert.ThrowsAsync<McpException>(read);
+            Assert.Contains("no function holds " + NoFunctionFake.Asked, refused.Message, StringComparison.Ordinal);
+            Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    // What the engine said is the better answer wherever the address does not settle it.
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "fn")]
+    public async Task A_failure_the_address_does_not_explain_is_passed_on(bool described, string function)
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(described
+            ? new DescribeAddressReply { Success = true, Address = NoFunctionFake.Asked, MemoryBlock = ".text", FunctionName = function, FunctionEntry = "00003000" }
+            : new DescribeAddressReply { Success = false, Error = "bad address" }));
+
+        foreach (var read in Reads(server.Client, "0x4000"))
+        {
+            var refused = await Assert.ThrowsAsync<GhidraException>(read);
+            Assert.Contains(NoFunctionFake.Failure, refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_name_that_could_be_an_address_is_refused_as_both()
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(new DescribeAddressReply
+        {
+            Success = true,
+            Address = "0000dead",
+            MemoryBlock = ".text",
+            CodeUnit = "undefined",
+            CodeUnitStart = "0000dead",
+        }));
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => CodeTools.FunctionOf(server.Client, default, "dead", full: false, offset: 0, Ct));
+
+        Assert.StartsWith("no function is named 'dead', and no function holds 0000dead", refused.Message, StringComparison.Ordinal);
+    }
+
+    private static Func<Task<object>>[] Reads(GhidraClient client, string address) =>
+    [
+        () => CodeTools.FunctionOf(client, default, address, full: false, offset: 0, Ct),
+        () => CodeTools.DecompileOf(client, default, address, offset: 0, Ct),
+        () => GraphTools.FingerprintOf(client, address, Ct),
+        () => GraphTools.CallGraphOf(client, address, "down", depth: null, target: null, offset: 0, limit: 100, Ct),
+    ];
+
     [Fact]
     public async Task A_listed_caller_needs_no_caveat()
     {
@@ -192,6 +261,19 @@ internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
         Task.FromResult(new DecompileReply { Success = true, CCode = "the wrong function", EntryAddress = request.Address });
+}
+
+/// <summary>No function anywhere, as the engine refuses one, and an address described as the test says.</summary>
+internal sealed class NoFunctionFake(DescribeAddressReply described) : ProtoSvc.GhidraSharpServiceBase
+{
+    public const string Asked = "00004000";
+    public const string Failure = "no function found at address";
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply { Success = false, Error = Failure + " " + request.Address });
+
+    public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+        Task.FromResult(described);
 }
 
 /// <summary>No name finds anything here, and any address finds one function, as the engine answers both.</summary>
