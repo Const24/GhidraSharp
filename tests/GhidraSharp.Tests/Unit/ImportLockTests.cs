@@ -35,6 +35,37 @@ public sealed class ImportLockTests
     }
 
     [Fact]
+    public async Task A_second_release_race_after_a_long_hold_is_waited_for_as_the_first_was()
+    {
+        // The wait was counted from the first refusal of the whole acquire, so an opener that met one release race, then
+        // waited out another opener's import and met that release's race, failed at once as access denied.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows refuses a file being deleted, and root opens a read-only one");
+        var (store, sha, lockPath) = DeniedLock("ghs_lock_two_races_");
+        var holder = new FileStream(lockPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        try
+        {
+            var acquiring = store.AcquireImportLockAsync(sha, Ct);
+            await Task.Delay(300, Ct);
+            File.SetAttributes(lockPath, FileAttributes.Normal);   // now plainly held by another opener
+            await Task.Delay(TimeSpan.FromSeconds(5.5), Ct);
+            File.SetAttributes(lockPath, FileAttributes.ReadOnly); // that opener lets go, and is raced again
+            await Task.Delay(300, Ct);
+            await holder.DisposeAsync();
+            File.SetAttributes(lockPath, FileAttributes.Normal);
+
+            using var held = await acquiring.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        }
+        finally
+        {
+            await holder.DisposeAsync();
+            if (File.Exists(lockPath))   // the acquired lock deletes it on release
+            {
+                File.SetAttributes(lockPath, FileAttributes.Normal);
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_lock_file_that_stays_refused_fails_the_open_rather_than_wait_for_ever()
     {
         // A store this process cannot write is no lock held by someone else, and waiting on it would never end.

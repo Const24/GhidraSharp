@@ -428,7 +428,9 @@ public sealed class PersistStore(string baseDir)
             }
             catch (IOException)
             {
-                // Held by another opener (this process or another) — back off and retry.
+                // Held by another opener (this process or another) — back off and retry. The next refusal is that
+                // opener's release racing, which gets a wait of its own however long ago an earlier one was.
+                deniedSince = null;
                 await Task.Delay(100, ct).ConfigureAwait(false);
             }
             // On Windows a lock file its holder has just deleted refuses every open as access denied until the last handle

@@ -45,7 +45,8 @@ whoever merges it moves these lines in and numbers the decisions.
   without the counts (see What you have to change).
 - An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on
   Windows, where a lock file being deleted refuses every open as access denied until its last handle closes. It waits that out,
-  for five seconds at most, after which a store this process cannot write still fails the open.
+  five seconds at most for each release it races, however long it waited behind holders in between, after which a store
+  this process cannot write still fails the open.
 
 ## Decision drafts
 
