@@ -15,7 +15,7 @@ public sealed partial class GraphTools
     [Description(
         "Who calls these APIs. Matches imports and symbols by name substring and returns every incoming " +
         "reference with the function it sits in — the one-step answer for 'which code uses CryptHashData', " +
-        "where xrefs needs the address and leaves naming the caller to you. A row's symbol_address is what " +
+        "where xrefs needs each target's address and takes one per call. A row's symbol_address is what " +
         "the reference points at, which for a call through a stub such as a PLT entry is the stub. " +
         "A row with no containing_function comes from outside every function, and reference_type says what it is: " +
         "a call or jump from code no function covers, or a pointer in data, which can be the only sign of how its " +
