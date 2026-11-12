@@ -94,18 +94,27 @@ public sealed class GraphToolsTests
     }
 
     // Two targets, neither over the cap alone: the cap is on what one reply holds, not on what one target gives it.
+    // Cut there, the second would be sent to xrefs, whose rows name no function, though the next reply has room
+    // for all of it.
     [Fact]
-    public async Task A_reply_holds_at_most_the_row_cap_across_all_its_targets()
+    public async Task A_target_that_does_not_fit_after_the_rows_above_starts_the_next_reply_whole()
     {
         await using var server = await FakeServer.StartAsync<AnchorsFake>();
 
-        var reply = await GraphTools.AnchorsOf(server.Client, ["half_"], 0, Ct);
+        var first = await GraphTools.AnchorsOf(server.Client, ["half_"], 0, Ct);
 
-        Assert.Equal(1000, Matches(reply).Count);
-        var targets = Ledger(reply);
-        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(targets[0], "references_returned"));
-        Assert.Equal(1000 - AnchorsFake.HalfReferences, ToolReply.Field(targets[1], "references_returned"));
-        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(targets[1], "references"));
+        Assert.Equal(AnchorsFake.HalfReferences, Matches(first).Count);
+        Assert.Equal("half_a", ToolReply.Field(Assert.Single(Ledger(first)), "symbol"));
+        Assert.Equal(1, ToolReply.Field(first, "next_target_offset"));
+        Assert.Contains("'half_b'", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
+
+        var second = await GraphTools.AnchorsOf(server.Client, ["half_"], 1, Ct);
+
+        var halfB = Assert.Single(Ledger(second));
+        Assert.Equal("half_b", ToolReply.Field(halfB, "symbol"));
+        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(halfB, "references_returned"));
+        Assert.Null(ToolReply.Field(second, "next_target_offset"));
+        Assert.Null(ToolReply.Field(second, "notice"));
     }
 
     // An import and its stub's symbol find one reference, and it is one row. Without the count, a target short
