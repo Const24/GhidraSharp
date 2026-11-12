@@ -399,7 +399,7 @@ public sealed class PersistStore(string baseDir)
 
     // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
     private static readonly string[] EntryFiles =
-        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ".program", ".language", ImportMarker];
+        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ".program", ".language", ImportMarker, ProjectHolder.FileName];
 
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two

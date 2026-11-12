@@ -59,8 +59,11 @@ durable handle onto a scarce process.
 
 **The persist store** (`--store-dir`) is a content-addressed cache of analyzed `.gpr` projects, keyed
 by the binary's sha. It is regenerable in that the next open re-imports, though only a project holds what was saved in
-it. Beside each project sit two markers — `.program` for the domain-file name, `.import` for how a headerless
-image was placed (language, base, entry point, the compiler spec read back). `Heal` runs under the import lock before the cache is
+it. Beside each project sit three markers — `.program` for the domain-file name, `.import` for how a headerless
+image was placed (language, base, entry point, the compiler spec read back), and `.holder` for the server and JVM
+that last opened it, with their start times. Ghidra's own lock file names a user, a host and a time and no process,
+so an open refused because another process holds the project reads `.holder` to name that process and say whether
+it still runs. `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
 binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to `quarantine/` in the store, reported in the journal
 and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43). So is one an import left that this server saw end before its markers, whatever it holds, canceled imports among them (D81).

@@ -86,9 +86,7 @@ public sealed partial class SessionManager
 
             var name = store.ReadProgramName(sha)
                 ?? throw new McpException($"cached project for {Short(sha)} is missing its program-name marker");
-            var opened = await server.Client
-                .OpenProgramAsync(name, projectPath: store.GprPathFor(sha), writable: writable, ct: ct)
-                .ConfigureAwait(false);
+            var opened = await OpenProjectAsync(server, name, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
             await RecordOpenAsync(sha, writable).ConfigureAwait(false);
             return (server, name, opened, imported);
         }

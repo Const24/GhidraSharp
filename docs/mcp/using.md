@@ -227,6 +227,13 @@ below. To re-import a binary with a different processor or base, move its entry 
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you. An import that has
 not finished is different: cancel it and open again with the right values, and it leaves nothing to move or to report.
 
+## A program another server holds
+
+Ghidra lets one process at a time hold a project. Two servers on one store, such as two agents' on one machine, cannot
+both open one binary: the second open is refused, and says which server process opened the project and through which JVM,
+how long ago, whether both still run, and what Ghidra's lock file says. A JVM still running after its server has exited
+holds the project until it is ended, which is what a server killed hard leaves behind off Windows.
+
 ## run_script is off by default and not even listed
 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own

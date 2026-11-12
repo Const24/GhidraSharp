@@ -201,6 +201,23 @@ public sealed partial class SessionManager
         }
     }
 
+    // Every open of a project goes through here, the first and each resume, as another process can take it in between.
+    private static async Task<ProgramInfo> OpenProjectAsync(
+        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct)
+    {
+        ProgramInfo opened;
+        try
+        {
+            opened = await server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException && e.Message.Contains(ProjectHolder.GhidraLockRefusal, StringComparison.Ordinal))
+        {
+            throw new McpException(ProjectHolder.Refusal(gprPath), e);
+        }
+        ProjectHolder.Write(Path.GetDirectoryName(gprPath)!, server, writable);
+        return opened;
+    }
+
     // An open that succeeds says this in prior_markup. One that fails gives its caller no program_id, and so
     // no way to ask, and its own words can read as if nothing was ever saved.
     private async Task<string?> WhatIsSetAsideAsync(string sha)

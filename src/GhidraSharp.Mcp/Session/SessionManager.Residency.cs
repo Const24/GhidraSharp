@@ -101,9 +101,7 @@ public sealed partial class SessionManager
             var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
             try
             {
-                await server.Client
-                    .OpenProgramAsync(session.ProgramName, projectPath: session.GprPath, writable: session.Writable, ct: ct)
-                    .ConfigureAwait(false);
+                await OpenProjectAsync(server, session.ProgramName, session.GprPath, session.Writable, ct).ConfigureAwait(false);
                 await RecordDeathAsync(session).ConfigureAwait(false);
                 await RecordOpenAsync(session.Sha256, session.Writable).ConfigureAwait(false);
             }
