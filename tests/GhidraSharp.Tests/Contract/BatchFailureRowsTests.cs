@@ -201,6 +201,9 @@ public sealed class BatchFailureRowsTests : IDisposable
             return Task.FromResult(reply);
         }
 
+        public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context) =>
+            Task.FromResult(new ListImportsReply { Success = true });
+
         public override async Task DecompileFunctions(
             DecompileFunctionsRequest request, IServerStreamWriter<DecompileReply> responseStream, ServerCallContext context)
         {

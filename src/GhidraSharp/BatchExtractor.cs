@@ -93,10 +93,10 @@ public sealed record AnchorOptions
     public bool Enabled { get; init; } = true;
 
     /// <summary>
-    /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets, devices). A symbol counts as an
-    /// anchor when its name contains any of these (case-insensitive). The name is the symbol's own, without its
-    /// namespaces, so a fragment holding <c>::</c>, as a C++ import's name in <see cref="GhidraClient.ListImportsAsync"/>
-    /// does, matches nothing.
+    /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets, devices). An import or a symbol
+    /// counts as an anchor when its name contains any of these (case-insensitive). An import's name is the one
+    /// <see cref="GhidraClient.ListImportsAsync"/> gives, with its namespaces, so <c>ostream::put</c> finds a C++
+    /// import; a symbol's is its own, without them. An address two names lead to is one anchor, under the import's.
     /// </summary>
     public IReadOnlyCollection<string> Apis { get; init; } = DefaultApis;
 
@@ -275,31 +275,36 @@ public static class BatchExtractor
             {
                 var index = FunctionIndex.Of(funcs);
                 var sb = new StringBuilder("api\tapi_addr\tcall_site\tcontaining_fn\n");
-                // An import's references include its stub's, and each has a symbol under the same short name.
-                var written = new HashSet<(string Api, string From, string To)>();
-                foreach (var s in syms)
+                // An import comes first under the name ListImportsAsync gives it, namespaces and all, which no symbol
+                // has. Its own symbol has its address and is the same target.
+                var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
+                var looked = new HashSet<string>(StringComparer.Ordinal);
+                var targets = imports
+                    .Where(i => !string.IsNullOrEmpty(i.ExternalAddress))
+                    .Select(i => (i.Name, Address: i.ExternalAddress))
+                    .Concat(syms.Select(s => (s.Name, s.Address)))
+                    .Where(t => options.Anchors.Apis.Any(a => t.Name.Contains(a, StringComparison.OrdinalIgnoreCase)) && looked.Add(t.Address))
+                    .ToList();
+                // An import's references include its stub's, and the stub has a symbol of its own.
+                var written = new HashSet<(string From, string To)>();
+                foreach (var (api, address) in targets)
                 {
-                    if (!options.Anchors.Apis.Any(a => s.Name.Contains(a, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        continue;
-                    }
-
                     IReadOnlyList<GhidraReference> refs;
                     // A symbol the server refuses to answer for fails alone; a transport
                     // failure (inner RpcException) is the server's, and escapes to the pool.
-                    try { refs = await client.GetReferencesToAsync(s.Address, ct).ConfigureAwait(false); }
+                    try { refs = await client.GetReferencesToAsync(address, ct).ConfigureAwait(false); }
                     catch (GhidraException ex) when (ex.InnerException is not Grpc.Core.RpcException)
                     {
-                        failures.Add(new ExtractFailure(ExtractFailureKind.Symbol, s.Address, s.Name, ex.Message));
+                        failures.Add(new ExtractFailure(ExtractFailureKind.Symbol, address, api, ex.Message));
                         continue;
                     }
                     foreach (var r in refs)
                     {
-                        if (!written.Add((s.Name, r.FromAddress, r.ToAddress)))
+                        if (!written.Add((r.FromAddress, r.ToAddress)))
                         {
                             continue;
                         }
-                        sb.Append(s.Name).Append('\t').Append(r.ToAddress).Append('\t').Append(r.FromAddress).Append('\t')
+                        sb.Append(api).Append('\t').Append(r.ToAddress).Append('\t').Append(r.FromAddress).Append('\t')
                           .Append(index.Containing(r.FromAddress)?.Name ?? "").Append('\n');
                         anchorHits++;
                     }
