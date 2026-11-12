@@ -265,8 +265,13 @@ public sealed class AnnotationTools
         using var callerLeft = ct.Register(lease.GiveWay);
         // Before the RPC, unlike any edit's line. A missing edit line only omits, but with no trace of a save
         // that landed unconfirmed, the next open would say flatly that its edits are not in the project (D49).
-        await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
-        s.NoteSaveSent();
+        // A JVM that died while this waited for the turn cannot save, and its line would make what went with it read
+        // as unknown: the RPC alone fails as any call on a dead JVM does.
+        if (s.Server is { HasExited: false })
+        {
+            await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
+            s.NoteSaveSent();
+        }
         try
         {
             await s.Client.SaveProgramAsync(turn.Closing).ConfigureAwait(false);
