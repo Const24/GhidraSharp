@@ -229,6 +229,18 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(2, ins.Length);
     }
 
+    // Null and zero differ: zero says an instruction starts at the address, null that nothing measured it.
+    [Fact]
+    public async Task ReadListing_says_how_far_a_read_in_address_order_went_before_its_first_instruction()
+    {
+        var counted = await Client.ReadListingAsync("0x0ffe", 5, TestContext.Current.CancellationToken);
+        var whole = await Client.ReadListingAsync("0x0ffe", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2UL, counted.SkippedBytes);
+        Assert.Null(whole.SkippedBytes);
+        Assert.Equal("00001000", Assert.Single(counted.Instructions).Address);
+    }
+
     [Fact]
     public async Task InstructionDetail_maps_operands_and_pcode()
     {

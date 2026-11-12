@@ -214,6 +214,20 @@ public sealed record GhidraInstruction
     public required string MaskedRepresentation { get; init; }
 }
 
+/// <summary>Instructions read from the listing, and how far the read went before the first of them.</summary>
+public sealed record ListingRead
+{
+    /// <summary>The instructions, in address order.</summary>
+    public required IReadOnlyList<GhidraInstruction> Instructions { get; init; }
+
+    /// <summary>
+    /// In a read in address order, how many bytes lie between the address and the first instruction: 0 when one
+    /// starts there. <c>null</c> when nothing was read, in a read of a whole function, whose first instruction can lie
+    /// below the address, and from a server older than this client.
+    /// </summary>
+    public required ulong? SkippedBytes { get; init; }
+}
+
 /// <summary>
 /// One instruction in full: its operands (structured) and its raw PCode. The
 /// deeper decompiler IR (high PCode / HighFunction) is intentionally not bridged —

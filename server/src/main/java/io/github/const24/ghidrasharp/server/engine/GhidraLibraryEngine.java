@@ -1092,16 +1092,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
 
                 List<InstructionInfo> out = new ArrayList<>();
+                long skipped = -1;
                 Iterable<Instruction> walk = body != null
                         ? program.getListing().getInstructions(body, true)
                         : program.getListing().getInstructions(new AddressSet(addr, addr.getAddressSpace().getMaxAddress()), true);
                 for (Instruction ins : walk) {
+                    if (out.isEmpty() && body == null) {
+                        // Counted as addresses, so where addresses count words it is still bytes.
+                        Address first = ins.getAddress();
+                        skipped = first.equals(addr) ? 0 : new AddressSet(addr, first.previous()).getNumAddresses();
+                    }
                     out.add(toInstruction(ins));
                     if (out.size() >= cap) {
                         break;
                     }
                 }
-                return new InstructionsResult(true, out, "");
+                return new InstructionsResult(true, out, skipped, "");
             }
         } catch (Exception e) {
             return InstructionsResult.failure(describe(e));

@@ -112,6 +112,18 @@ class GhidraSharpServiceImplTest {
         assertEquals("00001006", r.getCodeUnitStart());
     }
 
+    // Unset and zero differ: zero says an instruction starts at the address, unset that nothing measured it.
+    @Test
+    void getInstructions_says_how_far_an_address_order_read_went_before_its_first_row() {
+        InstructionsReply counted = stub.getInstructions(
+                InstructionsRequest.newBuilder().setAddress("0x0ffe").setMaxInstructions(5).build());
+        InstructionsReply whole = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x0ffe").build());
+
+        assertTrue(counted.hasSkippedBytes());
+        assertEquals(2L, counted.getSkippedBytes());
+        assertFalse(whole.hasSkippedBytes());
+    }
+
     @Test
     void getReferencesTo_maps_xref() {
         ReferencesReply r = stub.getReferencesTo(ReferencesRequest.newBuilder().setAddress("00001000").build());

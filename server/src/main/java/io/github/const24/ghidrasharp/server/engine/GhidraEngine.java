@@ -403,8 +403,15 @@ public interface GhidraEngine {
             String maskedRepresentation) {
     }
 
-    /** Result of a disassembly-listing query. */
-    record InstructionsResult(boolean success, List<InstructionInfo> instructions, String error) {
+    /**
+     * Result of a disassembly-listing query. skippedBytes is how many bytes an address-order read passed before its
+     * first instruction, and negative where it does not apply: nothing read, or a whole function's body.
+     */
+    record InstructionsResult(boolean success, List<InstructionInfo> instructions, long skippedBytes, String error) {
+
+        public InstructionsResult(boolean success, List<InstructionInfo> instructions, String error) {
+            this(success, instructions, -1, error);
+        }
 
         public static InstructionsResult failure(String error) {
             return new InstructionsResult(false, List.of(), error);

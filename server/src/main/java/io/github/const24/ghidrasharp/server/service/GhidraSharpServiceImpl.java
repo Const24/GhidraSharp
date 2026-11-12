@@ -401,6 +401,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         InstructionsReply.Builder reply = InstructionsReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()));
+        if (r.skippedBytes() >= 0) {
+            reply.setSkippedBytes(r.skippedBytes());
+        }
 
         for (GhidraEngine.InstructionInfo i : r.instructions()) {
             reply.addInstructions(Instruction.newBuilder()

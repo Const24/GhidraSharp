@@ -228,6 +228,11 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             RawBytes = ByteString.CopyFrom(0x12, 0x34),
             Length = 2,
         });
+        // A read with a count goes in address order, and this one starts two bytes short of its instruction.
+        if (request.MaxInstructions > 0)
+        {
+            reply.SkippedBytes = 2;
+        }
         return Task.FromResult(reply);
     }
 

@@ -419,6 +419,10 @@ message InstructionsReply {
   bool success = 1;
   repeated Instruction instructions = 2;
   string error = 3;
+  // In a read in address order, how many bytes lie between the address and the first instruction: 0 when one
+  // starts there. Unset when nothing was read, and in a read of a whole function, whose first row can lie below.
+  // Worked out by the engine, as where addresses count words the printed numbers do not subtract to it.
+  optional uint64 skipped_bytes = 4;
 }
 
 message FunctionRequest {
