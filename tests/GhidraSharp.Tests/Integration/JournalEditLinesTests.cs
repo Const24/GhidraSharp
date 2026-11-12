@@ -144,13 +144,18 @@ public sealed class JournalEditLinesTests
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
         await using var sessions = Sessions(root, "store", options, journal);
 
-        var session = await sessions.OpenAsync(image, writable: true, new PersistStore.ImportSpec(Sh2, Base, null), ct);
-        await session.Client.ApplyDataTypeAsync("1004", "short", ct);
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        await AnnotationTools.SetType(sessions, journal, id, "1004", "short", ct);
 
-        var applied = await session.Client.ApplyDataTypeAsync("1004", "int", ct);
+        var reply = await AnnotationTools.SetType(sessions, journal, id, "1004", "int", ct);
 
-        Assert.Equal("short", applied.Replaced);
-        Assert.Equal("instruction", applied.Displaced);
+        var line = (await journal.ReadAsync(sha, ct))[^1];
+        Assert.Equal("short", line.Old);
+        Assert.Equal("instruction", line.Detail("displaced"));
+        // The reply names the code beside the data: without it, only markup_history says the code is gone.
+        Assert.Equal("type applied (was short, and an instruction)", reply);
     }
 
     [Fact]

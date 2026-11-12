@@ -227,8 +227,10 @@ public sealed class AnnotationTools
         s.NoteEdit();
         await journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type)
             .ConfigureAwait(false);
+        // Replaced names data only, and the clear that took it can have taken code too.
         return applied switch
         {
+            { Replaced: { } data, Displaced: "instruction" } => $"type applied (was {data}, and an instruction)",
             { Replaced: { } data } => $"type applied (was {data})",
             { Displaced: "instruction" } => "type applied (was an instruction)",
             _ => "type applied",
