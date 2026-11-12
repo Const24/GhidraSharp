@@ -174,7 +174,9 @@ A few are worth knowing about before you need them:
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
-  instructions and a `count` reads further.
+  instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
+  `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes
+  nothing disassembled, data, the inside of an instruction, or no memory.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding

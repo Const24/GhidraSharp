@@ -84,6 +84,36 @@ public sealed class ListingRepliesTests
         Assert.Equal(stoppedBy, ToolReply.Field(page, "StoppedBy"));
     }
 
+    // The first row moved on silently, so it read as code at the address asked for.
+    [Theory]
+    [InlineData("00401700", 5, "the bytes there are undefined", LooseCode, 0x100UL)]
+    [InlineData("00401700", 0, "the bytes there are undefined", LooseCode, 0x100UL)]
+    [InlineData("00401001", 3, "it is inside the instruction at 00401000", "00401005", 4UL)]
+    public async Task Listing_from_an_address_with_no_instruction_says_how_far_on_the_first_row_is(
+        string address, int count, string says, string firstRow, ulong skipped)
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, address, count: count, ct: Ct);
+
+        Assert.Equal(firstRow, ToolReply.Field(page, "FirstRowAt"));
+        Assert.Equal(skipped, ToolReply.Field(page, "SkippedBytes"));
+        var notice = (string)ToolReply.Field(page, "Notice")!;
+        Assert.StartsWith($"no instruction at {address}: {says}", notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Listing_from_an_instruction_says_nothing_of_skipping()
+    {
+        await using var bench = await OpenWithLooseCodeAsync();
+
+        var page = await CodeTools.Listing(bench.Sessions, bench.ProgramId, LooseCode, count: 5, ct: Ct);
+
+        Assert.Null(ToolReply.Field(page, "FirstRowAt"));
+        Assert.Null(ToolReply.Field(page, "SkippedBytes"));
+        Assert.Null(ToolReply.Field(page, "Notice"));
+    }
+
     // An empty read of a function reads as a function with no code, which is a different thing.
     [Fact]
     public async Task Listing_a_function_with_nothing_disassembled_says_so()

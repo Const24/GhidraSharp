@@ -137,7 +137,9 @@ public sealed class CodeTools
         "says why the read ended: function_end, count, end_of_listing, default_window, not_disassembled for a " +
         "function with no instructions, or imported for one whose code is not in this program. Read each row's " +
         "address: the first can be below the address, as a function's body can start there, and with a count or " +
-        "a window it is the next instruction at or after it in its address space, however far on.")]
+        "a window it is the next instruction at or after it in its address space, however far on. When that is not " +
+        "the address, first_row_at and skipped_bytes say how far on, and the notice says what is at the address: " +
+        "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -154,7 +156,8 @@ public sealed class CodeTools
         var bound = count > 0 ? count : DefaultWindow;
         // One past the bound, which is the only way to tell stopping at it from running out exactly there.
         var asked = holdingFunction is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
-        var read = await client.GetInstructionsAsync(address, asked, ct).ConfigureAwait(false);
+        var listing = await client.ReadListingAsync(address, asked, ct).ConfigureAwait(false);
+        var read = listing.Instructions;
         var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new
         {
             address = i.Address,
@@ -175,10 +178,38 @@ public sealed class CodeTools
             "end_of_listing" when rows.Count == 0 => "nothing is disassembled at or after this address.",
             _ => null,
         };
+        // A read in address order starts at the next instruction however far on, and a first row that moved
+        // reads as code at the address unless the reply says otherwise (decision pending: a listing that starts past
+        // its address says how far).
+        var skipped = holdingFunction is null && rows.Count > 0 && listing.SkippedBytes is > 0 ? listing.SkippedBytes : null;
+        if (skipped is not null)
+        {
+            var at = holding ?? await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+            var skip = $"no instruction at {at.Address}{WhatIsAt(at)}. The first row is {skipped} bytes on, at {rows[0].address}.";
+            notice = notice is null ? skip : $"{skip} {notice}";
+        }
         // count<=0 means "the whole containing function", and the survey tool deliberately points at
         // the biggest ones — so this default is exactly where an unpaged dump would hurt.
         var page = Paginate.Of(rows, offset, limit);
-        return page with { StoppedBy = stoppedBy, Notice = page.Notice ?? notice };
+        return page with
+        {
+            StoppedBy = stoppedBy,
+            Notice = page.Notice ?? notice,
+            FirstRowAt = skipped is null ? null : rows[0].address,
+            SkippedBytes = skipped,
+        };
+    }
+
+    private static string WhatIsAt(AddressDescription at)
+    {
+        var start = at.CodeUnitStart is not null && at.CodeUnitStart != at.Address ? at.CodeUnitStart : null;
+        return at.MemoryBlock is null ? ": no memory is there" : at.CodeUnit switch
+        {
+            "instruction" => $": it is inside the instruction at {start}",
+            "data" => start is null ? ": defined data is there" : $": it is inside the data item at {start}",
+            "undefined" => ": the bytes there are undefined, not disassembled",
+            _ => "",
+        };
     }
 
     // The lookup by address also finds an imported function or its placeholder, and the list of what this
