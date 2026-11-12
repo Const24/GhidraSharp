@@ -90,15 +90,17 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `define_function` | `address`, `old` (the function it took its body from), `new` |
 | `run_script` | `source`, `scriptPath`, `args` |
 | `script_result` | `source`, `outcome`, `changed`, `effects_complete`, `effects`: what the program's change events said, and no record of intent (D85), `stdoutBytes`, `stderr`, `error` |
-| `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions` |
+| `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions`, `instructions`, `function_entries` (the sha256 of the sorted entries), `placement`: what the caller stated, which a later open of a wiped store takes back, and absent when the container said it all |
 | `writable_open` | nothing: a new writable JVM took the project from disk |
 | `save_attempt` | nothing: a save was sent, and until a `save` follows nobody knows how it ended |
 | `save` | `engineVersion` |
 | `jvm_death` | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it |
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
 | `replay` | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`: a `replay_markup` that wrote to the program |
+| `correction` | `of`, `address`, `slot`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot, named in the server's spelling whatever the case, and a `slot` that is no `CommentType` name settles nothing |
 
-A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`).
+A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`), and a format 1
+`address` that does not read as one, such as a symbol name a caller passed, is left as it was written.
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
 `writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
@@ -111,9 +113,9 @@ what differs (D84). Only `agent` edits are intent. A line with actor `replay` re
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
 means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
-read, before the flat one, and this version never writes it. A session of an earlier version still writes there,
-and as the reader takes that file first whatever its `ts`, those edits read as older than this version's `import`
-line, and `prior_markup` counts them as before the last import. A new file has no byte order mark, and the reader tolerates one.
+read, and this version never writes it, though a session of an earlier version still can. Its lines are read among
+the flat file's by `ts`, each file keeping its own order and a line with no time staying after the line above it, so
+an edit made there after this version's `import` reads as after it. A new file has no byte order mark, and the reader tolerates one.
 
 No tool writes here except by doing what it records. That is not a security boundary: an agent with a shell or
 `run_script` can edit these files, and reverting is a human operation on them. A torn line is surfaced as a

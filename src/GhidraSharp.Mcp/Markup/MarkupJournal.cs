@@ -31,6 +31,7 @@ public sealed record MarkupEntry
     internal const string WritableOpenKind = "writable_open";
     internal const string RunScriptKind = "run_script";
     internal const string QuarantineKind = "quarantine";
+    internal const string CorrectionKind = "correction";
     internal const string JvmDeathKind = "jvm_death";
     internal const string DamagedKind = "damaged_line";
     internal const string DamagedActor = "unreadable";
@@ -41,7 +42,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine, replay.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
@@ -108,8 +109,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <summary>Where an import looks for this binary's seeds when the caller names no file.</summary>
     public string SeedFilePathFor(string sha256) => Path.Combine(baseDir, sha256 + ".seeds.tsv");
 
-    // An earlier layout, read and never written: nothing moves a consumer's files, and not finding them
-    // would read as a program nobody ever marked up.
+    // An earlier layout, which this version reads and never writes, though a session of an earlier version still
+    // can: nothing moves a consumer's files, and not finding them would read as a program nobody ever marked up.
     private string FannedOutPathFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256 + ".jsonl");
 
     /// <summary>Record a rename, after it landed.</summary>
@@ -493,7 +494,10 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         }
     }
 
-    /// <summary>Read a program's journal in the order it was written, earlier-layout lines first.</summary>
+    /// <summary>
+    /// Read a program's journal in the order it was written: each file in its own order, and the earlier layout's
+    /// lines among the flat file's by their <c>ts</c>, the earlier layout's first where the two are equal.
+    /// </summary>
     public async Task<IReadOnlyList<MarkupEntry>> ReadAsync(string sha256, CancellationToken ct)
     {
         // The lock keeps half of this process's own line out of what is read. Sharing the file keeps the
@@ -501,20 +505,49 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var entries = new List<MarkupEntry>();
-            foreach (var path in new[] { FannedOutPathFor(sha256), PathFor(sha256) })
+            var earlier = new List<MarkupEntry>();
+            var flat = new List<MarkupEntry>();
+            if (File.Exists(FannedOutPathFor(sha256)))
             {
-                if (File.Exists(path))
-                {
-                    await ReadLinesAsync(path, entries, ct).ConfigureAwait(false);
-                }
+                await ReadLinesAsync(FannedOutPathFor(sha256), earlier, ct).ConfigureAwait(false);
             }
-            return entries;
+            if (File.Exists(PathFor(sha256)))
+            {
+                await ReadLinesAsync(PathFor(sha256), flat, ct).ConfigureAwait(false);
+            }
+            return earlier.Count == 0 ? flat : Interleave(earlier, flat);
         }
         finally
         {
             _writeLock.Release();
         }
+    }
+
+    // A session of an earlier version still writes the fanned-out file while this one writes the flat one, so taking
+    // that file whole first would read its later edits as older than this version's import. A line with no time it can
+    // be placed by, a damaged one among them, keeps its place after the line above it in its own file.
+    private static List<MarkupEntry> Interleave(List<MarkupEntry> earlier, List<MarkupEntry> flat)
+    {
+        var merged = new List<MarkupEntry>(earlier.Count + flat.Count);
+        int e = 0, f = 0;
+        var earlierAt = DateTimeOffset.MinValue;
+        var flatAt = DateTimeOffset.MinValue;
+        while (e < earlier.Count || f < flat.Count)
+        {
+            if (e < earlier.Count)
+            {
+                earlierAt = TimeOf(earlier[e]) ?? earlierAt;
+            }
+            if (f < flat.Count)
+            {
+                flatAt = TimeOf(flat[f]) ?? flatAt;
+            }
+            merged.Add(f == flat.Count || (e < earlier.Count && earlierAt <= flatAt) ? earlier[e++] : flat[f++]);
+        }
+        return merged;
+
+        static DateTimeOffset? TimeOf(MarkupEntry entry) =>
+            DateTimeOffset.TryParse(entry.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null;
     }
 
     private static async Task ReadLinesAsync(string path, List<MarkupEntry> entries, CancellationToken ct)
@@ -562,6 +595,6 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             entry.Details?.Remove("action");
             entry.Details?.Remove("sha256");
         }
-        return entry with { Kind = kind, Address = AddressForm.Normalize(entry.Address) };
+        return entry with { Kind = kind, Address = AddressForm.NormalizeIfAddress(entry.Address) };
     }
 }

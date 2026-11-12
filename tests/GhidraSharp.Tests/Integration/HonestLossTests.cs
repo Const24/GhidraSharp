@@ -254,6 +254,41 @@ public sealed class HonestLossTests
     }
 
     [Fact]
+    public async Task A_save_that_waited_out_its_JVM_dying_leaves_no_line_to_make_the_loss_read_unknown()
+    {
+        // It wrote save_attempt after the JVM was gone, so prior_markup said save_unknown of an edit every reply
+        // and last_jvm_death called lost, and the journal under-claimed for good.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_save_behind_death_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "goes with the JVM", "Plate", ct);
+
+        // The turn held from here stands for the call the JVM dies under: the save waits on it, and gets it once the JVM is gone.
+        Task<string> save;
+        using (var lease = await run.Sessions.LeaseAsync(run.Id, ct))
+        using (await lease.TakeWriteTurnAsync(ct))
+        {
+            save = AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
+            while (Volatile.Read(ref lease.Session.CallsGivingWayToForce) < 2)
+            {
+                await Task.Delay(5, ct);
+            }
+            run.KillJvm();
+            while (!lease.Session.Server!.HasExited)
+            {
+                await Task.Delay(10, ct);
+            }
+        }
+        await Assert.ThrowsAnyAsync<GhidraException>(() => save);
+
+        Assert.DoesNotContain(await run.Journal.ReadAsync(run.Sha, ct), line => line.Kind == "save_attempt");
+        var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct);
+        Assert.Equal(1, Field(Field(reopened, "jvm_death")!, "edits_lost"));
+        var prior = Field(reopened, "prior_markup")!;
+        Assert.Equal(1, Field(prior, "lost"));
+        Assert.Null(Field(prior, "save_unknown"));
+    }
+
+    [Fact]
     public async Task A_crash_with_nothing_unsaved_costs_the_next_call_nothing()
     {
         // Failing a read to report a loss of nothing would teach a caller to retry past the report.

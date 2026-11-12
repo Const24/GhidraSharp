@@ -344,4 +344,41 @@ public sealed class JournalEditLinesTests
         Assert.Equal(Snippet, withSource.Items.First(r => r.Kind == "run_script").ScriptSource);
         Assert.All(withSource.Items.Where(r => r.Kind != "run_script"), row => Assert.Null(row.ScriptSource));
     }
+
+    [Fact]
+    public async Task An_edit_whose_line_the_journal_refuses_answers_as_made_and_says_what_is_missing()
+    {
+        // The edit had landed and its reply was an I/O error, so a caller took it for one that had not and made it
+        // again. A missing line only omits, and the reply is where that is said.
+        var options = ToolBench.RealEngine();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_refused_edit_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+
+        var file = new FileInfo(journal.PathFor(sha)) { IsReadOnly = true };
+        string commented;
+        object defined;
+        try
+        {
+            commented = await AnnotationTools.Comment(sessions, journal, id, "1000", "landed", "Plate", ct);
+            defined = await AnnotationTools.DefineFunction(sessions, journal, id, "0x1004", ct: ct);
+        }
+        finally
+        {
+            file.IsReadOnly = false;
+        }
+
+        Assert.StartsWith("comment set. The journal did not take its line", commented, StringComparison.Ordinal);
+        Assert.Equal(true, Field(defined, "defined"));
+        Assert.Contains("replay_markup will not put it back", (string)Field(defined, "notice")!, StringComparison.Ordinal);
+        using var lease = await sessions.LeaseAsync(id, ct);
+        Assert.Equal("landed", (await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate);
+        Assert.True(lease.Session.IsDirty);
+        Assert.DoesNotContain(await journal.ReadAsync(sha, ct), line => line.IsEdit);
+    }
 }

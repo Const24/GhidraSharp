@@ -159,6 +159,26 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task A_wiped_store_takes_the_last_placement_any_actor_wrote_and_never_the_fields_beside_one()
+    {
+        // A journal older than placement gets it back by an appended line. A container's base is where the loader put it, and stating it would change the import.
+        using var journal = NewJournal();
+        await File.WriteAllLinesAsync(
+            journal.PathFor(Sha),
+            [
+                """{"v":2,"ts":"2026-01-01T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"x86:LE:32:default","base":"0x400000"}}""",
+                """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0xffff3000","entry":"0xffff3100"}}""",
+                """{"v":2,"ts":"2026-01-03T00:00:00Z","kind":"import","actor":"migration","processor":"ARM:LE:32:v7","base":"8000"}""",
+            ],
+            TestContext.Current.CancellationToken);
+
+        var placement = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+
+        Assert.NotNull(placement);
+        Assert.Equal(("SuperH:BE:32:SH-2", "0xffff3000", "0xffff3100"), (placement.Language, placement.Base, placement.Entry));
+    }
+
+    [Fact]
     public async Task A_script_line_points_at_its_source_and_says_what_it_was_given()
     {
         using var journal = NewJournal();
@@ -255,6 +275,25 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.All(entries, e => Assert.Null(e.Detail("sha256")));
     }
 
+    [Theory]
+    [InlineData("Loop_Start", "Loop_Start")]
+    [InlineData("FUN_00001000", "FUN_00001000")]
+    [InlineData("0x00001000", "1000")]
+    [InlineData("ram:0000ABCD", "ram:abcd")]
+    [InlineData("code:0002.1", "code:2.1")]
+    public async Task A_format_1_address_is_put_in_the_one_spelling_only_when_it_is_an_address(string written, string read)
+    {
+        // A writer of that format logged what the caller passed, which could be a symbol's name, and a name
+        // lowercased is another symbol's.
+        var line = $$"""{"ts":"2026-01-02T03:04:06.0000000Z","sha256":"abcdef","actor":"agent","tool":"rename","action":"rename","address":"{{written}}","old":null,"new":"named"}""";
+        await File.WriteAllLinesAsync(FlatFile, [line], TestContext.Current.CancellationToken);
+
+        using var journal = NewJournal();
+        var entry = Assert.Single(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+
+        Assert.Equal(read, entry.Address);
+    }
+
     [Fact]
     public async Task A_null_old_in_the_earlier_format_means_not_captured_and_says_so()
     {
@@ -304,7 +343,7 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
-    public async Task A_journal_under_the_old_fan_out_is_still_read_and_is_read_first()
+    public async Task A_journal_under_the_old_fan_out_is_still_read_and_is_never_written()
     {
         // The old layout put files under a folder named for the sha's first two characters. Silently
         // not finding them would read as a program nobody marked up.
@@ -321,6 +360,32 @@ public sealed class MarkupJournalTests : IDisposable
 
         var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
         Assert.Equal(["first reading", "new"], entries.Select(e => e.New));
+    }
+
+    [Fact]
+    public async Task Lines_an_earlier_version_still_writes_under_the_old_fan_out_read_in_time_among_the_flat_ones()
+    {
+        // Taken whole and first, an edit an earlier version's session made after this version's import read as
+        // made before it, and an open said a saved edit was not in the project.
+        var legacy = Path.Combine(_root, Sha[..2], Sha + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        await File.WriteAllLinesAsync(
+            legacy,
+            [Format1Comment, "{torn", Format1Rename.Replace("2026-01-02T03:04:06", "2026-01-02T03:04:09", StringComparison.Ordinal)],
+            TestContext.Current.CancellationToken);
+        await File.WriteAllLinesAsync(
+            FlatFile,
+            [
+                """{"v":2,"ts":"2026-01-02T03:04:05.5Z","kind":"import","actor":"agent","base":"1000"}""",
+                """{"v":2,"ts":"2026-01-02T03:04:08.5Z","kind":"writable_open","actor":"agent"}""",
+                """{"v":2,"ts":"2026-01-02T03:04:10.0000000Z","kind":"save","actor":"agent"}""",
+            ],
+            TestContext.Current.CancellationToken);
+
+        using var journal = NewJournal();
+        var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["comment", MarkupEntry.DamagedKind, "import", "writable_open", "rename", "save"], entries.Select(e => e.Kind));
     }
 
     [Fact]

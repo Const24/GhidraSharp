@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
+using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -75,6 +77,33 @@ public sealed class PersistStoreHealTests : IDisposable
         var kept = Assert.Single(Directory.GetFiles(_root, "db.1.gbf", SearchOption.AllDirectories));
         Assert.Equal([1, 2, 3], File.ReadAllBytes(kept));
         Assert.Equal("prog", File.ReadAllText(Path.Combine(Path.GetDirectoryName(kept)!, "..", "..", "..", "..", ".program")));
+    }
+
+    // A file held open refusing its move is what this asserts about, and only Windows refuses one.
+    [Fact]
+    public async Task A_project_moved_aside_without_the_rest_of_its_entry_is_on_record_where_it_went()
+    {
+        // The next Heal finds no program in what is left and clears it without a word, so a line written only after a
+        // whole move left the saved work in a folder no open ever named again.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows refuses to move a file another handle holds");
+        var ct = TestContext.Current.CancellationToken;
+        var dir = MakeProject(healthy: false);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        var store = NewStore();
+        using var journal = new MarkupJournal(Path.Combine(_root, "journal"));
+        await using var sessions = new SessionManager(1, new GhidraServerOptions(), store, new DirectoryProgramResolver(_root), journal);
+
+        using (new FileStream(store.GprPathFor(Sha), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => ProgramTools.OpenProgram(sessions, journal, Sha, ct: ct));
+        }
+        store.Heal(Sha);
+
+        Assert.False(store.IsAnalyzed(Sha));
+        var aside = Assert.Single(MarkupSummary.Of(await journal.ReadAsync(Sha, ct)).Quarantined).Path;
+        Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(Path.Combine(aside, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf"), ct));
     }
 
     [Fact]

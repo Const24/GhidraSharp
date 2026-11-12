@@ -164,7 +164,10 @@ Three more things only you can know, all part of the import's identity, so a sto
   you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
-`placement_from_journal`. What you state wins.
+`placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it
+say where the loader put the program, which for a container is nothing to state, so a line without one, such as one written before the
+journal kept it, states nothing. To give such a binary its placement back, append a line like
+`{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0x1000"}}`.
 
 `function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, and `unresolved_call_sites`, their calls with
 no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.
@@ -258,6 +261,10 @@ which speaks for the edits since that last line. Together they separate edits th
 that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
 reverting is a human operation on the file.
 
+An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
+holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
+written is not sent at all, and its error begins `Nothing was saved`, because the journal has to know a save may have landed before one can (D49).
+
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
 `applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
 before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
@@ -275,6 +282,10 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
 - **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on `Eol`. A later
   comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with `slot_ambiguous` when
   no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a slot settles it.
+  So does a line appended by whoever learned the slot, from a store that still showed it, say:
+  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"ram:1000","slot":"Pre"}`. The server writes no
+  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `slot` takes a
+  name as `comment` takes its `commentType`, in any case; a slot that is no such name settles nothing.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
@@ -292,8 +303,8 @@ A project with part of its structure missing, as a killed import leaves one, is 
 moves to `quarantine/` in the store, the next open re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. An open that cannot
 re-import, because the binary is not to hand or it has no header, names it in its error instead. Getting anything
 back out of it is a job for Ghidra itself. A project whose structure is whole but whose database Ghidra cannot read is
-not moved: every open fails with Ghidra's own error, such as `Corrupt file`, until you move its entry out of the store as
-below. To re-import a binary with a different processor or base, move its entry out of
+not moved: every open fails with Ghidra's own error, such as `Unrecognized file format`, followed by the entry's folder, until
+you move that folder out of the store as below. To re-import a binary with a different processor or base, move its entry out of
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you. An import that has
 not finished is different: cancel it and open again with the right values, and it leaves nothing to move or to report.
 

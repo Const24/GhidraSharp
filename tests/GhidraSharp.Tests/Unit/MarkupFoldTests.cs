@@ -36,6 +36,9 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Define(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"{{name}}"}""";
 
+    private static string Correction(string address, string slot) =>
+        $$"""{"v":2,"ts":"t","kind":"correction","actor":"migration","of":"comment","address":"{{address}}","slot":"{{slot}}"}""";
+
     private static string Quoted(string? value) => value is null ? "null" : $"\"{value}\"";
 
     [Fact]
@@ -186,6 +189,52 @@ public sealed class MarkupFoldTests : IDisposable
 
         Assert.Equal(0, fold.Superseded);
         Assert.Equal([(null, true), ("Pre", false)], fold.Edits.Select(e => (e.Slot, e.SlotContested)));
+    }
+
+    [Fact]
+    public async Task A_correction_line_puts_a_format_1_comment_in_the_slot_it_names()
+    {
+        // Without it a replay guesses Eol, or with a contest refuses, for a slot the store once showed.
+        var fold = await FoldAsync(
+            FormatOneComment("10", "old words"),
+            Comment("10", "Pre", null, "new words"),
+            Correction("10", "Post"),
+            Correction("20", "Post"));
+
+        Assert.Equal(
+            [("Pre", "new words", false), ("Post", "old words", false)],
+            fold.Edits.Select(e => (e.Slot, e.Wanted, e.SlotContested)));
+        Assert.Equal((2, 0), (fold.Records, fold.Superseded));
+    }
+
+    [Fact]
+    public async Task A_format_1_comment_put_in_a_slot_a_later_line_wrote_is_that_lines_past()
+    {
+        var fold = await FoldAsync(FormatOneComment("10", "old words"), Comment("10", "Pre", null, "new words"), Correction("10", "Pre"));
+
+        var edit = Assert.Single(fold.Edits);
+        Assert.Equal(("Pre", "new words", false), (edit.Slot, edit.Wanted, edit.SlotContested));
+        Assert.Equal(["old words"], edit.HeldEarlier);
+        Assert.Equal(1, fold.Superseded);
+    }
+
+    [Fact]
+    public async Task A_correction_names_a_slot_as_the_comment_tool_reads_one()
+    {
+        // A replay reads "plate" as Plate, so kept as spelled it is a second edit of that slot, and by default its older
+        // text is written over the newer. "1" is no slot's name, though Enum.Parse would take it.
+        var fold = await FoldAsync(
+            FormatOneComment("10", "old words"),
+            Comment("10", "Plate", null, "new words"),
+            Correction("10", "plate"),
+            FormatOneComment("20", "other words"),
+            Correction("20", "1"));
+
+        Assert.Equal(
+            [("10", "Plate", "new words"), ("20", null, "other words")],
+            fold.Edits.Select(e => (e.Address, e.Slot, e.Wanted)));
+        Assert.Equal(["old words"], fold.Edits[0].HeldEarlier);
+        Assert.Equal((2, 1), (fold.Records, fold.Superseded));
     }
 
     [Fact]

@@ -56,8 +56,8 @@ public sealed class AnnotationTools
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        await journal.AppendRenameAsync(s.Sha256, address, replaced, name).ConfigureAwait(false);
-        return $"renamed (was {replaced ?? "unnamed"})";
+        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.Sha256, address, replaced, name), EditUnrecorded).ConfigureAwait(false);
+        return WithNotice($"renamed (was {replaced ?? "unnamed"})", unrecorded);
     }
 
     [McpServerTool(Name = "define_function", Destructive = true)]
@@ -88,10 +88,12 @@ public sealed class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
+        string? unrecorded = null;
         if (outcome.Refusal is null)
         {
             s.NoteEdit();
-            await journal.AppendDefineFunctionAsync(s.Sha256, outcome.Entry!, outcome.CarvedFrom, outcome.Name!).ConfigureAwait(false);
+            unrecorded = await RecordAsync(
+                () => journal.AppendDefineFunctionAsync(s.Sha256, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
         }
         return new
         {
@@ -104,6 +106,7 @@ public sealed class AnnotationTools
             instruction_count = outcome.InstructionCount,
             carved_from = outcome.CarvedFrom,
             decoding_stopped = outcome.DecodingStopped.Select(stop => new { at = stop.Address, reason = stop.Reason }).ToList(),
+            notice = unrecorded,
         };
     }
 
@@ -182,8 +185,9 @@ public sealed class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client.SetCommentAsync(address, type, text, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        await journal.AppendCommentAsync(s.Sha256, address, type.ToString(), replaced, text).ConfigureAwait(false);
-        return replaced is null ? "comment set" : "comment replaced";
+        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.Sha256, address, type.ToString(), replaced, text), EditUnrecorded)
+            .ConfigureAwait(false);
+        return WithNotice(replaced is null ? "comment set" : "comment replaced", unrecorded);
     }
 
     [McpServerTool(Name = "bookmark", Destructive = true)]
@@ -204,9 +208,10 @@ public sealed class AnnotationTools
         var replaced = await s.Client
             .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        await journal.AppendBookmarkAsync(s.Sha256, address, nameof(BookmarkType.Note), category ?? "", replaced, note)
+        var unrecorded = await RecordAsync(
+            () => journal.AppendBookmarkAsync(s.Sha256, address, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
             .ConfigureAwait(false);
-        return replaced is null ? "bookmarked" : "bookmark replaced";
+        return WithNotice(replaced is null ? "bookmarked" : "bookmark replaced", unrecorded);
     }
 
     [McpServerTool(Name = "set_type", Destructive = true)]
@@ -225,14 +230,17 @@ public sealed class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        await journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type)
+        var unrecorded = await RecordAsync(
+            () => journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type), EditUnrecorded)
             .ConfigureAwait(false);
-        return applied switch
-        {
-            { Replaced: { } data } => $"type applied (was {data})",
-            { Displaced: "instruction" } => "type applied (was an instruction)",
-            _ => "type applied",
-        };
+        return WithNotice(
+            applied switch
+            {
+                { Replaced: { } data } => $"type applied (was {data})",
+                { Displaced: "instruction" } => "type applied (was an instruction)",
+                _ => "type applied",
+            },
+            unrecorded);
     }
 
     [McpServerTool(Name = "save_program")]
@@ -257,8 +265,24 @@ public sealed class AnnotationTools
         using var callerLeft = ct.Register(lease.GiveWay);
         // Before the RPC, unlike any edit's line. A missing edit line only omits, but with no trace of a save
         // that landed unconfirmed, the next open would say flatly that its edits are not in the project (D49).
-        await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
-        s.NoteSaveSent();
+        // A JVM that died while this waited for the turn cannot save, and its line would make what went with it read
+        // as unknown: the RPC alone fails as any call on a dead JVM does.
+        if (s.Server is { HasExited: false })
+        {
+            try
+            {
+                await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The I/O error alone reads as a failed save that may have half landed, and says nothing of the way out.
+                throw new McpException(
+                    $"Nothing was saved: the journal did not take the line a save leaves before it is sent ({e.Message}), and " +
+                    "a save it cannot know of would let a later open call these edits lost. Make the journal writable and save again.",
+                    e);
+            }
+            s.NoteSaveSent();
+        }
         try
         {
             await s.Client.SaveProgramAsync(turn.Closing).ConfigureAwait(false);
@@ -269,8 +293,7 @@ public sealed class AnnotationTools
             throw;
         }
         s.NoteSaved();
-        await journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion).ConfigureAwait(false);
-        return "saved";
+        return WithNotice("saved", await RecordAsync(() => journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion), SaveUnrecorded).ConfigureAwait(false));
     }
 
     [McpServerTool(Name = "replay_markup", Destructive = true)]
@@ -372,6 +395,27 @@ public sealed class AnnotationTools
         }
         return page with { Items = rows };
     }
+
+    // What a landed edit or save is answered with when the journal refused its line. Answered as a failure, it would
+    // be made again, and a missing line only omits, which the reply says (D22).
+    private const string EditUnrecorded = "The edit is in the program, but markup_history will not list it and replay_markup will not put it back.";
+
+    private const string SaveUnrecorded = "The save reached the project, but the journal will count the edits it covered as save_unknown, not as saved.";
+
+    private static async Task<string?> RecordAsync(Func<Task> append, string unrecorded)
+    {
+        try
+        {
+            await append().ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"The journal did not take its line ({e.Message}). {unrecorded}";
+        }
+    }
+
+    private static string WithNotice(string reply, string? notice) => notice is null ? reply : $"{reply}. {notice}";
 
     private static void RequireWritable(ProgramSession s)
     {

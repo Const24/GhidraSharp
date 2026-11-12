@@ -12,7 +12,17 @@ public sealed partial class SessionManager
     {
         // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
         // killed import left half-written, so a previous crash can't make this open fail forever.
-        if (store.Heal(sha) is { } quarantined)
+        PersistStore.QuarantinedEntry? quarantined;
+        try
+        {
+            quarantined = store.Heal(sha);
+        }
+        catch (PersistStore.PartlySetAsideException partly)
+        {
+            await journal.AppendQuarantineAsync(sha, partly.Entry.Path, partly.Entry.Reason).ConfigureAwait(false);
+            throw;
+        }
+        if (quarantined is not null)
         {
             await journal.AppendQuarantineAsync(sha, quarantined.Path, quarantined.Reason).ConfigureAwait(false);
         }
@@ -86,7 +96,15 @@ public sealed partial class SessionManager
 
             var name = store.ReadProgramName(sha)
                 ?? throw new McpException($"cached project for {Short(sha)} is missing its program-name marker");
-            var opened = await OpenProjectAsync(server, name, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
+            ProgramInfo opened;
+            try
+            {
+                opened = await OpenProjectAsync(server, name, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
+            }
+            catch (GhidraException ex) when (imported is null && ex is not GhidraServerDiedException)
+            {
+                throw CachedOpenFailed(sha, ex);
+            }
             await RecordOpenAsync(sha, writable).ConfigureAwait(false);
             return (server, name, opened, imported);
         }
@@ -101,6 +119,15 @@ public sealed partial class SessionManager
             throw;
         }
     }
+
+    // Heal moves a project aside only when its structure is broken. One whose structure is whole and whose
+    // database Ghidra cannot read stays, so every open fails alike, and Ghidra's words name neither the folder nor the way out.
+    private McpException CachedOpenFailed(string sha, GhidraException ex) =>
+        new($"{ex.Message.TrimEnd('.')}. This binary's project is cached in {store.DirectoryFor(sha)}: unless another " +
+            "process has it open, every open fails this way until that folder leaves the store. Move it out rather " +
+            "than delete it, since it may hold saved markup: the next open imports the binary again, and " +
+            "replay_markup puts the journal's edits back.",
+            ex);
 
     // The import is where a headerless binary fails, and Ghidra's own words for it —
     // "LoadException: No load spec found" — name neither the cause nor the cure.

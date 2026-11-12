@@ -1,8 +1,22 @@
+using System.Text.RegularExpressions;
+
 namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>One spelling per address, so that two spellings of it compare equal.</summary>
-internal static class AddressForm
+internal static partial class AddressForm
 {
+    /// <summary>
+    /// <see cref="Normalize"/> for text that reads as an address, and the text as it was for anything else. A journal
+    /// line in format 1 could hold the caller's own spelling, a symbol's name among them, and lowercasing a name names
+    /// another symbol.
+    /// </summary>
+    internal static string? NormalizeIfAddress(string? text) =>
+        string.IsNullOrWhiteSpace(text) || AddressShape().IsMatch(text.Trim()) ? Normalize(text) : text;
+
+    // An optional space, hex digits with or without 0x, and the word-address suffix some spaces print (code:0002.1).
+    [GeneratedRegex(@"^(?:[^:\s]+::?)?(?:0[xX])?[0-9A-Fa-f]+(?:\.[0-9A-Fa-f]+)?$")]
+    private static partial Regex AddressShape();
+
     /// <summary>
     /// Lowercase hex with no <c>0x</c> and no leading zeros, after any address space: <c>0x00FF</c> is
     /// <c>ff</c> and <c>ram:00401000</c> is <c>ram:401000</c>. The space keeps its case, because Ghidra
