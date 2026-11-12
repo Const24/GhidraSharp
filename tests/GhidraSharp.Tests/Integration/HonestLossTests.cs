@@ -463,7 +463,7 @@ public sealed class HonestLossTests
     public async Task A_damaged_project_with_saved_markup_is_set_aside_and_every_open_says_where()
     {
         // A re-import over it reads as a fresh start, and the one copy of what was saved goes unmentioned.
-        // Damaged by removing the marker: a project Ghidra itself can still open, which is what proves
+        // Damaged by removing the markers: a project Ghidra itself can still open, which is what proves
         // that what was set aside is the saved work.
         var ct = TestContext.Current.CancellationToken;
         const string Saved = "saved before the damage";
@@ -473,6 +473,7 @@ public sealed class HonestLossTests
         await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct);
         var entry = run.Sessions.Store.DirectoryFor(run.Sha);
         File.Delete(Path.Combine(entry, ".program"));
+        File.Delete(Path.Combine(entry, ".import"));
 
         var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
 
@@ -507,6 +508,7 @@ public sealed class HonestLossTests
         await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
         await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct);
         File.Delete(Path.Combine(run.Sessions.Store.DirectoryFor(run.Sha), ".program"));
+        File.Delete(Path.Combine(run.Sessions.Store.DirectoryFor(run.Sha), ".import"));
 
         for (var open = 0; open < 2; open++)
         {
@@ -516,6 +518,31 @@ public sealed class HonestLossTests
             var aside = Assert.Single(Directory.GetDirectories(Path.Combine(run.Root, "store", "quarantine")));
             Assert.Contains(aside, refused.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task An_entry_whose_name_marker_went_opens_by_the_name_its_project_holds()
+    {
+        // The project holds the name too. Taken for damage, a lost marker set the whole analysis aside, and what
+        // was saved in it with it, while every open said quarantined.
+        var ct = TestContext.Current.CancellationToken;
+        const string Saved = "saved before the marker went";
+        await using var run = await Run.OpenAsync("ghs_loss_no_name_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", Saved, "Plate", ct);
+        await AnnotationTools.SaveProgram(run.Sessions, run.Journal, run.Id, ct);
+        await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct);
+        var marker = Path.Combine(run.Sessions.Store.DirectoryFor(run.Sha), ".program");
+        File.Delete(marker);
+
+        var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Sha, writable: true, ct: ct);
+
+        Assert.Null(Field(reopened, "import"));
+        Assert.Null(Field(Field(reopened, "prior_markup")!, "quarantined"));
+        Assert.False(Directory.Exists(Path.Combine(run.Root, "store", "quarantine")));
+        // Written back, for a server that reads the marker alone.
+        Assert.Equal("image.bin", File.ReadAllText(marker));
+        using var lease = await run.Sessions.LeaseAsync((string)Field(reopened, "program_id")!, ct);
+        Assert.Equal(Saved, (await lease.Session.Client.GetCommentsAsync("1000", ct)).Plate);
     }
 
     [Fact]

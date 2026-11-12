@@ -269,7 +269,8 @@ public sealed class ProgramTools
     [McpServerTool(Name = "list_store", ReadOnly = true)]
     [Description(
         "Every binary already imported into the store, open or not: the sha open_program takes, its program " +
-        "name, how it was placed, and the server version that imported it. list_programs knows only what this " +
+        "name (null when its marker went: the next open reads it from the project), how it was placed, and the " +
+        "server version that imported it. list_programs knows only what this " +
         "process opened. Starts no JVM.")]
     public static object ListStore(
         SessionManager sessions,
