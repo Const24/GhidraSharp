@@ -54,8 +54,7 @@ public sealed partial class NavigationTools
         var end = (int)Math.Min((long)offset + limit, int.MaxValue);
         var found = await client.FindStringsAsync(substring, end, ct).ConfigureAwait(false);
         var page = found.Matches.Skip(offset).ToList();
-        // Only a page with a reference pays for the function list (decision pending: xrefs and find_strings name the
-        // function a reference sits in from one function list per reply).
+        // Only a page with a reference pays for the function list (D101).
         var functions = page.Any(f => f.XrefFrom.Count > 0)
             ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
             : null;
@@ -92,8 +91,7 @@ public sealed partial class NavigationTools
         };
     }
 
-    // With no match the search read every defined string, so the count and the blocks are the whole program's
-    // (decision pending: find_strings says how many defined strings it read and which blocks hold none).
+    // With no match the search read every defined string, so the count and the blocks are the whole program's (D102).
     private static object StringsAbsence(StringSearch found) => new
     {
         scope = found.SearchedStrings == 0 ? NoStringsScope : StringsScope,
@@ -164,8 +162,7 @@ public sealed partial class NavigationTools
         };
     }
 
-    // Refused rather than one of them quietly ignored: an encoding beside a hex pattern reads as if it changed the bytes
-    // (decision pending: find_bytes finds text, written in an encoding the caller names).
+    // Refused rather than one of them quietly ignored: an encoding beside a hex pattern reads as if it changed the bytes (D103).
     internal static (byte[] Pattern, byte[] Mask) Searched(string? pattern, string? text, string? encoding, bool ignoreCase)
     {
         if (text is null)

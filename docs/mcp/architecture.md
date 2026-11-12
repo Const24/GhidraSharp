@@ -64,8 +64,7 @@ image was placed (language, base, entry point, the compiler spec read back), and
 that last opened it, with their start times. Either of the first two says the import finished. The name is
 a copy of what the project holds, so an entry that lost `.program` is whole: the next open asks the project with
 `ListProjectPrograms` and writes the marker again. It is still written, because an older server takes an entry without it for
-an unfinished import (decision pending: an import counts as finished by either marker, and the program's name comes from its
-project). Ghidra's own lock file names a user, a host and a time and no process,
+an unfinished import (D114). Ghidra's own lock file names a user, a host and a time and no process,
 so an open refused because another process holds the project reads `.holder` to name that process and say whether
 it still runs. `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a

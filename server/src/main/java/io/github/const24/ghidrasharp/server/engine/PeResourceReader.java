@@ -16,8 +16,7 @@ import java.util.Set;
 
 /**
  * Reads a PE resource directory out of the image's own bytes, addressed by RVA. The loader's markup is made from
- * the same bytes and can be renamed or cleared since, so it is not read (decision pending: resources are read from
- * the directory in program memory, not from the loader's markup). No Ghidra type is used here: the unit tests run
+ * the same bytes and can be renamed or cleared since, so it is not read (B31). No Ghidra type is used here: the unit tests run
  * it on images they write.
  */
 final class PeResourceReader {

@@ -108,8 +108,7 @@ public sealed class ProgramTools
         // the session it has, and a script may have defined functions since (D33).
         using var lease = await sessions.LeaseAsync(s.ProgramId, ct).ConfigureAwait(false);
         // A script holds the engine until it ends, and the count waited behind it, so an open of a program already
-        // open came back only when the script did. A count from before the script would read as today's.
-        // decision pending: an open under a running script leaves the counts out
+        // open came back only when the script did. A count from before the script would read as today's (D100).
         var counted = !lease.Session.IsRunningAScript;
         var functions = counted ? await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false) : null;
         var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;

@@ -73,7 +73,7 @@ internal static partial class MarkupFold
             }
             else if (entry.Kind == MarkupEntry.CorrectionKind)
             {
-                // From any actor, as no tool writes one. decision pending: a correction line names the slot a format 1 comment held
+                // From any actor, as no tool writes one (D109).
                 records++;
                 if (entry.Detail("of") == MarkupEntry.CommentKind && entry.Address is { } address && SlotName(entry.Detail("slot")) is { } slot)
                 {

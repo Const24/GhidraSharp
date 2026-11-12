@@ -708,7 +708,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         new DisassembleCommand(entry, null, true).applyTo(p, TaskMonitor.DUMMY);
         // applyTo returns true with nothing decoded, so only the listing can say (D67). The checks asked what this
         // write would do, so this is one they did not foresee, and a failure: a refusal says the program is as it was,
-        // and only not_a_function below is excepted (decision pending: not_a_function keeps the code it decoded).
+        // and only not_a_function below is excepted (D113).
         if (p.getListing().getInstructionAt(entry) == null) {
             return DefineFunctionResult.failure(
                     "no instruction stands at " + entry + " after decoding; an Error bookmark there says why");
@@ -718,7 +718,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
         if (!create.applyTo(p, TaskMonitor.DUMMY) || create.getFunction() == null) {
             // After the decoding above, which mutate commits: the code stays, and the proto and the descriptions say
-            // so (decision pending: not_a_function keeps the code it decoded).
+            // so (D113).
             return DefineFunctionResult.refused("not_a_function", create.getStatusMsg());
         }
         Function created = create.getFunction();
@@ -775,7 +775,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // Asked before anything is written: a disassembly that fails leaves an error bookmark behind, and a refusal
     // given here has to leave the program as it was. Only defineAt's not_a_function comes after decoding, and keeps
-    // that code (decision pending: not_a_function keeps the code it decoded).
+    // that code (D113).
     private static DefineFunctionResult refusalAt(Program program, Address entry) {
         MemoryBlock block = program.getMemory().getBlock(entry);
         if (block == null) {
@@ -1149,7 +1149,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // A scalar is a constant where nothing makes it an address or an offset: no reference analysis made from its
     // operand, and no register beside it, which would make it a displacement from a frame, a base or the program
-    // counter (decision pending: function detail calls lists what a function calls, reads and compares against).
+    // counter (D108).
     private static List<String> constants(Instruction ins) {
         List<String> values = new ArrayList<>();
         for (int operand = 0; operand < ins.getNumOperands(); operand++) {
@@ -1168,8 +1168,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     // Named from the stack references analysis recorded, and not drawn into the text, which is hashed and compared
-    // across programs whose variables are named apart (decision pending: a listing row names the stack variables
-    // it refers to).
+    // across programs whose variables are named apart (D107).
     private List<String> stackVariables(Instruction ins) {
         List<String> names = new ArrayList<>();
         Function fn = null;
@@ -2358,8 +2357,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     return new ProjectProgramsResult(true, programsIn(project.getRootFolder()), "");
                 }
                 // A view, as Ghidra opens another user's project: read-only, so it takes no lock, and a project
-                // another process holds open is read as it stands on disk (decision pending: ListProjectPrograms
-                // reads a project as a view, without its lock).
+                // another process holds open is read as it stands on disk (B32).
                 DefaultProjectData data = new DefaultProjectData(locator, false, false);
                 try {
                     return new ProjectProgramsResult(true, programsIn(data.getRootFolder()), "");
@@ -2598,7 +2596,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     // The type lands on a buffer over memory and not in the listing, so the program is left as it was, and the
-    // item is not defined data (decision pending: data_at reads bytes as a type without defining it).
+    // item is not defined data (D106).
     private DataResult readDataAs(String address, String dataType) throws Exception {
         DataTypeFit fit = fitDataType(address, dataType);
         if (fit.refusal() != null) {

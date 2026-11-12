@@ -64,7 +64,7 @@ The practical consequences are worth stating, because they are not obvious from 
   reclaim.
 - `ListProjectPrograms` reads a project other than the open one as a view, the way Ghidra opens another
   user's project: read-only and without its on-disk lock, so a project another JVM holds open is listed as
-  it stands on disk (decision pending: ListProjectPrograms reads a project as a view, without its lock).
+  it stands on disk (B32).
   Each program comes with its path in the project's folders, which `OpenProgram` takes, so a caller no
   longer has to carry a program's name to reopen it.
 

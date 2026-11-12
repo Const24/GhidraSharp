@@ -301,8 +301,7 @@ public sealed partial class NavigationTools
             _ => await client.GetFunctionReferencesAsync(address, ct).ConfigureAwait(false),
         };
         // Each from resolved to its function here rather than leaving it to a call per row; the list is paid for only
-        // when the page will have a row to name it in (decision pending: xrefs and find_strings name the function a
-        // reference sits in from one function list per reply).
+        // when the page will have a row to name it in (D101).
         var functions = refs.Count > Math.Max(0, offset)
             ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
             : null;

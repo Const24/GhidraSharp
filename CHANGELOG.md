@@ -69,7 +69,16 @@ against an older server, so update the server with the client.
   base. A language stated for a file with a format of its own does not make it a raw import, and `ProgramInfo.RawImage` says which
   loader placed a program. Projects imported before this keep what was done to them. ([D67, D75](docs/mcp/decisions.md))
 - **A server embedding `GhidraEngine`** has a new `createProject` signature and two more fields on `OpenResult`, and answers the
-  new RPCs below. The MCP tools call `GetFlowGaps` from `function`, `call_graph` and `survey_program`.
+  new RPCs below. `dataAt` takes a data type, with the program's own item when it is empty; `FindStringsResult` gains
+  `searchedStrings` and `blocksWithoutStrings`, `AddressResult` gains `codeUnit` and `codeUnitStart`, `InstructionInfo` gains
+  `stackVariables` and `constants`, and `InstructionsResult` gains `skippedBytes`. The MCP tools call `GetFlowGaps` from
+  `function`, `call_graph` and `survey_program`.
+- **`GetDataAtAsync` says `Defined` false on undefined bytes,** for the one-byte item of type `undefined` Ghidra answers with
+  there, as its documentation always said. Code that took `Defined` true with `DataType` `undefined` to mean undefined bytes has
+  to change; a check on the type name still works. ([D106](docs/mcp/decisions.md))
+- **`.anchors.tsv` names an import's row by the name `ListImportsAsync` gives it**, namespaces and all, so a C++ import's rows
+  read `std::ostream::put` where they read `put`. A fragment is matched against that name too, so `ostream::put` finds the
+  import, and an address two names lead to is one anchor, under the import's name.
 
 #### The MCP server
 
@@ -118,7 +127,9 @@ against an older server, so update the server with the client.
 - **`survey_program` drops `text_bytes` and `data_bytes` when no block has that name,** and gives `initialized_bytes` and
   `executable_bytes`. ([D31](docs/mcp/decisions.md))
 - **`anchors`' `matched_targets` counts every match,** and `targets` has a row per name, with `targetOffset` and
-  `next_target_offset` past 200 targets. ([D62](docs/mcp/decisions.md))
+  `next_target_offset` past 200 targets. A target that does not fit after the rows before it starts the next reply whole, so a
+  reply can hold fewer than 1,000 rows with more to come; only one that alone runs past the cap is cut. A row found under the
+  targets of two replies comes in both, so a sum over replies counts it twice. ([D62, D111](docs/mcp/decisions.md))
 - **`server_info` returns an object, not a line of text,** and gives its `version` as the package does, `0.8.0`.
   ([D54](docs/mcp/decisions.md))
 - **`close_program` can answer more than `closed`:** after a JVM died it closes without asking for a save and says what went. With
@@ -136,6 +147,14 @@ against an older server, so update the server with the client.
 - **The server reads no settings and logs to stderr alone, at Information.** An `appsettings.json` in its working directory does
   nothing, and neither does a configuration variable, `DOTNET_ENVIRONMENT` and `Logging__*` among them. No line goes to the
   Windows event log, a debugger or EventSource. To change the level, change the code. ([D92](docs/mcp/decisions.md))
+- **`open_program` of a program a script is running on leaves `functions` and `external_functions` out.** It used to wait for
+  the script to end before answering, since counting needs the engine the script holds. It answers at once now, with
+  `not_counted` saying why; a reader taking `functions` as always there reads it as optional. The next open after the script
+  ends counts again. ([D100](docs/mcp/decisions.md))
+- **`PersistStore.StoreEntry.ProgramName` is `string?`, and `list_store` can give a null program name.** An entry whose
+  `.program` marker went is listed with no name instead of being left out, and the next open reads the name from its
+  project. The change is in nullability alone, so compiled code keeps running; code that reads the record gets a nullable
+  warning where it takes the name as given. ([D114](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -156,6 +175,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`prior_markup` on `open_program` counts edits as `edits`, not `entries`,** and script runs apart as `scripts`. It adds
   `unsaved`, `lost`, `save_unknown`, `before_last_import`, `freshly_imported`, `damaged_lines`, `quarantined` and `replayed`, each
   absent at zero. ([D49](docs/mcp/decisions.md))
+- **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
+  still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
+  ([D109](docs/mcp/decisions.md))
 
 ### What is new
 
@@ -166,8 +188,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`ReadMemoryAsync`** returns the bytes and `NextAddress`, the address just past them, which is where to go on: adding a byte
   count to an address is wrong where addresses count words. ([B17](docs/bridge/decisions.md))
 - **`DefineFunctionAsync`** decodes at an address and makes a function there, with no re-analysis; a refusal comes back as a code
-  and leaves the program as it was. `DecodingStopped` lists each place the new function's flow ran into what decoding could not
-  follow, which the function ends short of. ([D68, D93](docs/mcp/decisions.md))
+  and, except after `not_a_function`, leaves the program as it was; after `not_a_function` the code decoding made stays, with no
+  journal line. `DecodingStopped` lists each place the new function's flow ran into what decoding could not follow, which the
+  function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
@@ -186,7 +209,41 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   with an `ImportReport` of what became of each.
 - **More about a program and its server:** `ProgramInfo` gains `Entry`, `CompilerSpec`, `RawImage`, `CreatedWith`,
   `InstructionCount` and `ImportReport`; `GhidraMemoryBlock` gains `FileBacked`, `Loaded` and `Overlay`; `GhidraServer` gains
-  `Info`, `Locate`, `DiesWithHost`, `CallGivenUp`, `ExitCode`, `LastOutput` and `KilledFor`. ([D53, D67](docs/mcp/decisions.md))
+  `Info`, `Locate`, `DiesWithHost`, `CallGivenUp`, `ExitCode`, `LastOutput` and `KilledFor`, and `ProcessId`, the server JVM's
+  process id: the process that holds the lock on whatever project it has open. ([D53, D67](docs/mcp/decisions.md))
+- **`GhidraServer.LocateJava` says which java a start runs**, why that one (`JavaSource`: `JavaExe`, `JAVA_HOME`, the first on
+  `PATH`, or none), and its version and architecture, read from the runtime's `release` file and the executable's header without
+  running it. The launch runs what it finds. ([D97](docs/mcp/decisions.md))
+- **`FindStringsAsync` says what it read.** `StringSearch.SearchedStrings` counts the defined strings the search went through,
+  matching or not, and `BlocksWithoutStrings` names the blocks `FindBytesAsync` walks (initialized, loaded, unmapped) that hold
+  none; it is empty when the search was cut short, because the search stopped before reading every block. A block left out can
+  still hold text no string was defined for. They are fields 5 and 6 of `FindStringsReply`. ([D102](docs/mcp/decisions.md))
+- **`DescribeAddressAsync` says what the listing holds at the address:** `CodeUnit` is `instruction`, `data` or `undefined`, and
+  `CodeUnitStart` says where that unit starts when the address is inside it. Both are null from an older server.
+  ([D104](docs/mcp/decisions.md))
+- **`ReadListingAsync`** reads what `GetInstructionsAsync` does and adds `SkippedBytes`: in a read in address order, how many bytes
+  lie between the address and the first instruction. Null from an older server and in a read of a function.
+  ([D105](docs/mcp/decisions.md))
+- **`ReadDataAsAsync`** reads the bytes at an address as a type, value and pointer target included, with nothing written;
+  `DataAtRequest.data_type` carries the type, and the item's `Defined` is false. A type whose bytes run past memory or into
+  uninitialized memory is refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses
+  that answer rather than pass it off as the reading. ([D106](docs/mcp/decisions.md))
+- **`GhidraInstruction.StackVariables`** names the stack variables a row's operands refer to, as `function` names its locals and
+  parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`; **`GhidraInstruction.Constants`** gives the
+  constants in a row's operands as its text prints them: a scalar with no register beside it and no reference made from its
+  operand. Both are empty where there are none, and from an older server. ([D107, D108](docs/mcp/decisions.md))
+- **`ListResourcesAsync(type, id)`** reads a PE image's resource directory from program memory, not from the loader's markup. Each
+  string of a string table comes with the id a program loads it by and its address; a version resource gives its fixed part, its
+  string tables and its translations; any other resource gives where its data is and its size. A resource that cannot be read in
+  full says why in `Error` and keeps what was read before it. A program that is not a PE image is an answer, not an error:
+  `IsPortableExecutable` is false and `ExecutableFormat` names what it is. What one call reads of the image and the characters it
+  replies with count against 32 MB together; past that it fails and says to ask for one type, or one type and id.
+  ([B31](docs/bridge/decisions.md))
+- **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
+  SHA-256 of the file it was imported from. It reads the project as a view, without its lock, so a project another process holds
+  open is listed too. **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as `ListProjectProgramsAsync`
+  gives it, and so opens a program in a folder, which no bare name reached. A path that holds no program fails and says to ask
+  `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
 
 #### The MCP server
 
@@ -222,11 +279,65 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **Every program reports its `language`, `base_address` and `compiler_spec`** as it holds them, and `analyzed_under` and
   `running_under`, and an import reports `import.entry`; `decompile` and `function` with `detail: "full"` name their `language` and `compiler_spec`.
   ([D53](docs/mcp/decisions.md))
-- **`set_type` says when it took the place of an instruction:** `type applied (was an instruction)`.
+- **`set_type` says when it took the place of an instruction:** `type applied (was an instruction)`, and over data and an
+  instruction `type applied (was short, and an instruction)`, as the journal line does.
 - **A long call reports progress** every ten seconds to a caller that sent a progress token, and `initialize` returns server
   instructions. ([D83](docs/mcp/decisions.md))
 - **`--jvm-max-heap-mb` and `--startup-timeout-seconds`** reach the launch, and `server_info` says which Ghidra server wins, what it
   passes over and what each check found, with no JVM. ([D54](docs/mcp/decisions.md))
+- **`--java <file>`** names the java each program's JVM runs, for a client that hands the MCP server no `JAVA_HOME`.
+  ([D97](docs/mcp/decisions.md))
+- **`server_info`'s `jdk` check reads the java a start would run, wherever it was found**, and names it with what chose it, its
+  version and its architecture. A 32-bit java fails it; one whose files say no version stays `unknown`.
+  ([D97](docs/mcp/decisions.md))
+- **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
+  `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
+- **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the
+  project, naming the GhidraSharp server and the JVM that opened it, with their start times. A refusal names that server and JVM,
+  how long ago it opened the project, read-only or writable, whether both still run, and what Ghidra's lock file says; a JVM
+  whose server has exited is named as the process to end. ([D98](docs/mcp/decisions.md))
+- **`open_program` takes `snapshot`,** which opens a read-only copy of a project another process holds: what that process last
+  saved, without waiting for it. The reply's `snapshot` says when the copy was taken and of which project, `list_programs` marks
+  it, `close_program` deletes it, and `run_script` on it writes no journal line. An open without `snapshot` is refused while the
+  copy is open. A program this server had suspended, or whose JVM died, is opened again if it can be, and if another process took
+  the project meanwhile the copy takes its place under the same `program_id`, with `jvm_death` saying what a dead JVM took with
+  it. ([D99](docs/mcp/decisions.md))
+- **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it: `ascii` when
+  omitted, `utf-8`, `utf-16le` or `utf-16be`, with no terminator and no byte order mark. `ignoreCase` matches its ASCII letters in
+  either case and every other character exactly. It finds the text whether or not Ghidra defined it as a string, in the loaded
+  blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding` or `ignoreCase` beside a hex `pattern` is
+  refused. ([D103](docs/mcp/decisions.md))
+- **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
+  loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
+  can sit in any block, a listed one or not, and that `find_bytes` with `text` reads the raw bytes of the loaded blocks. With no
+  defined string in the program, the scope says the search is no evidence either way. ([D102](docs/mcp/decisions.md))
+- **A reference names the function it sits in.** An `xrefs` row carries `from_function` and `from_function_entry`, and a row
+  without them comes from outside every function. A `find_strings` row lists in `xref_functions` each function that references
+  the string, once, with its entry, and counts in `xrefs_outside_functions` the references from outside every function.
+  ([D101](docs/mcp/decisions.md))
+- **`function` with `detail` `summary` gives `size`,** how many addresses the body holds, as `list_functions` does.
+- **`function` takes `detail` `calls`:** what the code calls, the data it refers to, with names, types and values, so a string
+  reads as its text, and the constants in its operands, without decompiling. The first 100 places are named.
+  ([D108](docs/mcp/decisions.md))
+- **`listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`,** and its notice says what is at
+  the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory. A row names in
+  `stack_variables` the stack variables its operands refer to, and leaves the field out where it refers to none.
+  ([D105, D107](docs/mcp/decisions.md))
+- **`data_at` takes `asType`,** which reads the bytes as that type with nothing written, as `ReadDataAsAsync` does. Its notice says
+  what the program holds on every byte the type covers: a data item that starts below the address or further in, or code. On
+  undefined bytes `data_at` points at `asType`. ([D106](docs/mcp/decisions.md))
+- **A `correction` line names the slot a format 1 comment held,** which its own line did not record. Appended to the journal by
+  whoever read the slot off a store that still showed it, from any `actor`, it makes `replay_markup` put the comment in that slot
+  as stated, where it used to guess `Eol` or, with a later comment there, refuse it as `slot_ambiguous`. `slot` is a comment
+  type's name in any case. ([D109](docs/mcp/decisions.md))
+- **A journal older than the `placement` field gets it back by an appended line.** Only an import line's `placement` is read
+  when a wiped store is opened, from any `actor`; `docs/mcp/using.md` shows the line to append.
+- **`call_graph` with `direction` `path` has `functions_not_disassembled`:** the start, or the functions the search reached with
+  no call out of them, that have no code decoded. It is there only with `stopped_by: "not_disassembled"`.
+  ([D112](docs/mcp/decisions.md))
+- **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
+  version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
+  ([B31](docs/bridge/decisions.md))
 
 ### Fixed
 
@@ -254,6 +365,60 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   in the Windows Application log. ([D92](docs/mcp/decisions.md))
 - The MCP handshake gave `serverInfo.version` as the four-part assembly version, `0.8.0.0`; it gives `0.8.0`, as `server_info` and
   `--version` do.
+- A start that failed for want of a usable java said only `exited with code 1 before listening` and the JVM's last lines, and
+  `server_info` called a java found on `PATH` `unknown` and advised setting `JAVA_HOME`, which the machine had and the client had
+  not passed on. A start that exits before listening, runs out of time, or cannot start the java now names the java it ran and
+  what chose it, and the MCP server adds which of `JAVA_HOME` and `GHIDRA_INSTALL_DIR` neither a flag nor its environment gives.
+  ([D97](docs/mcp/decisions.md))
+- Any other `Error` a script throws, a `StackOverflowError` among them, reached the client as a bare `UNKNOWN` with "Application
+  error processing RPC". It is that script's failure, with the error's name in its text, and the engine answers the next call. An
+  `OutOfMemoryError` still ends the JVM.
+- `open_program` on a folder, and on a path where no file is, both said "neither an existing file nor a 64-character sha256". A
+  folder is called a folder, and a missing file names the full path that was looked for.
+- A second caller joining an import already running for the same binary with another placement (`languageId`, `baseAddress`,
+  `entryPoint`, `memoryPlan`, `analyzerOptions` or `seedFile`) was handed the first caller's program with no word of it. It is
+  refused, as a cached open naming another placement is.
+- `open_program` of a program already open waited behind any script running on it, for as long as the script ran. It answers
+  without the counts (see What you have to change). ([D100](docs/mcp/decisions.md))
+- An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on
+  Windows, where a lock file being deleted refuses every open as access denied until its last handle closes. It waits that out,
+  five seconds at most for each release it races, however long it waited behind holders in between, after which a store this
+  process cannot write still fails the open.
+- A `find_bytes` match outside every function came back with no `function` and no `function_entry`, since the transport leaves
+  out a null, so it read like a match whose function was left out. Each match now says `in_function`.
+- `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
+  no function found`. They now refuse with what is there: an instruction no function covers, or the one the address is inside,
+  defined data, undefined bytes, or no memory, and point at `define_function` where code is. ([D104](docs/mcp/decisions.md))
+- `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes on, past
+  undefined bytes nothing disassembled, read as code at the address asked for. ([D105](docs/mcp/decisions.md))
+- `data_at` at an address no item starts at said only that no data item starts there, even where `function` had sent the caller
+  to it. It now says what is there: the inside of a data item, with where it starts, or an instruction.
+- An edit or a save that landed answered as a failure when the journal refused its line, on a read-only or full volume or with
+  another process holding the file shut, which invited making it again. It answers as done and says what the missing line costs;
+  `define_function` says it in a new `notice` field. ([D22](docs/mcp/decisions.md))
+- A save that waited for its turn while its JVM died wrote `save_attempt` first, so the edits that went with the JVM counted as
+  `save_unknown` instead of `lost`. A save on a JVM already gone writes no line and fails as any call on a dead JVM does.
+  ([D110](docs/mcp/decisions.md))
+- A save whose `save_attempt` line the journal refused failed with the bare I/O error, which read as a save that failed on its way
+  and may have half landed. It says nothing was saved, why, and to make the journal writable and save again.
+  ([D110](docs/mcp/decisions.md))
+- A project moved to `quarantine/` whose other files could not follow left no `quarantine` line, so later opens did not name the
+  folder that may hold its saved markup. The line is written before the error.
+- An open of a cached project whose structure is whole and whose database Ghidra cannot read failed with Ghidra's words alone, such
+  as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out.
+- Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
+  and the counts took them out of order. They are read among the flat file's by `ts`.
+- A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
+  address is put in the one spelling.
+- `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. Ghidra keeps
+  an image base in the default space only, so the two ask for the same program. An entry point still compares with its space.
+- `call_graph` refusing a target name several imports share listed each import twice: as itself and as the loader's placeholder.
+- A `call_graph` search that met a function with no code decoded read it as a function that calls nothing, and could answer
+  `not_reached`. It answers `goal_status: "unknown"` with `stopped_by: "not_disassembled"`. ([D112](docs/mcp/decisions.md))
+- An MCP store entry that lost its `.program` marker was taken for an unfinished import: it went to `quarantine/`, and the next
+  open re-imported and left the project's saved markup in that folder. With its `.import` record there the entry is whole, and
+  the next open reads the program's name from the project and writes the marker again; a snapshot reads it from its copy.
+  ([D114](docs/mcp/decisions.md))
 
 ### Under the hood
 

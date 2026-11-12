@@ -481,3 +481,41 @@ describes the client:
 - **A start has a deadline.** `StartAsync` pings under `StartupTimeout`, so a Ghidra that cannot load fails the start (B24).
 
 The server-side clamp on the decompiler timeout a caller supplies stands as B3 gave it.
+
+## B31 — resources are read from the directory in program memory, not from the loader's markup
+
+**Accepted.** Ghidra's PE loader marks the resources up: a label and a data type on each, a comment naming each string's
+id, a structure over a version resource and its strings copied into the program's options. All of it is made from the
+bytes and can be renamed or cleared since, and a string's id would come back by parsing comment text. `ListResources`
+walks the directory itself, from the header's data directory entry, in the program's memory at the image base.
+
+- **A string is given the id a program loads it by.** The directory files strings sixteen to a block, block `n` holding
+  ids `(n - 1) * 16` to `n * 16 - 1`; the reply gives each string its own id, and the MCP tool asks for the block a string's
+  id is in.
+- **Damage is an answer.** A resource whose data runs past its block, leaves program memory, or stands where a directory is
+  carries an error and keeps what was read before it. A directory reached a second time reads as empty, and a data entry
+  that a second entry leads to is decoded once: the repeat gives its address and size and says it was decoded already.
+- **One call has a budget.** Directories, names and data can overlap, and every row repeats its type's name, so an image of
+  a megabyte can describe gigabytes of reading and of reply: before this bound, 2000 entries leading to one 1 MB string
+  block, in an image of 1.06 MB, ran a 512 MB heap out, and a server JVM exits on that. What one call reads from the
+  image and the characters it replies with count against 32 MB; past it the call fails and says to ask for one type, or
+  one type and id. At three UTF-8 bytes a character the reply stays under the 256 MB message limit, and an image a
+  linker wrote spends about what its directory, names and decoded resources take in the file. A failure, not a cut
+  list: a list cut short by size alone would read as the whole of it.
+- **When the headers were not loaded**, the `.rsrc` block's start is taken for the directory. A program that is not a PE
+  image says its format, with no error.
+- **The reader uses no Ghidra type**, so its unit tests run on images they write.
+
+## B32 — `ListProjectPrograms` reads a project as a view, without its lock
+
+**Accepted.** `OpenProgram(projectPath:)` needs a program's name, and no call said what a project holds, so every caller
+carried the name: the integration fixture, `bench/GhidraSharp.Parity`, and the MCP layer in its `.program` marker. A list
+taken under the project's lock would fail exactly when the question matters most, while another process has the project
+open.
+
+- **A view, as Ghidra opens another user's project.** The project data is opened read-only, which takes no lock, and
+  closed before the reply; the project this JVM has open is read from its own root folder.
+- **Every folder, by path.** Each program comes with its path in the project, its language id without the version Ghidra
+  writes after it, and the SHA-256 of the file it was imported from, which is how the MCP layer finds its binary's program.
+- **`OpenProgram` takes that path.** A name that starts with `/` is a path, since no program name holds one, and it is the
+  only way to a program in a folder. A bare name is matched as before.

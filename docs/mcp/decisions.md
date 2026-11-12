@@ -2002,3 +2002,349 @@ carries the same notice after the error, and the tool's description says so.
 - **Only once it has started.** A script that does not compile or is not found changed nothing, and its failure carries no
   effects, which is how the tool tells the two apart.
 - **No `writable` field.** A failure is text, and the notice opens by saying the program is open read-only.
+
+## D97 — `server_info` reads the java a start would run, wherever it was found
+
+**Proposed (amends D54, whose "nothing runs a process" stands).** D54 read the JDK only through `JAVA_HOME`, so a java
+found on `PATH` was `unknown`, with the remedy "Set JAVA_HOME so this can be read." A client that starts a stdio server
+with only part of the user's environment, as one built on the reference TypeScript SDK does, gives the server no
+`JAVA_HOME`. The server then ran the first java on `PATH`, a 32-bit Java 8 an installer had put there, which refused the
+8192 MB heap ceiling and exited before listening, and `server_info` pointed at a variable the machine already had.
+
+- **The client decides, and the check asks it.** `GhidraServer.LocateJava` is the one place that picks the java, and
+  the launch runs its answer, as D54 has `Locate` for the server. It searches `PATH` itself instead of handing a bare
+  name to the OS, which on Windows would first try the app's folder, the working folder and System32; no JDK Ghidra
+  accepts installs itself there, and only a search here can say which file a start will run.
+- **Read, not run.** The version is `JAVA_VERSION` from the runtime's `release` file, found through any link to the
+  executable. A launcher copied out of its runtime has none, and on Windows says its version in its own resources
+  (`8.0.5110.33` for a Java 8 launcher). The architecture is the machine field of the executable's PE header, which is
+  what the OS loads, else `OS_ARCH` in the release file. Running `java -version` would read every java alike, and would
+  break D54's contract that `server_info` starts nothing.
+- **A 32-bit java fails the check.** Ghidra asks for a 64-bit JDK, and a 32-bit JVM cannot reserve the default heap.
+  A java whose files say no version stays `unknown`, as D54 keeps it apart from `failed`.
+- **The hint about the environment comes from the host, at the start.** The client names the java and what chose it;
+  only the MCP host knows that a client started it, so `SessionManager` adds which of `JAVA_HOME` and
+  `GHIDRA_INSTALL_DIR` neither a flag nor its own environment gives. It names no client: the class is any client that
+  passes on a fixed list of variables.
+- **Declined: a typed start exception.** The host appends to whatever the start throws, apart from a cancel, so a
+  consumer catching `InvalidOperationException`, `TimeoutException` or `Win32Exception` from `StartAsync` sees the same
+  types, with the java named in their messages.
+
+## D98 — an open refused for a held project names its holder
+
+**Proposed.** Ghidra's refusal was "LockException: Unable to lock project!", and its lock file names a user, a host and a time,
+no process. Two servers on one store, as two agents' on one machine, could not tell who held a project, whether that process
+was still there, or what to end.
+
+- **A marker beside the project, `.holder`,** written on every open, the first and each resume, by the server that opened it:
+  its pid and start time, the JVM's pid and start time, the machine, when, and whether writable.
+- **Not deleted on close.** A process that dies cannot delete it either, so its truth cannot rest on being there. A refusal
+  checks whether the recorded JVM is running with the recorded start time, which a later process that took the pid does not
+  have, and says which of four cases it is: both running, the JVM gone (something else holds the project), the server gone
+  and its JVM still holding it (the process to end), or another machine (whose processes this server cannot see).
+- **Ghidra's lock file quoted too,** as a process other than a GhidraSharp server, Ghidra's own UI among them, writes no
+  marker.
+- **Rejected: deleting a stale lock on the spot.** Heal already clears a lock whose owner is gone (D48); one held by a live
+  process is that process's, and the refusal says which one.
+
+## D99 — a held project is read through a copy, not through Ghidra's lock-free view of it
+
+**Proposed.** A project another process holds could be read only once that process let go.
+
+- **A copy.** `snapshot: true` copies the `.gpr` and `.rep` into `snapshots/<sha prefix>.<server pid>.<time>` in the store,
+  under the import lock, and opens the copy read-only under the program's usual `program_id`. A save the holder makes during
+  the copy shows as a changed file list, and the copy is taken again, three times at most.
+- **Rejected: Ghidra's view.** `DefaultProjectData` opened as not writable takes no lock, and reads the holder's live buffer
+  files. A reader holding a file the holder's save replaces can fail that save on Windows, so the reader would cost the holder
+  the work it was saving.
+- **No journal line from the copy.** The journal is the project's, and the holder writes it meanwhile: a `run_script` line
+  from the copy among the holder's lines would read as a script run on the project and saved with it. Nothing done on the copy
+  can reach the project, so nothing it does belongs there.
+- **An open without `snapshot` is refused while the copy is open,** rather than handed the copy: the copy has the program's
+  `program_id`, and nobody should take it for the project.
+- **Deleted on `close_program` and on shutdown,** after the JVM has gone; a copy whose server died is deleted by the next
+  snapshot taken, once its pid is gone or belongs to a process started after the copy.
+- **A program this server has open is returned as it is,** as a copy is for a project held elsewhere.
+- **One whose JVM this server let go gives way to the copy when another process has the project.** A suspended session, or
+  one whose JVM died, is resumed first, since the project may be free. Returned as it was, its resume met the holder's
+  refusal, whose advice is `snapshot: true`, so the advice led back to itself. A resume refused as held ends that session as
+  `close_program` would, writing the journal line for a dead writable JVM, and the copy takes its `program_id`. A death of that
+  JVM nobody has been told of goes to the copy, so the open's `jvm_death` still says what it took. Rejected: a refusal that
+  says to `close_program` first, which is one more round trip to the same place.
+
+## D100 — an open under a running script leaves the counts out
+
+**Proposed (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
+the import (D33). A script holds the engine until it ends, so that open waited for the script.
+
+- **Left out, with `not_counted` saying why,** rather than the last count known: a count from before the script would read as
+  today's, which is what D33 stopped.
+- **Not a wait with a timeout:** whatever the bound, the answer is the same as without one, later.
+
+## D101 — `xrefs` and `find_strings` name the function a reference sits in from one function list per reply
+
+**Proposed (as `anchors` names a reference's function, D62).** The next question about a reference's `from` is nearly
+always which function it is in, and the reply gave only the address, so a reader asked once per row. The MCP server now
+resolves each `from` against the bodies of one `ListFunctionsAsync` per reply, through `FunctionIndex`, as `anchors` does.
+
+- **What it costs, measured.** On Ghidra 12.2's own Linux `decompile` executable (3,505,696 bytes, 9,380 functions after
+  analysis), on 2026-11-12, a throwaway integration test opened the file with `ToolBench.OpenAsync`, called
+  `ListFunctionsAsync` three times, then on the same address timed `GetReferencesToAsync` alone against the `xrefs` tool,
+  three times each. `ListFunctionsAsync` took 152 to 216 ms and building the index 19 ms. `xrefs` on the import with the
+  most references, 10,219, took 150 to 193 ms against 8 to 12 ms for the references alone; on a function entry with 6
+  references, 113 to 158 ms against 1 ms. The list is the added cost, about 0.15 s per reply at this size, and it grows
+  with the number of functions.
+- **Paid only where a row will show it.** An `xrefs` reply with no row on its page, and a `find_strings` page with no
+  reference, list no functions.
+- **Not chosen yet: the server fills the function in.** `getFunctionContaining` in the JVM for each reference would
+  need no list, but it adds two fields to `Reference`, which every reference RPC returns, and changes the engine and the
+  client. It is the way to go if a program with many more functions makes the list too slow.
+- **`from_function`, not `containing_function`.** An empty `xrefs` reply already uses `containing_function` for the
+  address asked about (D60, D64), and with `to` a row's function is the referrer's, not the target's.
+- **`find_strings` lists the functions beside `xref_from`, not in it.** The address list reads as it did, and a string
+  read twice in one function names that function once. `xrefs_outside_functions` is left out at zero, so a row with
+  none reads as before.
+- **D62's way on now names the function.** D62 left a cut `anchors` target to `xrefs`, "whose rows do not name the
+  calling function"; they do now, and the `anchors` description says only that `xrefs` takes one address per call.
+
+## D102 — `find_strings` says how many defined strings it read and which blocks hold none
+
+**Proposed (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in
+bytes Ghidra never made a string of. The search reads only defined strings, so its absence now says how many it read,
+which loaded blocks hold none, and that `find_bytes` with `text` reads the bytes.
+
+- **The list is no map of undefined text.** A block with one defined string is left out, and undefined text sits beside
+  defined strings as readily as in a block with none. On Ghidra 12.2's sample
+  `docs/GhidraClass/ExerciseFiles/WinhelloCPP/WinHelloCPP.exe`, driven through the MCP tools on 2026-11-12, the PE
+  loader defined 16 strings in `.rsrc` (`find_strings` with no substring, addresses 0x411000 to 0x41cfff), and
+  `find_bytes` with `text` "Hello" in `utf-16le` matched at 0041ccc0 in `.rsrc`, where no string is defined; the miss
+  listed `Headers` and `.text`, not `.rsrc`. So the scope names no kind of text as unsearched by where it sits, and says
+  that a block left out can hold such text too.
+- **Only the blocks `find_bytes` walks.** The list points the caller at `find_bytes`, which skips a block that is not
+  loaded, a mapped one and an uninitialized one, so the list leaves those out. On the sample
+  `docs/GhidraClass/ExerciseFiles/Advanced/animals` (ELF), before this, the miss listed `.symtab` and
+  `_elfSectionHeaders`, which are not loaded; `find_strings` "GCC:" found `.comment::00000000`, and `find_bytes` with
+  `text` "GCC:" found nothing, naming `.comment` under `skipped_not_loaded`. After it the miss lists 24 loaded blocks and
+  neither of those two. `find_strings` still reads the defined strings of a block that is not loaded.
+- **Zero strings read is no answer.** With no defined string the scope says the search is no evidence either way,
+  rather than the usual "does not prove the text is absent".
+- **The blocks only when the search read them all.** A search cut short stopped before the later blocks, so naming
+  those as holding no string would be wrong; it names none.
+- **On the client too.** `StringSearch` carries both, so a caller of the library sees what the tool sees.
+
+## D103 — `find_bytes` finds text, written in an encoding the caller names
+
+**Proposed (adds to D69).** Finding text outside the defined strings meant writing its hex by hand, and UTF-16 by hand
+is where a byte goes missing. `find_bytes` takes `text` and `encoding` instead of `pattern`.
+
+- **No terminator and no byte order mark.** A string stored with a length prefix has no terminator, and a terminated
+  one still matches without it.
+- **`ascii` by default, refusing what it cannot write**, rather than writing a replacement byte the caller did not ask
+  for. `utf-8` is there for text outside ASCII. A lone surrogate is refused for the same reason.
+- **`ignoreCase` masks one bit of an ASCII letter only.** Bit 0x20 tells a letter's two cases apart and matches exactly
+  those two; on any other byte it would also match a different character, such as `@` and a backquote.
+- **A mix is refused, not ignored.** `pattern` and `text` together, or `encoding` or `ignoreCase` beside a hex
+  `pattern`, read as if they changed the bytes searched.
+
+## D104 — an address no function holds is refused with what is there
+
+**Proposed (extends D60).** `function` at an address in code no function covers answered `GetFunction failed: no
+function found at address`, which reads as a dead end, where on a raw image it is the usual find and `define_function`
+is the next step. D60 made `DescribeAddress` the call that answers what `GetFunction` has to fail on, and these tools did
+not ask it.
+
+So `function`, `decompile`, `function_fingerprint` and `call_graph` ask `DescribeAddress` when the lookup fails on an
+argument shaped like an address, and refuse with what is there. Decisions inside it:
+
+- **A refusal, not a reply.** Each tool was asked for a function and has none to give; a reply would need a second shape
+  that every caller reading `entry` has to tell apart. `decompile` refuses an import the same way.
+- **`DescribeAddress` grows `code_unit` and `code_unit_start`**, rather than the host composing `GetInstructions` and
+  `GetDataAt`. Those answer for an instruction or item that starts at the address, so an address inside one read as
+  undefined bytes, and only the server can place an address.
+- **The engine's failure stands wherever the address does not settle it**: a text the server cannot read as an address,
+  or a function that holds it after all. Its message says that better than a description could.
+- **A name tried first is named too.** `dead` that names no function is also read as address `0xdead`, and the refusal
+  says both, so a caller who meant the name does not read about an address alone.
+
+## D105 — a listing that starts past its address says how far
+
+**Proposed.** `listing` outside any function reads in address order from the next instruction at or after the address,
+however far on. Asked for an address in undefined bytes, it listed code hundreds of bytes on with nothing to say the
+first row was not the address asked for. Decisions inside it:
+
+- **The server counts the bytes skipped**, in `InstructionsReply.skipped_bytes`, as with `next_address` in B17: where
+  addresses count words the printed numbers do not subtract to a byte count, and only the server can place an address.
+- **`optional`, unset where it does not apply**: a read of a whole function, whose first row can lie below the address,
+  and a read that found nothing. 0 says an instruction starts at the address, which an unset field could not.
+- **A new client call, `ReadListingAsync`**, rather than changing what `GetInstructionsAsync` returns, which would break
+  every caller for a count most of them do not need.
+- **The host says it only when the first row moved**: `first_row_at`, `skipped_bytes` and a notice that says what is at
+  the address, from `DescribeAddress`. A listing from an instruction carries none of them, so their presence is the
+  signal.
+
+## D106 — `data_at` reads bytes as a type without defining it
+
+**Proposed.** `data_at` on undefined bytes gave one byte of type `undefined`, so the value of a dword there took
+`read_bytes` and arithmetic by hand, or `set_type`, which writes to the program and is markup the caller did not mean.
+Decisions inside it:
+
+- **A field on `GetDataAt`, not a new RPC.** The reply is the same item; only where its type comes from differs. A new
+  RPC would repeat `DataReply` for one string.
+- **The engine reads through a buffer over memory**, sized and refused as `ApplyDataType` sizes and refuses (unknown
+  type, no length of its own, past the memory there), so a reading and a later `set_type` agree on length. Bytes that
+  are not all initialized are refused too: Ghidra's value for them is `??`, which reads as bytes that are there.
+- **`defined` is false for a reading**, whatever the program holds there, because the item is not in the program. The
+  host says what the program holds on the bytes in the notice, so a dword read over a float does not pass for the
+  program's dword. It asks `PreviewDataType`, which walks every byte the type would cover from the unit straddling its
+  start, and not a second `GetDataAt`, which answers only for an item that starts at the address: a read inside an
+  item, one that runs into an item from below, and one over code all came back as "no data item" that way.
+- **A client call of its own, `ReadDataAsAsync`**, which refuses an answer from a server older than the field: that
+  server ignores the type and answers with the program's item, and every such answer is either defined or has no type,
+  which a reading never is.
+- **`GetDataAt` on undefined bytes says `defined` false**, as its contract always said. The engine passed `true` for
+  every item the listing returned, and the listing returns an item of type `undefined` for bytes nothing defines.
+  `MarkupReplay` already treated an `undefined` type as nothing there, so it reads the same.
+
+## D107 — a listing row names the stack variables it refers to
+
+**Proposed.** `function` gives a local as `local_8` in `Stack[-0x8]:4`, and `listing` gives the instruction that reads
+it as `MOV EAX,dword ptr [EBP + -0x4]`. The two offsets count from different places, the frame pointer and the stack
+pointer at entry, so tying a row to a local took the frame setup worked out by hand. Decisions inside it:
+
+- **A field of names, not the text redrawn.** Ghidra's own listing draws `[EBP + local_8]`, but the text is what
+  `function_fingerprint` hashes and compares across programs, whose variables are named apart, so names in it would
+  make the same code hash unequal.
+- **Names from the stack references analysis recorded**, looked up in the frame of the function holding the row, so
+  the name is the one `function` gives, parameters included. Where analysis recorded none, the field is empty: it says
+  what analysis tied, and not that the row does not touch the stack.
+- **Left out of a `listing` row that refers to none**, as most rows do, so a long page does not carry an empty field on
+  every row. The row is a record for that, `ListingRow`, and the rest of its fields are as they were.
+- **Not the frame offset on each local** instead. The offset is in the storage text already, and turning it into the
+  register-relative offset the text shows needs the frame setup, which analysis knows only through these references.
+
+## D108 — `function` with `detail` `calls` lists what a function calls, reads and compares against
+
+**Proposed.** Finding what a function does took `decompile`, whose text is long and costs the decompiler, or `xrefs`
+`function`, whose rows give addresses alone: no name for a call target, no text for a string, and no constants at all.
+`function` with `detail` `calls` gives the three without the decompile. Decisions inside it:
+
+- **Composed in the host from calls that exist**, `GetFunctionReferences`, `GetSymbolsAt` and `GetDataAt`, and not a
+  new RPC: each answers one of the questions already, and a new RPC would repeat their replies.
+- **Grouped by place**, with every `from` that refers to it, in the order the body first refers to it, so a callee
+  called ten times is one row.
+- **A stack reference is left out of `data`**: it is a local, which `function` `full` and `listing`'s
+  `stack_variables` name already, and its place is a frame offset, not an address another tool reads.
+- **The first 100 places are named**, two calls each, and the rest are listed unnamed with a notice, so a function
+  that calls hundreds of places neither pays for all of them nor loses names without a word.
+- **Constants come from the engine, on each instruction**, `Instruction.constants`, because only it knows what an
+  operand's pieces are: a scalar with a register beside it is a displacement, `[EBP + -0x4]` or `@(0x10,pc)`, and one
+  whose operand analysis made a reference from is an address, already in `calls` or `data`. Every other scalar counts,
+  a stack adjustment such as `ADD ESP,0x8` included: telling an adjustment from a value takes the frame, and a reader
+  sees what it is from the row. The text is as the listing prints it, so a constant can be searched for there.
+- **An imported function is refused**, as `decompile` refuses it: its entry is not in memory, so there is no body to
+  walk, and the engine's own failure there does not say why.
+
+## D109 — a correction line names the slot a format 1 comment held
+
+**Proposed (supersedes in D84: "Otherwise it goes on `Eol`", for a comment a correction names).** A format 1 comment recorded no
+slot. D84 has a replay find its text in a slot (`slot_recovered`) or put it on `Eol` with `assumed`, and a later comment at the
+address that does not say it replaced the text leaves it `slot_ambiguous`. Both fail a journal whose store was rebuilt after the
+slot was read off it: the text is no longer anywhere to recover, and what was learned has no place to go, because no line is
+rewritten.
+
+- **A line of kind `correction`, `of: comment`, with `address` and `slot`, settles it.** The fold moves the format 1 comment
+  standing at that address to the named slot, contest cleared, and a replay treats it as stated there. A correction where no
+  format 1 comment stands is a record and does nothing.
+- **`slot` is read as the `comment` tool reads `commentType`:** a name, in any case, kept in the server's spelling. A replay
+  parses the slot ignoring case, so a second spelling kept as written would be a second edit of the same slot, and by
+  default its older text would be written over the newer. A `slot` that is no name, `"1"` included, which `Enum.Parse` would
+  take, is a record and settles nothing; the comment replays as a format 1 one.
+- **Read from any `actor`, written by none of the server's tools.** Whoever learned the slot appends the line; the server has no
+  way to learn it that a `comment` call stating the text in its slot does not already give.
+- **A comment already in that slot keeps whichever of the two lines is later,** with the other's text as its past, so finding
+  that text is not a conflict. Only a time both lines state puts the format 1 line after the other; in any doubt the slot's own
+  line wins.
+
+Rejected: reading the slot only from a live store (`slot_recovered`) and keeping such lines as notes. Then a journal can carry
+what it learned and still replay a guess.
+
+## D110 — a save the journal cannot record is not sent, and one whose JVM died while it waited writes no line
+
+**Proposed (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
+rather than lost. Two cases around that line were left open:
+
+- **The line costs the save when the journal refuses it.** On a read-only or full journal volume, or with another process holding
+  the file shut, `save_program` sends nothing and saves nothing, since the journal must know a save may have landed before one
+  can. Its error begins "Nothing was saved" and says why, where the bare I/O error read as a save that failed on its way and may
+  have half landed.
+- **A save that waited for its turn while its JVM died writes no line**, because that JVM cannot save, and the line would make
+  what went with it read as unknown instead of lost. The save fails as any call on a dead JVM does.
+
+## D111 — `anchors` keeps a target that does not fit for the next reply
+
+**Accepted (amends D62, on the row cap's cut).** D62 let the row cap cut whichever target was being listed when it filled, so a
+target with 600 references after one with 600 gave 400 rows, and the way on to the other 200 was `xrefs`, one call per address,
+whose rows named no calling function until D101. Now a target that does not fit after the rows already in the reply is not started: `next_target_offset`
+points at it, and the next reply begins with it whole. Only a target that alone runs past the cap is cut, and its way on is
+still `xrefs`, as D62 says.
+
+- **A reply can hold fewer than 1,000 rows** with more to come. The notice names the target held back and the `targetOffset`
+  that starts with it, so a short reply does not read as the end.
+- **A row can come again.** `references_listed_earlier` holds within one reply. A reference found under a target in one reply and
+  under another in a later reply is in both. The description says so, so a caller summing rows over replies knows the sum counts it
+  twice.
+- **D62's 4,861 rows are a sum over replies**, with any row found under targets of two replies counted twice. They were not
+  measured again for this.
+
+## D112 — a search that meets a function with no code at its entry is unknown
+
+**Accepted (supersedes D56's "Mid-walk the same shape still reads as a leaf").** A function with nothing decoded has no edge out,
+as a leaf has none, so a search that ran out of edges through it answered `not_reached` about calls nobody can see. Such a search
+now reads one instruction at the entry of each function it reached with no edge out, other than imports and the start, which D56
+already reads. Where no instruction stands at the entry, `goal_status` is `unknown`, `stopped_by` is `not_disassembled`, and
+`functions_not_disassembled` names them, nearest first; a start with no code is named there too.
+
+- **Only a search that ran out of edges pays.** It is the one answer that would claim those functions, and a search that reached
+  its target or stopped at the depth says nothing about them. The cost is one call per function reached with no edge out, which
+  D56 judged too much per row; it is paid only here, and not on `down` and `up`, whose rows claim nothing about a far end.
+- **The entry decides, not the body.** Asked for one instruction, the server reads the listing on from the address, so an entry
+  with none gives the next instruction past it, and the check compares the address. A function whose entry is not decoded but
+  part of whose body is still counts: its flow from the entry is unknown.
+- Not measured on a large binary: how many functions a search that runs out of edges reaches with no edge out, and what the calls
+  cost there.
+
+## D113 — `not_a_function` keeps the code it decoded
+
+**Accepted (amends D68's "A refused call writes nothing", for `not_a_function` only).** The checks before the first write cover
+every refusal but `not_a_function`, which is Ghidra's `CreateFunctionCmd` failing after `DisassembleCommand` has decoded from the
+address. The engine's `mutate` always commits, so that code stays, with the Error bookmarks decoding left, and the MCP host
+writes no journal line for a refusal. The proto's `DefineFunction` comment, the `define_function` description and
+`DefineFunctionOutcome` say so, and `RefusalCodesTests` holds each of them to except every refusal the engine's `defineAt` gives,
+since that runs after the decoding.
+
+- **Not cleared.** Clearing what `DisassembleCommand.getDisassembledAddressSet()` holds would make the promise true for the
+  instructions, not for the bookmarks or the context. No input reaches `not_a_function` now, since the long name that did is
+  refused earlier as `name_refused`, so a clear could not be seen working. When an input reaches it, that is the test to write
+  first.
+- A saved program can hold that code with no journal line, and a replay does not rebuild it.
+
+## D114 — an import counts as finished by either marker, and the program's name comes from its project
+
+**Accepted (narrows D43, and rekeys D19's check).** The `.program` marker held the one fact the store kept nowhere else:
+what the program inside the project is called. Losing it made a whole project read as an unfinished import, which D43
+could not tell from one, so `Heal` moved it to `quarantine/`, the next open re-imported, and the markup saved in the
+project stayed behind in that folder. `ListProjectPrograms` now answers the name from the project itself, and the refusal
+of a changed placement (D19) is keyed on the import having finished rather than on the name.
+
+- **Either marker says the import finished.** The import writes `.program` and then `.import`. An entry from before
+  `.import` existed has the name alone, and one whose name went has the record. With neither, the import did not finish,
+  and `Heal` treats it as before.
+- **The name comes from the project.** With the marker gone, the next open lists the project's programs and takes the one
+  whose recorded SHA-256 is the entry's, or the only one there is. A program in a folder is opened by its path. The name is
+  written back as the marker. Where neither rule picks one program, the open fails and says how many the project holds.
+- **`.program` is still written.** A server before this one reads only that marker and would take an entry without it for
+  an unfinished import, and a store outlives the server that wrote it.
+- **`StoreEntry.ProgramName` is nullable**, and `list_store` gives null for such an entry: the store says what it holds
+  without starting a JVM to ask the project.
+- **A snapshot (D99) asks its copy for the name**, which holds what the cached project does, and writes no marker into an
+  entry another process holds.

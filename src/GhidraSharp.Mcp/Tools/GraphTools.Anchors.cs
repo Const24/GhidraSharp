@@ -94,8 +94,7 @@ public sealed partial class GraphTools
 
             // A popular API has thousands of call sites; the target cap alone does not bound the rows. A target
             // that does not fit after the rows of those before it starts the next reply, which has room for all of
-            // its rows with their functions, where xrefs would give them without (decision pending: anchors keeps a
-            // target that does not fit for the next reply).
+            // its rows with their functions, where xrefs would give them without (D111).
             var room = AnchorRowCap - rows.Count;
             if (fresh.Count > room && rows.Count > 0)
             {

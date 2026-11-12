@@ -205,8 +205,7 @@ public sealed partial class GraphTools
 
     // A function the search reached with no call out of it reads as a leaf, and so does one with no code decoded,
     // whose calls nobody knows. Only a search that ran out of edges pays, a call for each such function, because
-    // only there would not_reached claim them (decision pending: a search that meets a function with no code at
-    // its entry is unknown).
+    // only there would not_reached claim them (D112).
     private static async Task<List<CallNode>> UndecodedEndsAsync(
         GhidraClient client, IReadOnlyList<GhidraFunction> functions, CallWalk search, CallNode root, CancellationToken ct)
     {

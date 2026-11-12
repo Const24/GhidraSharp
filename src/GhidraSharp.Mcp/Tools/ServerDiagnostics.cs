@@ -111,7 +111,7 @@ internal static class ServerDiagnostics
     }
 
     // LocateJava is the launch's own choice, so a java found only on PATH is named and judged here rather than left
-    // unknown (decision pending: server_info reads the java a start would run, wherever it was found).
+    // unknown (D97).
     private static Check Jdk(McpOptions options, Dictionary<string, string>? properties, Func<string, string?> environment)
     {
         const string name = "jdk";

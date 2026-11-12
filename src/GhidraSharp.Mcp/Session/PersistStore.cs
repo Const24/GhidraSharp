@@ -136,8 +136,7 @@ public sealed class PersistStore(string baseDir)
     {
         // The markers are written after the project itself; a crash before them leaves a structurally complete
         // project that nothing says was finished. Either marker says it, and the program's name, should its marker go,
-        // is read back from the project (decision pending: an import counts as finished by either marker, and the
-        // program's name comes from its project).
+        // is read back from the project (D114).
         if (!File.Exists(Path.Combine(dir, ImportMarker)) && !File.Exists(Path.Combine(dir, ProgramMarker)))
         {
             return "nothing records that its import finished: neither its .import nor its .program file is there";

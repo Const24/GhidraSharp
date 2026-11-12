@@ -129,8 +129,7 @@ public sealed partial class SessionManager
             ex);
 
     // The name marker is a copy of what the project holds, so with it gone the project says: the program imported
-    // from this binary is the one whose hash is its sha. It is written back for a server that reads only the marker
-    // (decision pending: an import counts as finished by either marker, and the program's name comes from its project).
+    // from this binary is the one whose hash is its sha. It is written back for a server that reads only the marker (D114).
     private async Task<string> NameFromProjectAsync(GhidraClient client, string sha, CancellationToken ct)
     {
         var name = await NameInProjectAsync(client, store.GprPathFor(sha), sha, ct).ConfigureAwait(false);

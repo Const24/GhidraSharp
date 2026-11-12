@@ -35,7 +35,7 @@ public sealed partial class RefusalCodesTests
     }
 
     // defineAt runs inside the transaction mutate commits, after DisassembleCommand has decoded, so a refusal it gives
-    // leaves that code in the program (decision pending: not_a_function keeps the code it decoded).
+    // leaves that code in the program (D113).
     [Fact]
     public void Every_promise_that_a_refusal_leaves_the_program_as_it_was_excepts_each_refusal_given_after_decoding()
     {

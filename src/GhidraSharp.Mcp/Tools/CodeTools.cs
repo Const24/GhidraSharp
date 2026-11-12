@@ -102,8 +102,7 @@ public sealed class CodeTools
         "calls and data hold the references analysis recorded from the body, so an indirect call it did not resolve " +
         "is in neither: unresolved_call_sites counts those.";
 
-    // What the code calls, reads and compares against, without the decompile (decision pending: function detail
-    // calls lists what a function calls, reads and compares against).
+    // What the code calls, reads and compares against, without the decompile (D108).
     internal static async Task<object> CallsOf(GhidraClient client, string nameOrAddress, CancellationToken ct)
     {
         var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
@@ -298,8 +297,7 @@ public sealed class CodeTools
             _ => null,
         };
         // A read in address order starts at the next instruction however far on, and a first row that moved
-        // reads as code at the address unless the reply says otherwise (decision pending: a listing that starts past
-        // its address says how far).
+        // reads as code at the address unless the reply says otherwise (D105).
         var skipped = holdingFunction is null && rows.Count > 0 && listing.SkippedBytes is > 0 ? listing.SkippedBytes : null;
         if (skipped is not null)
         {
@@ -375,8 +373,7 @@ public sealed class CodeTools
 
     // GetFunction fails alike for no function, no program and a bad address (D60), and "no function found"
     // reads as a dead end where code no function covers is the usual find on a raw image. So the failure
-    // is asked about, and only an answer that no function holds the address replaces it (decision pending: an
-    // address no function holds is refused with what is there).
+    // is asked about, and only an answer that no function holds the address replaces it (D104).
     private static async Task<FunctionDetail> OrWhatIsThereAsync(
         GhidraClient client, string asked, bool triedAsName, Func<Task<FunctionDetail>> lookup, CancellationToken ct)
     {
