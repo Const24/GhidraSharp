@@ -19,7 +19,7 @@ public sealed class ToolsListTests
     {
         var tools = await ToolsAsync();
 
-        Assert.Equal(["summary", "full"], Values(tools, "function", "detail"));
+        Assert.Equal(["summary", "full", "calls"], Values(tools, "function", "detail"));
         Assert.Equal(["up", "down", "path"], Values(tools, "call_graph", "direction"));
         Assert.Equal(["to", "from", "function"], Values(tools, "xrefs", "direction"));
         Assert.Equal(["ascii", "utf8", "utf16", "utf16le", "utf16be"], Values(tools, "read_string", "encoding"));

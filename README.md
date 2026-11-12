@@ -117,7 +117,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `DescribeAddress` — what an address is: the block and the function holding it, and whether an instruction, defined data or
   undefined bytes are there, where none of them is an answer and not an error
 - `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked,
-  and the stack variables its operands refer to;
+  the stack variables its operands refer to, and the constants in them;
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `ReadBytes` — raw program memory, for a pure-C# byte/table layer

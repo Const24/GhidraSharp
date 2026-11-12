@@ -417,6 +417,9 @@ message Instruction {
   // parameters carry, as the text gives a register and an offset: [EBP + -0x4c] where the frame says Stack[-0x50]:4.
   // Empty outside a function, and where analysis recorded no stack reference.
   repeated string stack_variables = 7;
+  // The constants in its operands, as the text prints them: a scalar with no register beside it, which would make it
+  // a displacement, and no reference made from its operand, which makes it an address. In operand order.
+  repeated string constants = 8;
 }
 
 message InstructionsReply {

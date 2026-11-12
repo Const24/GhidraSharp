@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using ModelContextProtocol;
@@ -142,4 +143,59 @@ public sealed class FunctionRepliesTests
         Assert.Contains("in_unmapped_memory", refused.Message, StringComparison.Ordinal);
         Assert.Contains("no instructions", refused.Message, StringComparison.Ordinal);
     }
+
+    // A function that keeps a local, reads a string, compares against a constant, calls a leaf and reads a field.
+    // calls gives the leaf, the string and the constants without decompiling. The local is neither data nor a
+    // constant, and the listing names it already; the field's offset has a register beside it and no reference.
+    [Fact]
+    public async Task Calls_detail_gives_what_the_code_calls_reads_and_compares_against()
+    {
+        var image = FiveFunctions();
+        new byte[] { 0xE8, 0xE7, 0x05, 0, 0, 0xC3 }.CopyTo(image, 0x14);   // CALL 00401600, RET in place of the RET
+        new byte[]
+        {
+            0x55,                           // PUSH EBP
+            0x8B, 0xEC,                     // MOV EBP,ESP
+            0x8B, 0x45, 0xFC,               // MOV EAX,dword ptr [EBP + -0x4]
+            0xA1, 0x00, 0x17, 0x40, 0x00,   // MOV EAX,[0x00401700]
+            0x83, 0xF8, 0x2A,               // CMP EAX,0x2a
+            0xE8, 0x2D, 0xFA, 0xFF, 0xFF,   // CALL 00401040
+            0x8B, 0x51, 0x08,               // MOV EDX,dword ptr [ECX + 0x8], with ECX unknown after the call
+            0xB9, 0x34, 0x12, 0x00, 0x00,   // MOV ECX,0x1234
+            0x5D,                           // POP EBP
+            0xC3,                           // RET
+        }.CopyTo(image, 0x600);
+        "hello\0"u8.ToArray().CopyTo(image, 0x700);
+        await using var bench = await ToolBench.OpenAsync(image, writable: true);
+        await bench.RunScriptAsync("DefineAString", """
+            import ghidra.app.script.GhidraScript;
+
+            public class DefineAString extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    clearListing(toAddr(0x401700L), toAddr(0x401705L));
+                    createAsciiString(toAddr(0x401700L));
+                }
+            }
+            """);
+
+        var reply = JsonSerializer.SerializeToElement(
+            await CodeTools.Function(bench.Sessions, bench.ProgramId, "0x401600", "calls", ct: Ct));
+
+        var call = Assert.Single(reply.GetProperty("calls").EnumerateArray());
+        Assert.Equal(ReturnsOne, call.GetProperty("to").GetString());
+        Assert.Equal("FUN_00401040", call.GetProperty("name").GetString());
+        Assert.Equal(["0040160e"], Strings(call.GetProperty("from")));
+        var read = Assert.Single(reply.GetProperty("data").EnumerateArray());
+        Assert.Equal("00401700", read.GetProperty("to").GetString());
+        Assert.Equal("TerminatedCString", read.GetProperty("data_type").GetString());
+        Assert.Equal("\"hello\"", read.GetProperty("value").GetString());
+        Assert.Equal(["00401606"], Strings(read.GetProperty("from")));
+        Assert.Equal(
+            ["0x2a 0040160b", "0x1234 00401616"],
+            reply.GetProperty("constants").EnumerateArray()
+                .Select(c => $"{c.GetProperty("value").GetString()} {string.Join(",", Strings(c.GetProperty("at")))}"));
+        Assert.False(reply.TryGetProperty("decompilation", out _));
+    }
+
+    private static List<string> Strings(JsonElement array) => [.. array.EnumerateArray().Select(e => e.GetString()!)];
 }

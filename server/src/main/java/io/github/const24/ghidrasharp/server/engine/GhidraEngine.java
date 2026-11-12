@@ -404,7 +404,8 @@ public interface GhidraEngine {
             byte[] rawBytes,
             int length,
             String maskedRepresentation,
-            List<String> stackVariables) {
+            List<String> stackVariables,
+            List<String> constants) {
     }
 
     /**

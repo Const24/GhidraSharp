@@ -257,6 +257,7 @@ public sealed partial class GhidraClient
                 Length = i.Length,
                 MaskedRepresentation = i.MaskedRepresentation,
                 StackVariables = [.. i.StackVariables],
+                Constants = [.. i.Constants],
             })],
             SkippedBytes = reply.HasSkippedBytes ? reply.SkippedBytes : null,
         };

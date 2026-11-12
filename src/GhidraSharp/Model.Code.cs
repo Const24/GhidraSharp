@@ -220,6 +220,13 @@ public sealed record GhidraInstruction
     /// analysis recorded no stack reference, and from an older server.
     /// </summary>
     public IReadOnlyList<string> StackVariables { get; init; } = [];
+
+    /// <summary>
+    /// The constants in its operands, in operand order, as <see cref="Representation"/> prints them: <c>0x10</c>,
+    /// <c>-0x1</c>. A scalar with a register beside it is a displacement, <c>[EBP + -0x4]</c>, and one whose operand
+    /// analysis made a reference from is an address, so neither is here. Empty from an older server.
+    /// </summary>
+    public IReadOnlyList<string> Constants { get; init; } = [];
 }
 
 /// <summary>Instructions read from the listing, and how far the read went before the first of them.</summary>

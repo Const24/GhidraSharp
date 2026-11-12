@@ -1134,7 +1134,28 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 bytes,
                 ins.getLength(),
                 maskedRepresentation(ins),
-                stackVariables);
+                stackVariables,
+                constants(ins));
+    }
+
+    // A scalar is a constant where nothing makes it an address or an offset: no reference analysis made from its
+    // operand, and no register beside it, which would make it a displacement from a frame, a base or the program
+    // counter (decision pending: function detail calls lists what a function calls, reads and compares against).
+    private static List<String> constants(Instruction ins) {
+        List<String> values = new ArrayList<>();
+        for (int operand = 0; operand < ins.getNumOperands(); operand++) {
+            List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
+            if (pieces == null || ins.getOperandReferences(operand).length > 0
+                    || pieces.stream().anyMatch(p -> p instanceof Register)) {
+                continue;
+            }
+            for (Object piece : pieces) {
+                if (piece instanceof Scalar scalar) {
+                    values.add(scalar.toString());
+                }
+            }
+        }
+        return values;
     }
 
     // Named from the stack references analysis recorded, and not drawn into the text, which is hashed and compared

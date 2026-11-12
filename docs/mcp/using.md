@@ -175,6 +175,14 @@ A few are worth knowing about before you need them:
   says what the program holds on every byte the type covers, a data item that starts below the address or further in,
   or code. A type whose bytes run past memory, or into memory with no bytes, is refused. At an address no item starts
   at, the notice says what is there instead: the inside of a data item, with where it starts, or an instruction.
+- **`function` with `detail` `calls`** — what the code calls, the data it refers to and the constants in its operands,
+  without decompiling. Each call and data place comes once, with every `from` that refers to it, and the first 100 are
+  named; a data place the program defines gives its `data_type` and `value`, so a string reads as its text. A constant
+  is a scalar operand as the text prints it, `0x2a`, with no register beside it and no reference made from its operand:
+  `[EBP + -0x4]` is a local, which `listing` names in `stack_variables`, and a scalar analysis made a reference from is
+  an address, listed in `data` or `calls`. Like `xrefs`, it holds only references analysis recorded, and
+  `unresolved_call_sites` counts the calls it could not resolve. An imported function has no code in the program, so
+  it is refused, as `decompile` refuses it.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

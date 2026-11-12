@@ -21,6 +21,10 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
 - `GhidraInstruction.StackVariables` and `listing`'s `stack_variables` name the stack variables a row's operands refer
   to, as `function` names its locals and parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`.
   Empty, and left out of a `listing` row, where a row refers to none; empty from an older server.
+- `function` takes `detail` `calls`: what the code calls, the data it refers to, with names, types and values, so a
+  string reads as its text, and the constants in its operands, without decompiling. The first 100 places are named.
+- `GhidraInstruction.Constants` gives the constants in a row's operands as its text prints them: a scalar with no
+  register beside it and no reference made from its operand. Empty from an older server.
 
 ### What you have to change
 
@@ -116,3 +120,25 @@ pointer at entry, so tying a row to a local took the frame setup worked out by h
   every row. The row is a record for that, `ListingRow`, and the rest of its fields are as they were.
 - **Not the frame offset on each local** instead. The offset is in the storage text already, and turning it into the
   register-relative offset the text shows needs the frame setup, which analysis knows only through these references.
+
+### function detail calls lists what a function calls, reads and compares against
+
+**Proposed.** Finding what a function does took `decompile`, whose text is long and costs the decompiler, or `xrefs`
+`function`, whose rows give addresses alone: no name for a call target, no text for a string, and no constants at all.
+`function` with `detail` `calls` gives the three without the decompile. Decisions inside it:
+
+- **Composed in the host from calls that exist**, `GetFunctionReferences`, `GetSymbolsAt` and `GetDataAt`, and not a
+  new RPC: each answers one of the questions already, and a new RPC would repeat their replies.
+- **Grouped by place**, with every `from` that refers to it, in the order the body first refers to it, so a callee
+  called ten times is one row.
+- **A stack reference is left out of `data`**: it is a local, which `function` `full` and `listing`'s
+  `stack_variables` name already, and its place is a frame offset, not an address another tool reads.
+- **The first 100 places are named**, two calls each, and the rest are listed unnamed with a notice, so a function
+  that calls hundreds of places neither pays for all of them nor loses names without a word.
+- **Constants come from the engine, on each instruction**, `Instruction.constants`, because only it knows what an
+  operand's pieces are: a scalar with a register beside it is a displacement, `[EBP + -0x4]` or `@(0x10,pc)`, and one
+  whose operand analysis made a reference from is an address, already in `calls` or `data`. Every other scalar counts,
+  a stack adjustment such as `ADD ESP,0x8` included: telling an adjustment from a value takes the frame, and a reader
+  sees what it is from the row. The text is as the listing prints it, so a constant can be searched for there.
+- **An imported function is refused**, as `decompile` refuses it: its entry is not in memory, so there is no body to
+  walk, and the engine's own failure there does not say why.

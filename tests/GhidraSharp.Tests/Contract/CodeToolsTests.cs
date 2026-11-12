@@ -53,15 +53,17 @@ public sealed class CodeToolsTests
 
         Assert.Contains("summary", refused.Message, StringComparison.Ordinal);
         Assert.Contains("full", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("calls", refused.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("full", true)]
-    [InlineData("FULL", true)]
-    [InlineData("summary", false)]
-    [InlineData("Summary", false)]
-    public void Both_details_are_read_in_any_case(string detail, bool full) =>
-        Assert.Equal(full, CodeTools.ParseDetail(detail));
+    [InlineData("full", "Full")]
+    [InlineData("FULL", "Full")]
+    [InlineData("summary", "Summary")]
+    [InlineData("Summary", "Summary")]
+    [InlineData("Calls", "Calls")]
+    public void Each_detail_is_read_in_any_case(string detail, string level) =>
+        Assert.Equal(level, CodeTools.ParseDetail(detail).ToString());
 
     [Fact]
     public async Task Summary_carries_only_the_prototype()
@@ -138,6 +140,19 @@ public sealed class CodeToolsTests
 
         var refused = await Assert.ThrowsAsync<McpException>(
             () => CodeTools.DecompileOf(server.Client, default, address, offset: 0, Ct));
+
+        Assert.Contains("'imported_fn'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no code in this program", refused.Message, StringComparison.Ordinal);
+    }
+
+    // An import's entry is not in memory, so the engine has no body to walk and would fail on it unexplained.
+    [Fact]
+    public async Task Calls_detail_of_an_imported_function_is_refused_with_the_reason()
+    {
+        await using var server = await FakeServer.StartAsync<ImportedCodeFake>();
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => CodeTools.CallsOf(server.Client, ImportedCodeFake.Import, Ct));
 
         Assert.Contains("'imported_fn'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("no code in this program", refused.Message, StringComparison.Ordinal);
@@ -239,6 +254,69 @@ public sealed class CodeToolsTests
 
         Assert.Equal(["caller_a"], (IEnumerable<string>)ToolReply.Field(reply, "callers")!);
         Assert.Null(ToolReply.Field(reply, "callers_scope"));
+    }
+
+    // Each place named costs a call, so a function that calls many pays for the first hundred and says the rest are
+    // unnamed, rather than paying for all or dropping names without a word.
+    [Fact]
+    public async Task Calls_detail_names_the_first_hundred_places_and_says_the_rest_are_unnamed()
+    {
+        await using var server = await FakeServer.StartAsync<ManyCalleesFake>();
+
+        var reply = await CodeTools.CallsOf(server.Client, "0x1000", Ct);
+
+        var calls = ((System.Collections.IEnumerable)ToolReply.Field(reply, "calls")!).Cast<object>().ToList();
+        Assert.Equal(ManyCalleesFake.Callees, calls.Count);
+        Assert.Equal(CodeTools.NamedPlacesAtMost, calls.Count(c => ToolReply.Field(c, "name") is not null));
+        Assert.Null(ToolReply.Field(calls[^1], "name"));
+        Assert.Equal(CodeTools.NamedPlacesAtMost, ManyCalleesFake.SymbolLookups);
+        Assert.Contains($"{ManyCalleesFake.Callees} places", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>A function that calls more places than <c>calls</c> names, each by its own address.</summary>
+internal sealed class ManyCalleesFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public const int Callees = CodeTools.NamedPlacesAtMost + 1;
+
+    private static int _symbolLookups;
+
+    public static int SymbolLookups => Volatile.Read(ref _symbolLookups);
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Name.Length > 0
+            ? new FunctionDetailReply { Success = false, Error = "no function found at name " + request.Name }
+            : new FunctionDetailReply
+            {
+                Success = true,
+                Function = new Protocol.FunctionDetail { Name = "fn", EntryAddress = "00001000", Signature = "void fn(void)" },
+            });
+
+    public override Task<ReferencesReply> GetFunctionReferences(ReferencesRequest request, ServerCallContext context)
+    {
+        var reply = new ReferencesReply { Success = true };
+        reply.References.Add(Enumerable.Range(0, Callees).Select(i => new Reference
+        {
+            FromAddress = $"{0x1000 + (i * 5):x8}",
+            ToAddress = $"{0x8000 + (i * 0x10):x8}",
+            ReferenceType = "UNCONDITIONAL_CALL",
+            IsCall = true,
+        }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply { Success = true });
+
+    public override Task<ListSymbolsReply> GetSymbolsAt(SymbolsAtRequest request, ServerCallContext context)
+    {
+        Interlocked.Increment(ref _symbolLookups);
+        var reply = new ListSymbolsReply { Success = true };
+        reply.Symbols.Add(new Protocol.GhidraSymbol { Name = "f_" + request.Address, Address = request.Address, IsPrimary = true });
+        return Task.FromResult(reply);
     }
 }
 

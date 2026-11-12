@@ -414,6 +414,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setLength(i.length())
                     .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
                     .addAllStackVariables(i.stackVariables())
+                    .addAllConstants(i.constants())
                     .build());
         }
 

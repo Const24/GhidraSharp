@@ -132,6 +132,13 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void getInstructions_gives_the_constants_a_row_holds() {
+        InstructionsReply r = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x1000").build());
+
+        assertEquals(List.of("0x10"), r.getInstructions(0).getConstantsList());
+    }
+
+    @Test
     void getReferencesTo_maps_xref() {
         ReferencesReply r = stub.getReferencesTo(ReferencesRequest.newBuilder().setAddress("00001000").build());
         Reference ref = r.getReferences(0);

@@ -57,7 +57,9 @@ public sealed class CodeTools
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
-        "locals, callers and decompiled C. size counts the addresses its body holds, which can lie in several runs. " +
+        "locals, callers and decompiled C, 'calls' for what its code calls, the data it refers to, with names, types " +
+        "and values, and the constants in its operands, without decompiling. size counts the addresses its body " +
+        "holds, which can lie in several runs. " +
         "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
         "or no memory. When the decompiler fails, 'full' still returns the rest, with " +
         "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
@@ -67,23 +69,137 @@ public sealed class CodeTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("A function name or an address in it. A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
-        [Description("'summary' (default) or 'full'."), AllowedValues("summary", "full")] string detail = "summary",
+        [Description("'summary' (default), 'full' or 'calls'."), AllowedValues("summary", "full", "calls")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         CancellationToken ct = default)
     {
-        var full = ParseDetail(detail);
+        var level = ParseDetail(detail);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FunctionOf(lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, full, offset, ct).ConfigureAwait(false);
+        var client = lease.Session.Client;
+        return level == Detail.Calls
+            ? await CallsOf(client, nameOrAddress, ct).ConfigureAwait(false)
+            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, ct).ConfigureAwait(false);
     }
 
+    internal enum Detail { Summary, Full, Calls }
+
     // Refused before the lease, so a typo does not pay to bring a suspended program back.
-    internal static bool ParseDetail(string detail) =>
+    internal static Detail ParseDetail(string detail) =>
         detail?.ToLowerInvariant() switch
         {
-            "full" => true,
-            "summary" => false,
-            _ => throw new McpException($"unknown detail '{detail}'; use summary or full"),
+            "full" => Detail.Full,
+            "summary" => Detail.Summary,
+            "calls" => Detail.Calls,
+            _ => throw new McpException($"unknown detail '{detail}'; use summary, full or calls"),
         };
+
+    // Past this many places, naming each would cost a large function two calls a place; the rest are listed unnamed.
+    internal const int NamedPlacesAtMost = 100;
+
+    private const int ValueAtMost = 200;
+
+    internal const string CallsScope =
+        "calls and data hold the references analysis recorded from the body, so an indirect call it did not resolve " +
+        "is in neither: unresolved_call_sites counts those.";
+
+    // What the code calls, reads and compares against, without the decompile (decision pending: function detail
+    // calls lists what a function calls, reads and compares against).
+    internal static async Task<object> CallsOf(GhidraClient client, string nameOrAddress, CancellationToken ct)
+    {
+        var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        if (fd.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
+        {
+            throw new McpException(
+                $"'{fd.Name}' at {fd.EntryPoint} is an imported function: it has no code in this program to call or refer to anything");
+        }
+        var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
+        var refs = await client.GetFunctionReferencesAsync(fd.EntryPoint, ct).ConfigureAwait(false);
+        var rows = await client.GetInstructionsAsync(fd.EntryPoint, 0, ct).ConfigureAwait(false);
+
+        // A stack reference is a local, which function 'full' and listing's stack_variables name already.
+        var calls = ByTarget(refs.Where(r => r.IsCall));
+        var reads = ByTarget(refs.Where(r => r.IsData && !r.IsCall && !r.ToAddress.StartsWith("Stack[", StringComparison.Ordinal)));
+        var places = calls.Concat(reads).Select(t => t.To).Distinct(StringComparer.Ordinal).ToList();
+
+        var names = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var to in places.Take(NamedPlacesAtMost))
+        {
+            names[to] = await PrimaryNameAsync(client, to, ct).ConfigureAwait(false);
+        }
+        var items = new Dictionary<string, DataItem?>(StringComparer.Ordinal);
+        foreach (var to in reads.Select(t => t.To).Where(names.ContainsKey))
+        {
+            items[to] = await DefinedDataAtAsync(client, to, ct).ConfigureAwait(false);
+        }
+
+        return new
+        {
+            name = fd.Name,
+            entry = fd.EntryPoint,
+            signature = fd.Signature,
+            size = fd.Size,
+            calls = calls.Select(t => new { to = t.To, name = names.GetValueOrDefault(t.To), from = t.From }).ToList(),
+            data = reads.Select(t =>
+            {
+                var item = items.GetValueOrDefault(t.To);
+                return new
+                {
+                    to = t.To,
+                    name = names.GetValueOrDefault(t.To),
+                    data_type = item?.DataType,
+                    value = item is null ? null : Cut(item.Value),
+                    from = t.From,
+                };
+            }).ToList(),
+            constants = rows
+                .SelectMany(i => i.Constants.Select(c => (Value: c, At: i.Address)))
+                .GroupBy(c => c.Value, StringComparer.Ordinal)
+                .Select(g => new { value = g.Key, at = g.Select(c => c.At).Distinct(StringComparer.Ordinal).ToList() })
+                .ToList(),
+            unattributed_call_refs = gaps.UnattributedCallRefs,
+            unresolved_call_sites = gaps.UnresolvedCallSites,
+            notice = places.Count > NamedPlacesAtMost
+                ? $"it calls or refers to {places.Count} places, and the first {NamedPlacesAtMost} are named: the rest " +
+                  "have no name, data_type or value here, which function and data_at give for each."
+                : null,
+            scope = CallsScope,
+        };
+    }
+
+    // In order of first use, as the body is walked in address order.
+    private static List<(string To, List<string> From)> ByTarget(IEnumerable<GhidraReference> refs) =>
+        [.. refs.GroupBy(r => r.ToAddress, StringComparer.Ordinal)
+            .Select(g => (g.Key, g.Select(r => r.FromAddress).Distinct(StringComparer.Ordinal).ToList()))];
+
+    private static async Task<string?> PrimaryNameAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            var symbols = await client.GetSymbolsAtAsync(address, ct).ConfigureAwait(false);
+            return (symbols.FirstOrDefault(s => s.IsPrimary) ?? (symbols.Count > 0 ? symbols[0] : null))?.Name;
+        }
+        catch (GhidraException)
+        {
+            // A place the server cannot read as an address, such as a register: unnamed, not the whole reply lost.
+            return null;
+        }
+    }
+
+    private static async Task<DataItem?> DefinedDataAtAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            var item = await client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+            return item.Defined ? item : null;
+        }
+        catch (GhidraException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Cut(string value) =>
+        value.Length == 0 ? null : value.Length <= ValueAtMost ? value : value[..ValueAtMost] + "...";
 
     internal static async Task<object> FunctionOf(
         GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
