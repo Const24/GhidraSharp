@@ -1033,17 +1033,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
                 MemoryBlock block = program.getMemory().getBlock(addr);
                 Function fn = program.getFunctionManager().getFunctionContaining(addr);
+                CodeUnit unit = program.getListing().getCodeUnitContaining(addr);
                 return new AddressResult(
                         true,
                         addr.toString(),
                         block == null ? "" : block.getName(),
                         fn == null ? "" : fn.getName(),
                         fn == null ? "" : fn.getEntryPoint().toString(),
+                        codeUnitKind(unit),
+                        unit == null ? "" : unit.getMinAddress().toString(),
                         "");
             }
         } catch (Exception e) {
             return AddressResult.failure(describe(e));
         }
+    }
+
+    // Bytes nothing defines come back as a Data too, of an undefined type, so a Data alone does not say "data".
+    private static String codeUnitKind(CodeUnit unit) {
+        if (unit == null) {
+            return "";
+        }
+        if (unit instanceof Instruction) {
+            return "instruction";
+        }
+        return unit instanceof Data data && data.isDefined() ? "data" : "undefined";
     }
 
     @Override

@@ -87,6 +87,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             MemoryBlock = ".text",
             FunctionName = "fn1",
             FunctionEntry = "00001000",
+            CodeUnit = "instruction",
+            CodeUnitStart = "00001006",
         });
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>

@@ -388,6 +388,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setMemoryBlock(nullToEmpty(r.memoryBlock()))
                 .setFunctionName(nullToEmpty(r.functionName()))
                 .setFunctionEntry(nullToEmpty(r.functionEntry()))
+                .setCodeUnit(nullToEmpty(r.codeUnit()))
+                .setCodeUnitStart(nullToEmpty(r.codeUnitStart()))
                 .build());
         responseObserver.onCompleted();
     }

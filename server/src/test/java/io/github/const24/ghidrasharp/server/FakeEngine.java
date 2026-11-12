@@ -140,7 +140,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public AddressResult describeAddress(String address) {
-        return new AddressResult(true, "00001008", ".text", "fn1", "00001000", "");
+        return new AddressResult(true, "00001008", ".text", "fn1", "00001000", "instruction", "00001006", "");
     }
 
     @Override

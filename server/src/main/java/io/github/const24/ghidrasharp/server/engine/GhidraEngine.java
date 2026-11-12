@@ -373,12 +373,15 @@ public interface GhidraEngine {
         }
     }
 
-    /** What an address is; memoryBlock and the function are empty where nothing holds it. */
+    /**
+     * What an address is; memoryBlock, the function and the code unit are empty where nothing holds it. codeUnit is
+     * "instruction", "data" or "undefined", and codeUnitStart where that unit starts.
+     */
     record AddressResult(boolean success, String address, String memoryBlock, String functionName,
-                         String functionEntry, String error) {
+                         String functionEntry, String codeUnit, String codeUnitStart, String error) {
 
         public static AddressResult failure(String error) {
-            return new AddressResult(false, "", "", "", "", error);
+            return new AddressResult(false, "", "", "", "", "", "", error);
         }
     }
 

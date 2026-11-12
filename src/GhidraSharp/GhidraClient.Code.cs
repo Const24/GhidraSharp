@@ -190,8 +190,9 @@ public sealed partial class GhidraClient
     };
 
     /// <summary>
-    /// What <paramref name="address"/> is: the memory block and the function holding it. Having neither is
-    /// an answer here, where <see cref="GetFunctionAtAsync"/> has to throw.
+    /// What <paramref name="address"/> is: the memory block and the function holding it, and whether an
+    /// instruction, defined data or undefined bytes are there. Having none of them is an answer here, where
+    /// <see cref="GetFunctionAtAsync"/> has to throw.
     /// </summary>
     /// <param name="address">The address to ask about (hex).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -210,6 +211,8 @@ public sealed partial class GhidraClient
             MemoryBlock = reply.MemoryBlock.Length == 0 ? null : reply.MemoryBlock,
             FunctionName = reply.FunctionName.Length == 0 ? null : reply.FunctionName,
             FunctionEntry = reply.FunctionEntry.Length == 0 ? null : reply.FunctionEntry,
+            CodeUnit = reply.CodeUnit.Length == 0 ? null : reply.CodeUnit,
+            CodeUnitStart = reply.CodeUnitStart.Length == 0 ? null : reply.CodeUnitStart,
         };
     }
 

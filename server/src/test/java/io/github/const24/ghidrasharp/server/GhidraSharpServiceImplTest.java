@@ -108,6 +108,8 @@ class GhidraSharpServiceImplTest {
         assertEquals(".text", r.getMemoryBlock());
         assertEquals("fn1", r.getFunctionName());
         assertEquals("00001000", r.getFunctionEntry());
+        assertEquals("instruction", r.getCodeUnit());
+        assertEquals("00001006", r.getCodeUnitStart());
     }
 
     @Test

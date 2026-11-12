@@ -107,6 +107,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(".text", at.MemoryBlock);
         Assert.Equal("fn1", at.FunctionName);
         Assert.Equal("00001000", at.FunctionEntry);
+        Assert.Equal("instruction", at.CodeUnit);
+        Assert.Equal("00001006", at.CodeUnitStart);
     }
 
     [Fact]

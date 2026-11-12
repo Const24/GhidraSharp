@@ -467,6 +467,10 @@ message DescribeAddressReply {
   string memory_block = 4;    // name of the block holding it; empty if none does
   string function_name = 5;   // the function whose body holds it; empty if none does
   string function_entry = 6;
+  // What the listing holds there: "instruction", "data" for defined data, or "undefined" for bytes nothing
+  // defines. Empty where nothing can be: no memory there, or an import's EXTERNAL: address.
+  string code_unit = 7;
+  string code_unit_start = 8;  // where that instruction or data item starts, below address when inside it
 }
 
 message DataAtRequest {

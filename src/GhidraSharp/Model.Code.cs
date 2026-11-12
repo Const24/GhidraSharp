@@ -176,6 +176,16 @@ public sealed record AddressDescription
 
     /// <summary>The entry point of <see cref="FunctionName"/>, which is what identifies it.</summary>
     public required string? FunctionEntry { get; init; }
+
+    /// <summary>
+    /// What the listing holds there: <c>"instruction"</c>, <c>"data"</c> for defined data, or <c>"undefined"</c> for
+    /// bytes nothing defines. <c>null</c> where nothing can be, as for <see cref="MemoryBlock"/>, and from a server
+    /// older than this client, which does not say.
+    /// </summary>
+    public string? CodeUnit { get; init; }
+
+    /// <summary>Where that instruction or data item starts: below <see cref="Address"/> when the address is inside it.</summary>
+    public string? CodeUnitStart { get; init; }
 }
 
 /// <summary>A single disassembled machine instruction from the program listing.</summary>
