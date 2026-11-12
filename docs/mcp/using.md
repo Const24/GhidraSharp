@@ -123,7 +123,10 @@ Three more things only you can know, all part of the import's identity, so a sto
   you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
-`placement_from_journal`. What you state wins.
+`placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it
+say where the loader put the program, which for a container is nothing to state, so a line without one, such as one written before the
+journal kept it, states nothing. To give such a binary its placement back, append a line like
+`{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0x1000"}}`.
 
 `function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, and `unresolved_call_sites`, their calls with
 no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.

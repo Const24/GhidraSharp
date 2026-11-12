@@ -159,6 +159,26 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task A_wiped_store_takes_the_last_placement_any_actor_wrote_and_never_the_fields_beside_one()
+    {
+        // A journal older than placement gets it back by an appended line. A container's base is where the loader put it, and stating it would change the import.
+        using var journal = NewJournal();
+        await File.WriteAllLinesAsync(
+            journal.PathFor(Sha),
+            [
+                """{"v":2,"ts":"2026-01-01T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"x86:LE:32:default","base":"0x400000"}}""",
+                """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0xffff3000","entry":"0xffff3100"}}""",
+                """{"v":2,"ts":"2026-01-03T00:00:00Z","kind":"import","actor":"migration","processor":"ARM:LE:32:v7","base":"8000"}""",
+            ],
+            TestContext.Current.CancellationToken);
+
+        var placement = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+
+        Assert.NotNull(placement);
+        Assert.Equal(("SuperH:BE:32:SH-2", "0xffff3000", "0xffff3100"), (placement.Language, placement.Base, placement.Entry));
+    }
+
+    [Fact]
     public async Task A_script_line_points_at_its_source_and_says_what_it_was_given()
     {
         using var journal = NewJournal();
