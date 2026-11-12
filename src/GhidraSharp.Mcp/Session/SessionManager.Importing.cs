@@ -133,15 +133,21 @@ public sealed partial class SessionManager
     // (decision pending: an import counts as finished by either marker, and the program's name comes from its project).
     private async Task<string> NameFromProjectAsync(GhidraClient client, string sha, CancellationToken ct)
     {
-        var programs = await client.ListProjectProgramsAsync(store.GprPathFor(sha), ct).ConfigureAwait(false);
+        var name = await NameInProjectAsync(client, store.GprPathFor(sha), sha, ct).ConfigureAwait(false);
+        store.SaveProgramName(sha, name);
+        return name;
+    }
+
+    // A snapshot asks its copy, which holds what the cached project does, and writes no marker into an entry it does not hold.
+    private static async Task<string> NameInProjectAsync(GhidraClient client, string gprPath, string sha, CancellationToken ct)
+    {
+        var programs = await client.ListProjectProgramsAsync(gprPath, ct).ConfigureAwait(false);
         var imported = programs.Where(p => string.Equals(p.Sha256, sha, StringComparison.OrdinalIgnoreCase)).ToList();
         var chosen = (imported.Count == 1 ? imported[0] : programs.Count == 1 ? programs[0] : null)
             ?? throw new McpException(
                 $"cached project for {Short(sha)} has no program-name marker, and nothing tells which of its " +
                 $"{programs.Count} programs was imported from this binary");
-        var name = chosen.Path == "/" + chosen.Name ? chosen.Name : chosen.Path;
-        store.SaveProgramName(sha, name);
-        return name;
+        return chosen.Path == "/" + chosen.Name ? chosen.Name : chosen.Path;
     }
 
     // The import is where a headerless binary fails, and Ghidra's own words for it —

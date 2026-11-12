@@ -104,6 +104,23 @@ public sealed class HeldProjectTests
     }
 
     [Fact]
+    public async Task A_snapshot_of_an_entry_whose_name_marker_went_opens_by_the_name_its_project_holds()
+    {
+        // Either marker says an import finished, and an open reads a lost name back from the project. The copy read
+        // the name marker alone, and said there was no project in the store to copy.
+        await using var two = await TwoServers.StartAsync("ghs_held_no_name_");
+        var held = await two.OpenAsync(two.Holder, writable: false);
+        File.Delete(Path.Combine(two.Holder.Store.DirectoryFor(held.Sha256), ".program"));
+
+        var copy = await two.Other.OpenSnapshotAsync(held.Sha256, ct: Ct);
+
+        Assert.Equal(held.ProgramName, copy.ProgramName);
+        Assert.Equal(
+            (await held.Client.ListFunctionsAsync(false, Ct)).Count,
+            (await copy.Client.ListFunctionsAsync(false, Ct)).Count);
+    }
+
+    [Fact]
     public async Task A_snapshot_of_a_program_this_server_suspended_while_another_took_it_reads_a_copy_under_its_id()
     {
         // The server resumed its own suspended session on the project itself, the holder refused that, and the refusal

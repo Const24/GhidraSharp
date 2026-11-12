@@ -148,18 +148,23 @@ public sealed partial class SessionManager
                 throw notInStore;
             }
             ProjectSnapshot copy;
-            string name;
+            string? markedName;
             // Not while another opener imports it, or heals it, so that what is copied is a project and not one being made.
             using (await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false))
             {
-                name = (store.IsAnalyzed(sha) ? store.ReadProgramName(sha) : null) ?? throw notInStore;
+                if (!store.IsAnalyzed(sha) || !store.IsImportFinished(sha))
+                {
+                    throw notInStore;
+                }
+                markedName = store.ReadProgramName(sha);
                 copy = ProjectSnapshot.Take(store.SnapshotsDirectory, store.DirectoryFor(sha), sha, ct);
             }
 
             GhidraServer? server = null;
             try
             {
-                server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
+                server = await StartServerAsync(ct).ConfigureAwait(false);
+                var name = markedName ?? await NameInProjectAsync(server.Client, copy.GprPath, sha, ct).ConfigureAwait(false);
                 var opened = await OpenProjectAsync(server, name, copy.GprPath, writable: false, ct).ConfigureAwait(false);
                 await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                 try

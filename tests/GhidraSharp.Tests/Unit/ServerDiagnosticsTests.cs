@@ -153,6 +153,37 @@ public sealed class ServerDiagnosticsTests
         Assert.Contains("This server's environment has no GHIDRA_INSTALL_DIR.", failed.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_snapshot_whose_start_fails_says_what_the_environment_lacks()
+    {
+        // The copy's JVM started past the hint every other start gives.
+        var root = Directory.CreateTempSubdirectory("ghs_snapshot_hint_").FullName;
+        var argFile = Path.Combine(root, "server.args");
+        File.WriteAllText(argFile, "-cp\nnothing\nsome.Main\n");
+        var options = new McpOptions
+        {
+            StoreDir = Path.Combine(root, "store"),
+            JournalDir = Path.Combine(root, "journal"),
+            ArgFile = argFile,
+            JavaExe = FakeJava.ExitingWith(3),
+        };
+        var image = Path.Combine(root, "image.bin");
+        File.WriteAllBytes(image, [0x90, 0xC3]);
+        var store = new PersistStore(options.StoreDir);
+        var entry = store.DirectoryFor(PersistStore.Sha256OfFile(image));
+        Directory.CreateDirectory(Path.Combine(entry, PersistStore.ProjectName + ".rep"));
+        File.WriteAllText(Path.Combine(entry, PersistStore.ProjectName + ".gpr"), "");
+        File.WriteAllText(Path.Combine(entry, ".program"), "image.bin");
+        await using var sessions = new SessionManager(1, options.ToServerOptions(), store,
+            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+
+        var failed = await Assert.ThrowsAsync<McpException>(
+            () => sessions.OpenSnapshotAsync(image, ct: TestContext.Current.CancellationToken));
+
+        Assert.Contains($"It ran {options.JavaExe}", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("This server's environment has no GHIDRA_INSTALL_DIR.", failed.Message, StringComparison.Ordinal);
+    }
+
     private sealed class Scene
     {
         private readonly string _root = Directory.CreateTempSubdirectory("ghs_doctor_").FullName;
