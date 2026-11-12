@@ -18,6 +18,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// <param name="Machine">The machine both run on.</param>
 /// <param name="Opened">When the project was opened, UTC.</param>
 /// <param name="Writable">Whether it was opened for modification.</param>
+// decision pending: an open refused for a held project names its holder
 internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmPid, DateTime? JvmStarted, string Machine, DateTime Opened, bool Writable)
 {
     /// <summary>The marker's name, in the project's folder beside its <c>.gpr</c>.</summary>
