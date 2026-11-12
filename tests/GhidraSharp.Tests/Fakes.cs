@@ -237,6 +237,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Representation = "mov r1,r2",
             RawBytes = ByteString.CopyFrom(0x12, 0x34),
             Length = 2,
+            StackVariables = { "local_8" },
         });
         // A read with a count goes in address order, and this one starts two bytes short of its instruction.
         if (request.MaxInstructions > 0)

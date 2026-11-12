@@ -75,6 +75,7 @@ import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.ReferenceManager;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
+import ghidra.program.model.symbol.StackReference;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolUtilities;
@@ -1107,7 +1108,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         Address first = ins.getAddress();
                         skipped = first.equals(addr) ? 0 : new AddressSet(addr, first.previous()).getNumAddresses();
                     }
-                    out.add(toInstruction(ins));
+                    out.add(toInstruction(ins, stackVariables(ins)));
                     if (out.size() >= cap) {
                         break;
                     }
@@ -1119,7 +1120,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private static InstructionInfo toInstruction(Instruction ins) {
+    private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables) {
         byte[] bytes;
         try {
             bytes = ins.getBytes();
@@ -1132,7 +1133,34 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ins.toString(),
                 bytes,
                 ins.getLength(),
-                maskedRepresentation(ins));
+                maskedRepresentation(ins),
+                stackVariables);
+    }
+
+    // Named from the stack references analysis recorded, and not drawn into the text, which is hashed and compared
+    // across programs whose variables are named apart (decision pending: a listing row names the stack variables
+    // it refers to).
+    private List<String> stackVariables(Instruction ins) {
+        List<String> names = new ArrayList<>();
+        Function fn = null;
+        for (int operand = 0; operand < ins.getNumOperands(); operand++) {
+            for (Reference ref : ins.getOperandReferences(operand)) {
+                if (!(ref instanceof StackReference stack)) {
+                    continue;
+                }
+                if (fn == null) {
+                    fn = program.getFunctionManager().getFunctionContaining(ins.getAddress());
+                    if (fn == null) {
+                        return names;
+                    }
+                }
+                Variable variable = fn.getStackFrame().getVariableContaining(stack.getStackOffset());
+                if (variable != null && !names.contains(variable.getName())) {
+                    names.add(variable.getName());
+                }
+            }
+        }
+        return names;
     }
 
     /**

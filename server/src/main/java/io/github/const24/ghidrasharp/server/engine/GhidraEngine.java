@@ -403,7 +403,8 @@ public interface GhidraEngine {
             String representation,
             byte[] rawBytes,
             int length,
-            String maskedRepresentation) {
+            String maskedRepresentation,
+            List<String> stackVariables) {
     }
 
     /**

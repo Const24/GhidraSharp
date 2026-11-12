@@ -212,6 +212,14 @@ public sealed record GhidraInstruction
     /// <c>bsr ADDR</c> and <c>mov.l @(0x1028,pc),r1</c> becomes <c>mov.l @(ADDR,pc),r1</c>.
     /// </summary>
     public required string MaskedRepresentation { get; init; }
+
+    /// <summary>
+    /// The stack variables of the function holding it that its operands refer to, by the names
+    /// <see cref="FunctionDetail.Locals"/> and <see cref="FunctionDetail.Parameters"/> carry: the text gives a register
+    /// and an offset, <c>[EBP + -0x4c]</c>, where the frame says <c>Stack[-0x50]:4</c>. Empty outside a function, where
+    /// analysis recorded no stack reference, and from an older server.
+    /// </summary>
+    public IReadOnlyList<string> StackVariables { get; init; } = [];
 }
 
 /// <summary>Instructions read from the listing, and how far the read went before the first of them.</summary>

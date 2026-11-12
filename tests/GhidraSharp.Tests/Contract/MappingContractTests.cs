@@ -264,6 +264,14 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task Instructions_name_the_stack_variables_they_refer_to()
+    {
+        var row = Assert.Single(await Client.GetInstructionsAsync("0x1000", ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal(["local_8"], row.StackVariables);
+    }
+
+    [Fact]
     public async Task InstructionDetail_maps_operands_and_pcode()
     {
         var d = await Client.GetInstructionDetailAsync("0x1000", TestContext.Current.CancellationToken);

@@ -413,6 +413,10 @@ message Instruction {
   // representation with what moves with the code replaced by ADDR: whatever Ghidra prints as an
   // address, and a value read relative to the program counter
   string masked_representation = 6;
+  // The stack variables of the function holding it that its operands refer to, by the names its locals and
+  // parameters carry, as the text gives a register and an offset: [EBP + -0x4c] where the frame says Stack[-0x50]:4.
+  // Empty outside a function, and where analysis recorded no stack reference.
+  repeated string stack_variables = 7;
 }
 
 message InstructionsReply {

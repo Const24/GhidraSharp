@@ -125,6 +125,13 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void getInstructions_names_the_stack_variables_a_row_refers_to() {
+        InstructionsReply r = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x1000").build());
+
+        assertEquals(List.of("local_8"), r.getInstructions(0).getStackVariablesList());
+    }
+
+    @Test
     void getReferencesTo_maps_xref() {
         ReferencesReply r = stub.getReferencesTo(ReferencesRequest.newBuilder().setAddress("00001000").build());
         Reference ref = r.getReferences(0);
