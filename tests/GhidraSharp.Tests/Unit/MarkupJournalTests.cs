@@ -323,7 +323,7 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
-    public async Task A_journal_under_the_old_fan_out_is_still_read_and_is_read_first()
+    public async Task A_journal_under_the_old_fan_out_is_still_read_and_is_never_written()
     {
         // The old layout put files under a folder named for the sha's first two characters. Silently
         // not finding them would read as a program nobody marked up.
@@ -340,6 +340,32 @@ public sealed class MarkupJournalTests : IDisposable
 
         var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
         Assert.Equal(["first reading", "new"], entries.Select(e => e.New));
+    }
+
+    [Fact]
+    public async Task Lines_an_earlier_version_still_writes_under_the_old_fan_out_read_in_time_among_the_flat_ones()
+    {
+        // Taken whole and first, an edit an earlier version's session made after this version's import read as
+        // made before it, and an open said a saved edit was not in the project.
+        var legacy = Path.Combine(_root, Sha[..2], Sha + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        await File.WriteAllLinesAsync(
+            legacy,
+            [Format1Comment, "{torn", Format1Rename.Replace("2026-01-02T03:04:06", "2026-01-02T03:04:09", StringComparison.Ordinal)],
+            TestContext.Current.CancellationToken);
+        await File.WriteAllLinesAsync(
+            FlatFile,
+            [
+                """{"v":2,"ts":"2026-01-02T03:04:05.5Z","kind":"import","actor":"agent","base":"1000"}""",
+                """{"v":2,"ts":"2026-01-02T03:04:08.5Z","kind":"writable_open","actor":"agent"}""",
+                """{"v":2,"ts":"2026-01-02T03:04:10.0000000Z","kind":"save","actor":"agent"}""",
+            ],
+            TestContext.Current.CancellationToken);
+
+        using var journal = NewJournal();
+        var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["comment", MarkupEntry.DamagedKind, "import", "writable_open", "rename", "save"], entries.Select(e => e.Kind));
     }
 
     [Fact]

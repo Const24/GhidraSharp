@@ -100,9 +100,9 @@ what differs (D84). Only `agent` edits are intent. A line with actor `replay` re
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
 means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
-read, before the flat one, and this version never writes it. A session of an earlier version still writes there,
-and as the reader takes that file first whatever its `ts`, those edits read as older than this version's `import`
-line, and `prior_markup` counts them as before the last import. A new file has no byte order mark, and the reader tolerates one.
+read, and this version never writes it, though a session of an earlier version still can. Its lines are read among
+the flat file's by `ts`, each file keeping its own order and a line with no time staying after the line above it, so
+an edit made there after this version's `import` reads as after it. A new file has no byte order mark, and the reader tolerates one.
 
 No tool writes here except by doing what it records. That is not a security boundary: an agent with a shell or
 `run_script` can edit these files, and reverting is a human operation on them. A torn line is surfaced as a
