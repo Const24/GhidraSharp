@@ -13,6 +13,11 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   many bytes lie between the address and the first instruction. Null from an older server and in a read of a function.
 - `listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`, and its notice says what
   is at the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory.
+- `ReadDataAsAsync` and `data_at` `as_type` read the bytes at an address as a type, value and pointer target included,
+  with nothing written. `DataAtRequest.data_type` carries the type; the item's `Defined` is false, and `data_at`'s
+  notice says what the program defines there. A type whose bytes run past memory or into uninitialized memory is
+  refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses that answer
+  rather than pass it off as the reading.
 
 ### Fixed
 
@@ -21,6 +26,8 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   one the address is inside, defined data, undefined bytes, or no memory, and point at `define_function` where code is.
 - `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes
   on, past undefined bytes nothing disassembled, read as code at the address asked for.
+- `GetDataAt` and `data_at` on undefined bytes said `Defined` true for the one-byte item of type `undefined` Ghidra
+  answers with, which reads as data someone defined. `Defined` is now false there, and `data_at` points at `as_type`.
 
 ## Decision drafts
 
@@ -59,3 +66,24 @@ first row was not the address asked for. Decisions inside it:
 - **The host says it only when the first row moved**: `first_row_at`, `skipped_bytes` and a notice that says what is at
   the address, from `DescribeAddress`. A listing from an instruction carries none of them, so their presence is the
   signal.
+
+### data_at reads bytes as a type without defining it
+
+**Proposed.** `data_at` on undefined bytes gave one byte of type `undefined`, so the value of a dword there took
+`read_bytes` and arithmetic by hand, or `set_type`, which writes to the program and is markup the caller did not mean.
+Decisions inside it:
+
+- **A field on `GetDataAt`, not a new RPC.** The reply is the same item; only where its type comes from differs. A new
+  RPC would repeat `DataReply` for one string.
+- **The engine reads through a buffer over memory**, sized and refused as `ApplyDataType` sizes and refuses (unknown
+  type, no length of its own, past the memory there), so a reading and a later `set_type` agree on length. Bytes that
+  are not all initialized are refused too: Ghidra's value for them is `??`, which reads as bytes that are there.
+- **`defined` is false for a reading**, whatever the program holds there, because the item is not in the program. The
+  host says what the program defines at the address in the notice, from a second `GetDataAt`, so a dword read over a
+  float does not pass for the program's dword.
+- **A client call of its own, `ReadDataAsAsync`**, which refuses an answer from a server older than the field: that
+  server ignores the type and answers with the program's item, and every such answer is either defined or has no type,
+  which a reading never is.
+- **`GetDataAt` on undefined bytes says `defined` false**, as its contract always said. The engine passed `true` for
+  every item the listing returned, and the listing returns an item of type `undefined` for bytes nothing defines.
+  `MarkupReplay` already treated an `undefined` type as nothing there, so it reads the same.

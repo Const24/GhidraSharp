@@ -170,6 +170,9 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+- **`data_at`** — undefined bytes come back as one byte of type `undefined` with `defined` false. `as_type` reads the
+  bytes as a type, a value and a pointer target included, with nothing written: `defined` stays false and the notice
+  says what the program defines there. A type whose bytes run past memory, or into memory with no bytes, is refused.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

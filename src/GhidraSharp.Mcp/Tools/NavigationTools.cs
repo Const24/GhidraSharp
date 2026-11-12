@@ -15,16 +15,36 @@ public sealed partial class NavigationTools
         "only references analysis recorded: an indirect call or jump it did not resolve leaves none, so this does not prove nothing does.";
 
     [McpServerTool(Name = "data_at", ReadOnly = true)]
-    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer.")]
+    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer. " +
+        "Undefined bytes come back as one byte of type undefined with defined false, and as_type reads them as a type.")]
     public static async Task<object> DataAt(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("The address to read (hex).")] string address,
+        [Description("A type to read the bytes there as, by name or path: dword, float, char[16], int *. Nothing is " +
+            "written, so defined is false, and the notice says what the program defines there.")] string? asType = null,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
-        var d = await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+        var reading = !string.IsNullOrWhiteSpace(asType);
+        var d = reading
+            ? await s.Client.ReadDataAsAsync(address, asType!, ct).ConfigureAwait(false)
+            : await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+        string? notice = null;
+        if (reading)
+        {
+            // A typed value reads as what the program holds unless the reply says it is not.
+            var held = await s.Client.GetDataAtAsync(address, ct).ConfigureAwait(false);
+            notice = $"read as {d.DataType}, writing nothing: the program defines "
+                + (held.Defined ? $"{held.DataType} at {held.Address}." : $"no data item at {held.Address}.");
+        }
+        else if (!d.Defined)
+        {
+            notice = d.DataType.Length == 0
+                ? $"no data item starts at {d.Address}. as_type reads the bytes there as a type."
+                : $"the bytes at {d.Address} are undefined. as_type reads them as a type without defining it.";
+        }
         return new
         {
             address = d.Address,
@@ -34,6 +54,7 @@ public sealed partial class NavigationTools
             is_pointer = d.IsPointer,
             pointer_target = d.PointerTarget,
             defined = d.Defined,
+            notice,
         };
     }
 
