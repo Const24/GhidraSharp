@@ -399,6 +399,7 @@ public sealed class PersistStore(string baseDir)
     private const string QuarantineFolder = "quarantine";
     private static readonly TimeSpan LockSettleTime = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LockProbeInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan LockDeniedPatience = TimeSpan.FromSeconds(5);
 
     // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
     private static readonly string[] EntryFiles =
@@ -415,6 +416,7 @@ public sealed class PersistStore(string baseDir)
         var dir = DirectoryFor(sha256);
         Directory.CreateDirectory(dir);
         var lockPath = Path.Combine(dir, ".import.lock");
+        DateTime? deniedSince = null;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -427,6 +429,13 @@ public sealed class PersistStore(string baseDir)
             catch (IOException)
             {
                 // Held by another opener (this process or another) — back off and retry.
+                await Task.Delay(100, ct).ConfigureAwait(false);
+            }
+            // On Windows a lock file its holder has just deleted refuses every open as access denied until the last handle
+            // on it closes, a scanner's among them, and that failed an open racing the release. One refused for longer is a
+            // store this process cannot write.
+            catch (UnauthorizedAccessException) when (DateTime.UtcNow - (deniedSince ??= DateTime.UtcNow) < LockDeniedPatience)
+            {
                 await Task.Delay(100, ct).ConfigureAwait(false);
             }
         }

@@ -43,6 +43,9 @@ whoever merges it moves these lines in and numbers the decisions.
   word of it. It is refused, as a cached open naming another placement is.
 - `open_program` of a program already open waited behind any script running on it, for as long as the script ran. It answers
   without the counts (see What you have to change).
+- An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on
+  Windows, where a lock file being deleted refuses every open as access denied until its last handle closes. It waits that out,
+  for five seconds at most, after which a store this process cannot write still fails the open.
 
 ## Decision drafts
 
