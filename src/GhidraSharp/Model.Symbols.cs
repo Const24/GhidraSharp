@@ -149,8 +149,9 @@ public sealed record StringSearch
     public long SearchedStrings { get; init; }
 
     /// <summary>
-    /// Initialized blocks holding no defined string, where text can still sit as bytes, in a resource or wherever
-    /// analysis made no string. Empty when <see cref="Truncated"/>, because the search stopped before it read every block.
+    /// The blocks <see cref="GhidraClient.FindBytesAsync"/> walks (initialized, loaded, unmapped) that hold no defined
+    /// string, where text can still sit as bytes. A block left out can hold such text too, beside the strings it does hold.
+    /// Empty when <see cref="Truncated"/>, because the search stopped before it read every block.
     /// </summary>
     public IReadOnlyList<MemoryBlockExtent> BlocksWithoutStrings { get; init; } = [];
 }

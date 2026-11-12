@@ -2052,12 +2052,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
                     out.add(new FoundStringInfo(data.getAddress().toString(), text, unicode, new ArrayList<>(xrefs)));
                 }
-                // A block with no defined string is one this search could not look into: a resource, or text
-                // analysis never made a string. Unknown past a stop, so a truncated search names none.
+                // Only the blocks findBytes walks, since the list points there: the defined strings were read in a
+                // block that is not loaded too, but its raw bytes are searched by neither. Unknown past a stop, so a
+                // truncated search names none.
                 List<BlockExtent> withoutStrings = new ArrayList<>();
                 if (!truncated) {
                     for (MemoryBlock block : memory.getBlocks()) {
-                        if (block.isInitialized() && !blocksWithStrings.contains(block.getStart())) {
+                        boolean walkedByFindBytes = !block.isMapped() && block.isInitialized() && block.isLoaded();
+                        if (walkedByFindBytes && !blocksWithStrings.contains(block.getStart())) {
                             withoutStrings.add(new BlockExtent(block.getName(), block.getStart().toString(), block.getSize()));
                         }
                     }

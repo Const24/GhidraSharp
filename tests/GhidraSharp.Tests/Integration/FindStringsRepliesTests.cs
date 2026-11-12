@@ -125,10 +125,11 @@ public sealed class FindStringsRepliesTests
     }
 
     // Text as a resource keeps it: UTF-16 behind a count of its characters, in a block of its own, and no defined
-    // string anywhere in that block.
+    // string anywhere in that block. The same bytes sit in a block that is not loaded, which find_bytes skips.
     internal const string ResourceText = "hidden text";
     internal const string ResourceBlock = ".rsrc";
     internal const string ResourceTextAt = "00600002";
+    private const string NotLoadedBlock = "notes";
 
     internal static async Task<ToolBench> OpenWithResourceTextAsync()
     {
@@ -140,17 +141,23 @@ public sealed class FindStringsRepliesTests
 
             public class AddResourceBlock extends GhidraScript {
                 @Override protected void run() throws Exception {
-                    currentProgram.getMemory().createInitializedBlock("{{ResourceBlock}}", toAddr(0x600000L), 0x100, (byte) 0, monitor, false);
-                    setBytes(toAddr(0x600000L), new byte[] { {{literal}} });
+                    var memory = currentProgram.getMemory();
+                    var other = currentProgram.getAddressFactory().getAddressSpace("OTHER").getAddress(0x100L);
+                    memory.createInitializedBlock("{{ResourceBlock}}", toAddr(0x600000L), 0x100, (byte) 0, monitor, false);
+                    memory.createInitializedBlock("{{NotLoadedBlock}}", other, 0x100, (byte) 0, monitor, false);
+                    byte[] text = new byte[] { {{literal}} };
+                    setBytes(toAddr(0x600000L), text);
+                    memory.setBytes(other, text);
                 }
             }
             """);
         return bench;
     }
 
-    // The search read the four strings the program defines, and the resource's block holds none of them.
+    // The search read the four strings the program defines, and the resource's block holds none of them. The block
+    // that is not loaded holds none either, but find_bytes, where the list points, does not walk it.
     [Fact]
-    public async Task Find_strings_that_misses_counts_what_it_read_and_names_the_blocks_holding_none()
+    public async Task Find_strings_that_misses_counts_what_it_read_and_names_the_loaded_blocks_holding_none()
     {
         await using var bench = await OpenWithResourceTextAsync();
 

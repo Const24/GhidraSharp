@@ -517,8 +517,8 @@ public interface GhidraEngine {
     }
 
     /**
-     * Result of a find-strings query, with how many defined strings it read and the initialized blocks that
-     * hold none: a search over defined strings finds nothing where Ghidra defined nothing.
+     * Result of a find-strings query, with how many defined strings it read and the blocks a find-bytes search
+     * walks that hold none: a search over defined strings finds nothing where Ghidra defined nothing.
      */
     record FindStringsResult(
             boolean success,

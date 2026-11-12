@@ -801,7 +801,8 @@ message FindStringsReply {
   // A truncated search stops at the match past the limit, and counts only the strings up to it.
   uint64 searched_strings = 5;
 
-  // Initialized blocks holding no defined string, so the search read nothing in them. Empty when truncated: the
+  // The blocks FindBytes walks (initialized, loaded, unmapped) that hold no defined string, so the search read
+  // nothing in them. A block left out can still hold text no string was defined for. Empty when truncated: the
   // search stopped before it read every block.
   repeated BlockExtent blocks_without_strings = 6;
 }
