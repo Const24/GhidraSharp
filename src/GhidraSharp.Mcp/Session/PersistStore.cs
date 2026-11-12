@@ -42,6 +42,7 @@ public sealed class PersistStore(string baseDir)
     /// deciding whether the sha is analyzed.
     /// </summary>
     /// <exception cref="IOException">A damaged project could not be moved aside; nothing was deleted.</exception>
+    /// <exception cref="PartlySetAsideException">The project was moved aside and the rest of its entry was not; nothing was deleted.</exception>
     public QuarantinedEntry? Heal(string sha256)
     {
         var dir = DirectoryFor(sha256);
@@ -170,6 +171,7 @@ public sealed class PersistStore(string baseDir)
     {
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
         var aside = Path.Combine(baseDir, QuarantineFolder, $"{sha256}.{stamp}");
+        var projectMoved = false;
         try
         {
             Directory.CreateDirectory(aside);
@@ -178,6 +180,7 @@ public sealed class PersistStore(string baseDir)
             if (Directory.Exists(rep))
             {
                 Directory.Move(rep, Path.Combine(aside, ProjectName + ".rep"));
+                projectMoved = true;
             }
             foreach (var file in EntryFiles)
             {
@@ -190,9 +193,28 @@ public sealed class PersistStore(string baseDir)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            // With the project gone from the entry, the next Heal finds nothing saved there and clears the rest, so this
+            // throw is the last time anything knows where the project went.
+            if (projectMoved)
+            {
+                throw new PartlySetAsideException(
+                    new QuarantinedEntry(aside, reason),
+                    $"a damaged project under {dir} was moved to {aside}, and the rest of its entry could not follow, so nothing was deleted: {e.Message}",
+                    e);
+            }
             throw new IOException($"a damaged project under {dir} could not be moved to {aside}, and nothing was deleted: {e.Message}", e);
         }
         return new QuarantinedEntry(aside, reason);
+    }
+
+    /// <summary>
+    /// <see cref="Heal"/> moved a damaged project aside and could not move the rest of its entry after it. The project is
+    /// in <see cref="Entry"/>'s folder, which the caller has to record, and the entry left behind opens nothing.
+    /// </summary>
+    public sealed class PartlySetAsideException(QuarantinedEntry entry, string message, Exception inner) : IOException(message, inner)
+    {
+        /// <summary>Where the project is now, and why it was moved.</summary>
+        public QuarantinedEntry Entry { get; } = entry;
     }
 
     /// <summary>

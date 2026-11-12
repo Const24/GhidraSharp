@@ -12,7 +12,17 @@ public sealed partial class SessionManager
     {
         // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
         // killed import left half-written, so a previous crash can't make this open fail forever.
-        if (store.Heal(sha) is { } quarantined)
+        PersistStore.QuarantinedEntry? quarantined;
+        try
+        {
+            quarantined = store.Heal(sha);
+        }
+        catch (PersistStore.PartlySetAsideException partly)
+        {
+            await journal.AppendQuarantineAsync(sha, partly.Entry.Path, partly.Entry.Reason).ConfigureAwait(false);
+            throw;
+        }
+        if (quarantined is not null)
         {
             await journal.AppendQuarantineAsync(sha, quarantined.Path, quarantined.Reason).ConfigureAwait(false);
         }
