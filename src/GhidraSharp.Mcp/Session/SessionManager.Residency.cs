@@ -98,7 +98,7 @@ public sealed partial class SessionManager
         try
         {
             var stale = session.Server;
-            var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
+            var server = await StartServerAsync(ct).ConfigureAwait(false);
             try
             {
                 await server.Client

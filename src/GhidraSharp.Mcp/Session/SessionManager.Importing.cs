@@ -17,7 +17,7 @@ public sealed partial class SessionManager
             await journal.AppendQuarantineAsync(sha, quarantined.Path, quarantined.Reason).ConfigureAwait(false);
         }
 
-        var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
+        var server = await StartServerAsync(ct).ConfigureAwait(false);
         var importUnfinished = false;
         try
         {

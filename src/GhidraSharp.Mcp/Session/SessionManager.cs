@@ -1,4 +1,5 @@
 using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Tools;
 using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Session;
@@ -21,7 +22,8 @@ public sealed partial class SessionManager(
     GhidraServerOptions serverOptions,
     PersistStore store,
     IProgramResolver resolver,
-    MarkupJournal journal) : IAsyncDisposable
+    MarkupJournal journal,
+    Func<string, string?>? environment = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, ProgramSession> _byId = [];
@@ -190,7 +192,7 @@ public sealed partial class SessionManager(
         await Task.Yield();
         // A scratch server rather than a borrowed session's: it takes no slot from the pool, cannot
         // disturb a program mid-analysis, and is gone before the answer is returned.
-        var server = await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
+        var server = await StartServerAsync(ct).ConfigureAwait(false);
         try
         {
             return await server.Client.ListLanguagesAsync(ct: ct).ConfigureAwait(false);
@@ -226,6 +228,21 @@ public sealed partial class SessionManager(
         if (_shaToId.TryGetValue(session.Sha256, out var id) && id == session.ProgramId)
         {
             _shaToId.Remove(session.Sha256);
+        }
+    }
+
+    // A start that fails says what this process's environment lacks: the client that started it may have passed on only
+    // part of the user's, and the JVM's own words cannot say so.
+    private async Task<GhidraServer> StartServerAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not (OperationCanceledException or McpException)
+            && ServerDiagnostics.StartHint(serverOptions, environment ?? Environment.GetEnvironmentVariable) is { } hint)
+        {
+            throw new McpException($"{e.Message}\n{hint}", e);
         }
     }
 
