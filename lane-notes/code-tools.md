@@ -22,6 +22,11 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   to, as `function` names its locals and parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`.
   Empty, and left out of a `listing` row, where a row refers to none; empty from an older server.
 
+### What you have to change
+
+- Nothing, if you read `DataItem.Defined` as its documentation says. Code that took `Defined` true with `DataType`
+  `undefined` to mean undefined bytes gets `Defined` false there now; a check on the type name still works.
+
 ### Fixed
 
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only
