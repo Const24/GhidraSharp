@@ -60,10 +60,24 @@ public sealed class NavigationToolsTests
         Assert.NotNull(ToolReply.Field(reply, "notice"));
     }
 
-    // Clamped and short looked alike: length alone, smaller than what was asked.
+    // What came back decides it: a large ask that memory cut to a few bytes still gets them as hex.
+    [Fact]
+    public async Task A_large_read_that_came_back_small_keeps_hex()
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadBytesOf(server.Client, TextMemoryFake.AtBlockEnd, 5000, Ct);
+
+        Assert.Equal("45444745", ToolReply.Field(reply, "hex"));
+        Assert.Null(ToolReply.Field(reply, "hex_omitted"));
+    }
+
+    // Clamped and short looked alike: length alone, smaller than what was asked. Clamped and then short is
+    // short, since reading on from next_address finds no more.
     [Theory]
     [InlineData(TextMemoryFake.LongRun, 20000, 16384, "length_ceiling")]
     [InlineData(TextMemoryFake.AtBlockEnd, 64, 4, "end_of_memory")]
+    [InlineData(TextMemoryFake.AtBlockEnd, 20000, 4, "end_of_memory")]
     public async Task A_short_read_says_what_was_asked_and_what_stopped_it(string address, int asked, int length, string stoppedBy)
     {
         await using var server = await FakeServer.StartAsync<TextMemoryFake>();

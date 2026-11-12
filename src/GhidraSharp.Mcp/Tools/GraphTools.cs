@@ -30,7 +30,9 @@ public sealed partial class GraphTools
         "says that many edges lead on from its far end; any other far end with no row of its own has no " +
         "recorded edge. 'path' searches callees for target and returns the shortest route, with goal_status " +
         "reached, not_reached when the search ran out of edges, or unknown when it could not finish: stopped_by " +
-        "says depth, or that the start is imported or not disassembled, so there is no code to follow. Edges " +
+        "says depth, or that the start is imported, so there is no code to follow, or not_disassembled, when the " +
+        "start or a function the search reached with no call out of it has no code decoded, and " +
+        "functions_not_disassembled lists them: what they call is not known. Edges " +
         "are the direct calls analysis recorded and a thunk's forward to its target, marked thunk. An indirect " +
         "call it did not resolve is no edge, so neither an empty reply nor not_reached proves there is no call: " +
         "over the functions this walk touched, unattributed_call_refs counts calls into them from code in no " +
@@ -92,6 +94,16 @@ public sealed partial class GraphTools
             var goal = await ResolveTargetAsync(client, functions, target!, ct).ConfigureAwait(false);
             var search = edges.PathTo(root, goal, limitDepth);
             var why = await WhyTheWalkEndedAsync(client, search, root, defined, ct).ConfigureAwait(false);
+            var undecoded = why switch
+            {
+                "not_disassembled" => [root],
+                "exhausted" => await UndecodedEndsAsync(client, functions, search, root, ct).ConfigureAwait(false),
+                _ => [],
+            };
+            if (undecoded.Count > 0)
+            {
+                why = "not_disassembled";
+            }
             var searched = await GapsAroundAsync(client, search, root, ct).ConfigureAwait(false);
             return new
             {
@@ -114,9 +126,10 @@ public sealed partial class GraphTools
                     depth_reached = search.DepthReached,
                 },
                 unexpanded_at_depth = search.UnexpandedAtDepth > 0 ? search.UnexpandedAtDepth : (int?)null,
+                functions_not_disassembled = undecoded.Count > 0 ? undecoded.Select(Row).ToList() : null,
                 unattributed_call_refs = searched.UnattributedCallRefs,
                 unresolved_call_sites = searched.UnresolvedCallSites,
-                notice = PathNotice(root, goal, why, limitDepth, search),
+                notice = PathNotice(root, goal, why, limitDepth, search, undecoded),
             };
         }
 
@@ -190,6 +203,28 @@ public sealed partial class GraphTools
         return instructions.Count == 0 ? "not_disassembled" : walk.StoppedBy;
     }
 
+    // A function the search reached with no call out of it reads as a leaf, and so does one with no code decoded,
+    // whose calls nobody knows. Only a search that ran out of edges pays, a call for each such function, because
+    // only there would not_reached claim them (decision pending: a search that meets a function with no code at
+    // its entry is unknown).
+    private static async Task<List<CallNode>> UndecodedEndsAsync(
+        GhidraClient client, IReadOnlyList<GhidraFunction> functions, CallWalk search, CallNode root, CancellationToken ct)
+    {
+        var defined = functions.Select(f => f.EntryPoint).ToHashSet(StringComparer.Ordinal);
+        var undecoded = new List<CallNode>();
+        foreach (var end in search.Ends.Where(e => e.Entry != root.Entry && defined.Contains(e.Entry)))
+        {
+            // Asked for one, the server reads the listing on from the address, so an entry with no instruction
+            // gives the next one past it, or none.
+            var first = await client.GetInstructionsAsync(end.Entry, 1, ct).ConfigureAwait(false);
+            if (first.Count == 0 || first[0].Address != end.Entry)
+            {
+                undecoded.Add(end);
+            }
+        }
+        return undecoded;
+    }
+
     private static string? EmptyWalkNotice(string direction, CallNode root, string stoppedBy) => stoppedBy switch
     {
         "depth" => "depth 0 walks nothing, and this function has edges to walk.",
@@ -198,8 +233,12 @@ public sealed partial class GraphTools
         _ => direction == "up" ? CodeTools.CallersScope : CalleesScope,
     };
 
-    private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search) => stoppedBy switch
+    private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search, List<CallNode> undecoded) => stoppedBy switch
     {
+        "not_disassembled" when undecoded.Count > 0 && undecoded[0] != root =>
+            $"the search ran out of edges, but nothing is disassembled at the entry of '{undecoded[0].Name}' at {undecoded[0].Entry}" +
+            (undecoded.Count > 1 ? $" and of {undecoded.Count - 1} more in functions_not_disassembled, so what they call" : ", so what it calls") +
+            $" is not known, and this does not say '{goal.Name}' is out of reach.",
         "target" => null,
         "depth" => $"depth {depth} stopped the search with {search.UnexpandedAtDepth} functions still to expand, so this is no answer. " +
             (depth < MaxDepth
@@ -229,12 +268,15 @@ public sealed partial class GraphTools
         catch (AmbiguousFunctionNameException e)
         {
             shared = e;
-            named = e.Entries.Select(entry => ImportBehindStub(byEntry, new CallNode(target, entry)));
         }
         catch (GhidraException)
         {
             // Not a function this program defines, nor an address in one. It can still be the name imports
             // gives, where a namespace is part of the name and no function has it.
+        }
+        if (shared is not null)
+        {
+            named = await SharedNameAsync(client, functions, byEntry, target, shared.Entries, ct).ConfigureAwait(false);
         }
 
         // Imports first, so a list cut short never loses one to the hundreds of methods a name can have.
@@ -254,6 +296,30 @@ public sealed partial class GraphTools
             1 => goals[0],
             _ => throw new AmbiguousFunctionNameException(target, [.. goals.Select(g => g.Entry)], SeveralGoalsMessage(target, goals, imports)),
         };
+    }
+
+    // The server gives a loader's placeholders only when no defined function has the name, and list_functions
+    // leaves them out, so only asking for one says which import it stands for. Without that each import of the name
+    // would be listed twice, as itself and as its placeholder.
+    private static async Task<List<CallNode>> SharedNameAsync(
+        GhidraClient client,
+        IReadOnlyList<GhidraFunction> functions,
+        Dictionary<string, GhidraFunction> byEntry,
+        string target,
+        IReadOnlyList<string> entries,
+        CancellationToken ct)
+    {
+        var nodes = new List<CallNode>();
+        foreach (var entry in entries)
+        {
+            var node = new CallNode(target, entry);
+            if (!byEntry.ContainsKey(entry))
+            {
+                node = NodeOf(functions, await client.GetFunctionAtAsync(entry, includeCallers: false, ct).ConfigureAwait(false));
+            }
+            nodes.Add(ImportBehindStub(byEntry, node));
+        }
+        return nodes;
     }
 
     // A thunk's forward is an edge, so a search for the import finds all a search for its stub would, and also

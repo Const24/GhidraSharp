@@ -87,7 +87,7 @@ var summaries = await BatchExtractor.RunAsync(pool, binaryPaths, outDir: "out");
 | `kind` | what failed | what it leaves |
 |---|---|---|
 | `function` | the decompiler refused it, or the sweep ended before it | no C for it in `<name>.c` |
-| `symbol` | the server refused to give its references | none of its call sites in `<name>.anchors.tsv` |
+| `symbol` | the server refused to give the references of an anchor, a symbol or an import under the name the import list gives it | none of its call sites in `<name>.anchors.tsv` |
 | `binary` | the whole binary, with no address or name | whatever was written before it failed |
 
 A file with only its header means nothing failed. No file means the run did not finish that binary, as when

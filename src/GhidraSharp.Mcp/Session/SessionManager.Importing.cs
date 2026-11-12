@@ -202,13 +202,13 @@ public sealed partial class SessionManager
         }
         var imported = store.ReadImport(sha);
         var differs =
-            Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", exact: true)
-            ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", exact: false)
-            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", exact: false)
-            ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", exact: true)
-            ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", exact: true)
+            Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", SameLiteral)
+            ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", SameBase)
+            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", SameAddress)
+            ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
+            ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
             // Only a file the caller named: the default one grows as a caller learns, and must not lock an old store.
-            ?? Conflict("seedFile", wanted.SeedFile is null ? null : SeedList.Read(wanted.SeedFile).Sha256, imported.SeedsSha256, "absent", exact: true);
+            ?? Conflict("seedFile", wanted.SeedFile is null ? null : SeedList.Read(wanted.SeedFile).Sha256, imported.SeedsSha256, "absent", SameLiteral);
         if (differs is null)
         {
             return;
@@ -221,21 +221,32 @@ public sealed partial class SessionManager
             "whoever owns this store to decide: it may hold saved markup.");
     }
 
-    // A value the caller did not supply is "don't care", not a conflict. Addresses compare by the
-    // number they denote, so "0xFFFF3000" and "ffff3000" are the same request; a language id is a
-    // literal and compares as one.
-    private static string? Conflict(string name, string? wanted, string? imported, string whenAbsent, bool exact)
-    {
-        if (string.IsNullOrWhiteSpace(wanted))
-        {
-            return null;
-        }
-        var same = exact
-            ? string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(AddressForm.Normalize(imported), AddressForm.Normalize(wanted), StringComparison.Ordinal);
-        return same
+    // A value the caller did not supply is "don't care", not a conflict.
+    private static string? Conflict(string name, string? wanted, string? imported, string whenAbsent, Func<string?, string, bool> same) =>
+        string.IsNullOrWhiteSpace(wanted) || same(imported, wanted)
             ? null
             : $"with {name} {(imported is null ? whenAbsent : $"'{imported}'")}, not '{wanted.Trim()}'";
+
+    // A language id is a literal and compares as one.
+    private static bool SameLiteral(string? imported, string wanted) =>
+        string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase);
+
+    // Addresses compare by the number they denote, so "0xFFFF3000" and "ffff3000" are the same request. An entry
+    // can be in any space, and only the program knows which one a bare address means, so the spaces compare too.
+    private static bool SameAddress(string? imported, string wanted) =>
+        string.Equals(AddressForm.Normalize(imported), AddressForm.Normalize(wanted), StringComparison.Ordinal);
+
+    // Ghidra refuses an image base outside the default space, so the space of a base that imported is the one a
+    // bare base means, and "ram:1000" asks for what "1000" did. Two spaces that differ name two places, and one of
+    // them is not the default.
+    private static bool SameBase(string? imported, string wanted)
+    {
+        var (before, now) = (AddressForm.Normalize(imported), AddressForm.Normalize(wanted)!);
+        if (before is null || before.Contains(':', StringComparison.Ordinal) == now.Contains(':', StringComparison.Ordinal))
+        {
+            return string.Equals(before, now, StringComparison.Ordinal);
+        }
+        return string.Equals(before[(before.LastIndexOf(':') + 1)..], now[(now.LastIndexOf(':') + 1)..], StringComparison.Ordinal);
     }
 
     // Nobody stated anything at this open, so nobody asked for another program: without the file its journal names,

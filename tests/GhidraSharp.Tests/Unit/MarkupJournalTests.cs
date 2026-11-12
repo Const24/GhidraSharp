@@ -19,12 +19,12 @@ public sealed class MarkupJournalTests : IDisposable
     private static readonly ImportOutcome Imported = new(
         Analyzed: true,
         FunctionsBeforeAnalysis: 1,
-        FunctionsAfterAnalysis: 59,
+        FunctionsAfterAnalysis: 12,
         Program: "image.bin",
         Processor: "SuperH:BE:32:SH-2",
         Compiler: "default",
-        Base: "ffff3000",
-        Entry: "0xFFFF3100",
+        Base: "abcd0000",
+        Entry: "0xABCD0100",
         EngineVersion: "12.2");
 
     private readonly string _root = Directory.CreateTempSubdirectory("ghs_journal_unit_").FullName;
@@ -65,15 +65,15 @@ public sealed class MarkupJournalTests : IDisposable
     public async Task A_rename_says_where_it_landed_and_what_it_replaced()
     {
         using var journal = NewJournal();
-        await journal.AppendRenameAsync(Sha, "0x00FFFF3000", "FUN_ffff3000", "named");
+        await journal.AppendRenameAsync(Sha, "0x00ABCD0000", "FUN_abcd0000", "named");
 
         var line = OnlyLine();
         AssertFields(line, "v", "ts", "kind", "actor", "address", "old", "new");
         Assert.Equal(2, line.GetProperty("v").GetInt32());
         Assert.Equal("rename", line.GetProperty("kind").GetString());
         Assert.Equal("agent", line.GetProperty("actor").GetString());
-        Assert.Equal("ffff3000", line.GetProperty("address").GetString());
-        Assert.Equal("FUN_ffff3000", line.GetProperty("old").GetString());
+        Assert.Equal("abcd0000", line.GetProperty("address").GetString());
+        Assert.Equal("FUN_abcd0000", line.GetProperty("old").GetString());
         Assert.Equal("named", line.GetProperty("new").GetString());
     }
 
@@ -153,9 +153,9 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal("image.bin", line.GetProperty("program").GetString());
         Assert.Equal("SuperH:BE:32:SH-2", line.GetProperty("processor").GetString());
         Assert.Equal("default", line.GetProperty("compiler").GetString());
-        Assert.Equal("ffff3000", line.GetProperty("base").GetString());
-        Assert.Equal("ffff3100", line.GetProperty("entry").GetString());
-        Assert.Equal(59, line.GetProperty("functions").GetInt32());
+        Assert.Equal("abcd0000", line.GetProperty("base").GetString());
+        Assert.Equal("abcd0100", line.GetProperty("entry").GetString());
+        Assert.Equal(12, line.GetProperty("functions").GetInt32());
     }
 
     [Fact]
@@ -184,13 +184,13 @@ public sealed class MarkupJournalTests : IDisposable
         using var journal = NewJournal();
         var source = await journal.StoreScriptSourceAsync("println(1);"u8.ToArray(), ".java", TestContext.Current.CancellationToken);
 
-        await journal.AppendRunScriptAsync(Sha, source, scriptPath: null, ["0xFFFF3000", "two"]);
+        await journal.AppendRunScriptAsync(Sha, source, scriptPath: null, ["0xABCD0000", "two"]);
 
         var line = OnlyLine();
         AssertFields(line, "v", "ts", "kind", "actor", "source", "scriptPath", "args");
         Assert.Equal("run_script", line.GetProperty("kind").GetString());
         Assert.Equal(source, line.GetProperty("source").GetString());
-        Assert.Equal(["0xFFFF3000", "two"], line.GetProperty("args").EnumerateArray().Select(a => a.GetString()!));
+        Assert.Equal(["0xABCD0000", "two"], line.GetProperty("args").EnumerateArray().Select(a => a.GetString()!));
         Assert.DoesNotContain("println", File.ReadAllText(FlatFile), StringComparison.Ordinal);
     }
 

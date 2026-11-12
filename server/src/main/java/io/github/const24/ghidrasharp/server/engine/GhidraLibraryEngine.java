@@ -702,8 +702,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         Function holder = p.getFunctionManager().getFunctionContaining(entry);
         String carvedFrom = holder == null ? "" : holder.getEntryPoint().toString();
         new DisassembleCommand(entry, null, true).applyTo(p, TaskMonitor.DUMMY);
-        // applyTo returns true with nothing decoded, so only the listing can say (D67). The checks asked
-        // what this write would do, so this is one they did not foresee, and a refusal would promise it wrote nothing.
+        // applyTo returns true with nothing decoded, so only the listing can say (D67). The checks asked what this
+        // write would do, so this is one they did not foresee, and a failure: a refusal says the program is as it was,
+        // and only not_a_function below is excepted (decision pending: not_a_function keeps the code it decoded).
         if (p.getListing().getInstructionAt(entry) == null) {
             return DefineFunctionResult.failure(
                     "no instruction stands at " + entry + " after decoding; an Error bookmark there says why");
@@ -712,6 +713,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ? new CreateFunctionCmd(entry)
                 : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
         if (!create.applyTo(p, TaskMonitor.DUMMY) || create.getFunction() == null) {
+            // After the decoding above, which mutate commits: the code stays, and the proto and the descriptions say
+            // so (decision pending: not_a_function keeps the code it decoded).
             return DefineFunctionResult.refused("not_a_function", create.getStatusMsg());
         }
         Function created = create.getFunction();
@@ -766,8 +769,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     private static final String ALREADY_A_FUNCTION = "already_a_function";
 
-    // Asked before anything is written: a disassembly that fails leaves an error bookmark behind, and a refused
-    // call has to leave the program as it was.
+    // Asked before anything is written: a disassembly that fails leaves an error bookmark behind, and a refusal
+    // given here has to leave the program as it was. Only defineAt's not_a_function comes after decoding, and keeps
+    // that code (decision pending: not_a_function keeps the code it decoded).
     private static DefineFunctionResult refusalAt(Program program, Address entry) {
         MemoryBlock block = program.getMemory().getBlock(entry);
         if (block == null) {

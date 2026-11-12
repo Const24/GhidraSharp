@@ -23,9 +23,12 @@ public sealed partial class GraphTools
         "entry point of the program. targets accounts for each address " +
         "this reply looked at, under the first name that matched it, including those with no references: references " +
         "is how many it has, references_returned how many are in matches, and references_listed_earlier how many came " +
-        "under another target here, as an import's do under its stub's. Any it is still short of did not fit in the 1000 rows a " +
-        "reply holds, and xrefs on its xref_address pages them. A reply covers at most 200 of matched_targets, and " +
-        "next_target_offset goes on from there.")]
+        "under another target here, as an import's do under its stub's. Only this reply counts as here, so a reference " +
+        "two targets find is a row again in a later reply that holds the other one, and rows added up over replies can " +
+        "count it twice. A reply covers at most 200 of matched_targets and holds at most 1000 rows, and " +
+        "next_target_offset goes on from there. A target whose rows do not fit after those above is left out, and the " +
+        "next reply starts with it. One that still falls short of its references has more than 1000 by itself, and " +
+        "xrefs on its xref_address pages them.")]
     public static async Task<object> Anchors(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -67,28 +70,42 @@ public sealed partial class GraphTools
         var ledger = new List<object>();
         var rows = new List<object>();
         // An import's references include its stub's, and the stub has a symbol of its own, so two targets
-        // can find one reference.
+        // can find one reference. Only this reply is looked at: the other target can sit in another one.
         var reported = new HashSet<(string From, string To)>();
         var next = targetOffset;
         string? cut = null;
+        string? deferred = null;
 
         foreach (var (name, address, fragment) in targets.Skip(targetOffset).Take(AnchorTargetCap))
         {
             var refs = await client.GetReferencesToAsync(address, ct).ConfigureAwait(false);
-            var returned = 0;
             var listedEarlier = 0;
+            var fresh = new List<GhidraReference>();
+            var mine = new HashSet<(string From, string To)>();
             foreach (var r in refs)
             {
-                if (!reported.Add((r.FromAddress, r.ToAddress)))
+                if (reported.Contains((r.FromAddress, r.ToAddress)) || !mine.Add((r.FromAddress, r.ToAddress)))
                 {
                     listedEarlier++;
                     continue;
                 }
-                // A popular API has thousands of call sites; the target cap alone does not bound the rows.
-                if (rows.Count >= AnchorRowCap)
-                {
-                    break;
-                }
+                fresh.Add(r);
+            }
+
+            // A popular API has thousands of call sites; the target cap alone does not bound the rows. A target
+            // that does not fit after the rows of those before it starts the next reply, which has room for all of
+            // its rows with their functions, where xrefs would give them without (decision pending: anchors keeps a
+            // target that does not fit for the next reply).
+            var room = AnchorRowCap - rows.Count;
+            if (fresh.Count > room && rows.Count > 0)
+            {
+                deferred = name;
+                break;
+            }
+            var taken = fresh.Count > room ? fresh.GetRange(0, room) : fresh;
+            foreach (var r in taken)
+            {
+                reported.Add((r.FromAddress, r.ToAddress));
                 rows.Add(new
                 {
                     fragment_matched = fragment,
@@ -100,7 +117,6 @@ public sealed partial class GraphTools
                     reference_type = r.ReferenceType,
                     is_call = r.IsCall,
                 });
-                returned++;
             }
             ledger.Add(new
             {
@@ -108,11 +124,11 @@ public sealed partial class GraphTools
                 xref_address = address,
                 fragment_matched = fragment,
                 references = refs.Count,
-                references_returned = returned,
+                references_returned = taken.Count,
                 references_listed_earlier = listedEarlier > 0 ? listedEarlier : (int?)null,
             });
             next++;
-            if (returned + listedEarlier < refs.Count)
+            if (taken.Count < fresh.Count)
             {
                 cut = name;
                 break;
@@ -127,11 +143,11 @@ public sealed partial class GraphTools
             next_target_offset = nextTarget,
             targets = ledger,
             matches = rows,
-            notice = AnchorsNotice(targets.Count, targetOffset, nextTarget, cut),
+            notice = AnchorsNotice(targets.Count, targetOffset, nextTarget, cut, deferred),
         };
     }
 
-    private static string? AnchorsNotice(int matched, int targetOffset, int? nextTarget, string? cut)
+    private static string? AnchorsNotice(int matched, int targetOffset, int? nextTarget, string? cut, string? deferred)
     {
         if (targetOffset >= matched && matched > 0)
         {
@@ -140,7 +156,11 @@ public sealed partial class GraphTools
         var cutShort = cut is null
             ? null
             : $"one reply holds {AnchorRowCap} rows, so '{cut}' is short of its references: xrefs on its xref_address pages them.";
-        var goOn = nextTarget is null ? null : $"targetOffset {nextTarget} goes on with the next target.";
+        var goOn = nextTarget is null
+            ? null
+            : deferred is null
+                ? $"targetOffset {nextTarget} goes on with the next target."
+                : $"'{deferred}' did not fit after the rows above, so targetOffset {nextTarget} starts the next reply with it.";
         return cutShort is null || goOn is null ? cutShort ?? goOn : cutShort + " " + goOn;
     }
 }

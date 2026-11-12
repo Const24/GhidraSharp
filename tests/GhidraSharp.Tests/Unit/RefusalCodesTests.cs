@@ -7,7 +7,8 @@ namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
 /// A caller branches on a refusal code, so a list that says "one of" and leaves a code out tells it that code cannot
-/// come back. Three lists name them, and the server's own source is the only place that says which it returns.
+/// come back, and a promise that a refusal wrote nothing tells it nothing needs undoing. The server's own source is the
+/// only place that says which codes it returns, and which after it has written.
 /// </summary>
 public sealed partial class RefusalCodesTests
 {
@@ -33,13 +34,58 @@ public sealed partial class RefusalCodesTests
             $"{list.Key} lists {string.Join(", ", list.Value)}; the server returns {string.Join(", ", returned)}"));
     }
 
+    // defineAt runs inside the transaction mutate commits, after DisassembleCommand has decoded, so a refusal it gives
+    // leaves that code in the program (decision pending: not_a_function keeps the code it decoded).
+    [Fact]
+    public void Every_promise_that_a_refusal_leaves_the_program_as_it_was_excepts_each_refusal_given_after_decoding()
+    {
+        Prerequisite.Require(RepoLayout.Root is not null, "not run from the repo");
+        var root = RepoLayout.Root!;
+        var java = Read(root, "server", "src", "main", "java", "io", "github", "const24", "ghidrasharp", "server", "engine", "GhidraLibraryEngine.java");
+        var afterDecoding = Returned(java, Between(java, "DefineFunctionResult defineAt(", "\n    private static"));
+        Assert.NotEmpty(afterDecoding);
+
+        var description = typeof(AnnotationTools).GetMethod(nameof(AnnotationTools.DefineFunction))!
+            .GetCustomAttribute<DescriptionAttribute>()!.Description;
+        var promises = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["DefineFunctionOutcome"] = Between(Read(root, "src", "GhidraSharp", "Model.Markup.cs"), "<summary>", "</summary>"),
+            ["rpc DefineFunction"] = CommentAbove(Read(root, "proto", "ghidrasharp.proto"), "rpc DefineFunction("),
+            ["define_function"] = description,
+        };
+
+        Assert.All(promises, promise =>
+        {
+            var at = promise.Value.IndexOf("as it was", StringComparison.Ordinal);
+            Assert.True(at >= 0, $"{promise.Key} no longer says what a refusal leaves; this test holds that sentence");
+            Assert.All(afterDecoding, code => Assert.True(
+                promise.Value.IndexOf(code, at, StringComparison.Ordinal) >= 0,
+                $"{promise.Key} says a refusal leaves the program as it was, and does not except {code}, which the server gives after decoding"));
+        });
+    }
+
     // Each code is a literal or a constant handed to DefineFunctionResult.refused.
-    private static SortedSet<string> Returned(string java)
+    private static SortedSet<string> Returned(string java) => Returned(java, java);
+
+    private static SortedSet<string> Returned(string java, string part)
     {
         var constants = Constant().Matches(java).ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value, StringComparer.Ordinal);
         return new SortedSet<string>(
-            Refused().Matches(java).Select(m => m.Groups["code"].Success ? m.Groups["code"].Value : constants[m.Groups["constant"].Value]),
+            Refused().Matches(part).Select(m => m.Groups["code"].Success ? m.Groups["code"].Value : constants[m.Groups["constant"].Value]),
             StringComparer.Ordinal);
+    }
+
+    private static string CommentAbove(string text, string declaration)
+    {
+        var lines = text.Split('\n');
+        var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith(declaration, StringComparison.Ordinal));
+        Assert.True(at >= 0, $"'{declaration}' is not there");
+        var start = at;
+        while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
+        {
+            start--;
+        }
+        return string.Join(' ', lines[start..at].Select(line => line.Trim().TrimStart('/').Trim()));
     }
 
     private static SortedSet<string> Codes(string text, string pattern) =>

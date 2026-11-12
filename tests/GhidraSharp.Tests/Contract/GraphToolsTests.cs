@@ -94,18 +94,27 @@ public sealed class GraphToolsTests
     }
 
     // Two targets, neither over the cap alone: the cap is on what one reply holds, not on what one target gives it.
+    // Cut there, the second would be sent to xrefs, whose rows name no function, though the next reply has room
+    // for all of it.
     [Fact]
-    public async Task A_reply_holds_at_most_the_row_cap_across_all_its_targets()
+    public async Task A_target_that_does_not_fit_after_the_rows_above_starts_the_next_reply_whole()
     {
         await using var server = await FakeServer.StartAsync<AnchorsFake>();
 
-        var reply = await GraphTools.AnchorsOf(server.Client, ["half_"], 0, Ct);
+        var first = await GraphTools.AnchorsOf(server.Client, ["half_"], 0, Ct);
 
-        Assert.Equal(1000, Matches(reply).Count);
-        var targets = Ledger(reply);
-        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(targets[0], "references_returned"));
-        Assert.Equal(1000 - AnchorsFake.HalfReferences, ToolReply.Field(targets[1], "references_returned"));
-        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(targets[1], "references"));
+        Assert.Equal(AnchorsFake.HalfReferences, Matches(first).Count);
+        Assert.Equal("half_a", ToolReply.Field(Assert.Single(Ledger(first)), "symbol"));
+        Assert.Equal(1, ToolReply.Field(first, "next_target_offset"));
+        Assert.Contains("'half_b'", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
+
+        var second = await GraphTools.AnchorsOf(server.Client, ["half_"], 1, Ct);
+
+        var halfB = Assert.Single(Ledger(second));
+        Assert.Equal("half_b", ToolReply.Field(halfB, "symbol"));
+        Assert.Equal(AnchorsFake.HalfReferences, ToolReply.Field(halfB, "references_returned"));
+        Assert.Null(ToolReply.Field(second, "next_target_offset"));
+        Assert.Null(ToolReply.Field(second, "notice"));
     }
 
     // An import and its stub's symbol find one reference, and it is one row. Without the count, a target short
@@ -350,12 +359,32 @@ public sealed class GraphToolsTests
         Assert.Equal(stoppedBy, ToolReply.Field(reply, "stopped_by"));
     }
 
+    // Past the start, a function with nothing decoded has no edge out, as a leaf has none: only reading its entry
+    // tells them apart, and a leaf the search reached beside it stays a leaf.
+    [Theory]
+    [InlineData(CallGraphFake.GapCaller)]
+    [InlineData(CallGraphFake.NotDisassembled)]
+    public async Task A_search_that_meets_a_function_with_no_code_decoded_is_unknown_and_names_it(string start)
+    {
+        await using var server = await FakeServer.StartAsync<CallGraphFake>();
+
+        var reply = await Walk(server, start, "path", target: "third");
+
+        Assert.Equal("unknown", ToolReply.Field(reply, "goal_status"));
+        Assert.Equal("not_disassembled", ToolReply.Field(reply, "stopped_by"));
+        Assert.Equal(
+            [CallGraphFake.NotDisassembled],
+            ((System.Collections.IEnumerable)ToolReply.Field(reply, "functions_not_disassembled")!).Cast<object>().Select(f => (string)ToolReply.Field(f, "entry")!));
+        Assert.Contains("'not_disassembled'", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+    }
+
     // An import of the name is listed with the functions: picking from a list that left it out gives the same
-    // not_reached a turn later.
+    // not_reached a turn later. A loader's placeholder is its import over again, and listed as well it doubles the count.
     [Theory]
     [InlineData(CallGraphFake.Main, "dup", new[] { CallGraphFake.FirstDup, CallGraphFake.SecondDup })]
     [InlineData(CallGraphFake.DirectCaller, "clash", new[] { CallGraphFake.ClashImport, CallGraphFake.Clash })]
     [InlineData(CallGraphFake.DirectCaller, "crowded", new[] { CallGraphFake.CrowdedImport, CallGraphFake.FirstCrowded, CallGraphFake.SecondCrowded })]
+    [InlineData(CallGraphFake.DirectCaller, "versioned", new[] { CallGraphFake.FirstVersionedImport, CallGraphFake.SecondVersionedImport })]
     public async Task A_target_name_that_is_more_than_one_thing_is_refused_with_each_entry(string start, string target, string[] entries)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
@@ -365,18 +394,23 @@ public sealed class GraphToolsTests
         Assert.Equal(entries, refused.Entries);
     }
 
-    [Fact]
-    public async Task A_target_that_is_nothing_is_refused_and_does_not_read_as_not_reached()
+    // A name matches exactly, as Ghidra's own lookup does: PLAIN is not the import plain.
+    [Theory]
+    [InlineData("no_such_thing")]
+    [InlineData("PLAIN")]
+    public async Task A_target_that_is_nothing_is_refused_and_does_not_read_as_not_reached(string target)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
 
-        await Assert.ThrowsAsync<McpException>(() => Walk(server, CallGraphFake.Main, "path", target: "no_such_thing"));
+        await Assert.ThrowsAsync<McpException>(() => Walk(server, CallGraphFake.Main, "path", target: target));
     }
 
     // No function has the name imports hands out when it has a namespace, so an import is found as imports lists
     // it. A thunk's forward is an edge, so a stub's name finds a direct call to its import, which a search for the
-    // stub alone would answer not_reached; the stub's address says which one, and is asked about that stub.
+    // stub alone would answer not_reached; the stub's address says which one, and is asked about that stub. An
+    // import of data shares a function's name and is no function to reach.
     [Theory]
+    [InlineData(CallGraphFake.Main, "shadowed", "not_reached", CallGraphFake.Shadowed)]
     [InlineData(CallGraphFake.Main, "Foo::import", "reached", CallGraphFake.Import)]
     [InlineData(CallGraphFake.Main, CallGraphFake.Import, "reached", CallGraphFake.Import)]
     [InlineData(CallGraphFake.DirectCaller, "plain", "reached", CallGraphFake.PlainImport)]
@@ -499,6 +533,19 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
     public const string TwinImport = "EXTERNAL:00000007";
     public const string Wrapper = "00015000";
     public const string Wrapped = "00016000";
+    public const string Shadowed = "00017000";
+    public const string ShadowedData = "EXTERNAL:00000008";
+    public const string FirstVersionedImport = "EXTERNAL:00000009";
+    public const string SecondVersionedImport = "EXTERNAL:0000000a";
+    public const string GapCaller = "00018000";
+
+    // A loader's placeholder for each of these imports, which list_functions leaves out.
+    private static readonly (string Name, string Entry, string Import)[] Placeholders =
+    [
+        ("import", Placeholder, Import),
+        ("versioned", "00a10000", FirstVersionedImport),
+        ("versioned", "00a20000", SecondVersionedImport),
+    ];
 
     private static readonly FunctionInfo[] Functions =
     [
@@ -524,6 +571,8 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
         Thunk("twin", SecondTwin, "twin", TwinImport),
         Thunk("wrapper", Wrapper, "wrapped", Wrapped),
         Fn("wrapped", Wrapped),
+        Fn("shadowed", Shadowed),
+        Fn("gap_caller", GapCaller, ("not_disassembled", NotDisassembled), ("leaf", Leaf)),
     ];
 
     private static FunctionInfo Thunk(string name, string entry, string targetName, string targetEntry) => new()
@@ -548,15 +597,21 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context)
     {
+        // As the server does: a placeholder answers to its name only where no defined function has it.
         var sharing = Functions.Where(f => f.Name == request.Name).Select(f => f.EntryAddress).ToList();
+        if (sharing.Count == 0)
+        {
+            sharing = [.. Placeholders.Where(p => p.Name == request.Name).Select(p => p.Entry)];
+        }
         if (sharing.Count > 1)
         {
             return Task.FromResult(new FunctionDetailReply { Success = false, Error = "several of them", AmbiguousEntries = { sharing } });
         }
         var address = request.Address.StartsWith("0x", StringComparison.Ordinal) ? request.Address[2..] : request.Address;
-        if (address == Placeholder)
+        var placeholder = Placeholders.FirstOrDefault(p => p.Entry == address);
+        if (placeholder.Name is not null)
         {
-            return Task.FromResult(Found(new Protocol.FunctionDetail { Name = "import", EntryAddress = Placeholder, ThunkTargetEntry = Import }));
+            return Task.FromResult(Found(new Protocol.FunctionDetail { Name = placeholder.Name, EntryAddress = placeholder.Entry, ThunkTargetEntry = placeholder.Import }));
         }
         if (address == Import)
         {
@@ -570,12 +625,18 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 
     private static FunctionDetailReply Found(Protocol.FunctionDetail detail) => new() { Success = true, Function = detail };
 
+    // As the server reads the listing: asked for a count at an entry with nothing decoded, it gives the next
+    // instruction past it.
     public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context)
     {
         var reply = new InstructionsReply { Success = true };
         if (request.Address != NotDisassembled)
         {
-            reply.Instructions.Add(new Protocol.Instruction { Representation = "RET" });
+            reply.Instructions.Add(new Protocol.Instruction { Address = request.Address, Representation = "RET" });
+        }
+        else if (request.MaxInstructions > 0)
+        {
+            reply.Instructions.Add(new Protocol.Instruction { Address = DirectCaller, Representation = "RET" });
         }
         return Task.FromResult(reply);
     }
@@ -593,6 +654,9 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
                 new ImportInfo { Name = "crowded", Library = "a.so", ExternalAddress = CrowdedImport, IsFunction = true },
                 new ImportInfo { Name = "Foo::chained", Library = "a.so", ExternalAddress = ChainedImport, IsFunction = true },
                 new ImportInfo { Name = "Foo::twin", Library = "a.so", ExternalAddress = TwinImport, IsFunction = true },
+                new ImportInfo { Name = "shadowed", Library = "a.so", ExternalAddress = ShadowedData, IsFunction = false },
+                new ImportInfo { Name = "versioned", Library = "a.so", ExternalAddress = FirstVersionedImport, IsFunction = true },
+                new ImportInfo { Name = "versioned", Library = "b.so", ExternalAddress = SecondVersionedImport, IsFunction = true },
             },
         });
 }

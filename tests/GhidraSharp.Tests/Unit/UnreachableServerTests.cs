@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+
 namespace Const24.GhidraSharp.Tests.Unit;
 
 public sealed class UnreachableServerTests
@@ -5,10 +8,17 @@ public sealed class UnreachableServerTests
     [Fact]
     public async Task A_call_to_an_unreachable_server_throws_a_helpful_GhidraException()
     {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port; // nothing is listening on this port once stopped
-        listener.Stop();
+        // Bound and never listening, for the whole test: a port released first can be taken by a server another
+        // test starts, and that server answers the ping. Windows lets a socket that asks to reuse an address take a
+        // bound port unless the holder claims it exclusively.
+        using var held = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        if (OperatingSystem.IsWindows())
+        {
+            held.ExclusiveAddressUse = true;
+        }
+        held.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var port = ((IPEndPoint)held.LocalEndPoint!).Port;
+        Assert.Throws<SocketException>(() => new TcpListener(IPAddress.Loopback, port).Start());
         await using var client = GhidraClient.Connect($"http://127.0.0.1:{port}");
 
         var ex = await Assert.ThrowsAsync<GhidraException>(
