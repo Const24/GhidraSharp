@@ -10,7 +10,8 @@ public sealed partial class SessionManager
 
     /// <summary>
     /// Open <paramref name="shaOrPath"/> (a content sha or a binary path) and return its session.
-    /// A program already open at the requested writability is returned as-is. A fresh binary is
+    /// A program already open at the requested writability is returned as-is, and one open as a copy from
+    /// <see cref="OpenSnapshotAsync"/> is refused. A fresh binary is
     /// imported+analyzed into the persist store (blocking, minutes); a cached one reopens in seconds.
     /// </summary>
     /// <param name="shaOrPath">A content sha256 already in the store, or a path to the binary.</param>
@@ -43,6 +44,10 @@ public sealed partial class SessionManager
 
                 if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
+                    if (open.Snapshot is not null)
+                    {
+                        throw CopyInTheWay(open.ProgramId);
+                    }
                     open.NoticeDeath();
                     open.LastUsedUtc = DateTime.UtcNow;
                     if (open.Writable != writable)
@@ -121,6 +126,10 @@ public sealed partial class SessionManager
             if (joined && session is not null)
             {
                 RefuseImportChange(sha, spec);
+                if (session.Snapshot is not null)
+                {
+                    throw CopyInTheWay(session.ProgramId);
+                }
             }
             // An open told to stop before this call came is gone, and the one joined may have opened at the other writability.
             if (session is null || session.Writable != writable)
@@ -154,31 +163,7 @@ public sealed partial class SessionManager
                     await SafeDisposeAsync(server).ConfigureAwait(false);
                     throw new ObjectDisposedException(nameof(SessionManager));
                 }
-                var session = new ProgramSession
-                {
-                    ProgramId = ProgramSession.IdFor(sha),
-                    Sha256 = sha,
-                    SourcePath = sourcePath,
-                    GprPath = store.GprPathFor(sha),
-                    ProgramName = name,
-                    // Read back from the store, not from the argument: for a cached open the argument
-                    // is empty and the store holds what the binary was actually imported as.
-                    Import = store.ReadImport(sha),
-                    ImageBase = opened.ImageBase,
-                    Functions = opened.FunctionCount,
-                    RawImage = opened.RawImage,
-                    Language = opened.LanguageId,
-                    CompilerSpec = opened.CompilerSpec,
-                    CreatedWith = opened.CreatedWith,
-                    AnalyzedByServer = store.ReadAnalyzedByServer(sha),
-                    Imported = imported,
-                    Server = server,
-                    Writable = writable,
-                    LastUsedUtc = DateTime.UtcNow,
-                };
-                _byId[session.ProgramId] = session;
-                _shaToId[sha] = session.ProgramId;
-                return session;
+                return Register(sha, sourcePath, store.GprPathFor(sha), name, opened, imported, server, writable, snapshot: null);
             }
             finally
             {
@@ -199,6 +184,39 @@ public sealed partial class SessionManager
             try { _opening.Remove(sha); }
             finally { _gate.Release(); }
         }
+    }
+
+    // Called under the gate, once the project at gprPath has opened on server.
+    private ProgramSession Register(
+        string sha, string sourcePath, string gprPath, string name, ProgramInfo opened, ImportOutcome? imported,
+        GhidraServer server, bool writable, ProjectSnapshot? snapshot)
+    {
+        var session = new ProgramSession
+        {
+            ProgramId = ProgramSession.IdFor(sha),
+            Sha256 = sha,
+            SourcePath = sourcePath,
+            GprPath = gprPath,
+            Snapshot = snapshot,
+            ProgramName = name,
+            // Read back from the store, not from the argument: for a cached open the argument
+            // is empty and the store holds what the binary was actually imported as.
+            Import = store.ReadImport(sha),
+            ImageBase = opened.ImageBase,
+            Functions = opened.FunctionCount,
+            RawImage = opened.RawImage,
+            Language = opened.LanguageId,
+            CompilerSpec = opened.CompilerSpec,
+            CreatedWith = opened.CreatedWith,
+            AnalyzedByServer = store.ReadAnalyzedByServer(sha),
+            Imported = imported,
+            Server = server,
+            Writable = writable,
+            LastUsedUtc = DateTime.UtcNow,
+        };
+        _byId[session.ProgramId] = session;
+        _shaToId[sha] = session.ProgramId;
+        return session;
     }
 
     // Every open of a project goes through here, the first and each resume, as another process can take it in between.

@@ -23,6 +23,9 @@ public sealed class PersistStore(string baseDir)
     /// <summary>The project location passed to the Ghidra client for this sha.</summary>
     public string GprPathFor(string sha256) => Path.Combine(DirectoryFor(sha256), "prog.gpr");
 
+    // Its name is no two-letter fan-out folder, so Entries never takes it for one.
+    internal string SnapshotsDirectory => Path.Combine(baseDir, ProjectSnapshot.FolderName);
+
     /// <summary>The project name (the <c>&lt;name&gt;.gpr</c> stem) for this sha.</summary>
     public static string ProjectName => "prog";
 

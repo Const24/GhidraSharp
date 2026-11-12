@@ -103,7 +103,7 @@ internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmP
         var holder = Read(Path.GetDirectoryName(gprPath) ?? "");
         text.Append(holder is null ? "No GhidraSharp server recorded opening it. " : holder.Says(DateTime.UtcNow));
         text.Append(GhidraLockFileSays(Path.ChangeExtension(gprPath, ".lock")));
-        text.Append("Retry once its holder has closed it.");
+        text.Append("Retry once its holder has closed it, or open_program with snapshot: true to read a copy of what it last saved.");
         return text.ToString();
     }
 

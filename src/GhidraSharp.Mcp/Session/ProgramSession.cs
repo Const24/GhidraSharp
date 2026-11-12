@@ -40,6 +40,9 @@ public sealed class ProgramSession
     /// <summary>The persisted project this session opens.</summary>
     public required string GprPath { get; init; }
 
+    /// <summary>The copy <see cref="GprPath"/> is, when this session reads a copy of a project another process holds.</summary>
+    internal ProjectSnapshot? Snapshot { get; init; }
+
     /// <summary>The domain-file name inside the project — needed to reopen the program.</summary>
     public required string ProgramName { get; init; }
 

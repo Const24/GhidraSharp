@@ -234,6 +234,13 @@ both open one binary: the second open is refused, and says which server process 
 how long ago, whether both still run, and what Ghidra's lock file says. A JVM still running after its server has exited
 holds the project until it is ended, which is what a server killed hard leaves behind off Windows.
 
+To read it without waiting, open it with `snapshot: true`: a read-only copy of the project as its holder last saved it,
+under the same `program_id`. The reply's `snapshot` says when the copy was taken and of which project. What the holder
+has not saved is not in it, nothing done on it reaches the project or the journal, and `close_program` deletes it. An
+open without `snapshot` is refused while the copy is open, so that nobody takes the copy for the project; close it and
+open again once the holder has let go. The copy needs the program in the store already, and a program this server has
+open is returned as it is.
+
 ## run_script is off by default and not even listed
 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own

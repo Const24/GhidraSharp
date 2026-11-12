@@ -68,6 +68,13 @@ trusted, clearing a lock whose owner is gone and clearing away an entry too dama
 binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to `quarantine/` in the store, reported in the journal
 and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43). So is one an import left that this server saw end before its markers, whatever it holds, canceled imports among them (D81).
 
+A held project can still be read as a copy: `open_program` with `snapshot` copies the `.gpr` and `.rep` under the import
+lock into `snapshots/<sha prefix>.<server pid>.<time>` in the store and opens the copy read-only, under the program's
+usual `program_id`. A save the holder makes during the copy shows as a changed file list, and the copy is taken again.
+Nothing in the copy reaches the project, so `run_script` on it writes no journal line, which among the holder's lines
+would read as a script run on the project. `close_program` and shutdown delete the copy; one whose server is gone is
+deleted by the next snapshot taken.
+
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
 happened to the program through this server, and opens with `v`, `ts`, `kind` and `actor`:

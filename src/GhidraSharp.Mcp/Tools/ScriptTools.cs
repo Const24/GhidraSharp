@@ -24,7 +24,8 @@ public sealed partial class ScriptTools
         "error carries the same notice. " +
         "Nothing stops a script once it runs but ending its JVM: canceling only stops the waiting, and until it ends other writes to " +
         "this program wait behind it. Cancel this call, then close_program with force: that is the way out of one that never ends. " +
-        "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
+        "DANGER: this executes code with your privileges; the script's source and outcome are journaled, except on a snapshot, " +
+        "whose changes cannot reach the project the journal is of. Prefer a " +
         "typed tool where one exists.")]
     public static async Task<object> RunScript(
         SessionManager sessions,
@@ -37,6 +38,9 @@ public sealed partial class ScriptTools
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var session = lease.Session;
+        // A copy's journal is its project's, which a holder may be writing meanwhile: a line from here among its lines
+        // would read as a script run on the project and saved with it.
+        var journaled = session.Snapshot is null;
 
         string path;
         string? tempDir = null;
@@ -54,14 +58,16 @@ public sealed partial class ScriptTools
             await File.WriteAllTextAsync(path, wrapped, ct).ConfigureAwait(false);
             // What the agent wrote, not the wrapping: that carries a class name unique to this run, so
             // the same script would never hash the same twice.
-            source = await journal.StoreScriptSourceAsync(Encoding.UTF8.GetBytes(inlineText), ".java", ct).ConfigureAwait(false);
+            source = journaled
+                ? await journal.StoreScriptSourceAsync(Encoding.UTF8.GetBytes(inlineText), ".java", ct).ConfigureAwait(false)
+                : null;
         }
         else
         {
             path = !string.IsNullOrWhiteSpace(scriptPath)
                 ? scriptPath
                 : throw new McpException("run_script needs either inlineText or scriptPath");
-            source = await StoreFileAsync(journal, path, ct).ConfigureAwait(false);
+            source = journaled ? await StoreFileAsync(journal, path, ct).ConfigureAwait(false) : null;
         }
 
         // A script takes its turn as any write does, so a cancel in that wait means it never ran.
@@ -77,7 +83,10 @@ public sealed partial class ScriptTools
                 await session.Client.ListMemoryBlocksAsync(either.Token).ConfigureAwait(false);
             }
             // The source and the attempt before running — forensics survive whatever the script does.
-            await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
+            if (journaled)
+            {
+                await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
+            }
         }
         catch
         {
@@ -211,6 +220,10 @@ public sealed partial class ScriptTools
     private static async Task RecordOutcomeAsync(
         MarkupJournal journal, ProgramSession session, string? source, string outcome, int? stdoutBytes, string? stderr, string? error, ScriptEffects? effects)
     {
+        if (session.Snapshot is not null)
+        {
+            return;
+        }
         try
         {
             await journal.AppendScriptResultAsync(session.Sha256, source, outcome, stdoutBytes, stderr, error, effects).ConfigureAwait(false);
