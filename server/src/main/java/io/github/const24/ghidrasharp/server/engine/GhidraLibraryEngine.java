@@ -705,6 +705,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ? new CreateFunctionCmd(entry)
                 : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
         if (!create.applyTo(p, TaskMonitor.DUMMY) || create.getFunction() == null) {
+            // After the decoding above, which mutate commits: the code stays, and the descriptions say so
+            // (decision pending: not_a_function keeps the code it decoded).
             return DefineFunctionResult.refused("not_a_function", create.getStatusMsg());
         }
         Function created = create.getFunction();

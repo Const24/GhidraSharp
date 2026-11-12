@@ -1,6 +1,9 @@
 namespace Const24.GhidraSharp;
 
-/// <summary>What <see cref="GhidraClient.DefineFunctionAsync"/> did: a function, or why not, with the program left as it was.</summary>
+/// <summary>
+/// What <see cref="GhidraClient.DefineFunctionAsync"/> did: a function, or why not, with the program left as it was.
+/// <c>not_a_function</c> is the exception: Ghidra refused the function after the code was decoded, and that code stays.
+/// </summary>
 public sealed record DefineFunctionOutcome
 {
     /// <summary>

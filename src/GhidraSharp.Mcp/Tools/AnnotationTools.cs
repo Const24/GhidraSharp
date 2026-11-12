@@ -69,7 +69,9 @@ public sealed class AnnotationTools
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
         "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
-        "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was. " +
+        "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was, " +
+        "except after not_a_function: Ghidra refused the function once the code was decoded, and that code stays, " +
+        "unjournaled. " +
         "conflict means the bytes decode, and the instruction or its delay slot would run over code or data already " +
         "there, which is a question about the layout and not about whether they are code. Inside " +
         "another function's body it takes what it reaches out of that function, and carved_from names it. unaligned " +
