@@ -75,6 +75,10 @@ internal sealed class ToolBench : IAsyncDisposable
         await lease.Session.Client.RunScriptAsync(path, ct: Ct);
     }
 
+    // Through the tool, which is what marks the program as running a script.
+    public Task<object> RunScriptToolAsync(string inlineText) =>
+        ScriptTools.RunScript(Sessions, _journal, ProgramId, inlineText: inlineText, ct: Ct);
+
     public Task<object> FingerprintAsync(string address) =>
         GraphTools.FunctionFingerprint(Sessions, ProgramId, address, Ct);
 

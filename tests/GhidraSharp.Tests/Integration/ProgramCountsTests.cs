@@ -95,6 +95,38 @@ public sealed class ProgramCountsTests
         Assert.Equal(7, await bench.RecordedFunctionCountAsync());
     }
 
+    [Fact]
+    public async Task An_open_of_a_program_a_script_is_running_on_answers_without_the_counts_and_without_waiting()
+    {
+        // The count waited for the engine, which the script held, so the open came back only when the script did.
+        await using var bench = await ToolBench.OpenAsync(FiveFunctions(), writable: false);
+        var started = Path.Combine(bench.Work, "started").Replace('\\', '/');
+        var release = Path.Combine(bench.Work, "release").Replace('\\', '/');
+        var script = bench.RunScriptToolAsync($$"""
+            new java.io.File("{{started}}").createNewFile();
+            while (!new java.io.File("{{release}}").exists()) { Thread.sleep(50); }
+            """);
+        object open;
+        try
+        {
+            while (!File.Exists(started))
+            {
+                await Task.Delay(50, Ct);
+            }
+            open = await bench.OpenToolAsync().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "", Ct);
+        }
+        await script.WaitAsync(TimeSpan.FromMinutes(1), Ct);
+
+        Assert.Null(ToolReply.Field(open, "functions"));
+        Assert.Null(ToolReply.Field(open, "external_functions"));
+        Assert.Contains("script is running", (string?)ToolReply.Field(open, "not_counted") ?? "", StringComparison.Ordinal);
+        Assert.Equal(5, ToolReply.Field(await bench.OpenToolAsync(), "functions"));
+    }
+
     // Where demangling puts a C++ import: in namespaces under its library, which is most of the imports of
     // any C++ binary. Two share a last name, which is why the name in a reply has to carry the namespaces.
     private const string AddNamespacedImports = """

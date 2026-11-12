@@ -22,7 +22,8 @@ public sealed class ProgramTools
         "program and which runs it now. The id comes from the binary's content, so it means the same program " +
         "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
-        "imported ones, which imports lists. A headerless import also says what its entry came to: entry.decoded " +
+        "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
+        "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
         "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
         "decodes nothing is refused.")]
     public static async Task<object> OpenProgram(
@@ -90,8 +91,11 @@ public sealed class ProgramTools
         // Asked of the program rather than taken from the session: an open of a known program hands back
         // the session it has, and a script may have defined functions since (D33).
         using var lease = await sessions.LeaseAsync(s.ProgramId, ct).ConfigureAwait(false);
-        var functions = await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
-        var imports = await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false);
+        // A script holds the engine until it ends, and the count waited behind it, so an open of a program already
+        // open came back only when the script did. A count from before the script would read as today's.
+        var counted = !lease.Session.IsRunningAScript;
+        var functions = counted ? await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false) : null;
+        var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
         return new
         {
             program_id = s.ProgramId,
@@ -104,8 +108,9 @@ public sealed class ProgramTools
             memory_plan = s.Import?.MemoryPlan,
             analyzer_options = s.Import?.AnalyzerOptions,
             seeds_sha256 = s.Import?.SeedsSha256,
-            functions = functions.Count,
-            external_functions = imports.Count(i => i.IsFunction),
+            functions = functions?.Count,
+            external_functions = imports?.Count(i => i.IsFunction),
+            not_counted = counted ? null : NotCountedUnderAScript,
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
             // Only when this call did the import. A cached reopen runs no analyzer, and saying so
@@ -152,6 +157,10 @@ public sealed class ProgramTools
             jvm_death = death is null ? null : DeathRow(death, death.LastOutput),
         };
     }
+
+    private const string NotCountedUnderAScript =
+        "A script is running on this program, so functions and external_functions are left out: counting waits for the " +
+        "engine, which the script holds until it ends. list_programs shows script_running until then.";
 
     // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
     private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new

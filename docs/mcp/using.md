@@ -136,7 +136,9 @@ you see that the analyzer added nothing.
 `functions` means the functions this program defines, in every reply: it is `function_count` in
 `survey_program` and `total` in an unfiltered `list_functions`. Imported functions are counted apart, as
 `external_functions` and `external_function_count`, and listed by `imports`. A stub with code that jumps to one,
-such as a PLT entry, is a function of this program.
+such as a PLT entry, is a function of this program. An `open_program` of a program a script is running on leaves
+`functions` and `external_functions` out, and `not_counted` says why: counting needs the engine, which the script
+holds until it ends.
 
 All three placement values are fixed by the import. They are recorded against the cached project,
 reported by `list_programs`, and a later open naming a different one is refused rather than quietly
