@@ -173,6 +173,13 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void getDataAt_passes_a_type_to_read_as_on_to_the_engine() {
+        DataReply r = stub.getDataAt(DataAtRequest.newBuilder().setAddress("0x3000").setDataType("dword").build());
+        assertEquals("dword", r.getData().getDataType());
+        assertFalse(r.getData().getDefined());
+    }
+
+    @Test
     void getFunction_maps_detail() {
         FunctionDetailReply r = stub.getFunction(FunctionRequest.newBuilder().setAddress("0x1000").build());
         FunctionDetail f = r.getFunction();

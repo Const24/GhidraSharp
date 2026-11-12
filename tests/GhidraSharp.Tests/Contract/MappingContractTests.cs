@@ -184,6 +184,28 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task ReadDataAs_asks_for_the_bytes_read_as_the_type_it_names()
+    {
+        var d = await Client.ReadDataAsAsync("0x3000", "dword", TestContext.Current.CancellationToken);
+
+        Assert.Equal("dword", d.DataType);
+        Assert.Equal("3FC00000h", d.Value);
+        Assert.False(d.Defined);
+    }
+
+    // An older server ignores the type and answers with the program's float, which would pass for a dword read.
+    [Fact]
+    public async Task ReadDataAs_refuses_an_answer_from_a_server_that_does_not_read_as_a_type()
+    {
+        await using var server = await FakeServer.StartAsync<DataAtWithoutReadingFake>();
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(
+            () => server.Client.ReadDataAsAsync("0x3000", "dword", TestContext.Current.CancellationToken));
+
+        Assert.Contains("predates reading as a type", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Data_and_types_map()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -397,4 +419,15 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var green = Assert.Single(e.EnumConstants, c => c.Name == "GREEN");
         Assert.Equal(1L, green.Value);
     }
+}
+
+/// <summary>A server older than <c>DataAtRequest.data_type</c>: it answers with the program's item whatever it is asked.</summary>
+internal sealed class DataAtWithoutReadingFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+{
+    public override Task<Protocol.DataReply> GetDataAt(Protocol.DataAtRequest request, Grpc.Core.ServerCallContext context) =>
+        Task.FromResult(new Protocol.DataReply
+        {
+            Success = true,
+            Data = new Protocol.DataItem { Address = "00003000", DataType = "float", Length = 4, Value = "1.5", Defined = true },
+        });
 }

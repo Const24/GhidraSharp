@@ -467,7 +467,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void getDataAt(DataAtRequest request, StreamObserver<DataReply> responseObserver) {
-        respondData(engine.dataAt(request.getAddress()), responseObserver);
+        respondData(engine.dataAt(request.getAddress(), request.getDataType()), responseObserver);
     }
 
     @Override

@@ -104,7 +104,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult dataAt(String address) {
+    public DataResult dataAt(String address, String dataType) {
         return DataResult.failure("GetDataAt not implemented yet (StubEngine)");
     }
 

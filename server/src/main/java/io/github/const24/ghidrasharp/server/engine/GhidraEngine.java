@@ -81,8 +81,11 @@ public interface GhidraEngine {
     /** What an address is, where having no block or no function is an answer and not a failure. */
     AddressResult describeAddress(String address);
 
-    /** The defined data item at {@code address} (or an undefined marker if none). */
-    DataResult dataAt(String address);
+    /**
+     * The defined data item at {@code address} (or an undefined marker if none), or with {@code dataType} set, the
+     * bytes there read as that type, writing nothing.
+     */
+    DataResult dataAt(String address, String dataType);
 
     /** Data types known to the program, optionally filtered by name. */
     DataTypesResult listDataTypes(String nameContains);

@@ -479,6 +479,9 @@ message DescribeAddressReply {
 
 message DataAtRequest {
   string address = 1;  // hex
+  // Empty: the item the program defines there. A type name or path: the bytes there read as that type, with nothing
+  // written, so the reply's defined is false and its type is this one, whatever the program holds there.
+  string data_type = 2;
 }
 
 message DataItem {

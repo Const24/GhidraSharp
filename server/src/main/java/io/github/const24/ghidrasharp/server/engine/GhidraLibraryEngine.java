@@ -28,7 +28,12 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.data.DataTypeInstance;
 import ghidra.program.model.data.DataTypeManager;
+import ghidra.program.model.data.Pointer;
+import ghidra.program.model.data.TypeDef;
 import ghidra.program.model.data.Union;
+import ghidra.docking.settings.Settings;
+import ghidra.program.model.mem.MemBuffer;
+import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.ExternalManager;
 import ghidra.program.model.symbol.Namespace;
@@ -1921,9 +1926,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult dataAt(String address) {
+    public DataResult dataAt(String address, String dataType) {
         try {
             synchronized (lock) {
+                if (dataType != null && !dataType.isEmpty()) {
+                    return readDataAs(address, dataType);
+                }
                 if (program == null) {
                     return DataResult.failure("no program open; call OpenProgram first");
                 }
@@ -2395,6 +2403,41 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return new ClearedUnits(String.join(", ", named) + more, displaced, firstInstruction);
     }
 
+    // The type lands on a buffer over memory and not in the listing, so the program is left as it was, and the
+    // item is not defined data (decision pending: data_at reads bytes as a type without defining it).
+    private DataResult readDataAs(String address, String dataType) throws Exception {
+        DataTypeFit fit = fitDataType(address, dataType);
+        if (fit.refusal() != null) {
+            return DataResult.failure(fit.refusal());
+        }
+        int length = (int) (fit.last().subtract(fit.start()) + 1);
+        int read;
+        try {
+            read = program.getMemory().getBytes(fit.start(), new byte[length]);
+        } catch (MemoryAccessException e) {
+            read = 0;
+        }
+        // A value read off uninitialized memory would be Ghidra's "??", which reads as bytes that are there.
+        if (read < length) {
+            return DataResult.failure(length + " bytes of " + dataType + " at " + address
+                    + " are not all initialized memory, so they hold no value to read");
+        }
+        DataType type = fit.type().clone(program.getDataTypeManager());
+        MemBuffer bytes = new MemoryBufferImpl(program.getMemory(), fit.start());
+        Settings settings = type.getDefaultSettings();
+        Object value = type.getValue(bytes, settings, length);
+        DataType base = type instanceof TypeDef def ? def.getBaseDataType() : type;
+        boolean pointer = base instanceof Pointer;
+        return new DataResult(true, new DataItemInfo(
+                fit.start().toString(),
+                type.getDisplayName(),
+                length,
+                type.getRepresentation(bytes, settings, length),
+                pointer,
+                pointer && value instanceof Address pointed ? pointed.toString() : "",
+                false), "");
+    }
+
     private DataType resolveDataType(String name) {
         DataTypeManager dtm = program.getDataTypeManager();
         DataType dt = dtm.getDataType(name);
@@ -2422,7 +2465,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 data.getDefaultValueRepresentation(),
                 data.isPointer(),
                 target,
-                true);
+                // The listing answers undefined bytes with an item of type undefined, which is no defined data.
+                data.isDefined());
     }
 
     private static String kindOf(DataType dt) {

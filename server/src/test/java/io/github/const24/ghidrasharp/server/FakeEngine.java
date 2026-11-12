@@ -171,8 +171,11 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public DataResult dataAt(String address) {
-        return data();
+    public DataResult dataAt(String address, String dataType) {
+        // A reading echoes the type it was asked for, so a test sees the request carried it.
+        return dataType.isEmpty()
+                ? data()
+                : new DataResult(true, new DataItemInfo("00003000", dataType, 4, "3FC00000h", false, "", false), "");
     }
 
     @Override

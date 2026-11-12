@@ -21,7 +21,11 @@ public sealed record DataItem
     /// <summary>When <see cref="IsPointer"/>, the address it points to (hex); otherwise empty.</summary>
     public required string PointerTarget { get; init; }
 
-    /// <summary>False when there is no defined data at the requested address.</summary>
+    /// <summary>
+    /// False when there is no defined data at the requested address: undefined bytes come back as a one-byte item of
+    /// type <c>undefined</c> with this false. Always false from <see cref="GhidraClient.ReadDataAsAsync"/>, whose item
+    /// is a reading and not in the program.
+    /// </summary>
     public required bool Defined { get; init; }
 }
 

@@ -187,8 +187,18 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             },
         };
 
-    public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context) =>
-        Task.FromResult(Data());
+    // A reading echoes the type it was asked for, so a test sees the request carried it.
+    public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context)
+    {
+        var reply = Data();
+        if (request.DataType.Length > 0)
+        {
+            reply.Data.DataType = request.DataType;
+            reply.Data.Value = "3FC00000h";
+            reply.Data.Defined = false;
+        }
+        return Task.FromResult(reply);
+    }
 
     public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
         Task.FromResult(new ApplyDataTypeReply
