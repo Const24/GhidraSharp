@@ -39,3 +39,28 @@ public enum ServerSource
 /// <param name="Path">The server directory or argfile, or <c>null</c> when none was found.</param>
 /// <param name="PassedOver">Every other server that was on offer, strongest first. One folder reached two ways is one server.</param>
 public sealed record ServerLocation(ServerSource Source, string? Path, IReadOnlyList<string> PassedOver);
+
+/// <summary>What made <see cref="GhidraServer"/> pick the java it runs, strongest first.</summary>
+public enum JavaSource
+{
+    /// <summary><see cref="GhidraServerOptions.JavaExe"/>, a bare name in it looked up on <c>PATH</c>.</summary>
+    JavaExeOption,
+
+    /// <summary>The <c>JAVA_HOME</c> environment variable, when its <c>bin</c> folder holds a java.</summary>
+    JavaHome,
+
+    /// <summary>The first folder on <c>PATH</c> that holds a java. A host that passes on only part of its environment leaves this one.</summary>
+    PathVariable,
+
+    /// <summary>Nothing named one and no folder on <c>PATH</c> holds one, so a start hands the bare name to the operating system and most likely fails.</summary>
+    NotFound,
+}
+
+/// <summary>Which java a launch would run and why, and what its files say about it. Nothing is run to find out.</summary>
+/// <param name="Source">What made this the one.</param>
+/// <param name="Path">The executable, or <c>null</c> when none was found.</param>
+/// <param name="Version"><c>JAVA_VERSION</c> from the <c>release</c> file of the runtime it belongs to, else, on Windows, the
+/// executable's own version resource, such as <c>8.0.5110.33</c> for a Java 8 launcher; <c>null</c> when neither says.</param>
+/// <param name="Architecture">What the executable is built for, from its header, else <c>OS_ARCH</c> in the <c>release</c> file;
+/// <c>null</c> when neither says. Ghidra asks for a 64-bit JDK, and a 32-bit one cannot reserve the heap a server asks for.</param>
+public sealed record JavaLocation(JavaSource Source, string? Path, string? Version, System.Runtime.InteropServices.Architecture? Architecture);

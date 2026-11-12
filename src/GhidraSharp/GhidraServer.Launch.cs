@@ -39,24 +39,6 @@ public sealed partial class GhidraServer
             source == ServerSource.ArgFileOption ? Path.GetDirectoryName(path) ?? path : path);
     }
 
-    internal static string ResolveJava(string? javaExe)
-    {
-        if (!string.IsNullOrWhiteSpace(javaExe))
-        {
-            return javaExe;
-        }
-        var home = Environment.GetEnvironmentVariable("JAVA_HOME");
-        if (!string.IsNullOrWhiteSpace(home))
-        {
-            var candidate = Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-        return OperatingSystem.IsWindows() ? "java.exe" : "java";
-    }
-
     private const string MainClass = "io.github.const24.ghidrasharp.server.GhidraSharpServer";
 
     internal static List<string> BuildLaunchArgs(GhidraServerOptions options)

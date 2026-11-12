@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using Grpc.Core;
@@ -104,15 +105,18 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// <exception cref="GhidraException">The server started and Ghidra did not, such as with no install named.</exception>
     /// <exception cref="InvalidOperationException">The server exited first, or reports a port it was not asked for.</exception>
     /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
+    /// <exception cref="Win32Exception">The java could not be started. This message, and that of a server that exited
+    /// first or ran out of time, names the java and what chose it, as <see cref="LocateJava(GhidraServerOptions?)"/> does.</exception>
     public static async Task<GhidraServer> StartAsync(GhidraServerOptions? options = null, CancellationToken ct = default)
     {
         options ??= new GhidraServerOptions();
         var launchArgs = BuildLaunchArgs(options);
         var deadline = DateTime.UtcNow + options.StartupTimeout;
+        var java = FindJava(options, Environment.GetEnvironmentVariable);
 
         var psi = new ProcessStartInfo
         {
-            FileName = ResolveJava(options.JavaExe),
+            FileName = java.Path ?? JavaFileName,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -143,7 +147,15 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         };
         process.ErrorDataReceived += (_, e) => log.Append(e.Data);
 
-        process.Start();
+        try
+        {
+            process.Start();
+        }
+        catch (Win32Exception e)
+        {
+            process.Dispose();
+            throw new Win32Exception(e.NativeErrorCode, $"{e.Message} It tried {RanJava()}.");
+        }
         // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
         // with us even on a hard kill that runs no disposal (see ProcessJob).
         var diesWithHost = ProcessJob.TryAssign(process);
@@ -153,7 +165,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         GhidraServer? server = null;
         try
         {
-            var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, ct).ConfigureAwait(false);
+            var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, RanJava, ct).ConfigureAwait(false);
             server = new GhidraServer(process, port, log, options.CallLimit, diesWithHost);
             await server.HandshakeAsync(deadline, ct).ConfigureAwait(false);
             return server;
@@ -171,6 +183,9 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             }
             throw;
         }
+
+        // Read only when a start fails, so a good start pays for no file reads.
+        string RanJava() => DescribeJava(InspectJava(java), Environment.GetEnvironmentVariable);
     }
 
     // First contact, so a Ghidra that cannot load fails the start rather than the first real call. Ping alone has no deadline.
@@ -210,7 +225,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     }
 
     private static async Task<int> WaitUntilListening(
-        Process process, Task<int> announced, int? asked, DateTime deadline, ProcessLog log, CancellationToken ct)
+        Process process, Task<int> announced, int? asked, DateTime deadline, ProcessLog log, Func<string> ranJava, CancellationToken ct)
     {
         while (DateTime.UtcNow < deadline)
         {
@@ -228,11 +243,11 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             if (process.HasExited)
             {
                 throw new InvalidOperationException(
-                    $"GhidraSharpServer exited with code {process.ExitCode} before listening.\n{log}");
+                    $"GhidraSharpServer exited with code {process.ExitCode} before listening. It ran {ranJava()}.\n{log}");
             }
             await Task.WhenAny(announced, Task.Delay(200, ct)).ConfigureAwait(false);
         }
-        throw new TimeoutException($"GhidraSharpServer did not start listening in time.\n{log}");
+        throw new TimeoutException($"GhidraSharpServer did not start listening in time. It ran {ranJava()}.\n{log}");
     }
 
     /// <summary>What a call that failed in a way only the transport can report should say, now the process has been asked.</summary>

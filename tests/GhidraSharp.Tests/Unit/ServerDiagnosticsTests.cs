@@ -1,5 +1,8 @@
 using Const24.GhidraSharp.Mcp;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -16,12 +19,15 @@ public sealed class ServerDiagnosticsTests
     }
 
     // Ghidra reads its version from the layout, so a stale argfile reports the new version while running the old
-    // jars. A JDK found only on PATH is unknown: nothing here runs a process to read it, and a working setup must
-    // not be told it is broken.
+    // jars. A java whose files do not say its version is unknown: nothing here runs a process to read it, and a
+    // working setup must not be told it is broken. A 32-bit java fails on the heap before Ghidra is reached.
     [Theory]
     [InlineData("argfile from another install", "argfile_ghidra", ServerDiagnostics.Failed)]
     [InlineData("JDK below the install's minimum", "jdk", ServerDiagnostics.Failed)]
-    [InlineData("JDK only on PATH", "jdk", ServerDiagnostics.Unknown)]
+    [InlineData("a 32-bit JDK by its release file", "jdk", ServerDiagnostics.Failed)]
+    [InlineData("a 32-bit launcher with no runtime around it", "jdk", ServerDiagnostics.Failed)]
+    [InlineData("--java naming nothing", "jdk", ServerDiagnostics.Failed)]
+    [InlineData("a java whose files do not say its version", "jdk", ServerDiagnostics.Unknown)]
     [InlineData("no Ghidra in the install folder", "ghidra_install", ServerDiagnostics.Failed)]
     [InlineData("no decompiler for this platform", "decompiler", ServerDiagnostics.Failed)]
     [InlineData("a store that cannot be written", "store", ServerDiagnostics.Failed)]
@@ -31,7 +37,10 @@ public sealed class ServerDiagnosticsTests
         {
             "argfile from another install" => new Scene { ArgFileInstall = "another-install" },
             "JDK below the install's minimum" => new Scene { JdkVersion = "21.0.5" },
-            "JDK only on PATH" => new Scene { JdkVersion = null },
+            "a 32-bit JDK by its release file" => new Scene { JdkArch = "i586" },
+            "a 32-bit launcher with no runtime around it" => new Scene { Launcher = true },
+            "--java naming nothing" => new Scene { JavaMissing = true },
+            "a java whose files do not say its version" => new Scene { JdkVersion = null },
             "no Ghidra in the install folder" => new Scene { WithGhidraFolder = false },
             "no decompiler for this platform" => new Scene { WithDecompiler = false },
             _ => new Scene(),
@@ -68,6 +77,82 @@ public sealed class ServerDiagnosticsTests
         Assert.Contains("jdk", report, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void The_jdk_check_names_the_java_a_start_runs_what_chose_it_and_its_version()
+    {
+        var run = new Scene { JdkArch = "x86_64" };
+
+        var jdk = run.Checks().Single(c => c.Name == "jdk");
+
+        Assert.Equal($"java 25.0.1, x64, at {run.Java}, from --java", jdk.Detail);
+    }
+
+    // Seen live: server_info called a java "x86" that the failed start, a line further on, called "32-bit x86".
+    [Fact]
+    public void The_jdk_check_spells_an_architecture_as_a_failed_start_does()
+    {
+        var run = new Scene { Launcher = true };
+        var java = GhidraServer.LocateJava(run.Options.ToServerOptions());
+
+        var jdk = run.Checks().Single(c => c.Name == "jdk");
+
+        Assert.Contains($", {GhidraServer.ArchitectureText(java.Architecture)},", jdk.Detail, StringComparison.Ordinal);
+    }
+
+    // A client that passes on part of the environment leaves GHIDRA_INSTALL_DIR out on a machine that has it, so
+    // "set GHIDRA_INSTALL_DIR" alone sends the user to a variable they already set.
+    [Fact]
+    public void With_no_install_named_the_remedy_points_at_the_entry_of_this_server()
+    {
+        var run = new Scene();
+
+        var install = ServerDiagnostics.Run(run.Options with { GhidraInstallDir = null }, run.Environment)
+            .Single(c => c.Name == "ghidra_install");
+
+        Assert.Equal(ServerDiagnostics.Failed, install.Status);
+        Assert.Contains("--ghidra", install.Remedy, StringComparison.Ordinal);
+        Assert.Contains("in the env of this server's entry", install.Remedy, StringComparison.Ordinal);
+    }
+
+    // A client that starts a stdio server with only part of the user's environment leaves both out.
+    [Fact]
+    public void A_start_hint_names_what_neither_a_flag_nor_the_environment_gives()
+    {
+        static string? Hint(GhidraServerOptions server, string? javaHome = null) =>
+            ServerDiagnostics.StartHint(server, name => name == "JAVA_HOME" ? javaHome : null);
+
+        var neither = Hint(new GhidraServerOptions());
+        var javaByFlag = Hint(new GhidraServerOptions { JavaExe = "java" });
+        var both = Hint(new GhidraServerOptions { GhidraInstallDir = "install" }, javaHome: "home");
+
+        Assert.Contains("no JAVA_HOME and GHIDRA_INSTALL_DIR", neither, StringComparison.Ordinal);
+        Assert.Contains("--java <java executable> and --ghidra <install>", neither, StringComparison.Ordinal);
+        Assert.DoesNotContain("JAVA_HOME", javaByFlag, StringComparison.Ordinal);
+        Assert.Null(both);
+    }
+
+    [Fact]
+    public async Task A_start_that_fails_in_a_session_says_what_the_environment_lacks()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_start_hint_").FullName;
+        var argFile = Path.Combine(root, "server.args");
+        File.WriteAllText(argFile, "-cp\nnothing\nsome.Main\n");
+        var options = new McpOptions
+        {
+            StoreDir = Path.Combine(root, "store"),
+            JournalDir = Path.Combine(root, "journal"),
+            ArgFile = argFile,
+            JavaExe = FakeJava.ExitingWith(3),
+        };
+        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
+            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+
+        var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains($"It ran {options.JavaExe}", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("This server's environment has no GHIDRA_INSTALL_DIR.", failed.Message, StringComparison.Ordinal);
+    }
+
     private sealed class Scene
     {
         private readonly string _root = Directory.CreateTempSubdirectory("ghs_doctor_").FullName;
@@ -76,6 +161,19 @@ public sealed class ServerDiagnosticsTests
         public string ArgFileInstall { get; init; } = "install";
 
         public string? JdkVersion { get; init; } = "25.0.1";
+
+        public string? JdkArch { get; init; }
+
+        public bool Launcher { get; init; }
+
+        public bool JavaMissing { get; init; }
+
+        // The java goes in through --java: a check that read this process's JAVA_HOME or PATH would judge the machine.
+        public string Java => JavaMissing
+            ? Path.Combine(_root, "nowhere", FakeJava.FileName)
+            : Launcher
+                ? FakeJava.Launcher(Path.Combine(_root, "launchers"), 0x014C)
+                : FakeJava.Runtime(Path.Combine(_root, "jdk"), JdkVersion, JdkArch);
 
         public bool WithGhidraFolder { get; init; } = true;
 
@@ -114,21 +212,12 @@ public sealed class ServerDiagnosticsTests
                     ArgFile = argFile,
                     ServerDir = WithServerDir ? serverDir : null,
                     GhidraInstallDir = Install,
+                    JavaExe = Java,
                 };
             }
         }
 
-        public string? Environment(string name)
-        {
-            if (name != "JAVA_HOME" || JdkVersion is null)
-            {
-                return null;
-            }
-            var home = Path.Combine(_root, "jdk");
-            Write(Path.Combine(home, "release"), $"IMPLEMENTOR=\"Someone\"\nJAVA_VERSION=\"{JdkVersion}\"\n");
-            Write(Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java"), "");
-            return home;
-        }
+        public string? Environment(string name) => null;
 
         public void BlockTheStore()
         {

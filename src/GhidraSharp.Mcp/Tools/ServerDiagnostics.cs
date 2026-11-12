@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
@@ -20,7 +21,7 @@ internal static class ServerDiagnostics
         var checks = new List<Check>
         {
             GhidraInstall(install, properties),
-            Jdk(NonEmpty(environment("JAVA_HOME")), properties),
+            Jdk(options, properties, environment),
             Decompiler(install, properties),
             Server(options),
         };
@@ -101,40 +102,99 @@ internal static class ServerDiagnostics
         const string name = "ghidra_install";
         if (install is null)
         {
-            return new Check(name, Failed, "No Ghidra install is named.", "Pass --ghidra or set GHIDRA_INSTALL_DIR.");
+            return new Check(name, Failed, "No Ghidra install is named.",
+                "Pass --ghidra, or set GHIDRA_INSTALL_DIR in the env of this server's entry: an MCP client may start a server with only part of your environment.");
         }
         return properties is null
             ? new Check(name, Failed, $"'{install}' has no Ghidra/application.properties, so it is not a Ghidra install.", "Point --ghidra or GHIDRA_INSTALL_DIR at the folder that holds Ghidra/.")
             : new Check(name, Ok, $"Ghidra {properties.GetValueOrDefault("application.version", "of no stated version")} at {install}");
     }
 
-    private static Check Jdk(string? javaHome, Dictionary<string, string>? properties)
+    // LocateJava is the launch's own choice, so a java found only on PATH is named and judged here rather than left
+    // unknown (decision pending: server_info reads the java a start would run, wherever it was found).
+    private static Check Jdk(McpOptions options, Dictionary<string, string>? properties, Func<string, string?> environment)
     {
         const string name = "jdk";
-        const string setJavaHome = "Set JAVA_HOME so this can be read.";
-        if (javaHome is null || !File.Exists(Path.Combine(javaHome, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java")))
+        var server = options.ToServerOptions();
+        var java = GhidraServer.LocateJava(server);
+        var remedy = java.Source switch
         {
-            return new Check(name, Unknown, "JAVA_HOME names no JDK, so java comes from PATH, and nothing here runs it to ask.", setJavaHome);
+            JavaSource.JavaExeOption => "Point --java at a 64-bit JDK this Ghidra accepts.",
+            JavaSource.JavaHome => "Point JAVA_HOME at a 64-bit JDK this Ghidra accepts, or pass --java.",
+            JavaSource.PathVariable or JavaSource.NotFound => NonEmpty(environment("JAVA_HOME")) is { } home
+                ? $"JAVA_HOME ('{home}') holds no java: point it at a 64-bit JDK this Ghidra accepts, or pass --java."
+                : "This server's environment has no JAVA_HOME, which an MCP client that passes on only part of your environment leaves out: " +
+                    "set it in the env of this server's entry, or pass --java.",
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        if (java.Path is null)
+        {
+            return new Check(name, Failed, "No java: --java is not given, JAVA_HOME names none, and no folder on PATH holds one.", remedy);
         }
-        var release = Path.Combine(javaHome, "release");
-        var version = !File.Exists(release)
-            ? null
-            : File.ReadLines(release)
-                .Where(l => l.StartsWith("JAVA_VERSION=", StringComparison.Ordinal))
-                .Select(l => l["JAVA_VERSION=".Length..].Trim('"', ' '))
-                .FirstOrDefault();
-        if (version is null || !int.TryParse(version.Split('.')[0], out var major))
+        var found = $"{java.Path}, {JavaWhy(java.Source)}";
+        if (!File.Exists(java.Path))
         {
-            return new Check(name, Unknown, $"{javaHome} has no readable release file, so its version cannot be read.");
+            return new Check(name, Failed, $"{found}, does not exist.", remedy);
+        }
+        var described = $"java {java.Version ?? "of unread version"}{(java.Architecture is { } a ? $", {Arch(a)}," : "")} at {found}";
+        if (java.Architecture is Architecture.X86 or Architecture.Arm)
+        {
+            return new Check(name, Failed, $"{described}: Ghidra asks for a 64-bit JDK, and a 32-bit JVM fails at start on a heap as large as a server's default.", remedy);
+        }
+        if (Major(java.Version) is not { } major)
+        {
+            return new Check(name, Unknown, $"java at {found}: its files do not say its version, and nothing here runs it to ask.");
         }
         if (properties is null || !int.TryParse(properties.GetValueOrDefault("application.java.min"), out var min))
         {
-            return new Check(name, Unknown, $"JDK {version} at {javaHome}; no install declares what it needs.");
+            return new Check(name, Unknown, $"{described}; no install declares what it needs.");
         }
         var max = int.TryParse(properties.GetValueOrDefault("application.java.max"), out var declared) ? declared : int.MaxValue;
         return major >= min && major <= max
-            ? new Check(name, Ok, $"JDK {version} at {javaHome}")
-            : new Check(name, Failed, $"JDK {version} at {javaHome}, and this Ghidra declares {min}{(max == int.MaxValue ? " or newer" : $" to {max}")}.", "Point JAVA_HOME at a JDK it accepts.");
+            ? new Check(name, Ok, described)
+            : new Check(name, Failed, $"{described}, and this Ghidra declares {min}{(max == int.MaxValue ? " or newer" : $" to {max}")}.", remedy);
+
+        static string Arch(Architecture architecture) =>
+            architecture is Architecture.X86 or Architecture.Arm ? $"32-bit {architecture.ToString().ToLowerInvariant()}" : architecture.ToString().ToLowerInvariant();
+    }
+
+    // The leading number. Any Java before 9 is below every Ghidra this server runs on, whether it says "1.8.0_511" or,
+    // as a launcher's own resource does, "8.0.5110.33".
+    private static int? Major(string? version) =>
+        int.TryParse(version?.Split('.', '_', '+', '-')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) ? major : null;
+
+    private static string JavaWhy(JavaSource source) => source switch
+    {
+        JavaSource.JavaExeOption => "from --java",
+        JavaSource.JavaHome => "from JAVA_HOME",
+        JavaSource.PathVariable => "the first on PATH",
+        JavaSource.NotFound => "found nowhere",
+        _ => throw new ArgumentOutOfRangeException(nameof(source)),
+    };
+
+    /// <summary>
+    /// What this process's environment lacks for a start, said where a start can fail. A client that starts a stdio
+    /// server with only part of the user's environment leaves out <c>JAVA_HOME</c> and <c>GHIDRA_INSTALL_DIR</c>, and
+    /// nothing else would say so. <c>null</c> when a flag or the environment gives both.
+    /// </summary>
+    internal static string? StartHint(GhidraServerOptions server, Func<string, string?> environment)
+    {
+        var lacking = new List<(string Variable, string Flag)>();
+        if (NonEmpty(server.JavaExe) is null && NonEmpty(environment("JAVA_HOME")) is null)
+        {
+            lacking.Add(("JAVA_HOME", "--java <java executable>"));
+        }
+        if (NonEmpty(server.GhidraInstallDir) is null && NonEmpty(environment("GHIDRA_INSTALL_DIR")) is null)
+        {
+            lacking.Add(("GHIDRA_INSTALL_DIR", "--ghidra <install>"));
+        }
+        if (lacking.Count == 0)
+        {
+            return null;
+        }
+        var variables = string.Join(" and ", lacking.Select(l => l.Variable));
+        return $"This server's environment has no {variables}. An MCP client can start a server with only part of your environment: " +
+            $"set {variables} in the env of this server's entry, or pass {string.Join(" and ", lacking.Select(l => l.Flag))} in its args.";
     }
 
     private static Check Decompiler(string? install, Dictionary<string, string>? properties)

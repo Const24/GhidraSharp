@@ -1,0 +1,74 @@
+namespace Const24.GhidraSharp.Tests;
+
+/// <summary>
+/// Javas on disk that nothing runs: a runtime folder with a <c>bin/java</c> and, when asked, a <c>release</c> file, or a
+/// script that stands in for a java that exits before the server listens.
+/// </summary>
+internal static class FakeJava
+{
+    public static readonly string FileName = OperatingSystem.IsWindows() ? "java.exe" : "java";
+
+    public static string NewFolder() => Directory.CreateTempSubdirectory("ghs_java_").FullName;
+
+    /// <summary>A runtime at <paramref name="home"/>: its <c>bin/java</c> is the header given, and its release file says what is given.</summary>
+    /// <returns>The executable.</returns>
+    public static string Runtime(string home, string? version = null, string? osArch = null, ushort? peMachine = null)
+    {
+        var java = Path.Combine(home, "bin", FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(java)!);
+        File.WriteAllBytes(java, peMachine is { } machine ? PeHeader(machine) : []);
+        var lines = new[] { version is null ? null : $"JAVA_VERSION=\"{version}\"", osArch is null ? null : $"OS_ARCH=\"{osArch}\"" }.OfType<string>().ToList();
+        if (lines.Count > 0)
+        {
+            File.WriteAllText(Path.Combine(home, "release"), "IMPLEMENTOR=\"Someone\"\n" + string.Join('\n', lines) + "\n");
+        }
+        return java;
+    }
+
+    /// <summary>A launcher by itself in <paramref name="folder"/>, with no runtime around it and so no release file.</summary>
+    public static string Launcher(string folder, ushort peMachine)
+    {
+        Directory.CreateDirectory(folder);
+        var java = Path.Combine(folder, FileName);
+        File.WriteAllBytes(java, PeHeader(peMachine));
+        return java;
+    }
+
+    /// <summary>An executable that exits with <paramref name="code"/> at once, whatever it is passed.</summary>
+    public static string ExitingWith(int code)
+    {
+        var folder = NewFolder();
+        if (OperatingSystem.IsWindows())
+        {
+            var script = Path.Combine(folder, "exits.cmd");
+            File.WriteAllText(script, $"@exit /b {code}\r\n");
+            return script;
+        }
+        var shell = Path.Combine(folder, "exits");
+        File.WriteAllText(shell, $"#!/bin/sh\nexit {code}\n");
+        File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return shell;
+    }
+
+    /// <summary>An environment that has only what is given.</summary>
+    public static Func<string, string?> Environment(string? javaHome = null, params string[] path) =>
+        name => name switch
+        {
+            "JAVA_HOME" => javaHome,
+            "PATH" => path.Length == 0 ? null : string.Join(Path.PathSeparator, path),
+            _ => null,
+        };
+
+    // A DOS stub whose e_lfanew points just past it, at "PE\0\0" and the machine field: all a reader of the machine needs.
+    private static byte[] PeHeader(ushort machine)
+    {
+        var bytes = new byte[0x40 + 6 + 18];
+        bytes[0] = (byte)'M';
+        bytes[1] = (byte)'Z';
+        bytes[0x3C] = 0x40;
+        "PE\0\0"u8.CopyTo(bytes.AsSpan(0x40));
+        bytes[0x44] = (byte)machine;
+        bytes[0x45] = (byte)(machine >> 8);
+        return bytes;
+    }
+}

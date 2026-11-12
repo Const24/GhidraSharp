@@ -34,7 +34,9 @@ while "genuinely none" is empty (B8).
 **`GhidraServer`** owns a process. It launches the JVM two ways — an unzipped distribution
 (`ServerDirectory`, what the Releases ship) or a `@argfile` from the `writeServerArgs` Gradle task
 (a source build) — waits for the port to answer, and keeps a bounded tail of what the JVM printed so
-a death mid-call can say why (B10). Disposing it shuts the server down.
+a death mid-call can say why (B10). Disposing it shuts the server down. The java it runs is `JavaExe`, else
+`JAVA_HOME`'s, else the first on `PATH`, searched here rather than by the OS, so `LocateJava` names the one a
+launch runs, and a start that fails says which it was and what its files say about it.
 
 **`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
 implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`
