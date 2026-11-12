@@ -229,12 +229,15 @@ public sealed partial class GraphTools
         catch (AmbiguousFunctionNameException e)
         {
             shared = e;
-            named = e.Entries.Select(entry => ImportBehindStub(byEntry, new CallNode(target, entry)));
         }
         catch (GhidraException)
         {
             // Not a function this program defines, nor an address in one. It can still be the name imports
             // gives, where a namespace is part of the name and no function has it.
+        }
+        if (shared is not null)
+        {
+            named = await SharedNameAsync(client, functions, byEntry, target, shared.Entries, ct).ConfigureAwait(false);
         }
 
         // Imports first, so a list cut short never loses one to the hundreds of methods a name can have.
@@ -254,6 +257,30 @@ public sealed partial class GraphTools
             1 => goals[0],
             _ => throw new AmbiguousFunctionNameException(target, [.. goals.Select(g => g.Entry)], SeveralGoalsMessage(target, goals, imports)),
         };
+    }
+
+    // The server gives a loader's placeholders only when no defined function has the name, and list_functions
+    // leaves them out, so only asking for one says which import it stands for. Without that each import of the name
+    // would be listed twice, as itself and as its placeholder.
+    private static async Task<List<CallNode>> SharedNameAsync(
+        GhidraClient client,
+        IReadOnlyList<GhidraFunction> functions,
+        Dictionary<string, GhidraFunction> byEntry,
+        string target,
+        IReadOnlyList<string> entries,
+        CancellationToken ct)
+    {
+        var nodes = new List<CallNode>();
+        foreach (var entry in entries)
+        {
+            var node = new CallNode(target, entry);
+            if (!byEntry.ContainsKey(entry))
+            {
+                node = NodeOf(functions, await client.GetFunctionAtAsync(entry, includeCallers: false, ct).ConfigureAwait(false));
+            }
+            nodes.Add(ImportBehindStub(byEntry, node));
+        }
+        return nodes;
     }
 
     // A thunk's forward is an edge, so a search for the import finds all a search for its stub would, and also

@@ -360,11 +360,12 @@ public sealed class GraphToolsTests
     }
 
     // An import of the name is listed with the functions: picking from a list that left it out gives the same
-    // not_reached a turn later.
+    // not_reached a turn later. A loader's placeholder is its import over again, and listed as well it doubles the count.
     [Theory]
     [InlineData(CallGraphFake.Main, "dup", new[] { CallGraphFake.FirstDup, CallGraphFake.SecondDup })]
     [InlineData(CallGraphFake.DirectCaller, "clash", new[] { CallGraphFake.ClashImport, CallGraphFake.Clash })]
     [InlineData(CallGraphFake.DirectCaller, "crowded", new[] { CallGraphFake.CrowdedImport, CallGraphFake.FirstCrowded, CallGraphFake.SecondCrowded })]
+    [InlineData(CallGraphFake.DirectCaller, "versioned", new[] { CallGraphFake.FirstVersionedImport, CallGraphFake.SecondVersionedImport })]
     public async Task A_target_name_that_is_more_than_one_thing_is_refused_with_each_entry(string start, string target, string[] entries)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
@@ -515,6 +516,16 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
     public const string Wrapped = "00016000";
     public const string Shadowed = "00017000";
     public const string ShadowedData = "EXTERNAL:00000008";
+    public const string FirstVersionedImport = "EXTERNAL:00000009";
+    public const string SecondVersionedImport = "EXTERNAL:0000000a";
+
+    // A loader's placeholder for each of these imports, which list_functions leaves out.
+    private static readonly (string Name, string Entry, string Import)[] Placeholders =
+    [
+        ("import", Placeholder, Import),
+        ("versioned", "00a10000", FirstVersionedImport),
+        ("versioned", "00a20000", SecondVersionedImport),
+    ];
 
     private static readonly FunctionInfo[] Functions =
     [
@@ -565,15 +576,21 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context)
     {
+        // As the server does: a placeholder answers to its name only where no defined function has it.
         var sharing = Functions.Where(f => f.Name == request.Name).Select(f => f.EntryAddress).ToList();
+        if (sharing.Count == 0)
+        {
+            sharing = [.. Placeholders.Where(p => p.Name == request.Name).Select(p => p.Entry)];
+        }
         if (sharing.Count > 1)
         {
             return Task.FromResult(new FunctionDetailReply { Success = false, Error = "several of them", AmbiguousEntries = { sharing } });
         }
         var address = request.Address.StartsWith("0x", StringComparison.Ordinal) ? request.Address[2..] : request.Address;
-        if (address == Placeholder)
+        var placeholder = Placeholders.FirstOrDefault(p => p.Entry == address);
+        if (placeholder.Name is not null)
         {
-            return Task.FromResult(Found(new Protocol.FunctionDetail { Name = "import", EntryAddress = Placeholder, ThunkTargetEntry = Import }));
+            return Task.FromResult(Found(new Protocol.FunctionDetail { Name = placeholder.Name, EntryAddress = placeholder.Entry, ThunkTargetEntry = placeholder.Import }));
         }
         if (address == Import)
         {
@@ -611,6 +628,8 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
                 new ImportInfo { Name = "Foo::chained", Library = "a.so", ExternalAddress = ChainedImport, IsFunction = true },
                 new ImportInfo { Name = "Foo::twin", Library = "a.so", ExternalAddress = TwinImport, IsFunction = true },
                 new ImportInfo { Name = "shadowed", Library = "a.so", ExternalAddress = ShadowedData, IsFunction = false },
+                new ImportInfo { Name = "versioned", Library = "a.so", ExternalAddress = FirstVersionedImport, IsFunction = true },
+                new ImportInfo { Name = "versioned", Library = "b.so", ExternalAddress = SecondVersionedImport, IsFunction = true },
             },
         });
 }
