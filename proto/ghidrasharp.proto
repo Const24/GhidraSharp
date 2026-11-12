@@ -128,7 +128,8 @@ service GhidraSharpService {
   rpc FindBytes(FindBytesRequest) returns (FindBytesReply);
 
   // Decode at an address and make a function there, with no re-analysis. An address or a name that cannot
-  // take one is a normal reply naming the refusal, and the program stays as it was.
+  // take one is a normal reply naming the refusal, and the program stays as it was, except after not_a_function:
+  // Ghidra refused the function once the code was decoded, and that code stays.
   rpc DefineFunction(DefineFunctionRequest) returns (DefineFunctionReply);
 
   // Imported functions/symbols, each carrying the library/module it comes from.
