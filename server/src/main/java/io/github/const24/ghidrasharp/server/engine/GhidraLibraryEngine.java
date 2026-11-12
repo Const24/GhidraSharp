@@ -19,6 +19,8 @@ import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.app.util.opinion.PeLoader;
 import ghidra.base.project.GhidraProject;
+import ghidra.framework.data.DefaultProjectData;
+import ghidra.framework.model.ProjectLocator;
 import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.address.AddressOverflowException;
 import ghidra.program.model.address.AddressRange;
@@ -89,6 +91,7 @@ import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -1465,27 +1468,29 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // --- open helpers -------------------------------------------------------
 
     private void openFromProject(String projectPath, String desiredProgram, boolean writable) throws Exception {
-        Path path = Path.of(projectPath);
-        String projectDir;
-        String projectName;
+        ProjectPlace place = locateProject(projectPath);
+        project = GhidraProject.openProject(place.directory(), place.name(), false);
+        program = openProgramFromProject(project, desiredProgram, writable);
+    }
 
+    /** Where a project is: the folder holding its {@code .gpr}, and the name before that suffix. */
+    private record ProjectPlace(String directory, String name) {
+    }
+
+    private static ProjectPlace locateProject(String projectPath) {
+        Path path = Path.of(projectPath);
         String fileName = path.getFileName().toString();
         if (fileName.endsWith(".gpr") || fileName.endsWith(".rep")) {
-            projectName = fileName.substring(0, fileName.length() - 4);
-            projectDir = path.getParent().toString();
-        } else if (Files.isDirectory(path)) {
+            return new ProjectPlace(path.getParent().toString(), fileName.substring(0, fileName.length() - 4));
+        }
+        if (Files.isDirectory(path)) {
             File gpr = findProjectFile(path.toFile());
             if (gpr == null) {
                 throw new IllegalArgumentException("no .gpr project found under " + projectPath);
             }
-            projectName = gpr.getName().substring(0, gpr.getName().length() - 4);
-            projectDir = gpr.getParent();
-        } else {
-            throw new IllegalArgumentException("project_path is not a .gpr/.rep or a directory: " + projectPath);
+            return new ProjectPlace(gpr.getParent(), gpr.getName().substring(0, gpr.getName().length() - 4));
         }
-
-        project = GhidraProject.openProject(projectDir, projectName, false);
-        program = openProgramFromProject(project, desiredProgram, writable);
+        throw new IllegalArgumentException("project_path is not a .gpr/.rep or a directory: " + projectPath);
     }
 
     private static File findProjectFile(File dir) {
@@ -1494,6 +1499,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     private Program openProgramFromProject(GhidraProject project, String desiredProgram, boolean writable) throws Exception {
+        // No name holds a '/', so one that starts with it is a path, and the only way to a program in a folder.
+        if (desiredProgram != null && desiredProgram.startsWith("/")) {
+            DomainFile file = project.getProjectData().getFile(desiredProgram);
+            if (file == null || !PROGRAM_CONTENT_TYPE.equals(file.getContentType())) {
+                throw new IllegalArgumentException(
+                        "no program at '" + desiredProgram + "' in the project; ListProjectPrograms names what it holds");
+            }
+            return project.openProgram(file.getParent().getPathname(), file.getName(), !writable /* readOnly */);
+        }
         DomainFolder root = project.getRootFolder();
         DomainFile chosen = null;
         for (DomainFile df : root.getFiles()) {
@@ -2224,6 +2238,57 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return ResourcesResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public ProjectProgramsResult listProjectPrograms(String projectPath) {
+        try {
+            if (projectPath == null || projectPath.isBlank()) {
+                return ProjectProgramsResult.failure("project_path is required");
+            }
+            ensureInitialized();
+            synchronized (lock) {
+                ProjectPlace place = locateProject(projectPath);
+                ProjectLocator locator = new ProjectLocator(place.directory(), place.name());
+                if (project != null && locator.equals(project.getProject().getProjectLocator())) {
+                    return new ProjectProgramsResult(true, programsIn(project.getRootFolder()), "");
+                }
+                // A view, as Ghidra opens another user's project: read-only, so it takes no lock, and a project
+                // another process holds open is read as it stands on disk (decision pending: ListProjectPrograms
+                // reads a project as a view, without its lock).
+                DefaultProjectData data = new DefaultProjectData(locator, false, false);
+                try {
+                    return new ProjectProgramsResult(true, programsIn(data.getRootFolder()), "");
+                } finally {
+                    data.close();
+                }
+            }
+        } catch (Exception e) {
+            return ProjectProgramsResult.failure(describe(e));
+        }
+    }
+
+    private static List<ProjectProgram> programsIn(DomainFolder root) {
+        List<ProjectProgram> out = new ArrayList<>();
+        collectPrograms(root, out);
+        out.sort(Comparator.comparing(ProjectProgram::path));
+        return out;
+    }
+
+    private static void collectPrograms(DomainFolder folder, List<ProjectProgram> out) {
+        for (DomainFile file : folder.getFiles()) {
+            if (PROGRAM_CONTENT_TYPE.equals(file.getContentType())) {
+                Map<String, String> metadata = file.getMetadata();
+                // Written with its version after it, "x86:LE:32:default (4.6)", where every other reply has the id alone.
+                String language = nz(metadata.get("Language ID"));
+                int version = language.indexOf(" (");
+                out.add(new ProjectProgram(file.getName(), file.getPathname(),
+                        version < 0 ? language : language.substring(0, version), nz(metadata.get("Executable SHA256"))));
+            }
+        }
+        for (DomainFolder child : folder.getFolders()) {
+            collectPrograms(child, out);
         }
     }
 

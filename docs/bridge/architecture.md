@@ -60,6 +60,11 @@ The practical consequences are worth stating, because they are not obvious from 
 - Shutdown drains the gRPC server and *then* closes the program, because the JVM halts as soon as the
   hooks return and a program closed by process death leaves its on-disk lock for the next opener to
   reclaim.
+- `ListProjectPrograms` reads a project other than the open one as a view, the way Ghidra opens another
+  user's project: read-only and without its on-disk lock, so a project another JVM holds open is listed as
+  it stands on disk (decision pending: ListProjectPrograms reads a project as a view, without its lock).
+  Each program comes with its path in the project's folders, which `OpenProgram` takes, so a caller no
+  longer has to carry a program's name to reopen it.
 
 ## Mutation
 
@@ -118,10 +123,6 @@ Streaming backpressure. `DecompileFunctions` writes without consulting `isReady(
 slower than the decompiler accumulates output in server heap. Doing it properly means moving
 production out from under the engine lock. Deferred, and recorded in B11 so it is not rediscovered as
 a mystery OOM.
-
-A list of the programs in a project. No RPC answers it, so every caller carries the program's name:
-the integration fixture, `bench/GhidraSharp.Parity`, and the MCP layer, which keeps it in a `.program`
-marker. Three callers make it a need rather than a guess, and it is not built yet.
 
 Typed data items in bulk, and an address-keyed xref graph. Neither is built, and both wait for a
 consumer that needs them.

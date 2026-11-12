@@ -309,4 +309,15 @@ final class FakeEngine implements GhidraEngine {
                 new PeResource(0, "CONFIG", 0, "DEFAULTS", 0, "", 0, 0, "its data entry is not in program memory",
                         List.of(), null)), "");
     }
+
+    /** The path the last project listing was given. */
+    String listedProject;
+
+    @Override
+    public ProjectProgramsResult listProjectPrograms(String projectPath) {
+        listedProject = projectPath;
+        return new ProjectProgramsResult(true, List.of(
+                new ProjectProgram("tool.exe", "/tool.exe", "x86:LE:32:default", "ab".repeat(32)),
+                new ProjectProgram("tool.exe", "/older/tool.exe", "x86:LE:32:default", "")), "");
+    }
 }

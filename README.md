@@ -107,6 +107,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from
 - `ListMemoryBlocks` — the program's sections: name, range, size, permissions
+- `ListProjectPrograms` — every program a project holds, by its path in the project's folders, read without
+  taking the project's lock; `OpenProgram` opens one in a folder by that path
 
 **Code**
 

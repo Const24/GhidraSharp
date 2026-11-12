@@ -406,6 +406,23 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task Project_programs_send_the_project_and_map_each_program_with_its_path()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var programs = await server.Client.ListProjectProgramsAsync("work/proj.gpr", TestContext.Current.CancellationToken);
+
+        Assert.Equal("work/proj.gpr", fake.ProjectListed);
+        Assert.Equal<ProjectProgram>(
+            [
+                new ProjectProgram { Name = "tool.exe", Path = "/tool.exe", LanguageId = "x86:LE:32:default", Sha256 = new string('a', 64) },
+                new ProjectProgram { Name = "tool.exe", Path = "/older/tool.exe", LanguageId = "x86:LE:32:default", Sha256 = "" },
+            ],
+            programs);
+    }
+
+    [Fact]
     public async Task DataType_maps_struct_members_and_enum_constants()
     {
         var ct = TestContext.Current.CancellationToken;

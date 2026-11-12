@@ -321,6 +321,21 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void listProjectPrograms_passes_the_path_and_maps_each_program() {
+        ListProjectProgramsReply r = stub.listProjectPrograms(
+                ListProjectProgramsRequest.newBuilder().setProjectPath("/work/prog.gpr").build());
+
+        assertEquals("/work/prog.gpr", engine.listedProject);
+        assertTrue(r.getSuccess());
+        assertEquals(2, r.getProgramsCount());
+        assertEquals("tool.exe", r.getPrograms(0).getName());
+        assertEquals("/tool.exe", r.getPrograms(0).getPath());
+        assertEquals("x86:LE:32:default", r.getPrograms(0).getLanguageId());
+        assertEquals("ab".repeat(32), r.getPrograms(0).getSha256());
+        assertEquals("/older/tool.exe", r.getPrograms(1).getPath());
+    }
+
+    @Test
     void findStrings_maps_text_and_xrefs() {
         FindStringsReply r = stub.findStrings(FindStringsRequest.newBuilder().setSubstring("config").build());
         assertTrue(r.getSuccess());

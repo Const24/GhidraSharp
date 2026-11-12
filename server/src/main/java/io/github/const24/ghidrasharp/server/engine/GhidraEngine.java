@@ -155,6 +155,9 @@ public interface GhidraEngine {
      */
     ResourcesResult listResources(String type, String id);
 
+    /** The programs a project on disk holds, read without opening the project or taking its lock. */
+    ProjectProgramsResult listProjectPrograms(String projectPath);
+
     /** Result of opening a program. */
     record OpenResult(
             boolean success,
@@ -777,6 +780,18 @@ public interface GhidraEngine {
 
         public static ResourcesResult failure(String error) {
             return new ResourcesResult(false, "", false, "", List.of(), error);
+        }
+    }
+
+    /** One program in a project, with what it records about itself. */
+    record ProjectProgram(String name, String path, String languageId, String sha256) {
+    }
+
+    /** Result of listing a project's programs. */
+    record ProjectProgramsResult(boolean success, List<ProjectProgram> programs, String error) {
+
+        public static ProjectProgramsResult failure(String error) {
+            return new ProjectProgramsResult(false, List.of(), error);
         }
     }
 }

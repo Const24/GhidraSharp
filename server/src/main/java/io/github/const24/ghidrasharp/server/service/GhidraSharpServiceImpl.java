@@ -72,9 +72,12 @@ import io.github.const24.ghidrasharp.proto.ListLanguagesRequest;
 import io.github.const24.ghidrasharp.proto.ListMemoryBlocksReply;
 import io.github.const24.ghidrasharp.proto.ListMemoryBlocksRequest;
 import io.github.const24.ghidrasharp.proto.FixedFileInfo;
+import io.github.const24.ghidrasharp.proto.ListProjectProgramsReply;
+import io.github.const24.ghidrasharp.proto.ListProjectProgramsRequest;
 import io.github.const24.ghidrasharp.proto.ListResourcesReply;
 import io.github.const24.ghidrasharp.proto.ListResourcesRequest;
 import io.github.const24.ghidrasharp.proto.PeResource;
+import io.github.const24.ghidrasharp.proto.ProjectProgram;
 import io.github.const24.ghidrasharp.proto.ResourceString;
 import io.github.const24.ghidrasharp.proto.VersionResource;
 import io.github.const24.ghidrasharp.proto.VersionString;
@@ -703,6 +706,24 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 out.setVersion(version);
             }
             reply.addResources(out);
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listProjectPrograms(ListProjectProgramsRequest request,
+                                    StreamObserver<ListProjectProgramsReply> responseObserver) {
+        GhidraEngine.ProjectProgramsResult r = engine.listProjectPrograms(request.getProjectPath());
+        ListProjectProgramsReply.Builder reply = ListProjectProgramsReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()));
+        for (GhidraEngine.ProjectProgram p : r.programs()) {
+            reply.addPrograms(ProjectProgram.newBuilder()
+                    .setName(nullToEmpty(p.name()))
+                    .setPath(nullToEmpty(p.path()))
+                    .setLanguageId(nullToEmpty(p.languageId()))
+                    .setSha256(nullToEmpty(p.sha256())));
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();

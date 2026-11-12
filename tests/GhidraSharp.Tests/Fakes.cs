@@ -456,6 +456,24 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         });
         return Task.FromResult(reply);
     }
+
+    /// <summary>The project path the last listing was sent with.</summary>
+    public string? ProjectListed { get; private set; }
+
+    public override Task<ListProjectProgramsReply> ListProjectPrograms(ListProjectProgramsRequest request, ServerCallContext context)
+    {
+        ProjectListed = request.ProjectPath;
+        var reply = new ListProjectProgramsReply { Success = true };
+        reply.Programs.Add(new Protocol.ProjectProgram
+        {
+            Name = "tool.exe",
+            Path = "/tool.exe",
+            LanguageId = "x86:LE:32:default",
+            Sha256 = new string('a', 64),
+        });
+        reply.Programs.Add(new Protocol.ProjectProgram { Name = "tool.exe", Path = "/older/tool.exe", LanguageId = "x86:LE:32:default", Sha256 = "" });
+        return Task.FromResult(reply);
+    }
 }
 
 /// <summary>Echoes the comment type the client sent (as the error), to verify the
@@ -677,4 +695,7 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<ListResourcesReply> ListResources(ListResourcesRequest request, ServerCallContext context) =>
         Task.FromResult(new ListResourcesReply { Success = false, Error = Boom });
+
+    public override Task<ListProjectProgramsReply> ListProjectPrograms(ListProjectProgramsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListProjectProgramsReply { Success = false, Error = Boom });
 }

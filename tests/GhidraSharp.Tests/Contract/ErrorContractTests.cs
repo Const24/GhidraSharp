@@ -42,6 +42,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "ListExports", c => c.ListExportsAsync() },
         { "GetDataType", c => c.GetDataTypeAsync("Header") },
         { "ListResources", c => c.ListResourcesAsync() },
+        { "ListProjectPrograms", c => c.ListProjectProgramsAsync("p.gpr") },
     };
 
     [Theory]

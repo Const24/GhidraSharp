@@ -149,6 +149,10 @@ service GhidraSharpService {
   // where its data sits, with a string table's strings and a version resource's fields decoded. Any other format
   // has none, and the reply names the format rather than failing.
   rpc ListResources(ListResourcesRequest) returns (ListResourcesReply);
+
+  // The programs a project on disk holds, each with the path OpenProgram takes. The project is read, not opened:
+  // no lock is taken, a project another process holds is listed too, and the current program stays current.
+  rpc ListProjectPrograms(ListProjectProgramsRequest) returns (ListProjectProgramsReply);
 }
 
 message PingRequest {
@@ -1012,4 +1016,23 @@ message VersionString {
   string table = 1;  // the string table's key as written, language then code page in hex, e.g. "040904B0"
   string key = 2;    // e.g. "FileDescription"
   string value = 3;
+}
+
+message ListProjectProgramsRequest {
+  string project_path = 1;  // as OpenProgram takes it: a .gpr, its .rep folder, or a folder holding one .gpr
+}
+
+message ListProjectProgramsReply {
+  bool success = 1;
+  string error = 2;
+  repeated ProjectProgram programs = 3;  // every folder's, ordered by path
+}
+
+message ProjectProgram {
+  string name = 1;
+  // Its path in the project, e.g. "/target" or "/firmware/target". OpenProgram takes this, and takes the bare
+  // name for a program in the root folder.
+  string path = 2;
+  string language_id = 3;  // as the program records it; empty if it does not say
+  string sha256 = 4;       // of the file it was imported from, as the program records it; empty if it does not say
 }
