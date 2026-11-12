@@ -218,16 +218,40 @@ public sealed partial class SessionManager
             var full = Path.GetFullPath(shaOrPath);
             return (PersistStore.Sha256OfFile(full), full);
         }
+        // A folder and a mistyped path both used to read "neither a file nor a sha", which sent a caller to check a
+        // spelling that was right.
+        if (Directory.Exists(shaOrPath))
+        {
+            throw new McpException($"'{FullPathOf(shaOrPath)}' is a folder; pass the binary inside it");
+        }
         // Anything not an existing file is treated as a content sha, and it lands in filesystem
         // paths (store directory, journal file) — so it must be a sha and nothing else. A model can
         // be steered into passing a path fragment here by the very binary it is reading.
         var sha = shaOrPath.Trim().ToLowerInvariant();
-        if (!Sha256Pattern.IsMatch(sha))
+        if (Sha256Pattern.IsMatch(sha))
         {
-            throw new McpException(
-                $"'{shaOrPath}' is neither an existing file nor a 64-character sha256; " +
-                "pass a path to the binary, or the sha of one already in the store");
+            return (sha, resolver.ResolveSource(sha) ?? "");
         }
-        return (sha, resolver.ResolveSource(sha) ?? "");
+        // The full path, as a relative one resolves against this server's directory, which need not be its caller's.
+        throw new McpException(LooksLikeAPath(shaOrPath)
+            ? $"no file at '{FullPathOf(shaOrPath)}'; pass a path to the binary, or the sha of one already in the store"
+            : $"'{shaOrPath}' is neither an existing file nor a 64-character sha256; " +
+              "pass a path to the binary, or the sha of one already in the store");
+    }
+
+    private static bool LooksLikeAPath(string text) =>
+        text.Contains('/', StringComparison.Ordinal) || text.Contains('\\', StringComparison.Ordinal)
+        || Path.IsPathRooted(text) || Path.HasExtension(text);
+
+    private static string FullPathOf(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
     }
 }
