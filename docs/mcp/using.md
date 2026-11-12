@@ -186,6 +186,10 @@ which speaks for the edits since that last line. Together they separate edits th
 that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
 reverting is a human operation on the file.
 
+An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
+holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
+written is not sent at all, because the journal has to know a save may have landed before one can (D49).
+
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
 `applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
 before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
