@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 35 tools over one binary at a time, 36 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 36 tools over one binary at a time, 37 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -61,7 +61,11 @@ durable handle onto a scarce process.
 by the binary's sha. It is regenerable in that the next open re-imports, though only a project holds what was saved in
 it. Beside each project sit three markers — `.program` for the domain-file name, `.import` for how a headerless
 image was placed (language, base, entry point, the compiler spec read back), and `.holder` for the server and JVM
-that last opened it, with their start times. Ghidra's own lock file names a user, a host and a time and no process,
+that last opened it, with their start times. Either of the first two says the import finished. The name is
+a copy of what the project holds, so an entry that lost `.program` is whole: the next open asks the project with
+`ListProjectPrograms` and writes the marker again. It is still written, because an older server takes an entry without it for
+an unfinished import (decision pending: an import counts as finished by either marker, and the program's name comes from its
+project). Ghidra's own lock file names a user, a host and a time and no process,
 so an open refused because another process holds the project reads `.holder` to name that process and say whether
 it still runs. `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
@@ -144,7 +148,7 @@ is additionally `OpenWorld`.
 | Group | Tools |
 |---|---|
 | Program | `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`, `verify_image`, `server_info` |
-| Navigate | `list_functions`, `list_symbols`, `imports`, `exports`, `xrefs`, `find_strings`, `find_bytes`, `read_bytes`, `read_string`, `data_at`, `data_type`, `instruction_detail` |
+| Navigate | `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`, `read_bytes`, `read_string`, `data_at`, `data_type`, `instruction_detail` |
 | Read code | `decompile`, `function`, `listing` |
 | Reason over structure | `call_graph`, `anchors`, `function_fingerprint`, `survey_program` |
 | Mark up | `rename`, `define_function`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup` |

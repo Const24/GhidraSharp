@@ -32,6 +32,21 @@ public sealed class PersistStoreEntriesTests
         Assert.Null(entries[1].AnalyzedByServer);
     }
 
+    // The project still holds the program, and an open reads its name from there, so a lost marker hides nothing.
+    [Fact]
+    public void An_entry_whose_name_marker_went_is_listed_with_no_name()
+    {
+        var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_store_entries_").FullName);
+        Import(store, ShaA);
+        store.SaveImport(ShaA, new PersistStore.ImportSpec(null, null, null), analyzedByServer: "9.9.9");
+
+        var entry = Assert.Single(store.Entries());
+
+        Assert.Equal(ShaA, entry.Sha256);
+        Assert.Null(entry.ProgramName);
+        Assert.Equal("9.9.9", entry.AnalyzedByServer);
+    }
+
     [Fact]
     public void A_recorded_server_version_is_no_part_of_how_the_binary_was_placed()
     {

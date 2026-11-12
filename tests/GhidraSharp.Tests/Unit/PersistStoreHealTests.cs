@@ -124,6 +124,40 @@ public sealed class PersistStoreHealTests : IDisposable
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Assert.Single(Directory.GetFiles(_root, "db.1.gbf", SearchOption.AllDirectories))));
     }
 
+    // Taken for damage, a lost name marker set aside a whole analysis and every markup saved in it, though the
+    // project says what the program inside is called.
+    [Fact]
+    public void A_project_whose_name_marker_went_is_kept_while_its_import_record_is_there()
+    {
+        var dir = MakeProject(healthy: true);
+        var store = NewStore();
+        store.SaveImport(Sha, new PersistStore.ImportSpec(null, null, null));
+        File.Delete(Path.Combine(dir, ".program"));
+
+        Assert.Null(store.Heal(Sha));
+
+        Assert.True(store.IsAnalyzed(Sha));
+        Assert.True(store.IsImportFinished(Sha));
+    }
+
+    // Neither marker is what a run killed between saving the project and writing them leaves.
+    [Fact]
+    public void A_project_with_neither_marker_is_moved_aside_as_an_unfinished_import()
+    {
+        var dir = MakeProject(healthy: true);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        File.Delete(Path.Combine(dir, ".program"));
+        var store = NewStore();
+
+        var aside = store.Heal(Sha);
+
+        Assert.NotNull(aside);
+        Assert.Contains("neither its .import nor its .program", aside.Reason, StringComparison.Ordinal);
+        Assert.False(store.IsAnalyzed(Sha));
+    }
+
     [Fact]
     public void A_project_missing_its_rep_directory_is_discarded()
     {

@@ -431,6 +431,61 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task Resources_send_their_filters_and_map_strings_a_version_and_a_damaged_entry()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var found = await server.Client.ListResourcesAsync("RT_STRING", "7", TestContext.Current.CancellationToken);
+
+        Assert.Equal("RT_STRING", fake.ResourcesAsked?.Type);
+        Assert.Equal("7", fake.ResourcesAsked?.Id);
+        Assert.True(found.IsPortableExecutable);
+        Assert.Equal("Portable Executable (PE)", found.ExecutableFormat);
+        Assert.Equal("00405000", found.DirectoryAddress);
+        Assert.Equal(3, found.Resources.Count);
+
+        var table = found.Resources[0];
+        Assert.Equal((6, "RT_STRING", 7, 1033, "00405100", 0x40u), (table.TypeId, table.TypeName, table.Id, table.Language, table.Address, table.Size));
+        Assert.Null(table.Name);
+        Assert.Null(table.Error);
+        Assert.Null(table.Version);
+        Assert.Equal(new ResourceString { Id = 97, Text = "Ready", Address = "00405104" }, Assert.Single(table.Strings));
+
+        var version = found.Resources[1];
+        Assert.Equal(1200, version.CodePage);
+        var fixedInfo = version.Version?.Fixed;
+        Assert.NotNull(fixedInfo);
+        Assert.Equal(("1.2.3.4", "5.6.7.8"), (fixedInfo.FileVersion, fixedInfo.ProductVersion));
+        Assert.Equal((0x3fu, 0x1u, 0x40004u, 1u, 0u, 0x1_0000_0002ul),
+            (fixedInfo.FileFlagsMask, fixedInfo.FileFlags, fixedInfo.FileOs, fixedInfo.FileType, fixedInfo.FileSubtype, fixedInfo.FileDate));
+        Assert.Equal(new VersionString { Table = "040904B0", Key = "FileDescription", Value = "Sample tool" }, Assert.Single(version.Version!.Strings));
+        Assert.Equal(["040904B0"], version.Version.Translations);
+
+        var damaged = found.Resources[2];
+        Assert.Equal(("CONFIG", "DEFAULTS"), (damaged.TypeName, damaged.Name));
+        Assert.Equal("its data entry is not in program memory", damaged.Error);
+        Assert.Null(damaged.Address);
+    }
+
+    [Fact]
+    public async Task Project_programs_send_the_project_and_map_each_program_with_its_path()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var programs = await server.Client.ListProjectProgramsAsync("work/proj.gpr", TestContext.Current.CancellationToken);
+
+        Assert.Equal("work/proj.gpr", fake.ProjectListed);
+        Assert.Equal<ProjectProgram>(
+            [
+                new ProjectProgram { Name = "tool.exe", Path = "/tool.exe", LanguageId = "x86:LE:32:default", Sha256 = new string('a', 64) },
+                new ProjectProgram { Name = "tool.exe", Path = "/older/tool.exe", LanguageId = "x86:LE:32:default", Sha256 = "" },
+            ],
+            programs);
+    }
+
+    [Fact]
     public async Task DataType_maps_struct_members_and_enum_constants()
     {
         var ct = TestContext.Current.CancellationToken;

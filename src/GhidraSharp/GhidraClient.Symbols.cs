@@ -156,6 +156,69 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
+    /// List a PE image's resources, read from the resource directory in program memory rather than from what the
+    /// loader marked up, with each string table's strings and the version resource's fields decoded. Any other
+    /// format has none, and the result names the format.
+    /// </summary>
+    /// <param name="type">
+    /// The type: a number, a predefined name with or without its <c>RT_</c>, <c>"STRINGTABLE"</c> or
+    /// <c>"VERSIONINFO"</c>, or a type's own name; case-insensitive; <c>null</c> for every type.
+    /// </param>
+    /// <param name="id">
+    /// The resource's number or name; <c>null</c> for every one. A string table's number is its block: string
+    /// <c>n</c> is in block <c>n / 16 + 1</c>.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">
+    /// No program is open, the resource directory's root is not in program memory, or the resources that match take
+    /// more than 32 MB to read and reply with: ask for one type, or one type and id.
+    /// </exception>
+    public async Task<ProgramResources> ListResourcesAsync(string? type = null, string? id = null, CancellationToken ct = default)
+    {
+        var reply = await _client.ListResourcesAsync(
+            new ListResourcesRequest { Type = type ?? "", Id = id ?? "" }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListResources failed: {reply.Error}");
+        }
+        return new ProgramResources
+        {
+            ExecutableFormat = reply.ExecutableFormat,
+            IsPortableExecutable = reply.PortableExecutable,
+            DirectoryAddress = NullIfEmpty(reply.DirectoryAddress),
+            Resources = [.. reply.Resources.Select(r => new PeResource
+            {
+                TypeId = (int)r.TypeId,
+                TypeName = r.TypeName,
+                Id = (int)r.Id,
+                Name = NullIfEmpty(r.Name),
+                Language = (int)r.Language,
+                Address = NullIfEmpty(r.Address),
+                Size = r.Size,
+                CodePage = (int)r.CodePage,
+                Error = NullIfEmpty(r.Error),
+                Strings = [.. r.Strings.Select(s => new ResourceString { Id = (int)s.Id, Text = s.Text, Address = s.Address })],
+                Version = r.Version is { } v ? new VersionResource
+                {
+                    Fixed = v.Fixed is { } f ? new FixedFileInfo
+                    {
+                        FileVersion = f.FileVersion,
+                        ProductVersion = f.ProductVersion,
+                        FileFlagsMask = f.FileFlagsMask,
+                        FileFlags = f.FileFlags,
+                        FileOs = f.FileOs,
+                        FileType = f.FileType,
+                        FileSubtype = f.FileSubtype,
+                        FileDate = f.FileDate,
+                    } : null,
+                    Strings = [.. v.Strings.Select(s => new VersionString { Table = s.Table, Key = s.Key, Value = s.Value })],
+                    Translations = [.. v.Translations],
+                } : null,
+            })],
+        };
+    }
+
+    /// <summary>
     /// Find defined strings whose text contains <paramref name="substring"/> (case-insensitive;
     /// null or empty = every defined string), and for each the addresses that reference it — the
     /// "concept → code" loop. You know a filename / key / message; this hands you the sites that

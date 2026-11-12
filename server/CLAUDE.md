@@ -79,8 +79,9 @@ Each was invisible from the call site and expensive to find.
   one marks the whole transaction aborted: the next `SaveProgram` rolls back to the last save, persists
   that, and reports success.
 - **`OpenProgram(projectPath:)` matches the program's name inside the project**, not the project's, and
-  fails when none matches. No RPC lists the programs in a project, so every caller carries the name, and
-  the MCP layer keeps it in a `.program` marker.
+  fails when none matches; a name that starts with `/` is a path in the project's folders, the form
+  `ListProjectPrograms` gives. Keep that list off the project's lock: it is how a caller learns what a
+  project another process holds contains.
 - **`Ping` takes no engine lock.** A streaming sweep holds the lock for its whole length, so a liveness
   check that took it would block for hours; the Ghidra version is cached after the first init.
 - **Offsets from different address spaces do not compare.** On a Harvard target a data-space reference

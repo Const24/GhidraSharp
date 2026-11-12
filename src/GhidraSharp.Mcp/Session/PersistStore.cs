@@ -134,12 +134,13 @@ public sealed class PersistStore(string baseDir)
     // says nothing. These are the structures a killed import leaves missing. Null when none is.
     private static string? WhyUnusable(string dir)
     {
-        // The program-name marker is written after the project itself; a crash in between leaves a
-        // structurally complete project that can never be opened, because nothing records what the
-        // program inside is called. Treat it as damage so the entry re-imports.
-        if (!File.Exists(Path.Combine(dir, ".program")))
+        // The markers are written after the project itself; a crash before them leaves a structurally complete
+        // project that nothing says was finished. Either marker says it, and the program's name, should its marker go,
+        // is read back from the project (decision pending: an import counts as finished by either marker, and the
+        // program's name comes from its project).
+        if (!File.Exists(Path.Combine(dir, ImportMarker)) && !File.Exists(Path.Combine(dir, ProgramMarker)))
         {
-            return "nothing records the name of the program inside: its import did not finish, or the .program file went";
+            return "nothing records that its import finished: neither its .import nor its .program file is there";
         }
         var rep = Path.Combine(dir, ProjectName + ".rep");
         if (!Directory.Exists(rep) || !File.Exists(Path.Combine(rep, "project.prp")))
@@ -263,13 +264,23 @@ public sealed class PersistStore(string baseDir)
     /// <summary>Record the domain-file name Ghidra gave the imported program, so a later cold
     /// session can reopen it without having imported it this run.</summary>
     public void SaveProgramName(string sha256, string name) =>
-        File.WriteAllText(Path.Combine(DirectoryFor(sha256), ".program"), name);
+        File.WriteAllText(Path.Combine(DirectoryFor(sha256), ProgramMarker), name);
 
     /// <summary>The recorded program name for a cached sha, or <c>null</c> if not recorded.</summary>
     public string? ReadProgramName(string sha256)
     {
-        var path = Path.Combine(DirectoryFor(sha256), ".program");
+        var path = Path.Combine(DirectoryFor(sha256), ProgramMarker);
         return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+    }
+
+    /// <summary>
+    /// Whether this sha's import finished, which either marker says. The import writes the program's name and then
+    /// its record; an entry from before the record has the name alone, and one whose name went has the record.
+    /// </summary>
+    public bool IsImportFinished(string sha256)
+    {
+        var dir = DirectoryFor(sha256);
+        return File.Exists(Path.Combine(dir, ImportMarker)) || File.Exists(Path.Combine(dir, ProgramMarker));
     }
 
     /// <summary>
@@ -374,10 +385,10 @@ public sealed class PersistStore(string baseDir)
 
     /// <summary>A binary in the cache, open or not: what <c>open_program(sha)</c> would open.</summary>
     /// <param name="Sha256">Its content address.</param>
-    /// <param name="ProgramName">Its name in the project.</param>
+    /// <param name="ProgramName">Its name in the project, or <c>null</c> when its marker went; opening it reads the name from the project.</param>
     /// <param name="Import">How it was placed, every field null if its container said.</param>
     /// <param name="AnalyzedByServer">The GhidraSharp server version that imported it, or <c>null</c> if that was not recorded.</param>
-    public sealed record StoreEntry(string Sha256, string ProgramName, ImportSpec Import, string? AnalyzedByServer);
+    public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer);
 
     /// <summary>Every binary in the cache. Nothing else can say: a session only knows what it opened.</summary>
     public IReadOnlyList<StoreEntry> Entries()
@@ -392,10 +403,10 @@ public sealed class PersistStore(string baseDir)
         {
             foreach (var sha in Directory.EnumerateDirectories(fan).Select(Path.GetFileName).OfType<string>())
             {
-                // The name as well as the .gpr: a failed import leaves the project, and only a finished one gets a name.
-                if (sha.Length == 64 && IsAnalyzed(sha) && ReadProgramName(sha) is { } program)
+                // A marker as well as the .gpr: a failed import leaves the project, and only a finished one gets markers.
+                if (sha.Length == 64 && IsAnalyzed(sha) && IsImportFinished(sha))
                 {
-                    entries.Add(new StoreEntry(sha, program, ReadImport(sha), ReadAnalyzedByServer(sha)));
+                    entries.Add(new StoreEntry(sha, ReadProgramName(sha), ReadImport(sha), ReadAnalyzedByServer(sha)));
                 }
             }
         }
@@ -416,6 +427,7 @@ public sealed class PersistStore(string baseDir)
     }
 
     private const string ImportMarker = ".import";
+    private const string ProgramMarker = ".program";
     // Beside the placement and no part of it: ReadImport decides whether a reopen is refused, and skips this key.
     private const string AnalyzedByServerKey = "analyzed_server";
     private const string QuarantineFolder = "quarantine";
@@ -425,7 +437,7 @@ public sealed class PersistStore(string baseDir)
 
     // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
     private static readonly string[] EntryFiles =
-        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ".program", ".language", ImportMarker, ProjectHolder.FileName];
+        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ProgramMarker, ".language", ImportMarker, ProjectHolder.FileName];
 
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two

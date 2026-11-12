@@ -259,3 +259,22 @@ public sealed record GhidraMemoryBlock
     /// <summary>Whether it shares its addresses with another block, in a space of its own.</summary>
     public bool Overlay { get; init; }
 }
+
+/// <summary>A program in a project on disk, as <see cref="GhidraClient.ListProjectProgramsAsync"/> lists it.</summary>
+public sealed record ProjectProgram
+{
+    /// <summary>The program's name in the project, which a program in another folder may share.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>
+    /// Its path in the project, e.g. <c>"/target"</c> or <c>"/firmware/target"</c>, which
+    /// <see cref="GhidraClient.OpenProgramAsync"/> takes as its <c>programPath</c>.
+    /// </summary>
+    public required string Path { get; init; }
+
+    /// <summary>The language it was imported with, e.g. <c>"x86:LE:32:default"</c>; empty when the project does not say.</summary>
+    public required string LanguageId { get; init; }
+
+    /// <summary>The SHA-256 of the file it was imported from, as hex; empty when the project does not say.</summary>
+    public required string Sha256 { get; init; }
+}

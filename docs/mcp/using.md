@@ -193,7 +193,7 @@ ignored.
 | | |
 |---|---|
 | program | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store` `verify_image` `server_info` |
-| navigate | `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
+| navigate | `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
 | read code | `decompile` `function` `listing` |
 | structure | `survey_program` `call_graph` `anchors` `function_fingerprint` |
 | mark up | `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup` |
@@ -225,6 +225,10 @@ A few are worth knowing about before you need them:
   `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or
   not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings` always does.
   `find_bytes` skips a block that is not loaded, so there only a defined string is found.
+- **`resources`** — a PE image's string tables and version resource, read from program memory. A string's `id` is the
+  number a program loads it by, and `id` with type `STRINGTABLE` finds that one string, though the directory files it under
+  `block` `id / 16 + 1`. An empty reply carries `absence`, which says whether the program is a PE image at all. A
+  directory that would take more than 32 MB to read and reply with fails and says to ask for one type, or one type and id.
 - **`data_at`** — undefined bytes come back as one byte of type `undefined` with `defined` false. `asType` reads the
   bytes as a type, a value and a pointer target included, with nothing written: `defined` stays false and the notice
   says what the program holds on every byte the type covers, a data item that starts below the address or further in,
@@ -307,6 +311,8 @@ not moved: every open fails with Ghidra's own error, such as `Unrecognized file 
 you move that folder out of the store as below. To re-import a binary with a different processor or base, move its entry out of
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you. An import that has
 not finished is different: cancel it and open again with the right values, and it leaves nothing to move or to report.
+An entry that lost only the file naming its program is whole: `list_store` shows it with no program name, and the next
+open reads the name from its project and writes the file again.
 
 ## A program another server holds
 

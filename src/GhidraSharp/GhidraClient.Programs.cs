@@ -10,7 +10,10 @@ public sealed partial class GhidraClient
     /// Ghidra project program when <paramref name="projectPath"/> is given,
     /// otherwise imports the binary at <paramref name="programPath"/>.
     /// </summary>
-    /// <param name="programPath">A binary file to import, or a program name inside the project.</param>
+    /// <param name="programPath">
+    /// A binary file to import; or, in a project, a program's path as <see cref="ListProjectProgramsAsync"/>
+    /// gives it, e.g. <c>"/firmware/target"</c>, or the bare name of a program in the root folder.
+    /// </param>
     /// <param name="projectPath">A Ghidra project (<c>.gpr</c>/<c>.rep</c> or its folder); empty to import a binary into a scratch project.</param>
     /// <param name="languageId">Language/compiler-spec id to use when importing a raw binary (ignored when opening an existing program).</param>
     /// <param name="analyze">Run auto-analysis after importing a binary.</param>
@@ -216,6 +219,32 @@ public sealed partial class GhidraClient
             throw new GhidraException($"ListLanguages failed: {reply.Error}");
         }
         return ToLanguages(reply);
+    }
+
+    /// <summary>
+    /// List the programs a project on disk holds, in every folder, ordered by path. The project is read, not
+    /// opened: no lock is taken, a project another process holds is listed as it stands on disk, and the current
+    /// program stays current.
+    /// </summary>
+    /// <param name="projectPath">A Ghidra project: its <c>.gpr</c>, its <c>.rep</c> folder, or the folder holding them.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No project is at the path, or it could not be read.</exception>
+    public async Task<IReadOnlyList<ProjectProgram>> ListProjectProgramsAsync(string projectPath, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        var reply = await _client.ListProjectProgramsAsync(
+            new ListProjectProgramsRequest { ProjectPath = projectPath }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListProjectPrograms failed: {reply.Error}");
+        }
+        return [.. reply.Programs.Select(p => new ProjectProgram
+        {
+            Name = p.Name,
+            Path = p.Path,
+            LanguageId = p.LanguageId,
+            Sha256 = p.Sha256,
+        })];
     }
 
     private static List<GhidraLanguage> ToLanguages(ListLanguagesReply reply) =>

@@ -94,8 +94,7 @@ public sealed partial class SessionManager
                 importUnfinished = false;
             }
 
-            var name = store.ReadProgramName(sha)
-                ?? throw new McpException($"cached project for {Short(sha)} is missing its program-name marker");
+            var name = store.ReadProgramName(sha) ?? await NameFromProjectAsync(server.Client, sha, ct).ConfigureAwait(false);
             ProgramInfo opened;
             try
             {
@@ -128,6 +127,22 @@ public sealed partial class SessionManager
             "than delete it, since it may hold saved markup: the next open imports the binary again, and " +
             "replay_markup puts the journal's edits back.",
             ex);
+
+    // The name marker is a copy of what the project holds, so with it gone the project says: the program imported
+    // from this binary is the one whose hash is its sha. It is written back for a server that reads only the marker
+    // (decision pending: an import counts as finished by either marker, and the program's name comes from its project).
+    private async Task<string> NameFromProjectAsync(GhidraClient client, string sha, CancellationToken ct)
+    {
+        var programs = await client.ListProjectProgramsAsync(store.GprPathFor(sha), ct).ConfigureAwait(false);
+        var imported = programs.Where(p => string.Equals(p.Sha256, sha, StringComparison.OrdinalIgnoreCase)).ToList();
+        var chosen = (imported.Count == 1 ? imported[0] : programs.Count == 1 ? programs[0] : null)
+            ?? throw new McpException(
+                $"cached project for {Short(sha)} has no program-name marker, and nothing tells which of its " +
+                $"{programs.Count} programs was imported from this binary");
+        var name = chosen.Path == "/" + chosen.Name ? chosen.Name : chosen.Path;
+        store.SaveProgramName(sha, name);
+        return name;
+    }
 
     // The import is where a headerless binary fails, and Ghidra's own words for it —
     // "LoadException: No load spec found" — name neither the cause nor the cure.
@@ -192,11 +207,11 @@ public sealed partial class SessionManager
     // (an agent replaying its own recorded call after a restart) and passes silently.
     private void RefuseImportChange(string sha, PersistStore.ImportSpec wanted)
     {
-        // Keyed on the program-name marker, not on the .gpr: a FAILED import leaves the project
+        // Keyed on the import's markers, not on the .gpr: a FAILED import leaves the project
         // behind, so the .gpr exists and IsAnalyzed says yes until Heal runs under the import lock.
         // Refusing on that would mean the first blind attempt at a headerless binary permanently
         // blocked the corrected one — which is exactly the sequence a caller walks.
-        if (wanted.IsEmpty || store.ReadProgramName(sha) is null)
+        if (wanted.IsEmpty || !store.IsImportFinished(sha))
         {
             return;
         }

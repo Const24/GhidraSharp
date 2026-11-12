@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 35 tools, 36 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 36 tools, 37 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -109,6 +109,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from
 - `ListMemoryBlocks` — the program's sections: name, range, size, permissions
+- `ListProjectPrograms` — every program a project holds, by its path in the project's folders, read without
+  taking the project's lock; `OpenProgram` opens one in a folder by that path
 
 **Code**
 
@@ -131,6 +133,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `GetFunctionReferences` — every reference out of a function's body, its table data-refs included
 - `ListImports` / `ListExports` — the import table grouped by library, and the exports; each import
   carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
+- `ListResources` — a PE image's resources read from program memory: each string of a string table with
+  the id a program loads it by, a version resource's fields, and the address and size of anything else
 - `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop; it says
   how many defined strings it read and which loaded blocks hold none
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered
@@ -174,11 +178,11 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 35 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 36 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 36th tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 37th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh
