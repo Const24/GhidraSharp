@@ -284,4 +284,36 @@ public sealed class JournalSaveLinesTests
         Assert.Equal("save_attempt", lines[^1].Kind);
         Assert.Equal(1, MarkupSummary.Of(lines).SaveUnknown);
     }
+
+    [Fact]
+    public async Task A_save_whose_first_line_the_journal_refuses_is_not_sent_and_says_so()
+    {
+        // The bare I/O error read as a save that failed on its way, which may have half landed, and named no way out.
+        var options = ToolBench.RealEngine();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_refused_attempt_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "unsaved", "Plate", ct);
+        var session = sessions.OpenSessions().Single(s => s.ProgramId == id);
+
+        var file = new FileInfo(journal.PathFor(sha)) { IsReadOnly = true };
+        Exception refused;
+        try
+        {
+            refused = await Assert.ThrowsAnyAsync<Exception>(() => AnnotationTools.SaveProgram(sessions, journal, id, ct));
+        }
+        finally
+        {
+            file.IsReadOnly = false;
+        }
+
+        Assert.StartsWith("Nothing was saved", refused.Message, StringComparison.Ordinal);
+        Assert.True(session.IsDirty);
+        Assert.DoesNotContain(await journal.ReadAsync(sha, ct), l => l.Kind is "save_attempt" or "save");
+    }
 }

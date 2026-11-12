@@ -269,7 +269,18 @@ public sealed class AnnotationTools
         // as unknown: the RPC alone fails as any call on a dead JVM does.
         if (s.Server is { HasExited: false })
         {
-            await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
+            try
+            {
+                await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The I/O error alone reads as a failed save that may have half landed, and says nothing of the way out.
+                throw new McpException(
+                    $"Nothing was saved: the journal did not take the line a save leaves before it is sent ({e.Message}), and " +
+                    "a save it cannot know of would let a later open call these edits lost. Make the journal writable and save again.",
+                    e);
+            }
             s.NoteSaveSent();
         }
         try
