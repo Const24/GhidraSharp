@@ -139,6 +139,7 @@ public sealed class FindStringsRepliesTests
         var match = Assert.Single((IEnumerable<object>)ToolReply.Field(reply, "matches")!);
         Assert.Equal(ResourceTextAt, ToolReply.Field(match, "address"));
         Assert.Equal(ResourceBlock, ToolReply.Field(match, "block"));
+        Assert.Equal(false, ToolReply.Field(match, "in_function"));
     }
 
     // Asking for one match where four exist stops at the second, before it has read every block.

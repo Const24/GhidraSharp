@@ -85,7 +85,8 @@ public sealed partial class NavigationTools
         "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
         "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds text Ghidra never " +
         "defined as a string, such as a resource or a string stored with a length prefix. Give pattern or text. " +
-        "Each match says its block and the function holding it, in address order. searched says " +
+        "Each match says its block and the function holding it, in address order; in_function false means no " +
+        "function's body holds it, so it has no function or function_entry. searched says " +
         "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
         "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
         "of bytes another block holds, so an address in one is never a match. Finding nothing " +
@@ -105,15 +106,24 @@ public sealed partial class NavigationTools
         CancellationToken ct = default)
     {
         var (bytes, mask) = Searched(pattern, text, encoding, ignoreCase);
-        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        var found = await lease.Session.Client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+        return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FindBytesOf(
+        GhidraClient client, byte[] bytes, byte[] mask, string? start, string? end, int limit, CancellationToken ct)
+    {
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        var found = await client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
         return new
         {
             matches = found.Matches.Select(m => new
             {
                 address = m.Address,
                 block = m.Block,
+                // Said, because the transport drops a null: a match outside every function would otherwise read like
+                // one whose function was left out.
+                in_function = m.FunctionEntry is not null,
                 function = m.FunctionName,
                 function_entry = m.FunctionEntry,
             }).ToList(),
