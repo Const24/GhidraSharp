@@ -359,6 +359,25 @@ public sealed class GraphToolsTests
         Assert.Equal(stoppedBy, ToolReply.Field(reply, "stopped_by"));
     }
 
+    // Past the start, a function with nothing decoded has no edge out, as a leaf has none: only reading its entry
+    // tells them apart, and a leaf the search reached beside it stays a leaf.
+    [Theory]
+    [InlineData(CallGraphFake.GapCaller)]
+    [InlineData(CallGraphFake.NotDisassembled)]
+    public async Task A_search_that_meets_a_function_with_no_code_decoded_is_unknown_and_names_it(string start)
+    {
+        await using var server = await FakeServer.StartAsync<CallGraphFake>();
+
+        var reply = await Walk(server, start, "path", target: "third");
+
+        Assert.Equal("unknown", ToolReply.Field(reply, "goal_status"));
+        Assert.Equal("not_disassembled", ToolReply.Field(reply, "stopped_by"));
+        Assert.Equal(
+            [CallGraphFake.NotDisassembled],
+            ((System.Collections.IEnumerable)ToolReply.Field(reply, "functions_not_disassembled")!).Cast<object>().Select(f => (string)ToolReply.Field(f, "entry")!));
+        Assert.Contains("'not_disassembled'", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+    }
+
     // An import of the name is listed with the functions: picking from a list that left it out gives the same
     // not_reached a turn later. A loader's placeholder is its import over again, and listed as well it doubles the count.
     [Theory]
@@ -518,6 +537,7 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
     public const string ShadowedData = "EXTERNAL:00000008";
     public const string FirstVersionedImport = "EXTERNAL:00000009";
     public const string SecondVersionedImport = "EXTERNAL:0000000a";
+    public const string GapCaller = "00018000";
 
     // A loader's placeholder for each of these imports, which list_functions leaves out.
     private static readonly (string Name, string Entry, string Import)[] Placeholders =
@@ -552,6 +572,7 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
         Thunk("wrapper", Wrapper, "wrapped", Wrapped),
         Fn("wrapped", Wrapped),
         Fn("shadowed", Shadowed),
+        Fn("gap_caller", GapCaller, ("not_disassembled", NotDisassembled), ("leaf", Leaf)),
     ];
 
     private static FunctionInfo Thunk(string name, string entry, string targetName, string targetEntry) => new()
@@ -604,12 +625,18 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
 
     private static FunctionDetailReply Found(Protocol.FunctionDetail detail) => new() { Success = true, Function = detail };
 
+    // As the server reads the listing: asked for a count at an entry with nothing decoded, it gives the next
+    // instruction past it.
     public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context)
     {
         var reply = new InstructionsReply { Success = true };
         if (request.Address != NotDisassembled)
         {
-            reply.Instructions.Add(new Protocol.Instruction { Representation = "RET" });
+            reply.Instructions.Add(new Protocol.Instruction { Address = request.Address, Representation = "RET" });
+        }
+        else if (request.MaxInstructions > 0)
+        {
+            reply.Instructions.Add(new Protocol.Instruction { Address = DirectCaller, Representation = "RET" });
         }
         return Task.FromResult(reply);
     }

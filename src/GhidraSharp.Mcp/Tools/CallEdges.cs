@@ -9,14 +9,18 @@ internal sealed record CallEdge(CallNode From, CallNode To, bool IsThunk);
 /// <summary>An edge as a walk met it: how far from the root, and how many edges lead on past the depth limit.</summary>
 internal sealed record WalkedEdge(CallEdge Edge, int Level, int EdgesPastDepth);
 
-/// <summary>What a walk or a search found, and why it ended.</summary>
+/// <summary>
+/// What a walk or a search found, and why it ended. <see cref="Ends"/> are the functions it reached with no edge
+/// on, nearest first: a leaf, an import, or a function nothing of which is disassembled, which the edges cannot tell apart.
+/// </summary>
 internal sealed record CallWalk(
     IReadOnlyList<WalkedEdge> Edges,
     IReadOnlyList<CallNode>? Route,
     string StoppedBy,
     int NodesSeen,
     int DepthReached,
-    int UnexpandedAtDepth);
+    int UnexpandedAtDepth,
+    IReadOnlyList<CallNode> Ends);
 
 /// <summary>
 /// Every call edge of a program, from one <c>ListFunctions</c>. Breadth-first, so a function is expanded from
@@ -107,6 +111,7 @@ internal sealed class CallEdges
     {
         var cameFrom = new Dictionary<string, CallNode?>(StringComparer.Ordinal) { [root.Entry] = null };
         var nodes = new Dictionary<string, CallNode>(StringComparer.Ordinal) { [root.Entry] = root };
+        var reachedInOrder = new List<CallNode> { root };
         var expanded = new HashSet<string>(StringComparer.Ordinal);
         var walked = new List<(CallEdge Edge, int Level)>();
         var frontier = new List<CallNode> { root };
@@ -128,6 +133,7 @@ internal sealed class CallEdges
                     if (cameFrom.TryAdd(far.Entry, node))
                     {
                         nodes[far.Entry] = far;
+                        reachedInOrder.Add(far);
                         next.Add(far);
                         depthReached = level;
                         reached |= far.Entry == target;
@@ -151,7 +157,8 @@ internal sealed class CallEdges
             stoppedBy,
             cameFrom.Count,
             depthReached,
-            unexpanded);
+            unexpanded,
+            [.. reachedInOrder.Where(n => !neighbors.ContainsKey(n.Entry))]);
     }
 
     private static List<CallNode> RouteTo(

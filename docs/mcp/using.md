@@ -162,8 +162,8 @@ A few are worth knowing about before you need them:
   it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
   code no function covers.
 - **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
-  and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no".
-  Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target` named as a stub of
+  and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no",
+  and when a function the search reached has no code decoded, `functions_not_disassembled` names it. Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target` named as a stub of
   an import means the import, and given by address it means that function.
 - **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
