@@ -255,6 +255,25 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.All(entries, e => Assert.Null(e.Detail("sha256")));
     }
 
+    [Theory]
+    [InlineData("Loop_Start", "Loop_Start")]
+    [InlineData("FUN_00001000", "FUN_00001000")]
+    [InlineData("0x00001000", "1000")]
+    [InlineData("ram:0000ABCD", "ram:abcd")]
+    [InlineData("code:0002.1", "code:2.1")]
+    public async Task A_format_1_address_is_put_in_the_one_spelling_only_when_it_is_an_address(string written, string read)
+    {
+        // A writer of that format logged what the caller passed, which could be a symbol's name, and a name
+        // lowercased is another symbol's.
+        var line = $$"""{"ts":"2026-01-02T03:04:06.0000000Z","sha256":"abcdef","actor":"agent","tool":"rename","action":"rename","address":"{{written}}","old":null,"new":"named"}""";
+        await File.WriteAllLinesAsync(FlatFile, [line], TestContext.Current.CancellationToken);
+
+        using var journal = NewJournal();
+        var entry = Assert.Single(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+
+        Assert.Equal(read, entry.Address);
+    }
+
     [Fact]
     public async Task A_null_old_in_the_earlier_format_means_not_captured_and_says_so()
     {

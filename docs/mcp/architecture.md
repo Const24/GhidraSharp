@@ -86,7 +86,8 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
 | `replay` | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`: a `replay_markup` that wrote to the program |
 
-A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`).
+A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`), and a format 1
+`address` that does not read as one, such as a symbol name a caller passed, is left as it was written.
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
 `writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its

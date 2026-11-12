@@ -562,6 +562,6 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             entry.Details?.Remove("action");
             entry.Details?.Remove("sha256");
         }
-        return entry with { Kind = kind, Address = AddressForm.Normalize(entry.Address) };
+        return entry with { Kind = kind, Address = AddressForm.NormalizeIfAddress(entry.Address) };
     }
 }
