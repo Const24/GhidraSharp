@@ -18,6 +18,9 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
   notice says what the program defines there. A type whose bytes run past memory or into uninitialized memory is
   refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses that answer
   rather than pass it off as the reading.
+- `GhidraInstruction.StackVariables` and `listing`'s `stack_variables` name the stack variables a row's operands refer
+  to, as `function` names its locals and parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`.
+  Empty, and left out of a `listing` row, where a row refers to none; empty from an older server.
 
 ### Fixed
 
@@ -87,3 +90,20 @@ Decisions inside it:
 - **`GetDataAt` on undefined bytes says `defined` false**, as its contract always said. The engine passed `true` for
   every item the listing returned, and the listing returns an item of type `undefined` for bytes nothing defines.
   `MarkupReplay` already treated an `undefined` type as nothing there, so it reads the same.
+
+### A listing row names the stack variables it refers to
+
+**Proposed.** `function` gives a local as `local_8` in `Stack[-0x8]:4`, and `listing` gives the instruction that reads
+it as `MOV EAX,dword ptr [EBP + -0x4]`. The two offsets count from different places, the frame pointer and the stack
+pointer at entry, so tying a row to a local took the frame setup worked out by hand. Decisions inside it:
+
+- **A field of names, not the text redrawn.** Ghidra's own listing draws `[EBP + local_8]`, but the text is what
+  `function_fingerprint` hashes and compares across programs, whose variables are named apart, so names in it would
+  make the same code hash unequal.
+- **Names from the stack references analysis recorded**, looked up in the frame of the function holding the row, so
+  the name is the one `function` gives, parameters included. Where analysis recorded none, the field is empty: it says
+  what analysis tied, and not that the row does not touch the stack.
+- **Left out of a `listing` row that refers to none**, as most rows do, so a long page does not carry an empty field on
+  every row. The row is a record for that, `ListingRow`, and the rest of its fields are as they were.
+- **Not the frame offset on each local** instead. The offset is in the storage text already, and turning it into the
+  register-relative offset the text shows needs the frame setup, which analysis knows only through these references.

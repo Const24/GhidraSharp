@@ -139,7 +139,9 @@ public sealed class CodeTools
         "address: the first can be below the address, as a function's body can start there, and with a count or " +
         "a window it is the next instruction at or after it in its address space, however far on. When that is not " +
         "the address, first_row_at and skipped_bytes say how far on, and the notice says what is at the address: " +
-        "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory.")]
+        "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory. A row whose " +
+        "operands refer to the stack names the variables there in stack_variables, as function names its locals " +
+        "and parameters, where the text gives a register and an offset.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -158,13 +160,14 @@ public sealed class CodeTools
         var asked = holdingFunction is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
         var listing = await client.ReadListingAsync(address, asked, ct).ConfigureAwait(false);
         var read = listing.Instructions;
-        var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new
+        var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new ListingRow
         {
-            address = i.Address,
-            mnemonic = i.Mnemonic,
-            text = i.Representation,
-            bytes_hex = Convert.ToHexString(i.Bytes),
-            length = i.Length,
+            Address = i.Address,
+            Mnemonic = i.Mnemonic,
+            Text = i.Representation,
+            BytesHex = Convert.ToHexString(i.Bytes),
+            Length = i.Length,
+            StackVariables = i.StackVariables.Count > 0 ? i.StackVariables : null,
         }).ToList();
 
         var stoppedBy = holdingFunction is not null
@@ -185,7 +188,7 @@ public sealed class CodeTools
         if (skipped is not null)
         {
             var at = holding ?? await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
-            var skip = $"no instruction at {at.Address}{WhatIsAt(at)}. The first row is {skipped} bytes on, at {rows[0].address}.";
+            var skip = $"no instruction at {at.Address}{WhatIsAt(at)}. The first row is {skipped} bytes on, at {rows[0].Address}.";
             notice = notice is null ? skip : $"{skip} {notice}";
         }
         // count<=0 means "the whole containing function", and the survey tool deliberately points at
@@ -195,7 +198,7 @@ public sealed class CodeTools
         {
             StoppedBy = stoppedBy,
             Notice = page.Notice ?? notice,
-            FirstRowAt = skipped is null ? null : rows[0].address,
+            FirstRowAt = skipped is null ? null : rows[0].Address,
             SkippedBytes = skipped,
         };
     }
