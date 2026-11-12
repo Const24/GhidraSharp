@@ -374,18 +374,23 @@ public sealed class GraphToolsTests
         Assert.Equal(entries, refused.Entries);
     }
 
-    [Fact]
-    public async Task A_target_that_is_nothing_is_refused_and_does_not_read_as_not_reached()
+    // A name matches exactly, as Ghidra's own lookup does: PLAIN is not the import plain.
+    [Theory]
+    [InlineData("no_such_thing")]
+    [InlineData("PLAIN")]
+    public async Task A_target_that_is_nothing_is_refused_and_does_not_read_as_not_reached(string target)
     {
         await using var server = await FakeServer.StartAsync<CallGraphFake>();
 
-        await Assert.ThrowsAsync<McpException>(() => Walk(server, CallGraphFake.Main, "path", target: "no_such_thing"));
+        await Assert.ThrowsAsync<McpException>(() => Walk(server, CallGraphFake.Main, "path", target: target));
     }
 
     // No function has the name imports hands out when it has a namespace, so an import is found as imports lists
     // it. A thunk's forward is an edge, so a stub's name finds a direct call to its import, which a search for the
-    // stub alone would answer not_reached; the stub's address says which one, and is asked about that stub.
+    // stub alone would answer not_reached; the stub's address says which one, and is asked about that stub. An
+    // import of data shares a function's name and is no function to reach.
     [Theory]
+    [InlineData(CallGraphFake.Main, "shadowed", "not_reached", CallGraphFake.Shadowed)]
     [InlineData(CallGraphFake.Main, "Foo::import", "reached", CallGraphFake.Import)]
     [InlineData(CallGraphFake.Main, CallGraphFake.Import, "reached", CallGraphFake.Import)]
     [InlineData(CallGraphFake.DirectCaller, "plain", "reached", CallGraphFake.PlainImport)]
@@ -508,6 +513,8 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
     public const string TwinImport = "EXTERNAL:00000007";
     public const string Wrapper = "00015000";
     public const string Wrapped = "00016000";
+    public const string Shadowed = "00017000";
+    public const string ShadowedData = "EXTERNAL:00000008";
 
     private static readonly FunctionInfo[] Functions =
     [
@@ -533,6 +540,7 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
         Thunk("twin", SecondTwin, "twin", TwinImport),
         Thunk("wrapper", Wrapper, "wrapped", Wrapped),
         Fn("wrapped", Wrapped),
+        Fn("shadowed", Shadowed),
     ];
 
     private static FunctionInfo Thunk(string name, string entry, string targetName, string targetEntry) => new()
@@ -602,6 +610,7 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
                 new ImportInfo { Name = "crowded", Library = "a.so", ExternalAddress = CrowdedImport, IsFunction = true },
                 new ImportInfo { Name = "Foo::chained", Library = "a.so", ExternalAddress = ChainedImport, IsFunction = true },
                 new ImportInfo { Name = "Foo::twin", Library = "a.so", ExternalAddress = TwinImport, IsFunction = true },
+                new ImportInfo { Name = "shadowed", Library = "a.so", ExternalAddress = ShadowedData, IsFunction = false },
             },
         });
 }
