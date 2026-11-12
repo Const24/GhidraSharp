@@ -21,20 +21,22 @@ position would pass it as text; the package is a tool, not a library, and the on
 #### The client and the server
 
 - **`FindStringsAsync` says what it read.** `StringSearch.SearchedStrings` counts the defined strings the search went
-  through, matching or not, and `BlocksWithoutStrings` names the initialized blocks that hold none; it is empty when the
-  search was cut short, because the search stopped before reading every block. They are fields 5 and 6 of
-  `FindStringsReply`.
+  through, matching or not, and `BlocksWithoutStrings` names the blocks `FindBytesAsync` walks (initialized, loaded,
+  unmapped) that hold none; it is empty when the search was cut short, because the search stopped before reading every
+  block. A block left out can still hold text no string was defined for. They are fields 5 and 6 of `FindStringsReply`.
 
 #### The MCP server
 
 - **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it:
   `ascii` when omitted, `utf-8`, `utf-16le` or `utf-16be`, with no terminator and no byte order mark. `ignoreCase` matches
-  its ASCII letters in either case and every other character exactly. This reaches text Ghidra never defined as a
-  string, such as a resource or a string stored with a length prefix. `ascii` refuses a character outside it, and
-  `encoding` or `ignoreCase` beside a hex `pattern` is refused.
+  its ASCII letters in either case and every other character exactly. It finds the text whether or not Ghidra defined
+  it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding` or
+  `ignoreCase` beside a hex `pattern` is refused.
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and
-  `blocks_without_strings`, and its scope says that only defined strings were read and that `find_bytes` with `text` reads
-  the raw bytes. With no defined string in the program, the scope says the search is no evidence either way.
+  `blocks_without_strings`, the loaded blocks holding no defined string. Its scope says that only defined strings were
+  read, that text no string was defined for can sit in any block, a listed one or not, and that `find_bytes` with `text`
+  reads the raw bytes of the loaded blocks. With no defined string in the program, the scope says the search is no
+  evidence either way.
 - **A reference names the function it sits in.** An `xrefs` row carries `from_function` and `from_function_entry`, and a
   row without them comes from outside every function. A `find_strings` row lists in `xref_functions` each function that
   references the string, once, with its entry, and counts in `xrefs_outside_functions` the references from outside every
@@ -70,13 +72,28 @@ resolves each `from` against the bodies of one `ListFunctionsAsync` per reply, t
 - **`find_strings` lists the functions beside `xref_from`, not in it.** The address list reads as it did, and a string
   read twice in one function names that function once. `xrefs_outside_functions` is left out at zero, so a row with
   none reads as before.
+- **D62's way on now names the function.** D62 left a cut `anchors` target to `xrefs`, "whose rows do not name the
+  calling function"; they do now, and the `anchors` description says only that `xrefs` takes one address per call.
 
 ### find_strings says how many defined strings it read and which blocks hold none
 
-**Proposed (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in a
-resource Ghidra never made a string of. The search reads only defined strings, so its absence now says how many it read,
-which initialized blocks hold none, and that `find_bytes` with `text` reads the bytes.
+**Proposed (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in
+bytes Ghidra never made a string of. The search reads only defined strings, so its absence now says how many it read,
+which loaded blocks hold none, and that `find_bytes` with `text` reads the bytes.
 
+- **The list is no map of undefined text.** A block with one defined string is left out, and undefined text sits beside
+  defined strings as readily as in a block with none. On Ghidra 12.2's sample
+  `docs/GhidraClass/ExerciseFiles/WinhelloCPP/WinHelloCPP.exe`, driven through the MCP tools on 2026-11-12, the PE
+  loader defined 16 strings in `.rsrc` (`find_strings` with no substring, addresses 0x411000 to 0x41cfff), and
+  `find_bytes` with `text` "Hello" in `utf-16le` matched at 0041ccc0 in `.rsrc`, where no string is defined; the miss
+  listed `Headers` and `.text`, not `.rsrc`. So the scope names no kind of text as unsearched by where it sits, and says
+  that a block left out can hold such text too.
+- **Only the blocks `find_bytes` walks.** The list points the caller at `find_bytes`, which skips a block that is not
+  loaded, a mapped one and an uninitialized one, so the list leaves those out. On the sample
+  `docs/GhidraClass/ExerciseFiles/Advanced/animals` (ELF), before this, the miss listed `.symtab` and
+  `_elfSectionHeaders`, which are not loaded; `find_strings` "GCC:" found `.comment::00000000`, and `find_bytes` with
+  `text` "GCC:" found nothing, naming `.comment` under `skipped_not_loaded`. After it the miss lists 24 loaded blocks and
+  neither of those two. `find_strings` still reads the defined strings of a block that is not loaded.
 - **Zero strings read is no answer.** With no defined string the scope says the search is no evidence either way,
   rather than the usual "does not prove the text is absent".
 - **The blocks only when the search read them all.** A search cut short stopped before the later blocks, so naming
