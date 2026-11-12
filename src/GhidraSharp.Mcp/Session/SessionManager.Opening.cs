@@ -33,6 +33,7 @@ public sealed partial class SessionManager
         {
             Task<ProgramSession?> pending;
             ProgramSession? known = null;
+            var joined = false;
             List<GhidraServer> toDispose = [];
 
             await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -79,6 +80,7 @@ public sealed partial class SessionManager
                 if (known is null && _opening.TryGetValue(sha, out var inFlight))
                 {
                     pending = inFlight.WaitAsync(ct);
+                    joined = true;
                 }
                 else if (known is null)
                 {
@@ -114,6 +116,12 @@ public sealed partial class SessionManager
             }
 
             var session = await pending.ConfigureAwait(false);
+            // The import joined placed the binary as its own caller said, and nothing had recorded that when this call
+            // checked: a second caller naming another base got the first one's program, and no word of it.
+            if (joined && session is not null)
+            {
+                RefuseImportChange(sha, spec);
+            }
             // An open told to stop before this call came is gone, and the one joined may have opened at the other writability.
             if (session is null || session.Writable != writable)
             {
