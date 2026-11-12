@@ -16,8 +16,9 @@ Lines for the 0.8.0 section of `CHANGELOG.md`, and decision drafts without numbe
 - `ReadDataAsAsync` and `data_at` `asType` read the bytes at an address as a type, value and pointer target included,
   with nothing written. `DataAtRequest.data_type` carries the type; the item's `Defined` is false, and `data_at`'s
   notice says what the program holds on every byte the type covers: a data item that starts below the address or
-  further in, or code. A type whose bytes run past memory or into uninitialized memory is refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses that answer
-  rather than pass it off as the reading.
+  further in, or code. A type whose bytes run past memory or into uninitialized memory is refused. A server older than
+  the field answers with the program's item, and `ReadDataAsAsync` refuses that answer rather than pass it off as the
+  reading.
 - `GhidraInstruction.StackVariables` and `listing`'s `stack_variables` name the stack variables a row's operands refer
   to, as `function` names its locals and parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`.
   Empty, and left out of a `listing` row, where a row refers to none; empty from an older server.
