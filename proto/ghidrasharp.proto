@@ -144,6 +144,11 @@ service GhidraSharpService {
   // Full member layout of a named data type: struct/union fields with offsets, or
   // enum constants. ListDataTypes gives name/kind/length only; this gives the body.
   rpc GetDataType(GetDataTypeRequest) returns (GetDataTypeReply);
+
+  // A PE image's resources, read from the resource directory in program memory: each one's type, id, language and
+  // where its data sits, with a string table's strings and a version resource's fields decoded. Any other format
+  // has none, and the reply names the format rather than failing.
+  rpc ListResources(ListResourcesRequest) returns (ListResourcesReply);
 }
 
 message PingRequest {
@@ -937,4 +942,74 @@ message DefineFunctionReply {
 message DecodingStop {
   string address = 1;  // where the flow went on to: the next instruction's place on a fall-through, or a jump's target
   string reason = 2;   // the comment of the Error bookmark decoding left
+}
+
+message ListResourcesRequest {
+  // Empty = every type. A number ("6"), a predefined type's name with or without its RT_ prefix ("RT_STRING",
+  // "string"), a resource script's word for one ("STRINGTABLE", "VERSIONINFO"), or a named type's own name.
+  // Case-insensitive.
+  string type = 1;
+  // Empty = every resource of the type. A number, or a named resource's own name, case-insensitive. A string
+  // table's resources are blocks of 16 strings, numbered from 1: string n is in block n / 16 + 1.
+  string id = 2;
+}
+
+message ListResourcesReply {
+  bool success = 1;
+  string error = 2;
+  // The format the program was loaded from, as Ghidra names it, e.g. "Portable Executable (PE)".
+  string executable_format = 3;
+  // Only a PE image has these resources: from any other format the list is empty and says nothing about the file.
+  bool portable_executable = 4;
+  // Where the resource directory starts; empty when the image has none.
+  string directory_address = 5;
+  repeated PeResource resources = 6;
+}
+
+message PeResource {
+  uint32 type_id = 1;     // 0 when the type is named by a string
+  // RT_STRING, RT_VERSION and the rest for a predefined number, a named type's own name, empty for a number with
+  // no predefined name.
+  string type_name = 2;
+  uint32 id = 3;          // 0 when the resource is named by a string
+  string name = 4;        // a named resource's own name; empty for a numbered one
+  uint32 language = 5;    // the LANGID, e.g. 1033 (0x0409); 0 is language-neutral
+  string address = 6;     // where its data sits in program memory
+  uint32 size = 7;        // its data's length in bytes
+  uint32 code_page = 8;   // as the directory records it; most images write 0
+  // Why its data could not be read or decoded; the fields above still stand.
+  string error = 9;
+  repeated ResourceString strings = 10;  // RT_STRING: the block's strings that are not empty
+  VersionResource version = 11;          // RT_VERSION: absent for any other type, or when it could not be decoded
+}
+
+message ResourceString {
+  uint32 id = 1;          // the id a program loads it by: (block - 1) * 16 + its index in the block
+  string text = 2;
+  string address = 3;     // where its length word sits; its UTF-16 text follows
+}
+
+message VersionResource {
+  // VS_FIXEDFILEINFO; absent when the resource carries none, or its signature is not 0xFEEF04BD.
+  FixedFileInfo fixed = 1;
+  repeated VersionString strings = 2;  // StringFileInfo, in the order the resource holds them
+  // VarFileInfo's Translation pairs, each as a string table names itself: language then code page, 8 hex digits.
+  repeated string translations = 3;
+}
+
+message FixedFileInfo {
+  string file_version = 1;     // "major.minor.build.revision", from dwFileVersionMS and dwFileVersionLS
+  string product_version = 2;  // the same, from dwProductVersionMS and dwProductVersionLS
+  uint32 file_flags_mask = 3;
+  uint32 file_flags = 4;       // as written: only the bits file_flags_mask names are meant
+  uint32 file_os = 5;
+  uint32 file_type = 6;
+  uint32 file_subtype = 7;
+  uint64 file_date = 8;        // dwFileDateMS in the high half; 0 in almost every image
+}
+
+message VersionString {
+  string table = 1;  // the string table's key as written, language then code page in hex, e.g. "040904B0"
+  string key = 2;    // e.g. "FileDescription"
+  string value = 3;
 }

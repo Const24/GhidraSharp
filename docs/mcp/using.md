@@ -147,7 +147,7 @@ ignored.
 | | |
 |---|---|
 | program | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store` `verify_image` `server_info` |
-| navigate | `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
+| navigate | `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
 | read code | `decompile` `function` `listing` |
 | structure | `survey_program` `call_graph` `anchors` `function_fingerprint` |
 | mark up | `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup` |
@@ -170,6 +170,9 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+- **`resources`** — a PE image's string tables and version resource, read from program memory. A string's `id` is the
+  number a program loads it by, and `id` with type `STRINGTABLE` finds that one string, though the directory files it under
+  `block` `id / 16 + 1`. An empty reply carries `absence`, which says whether the program is a PE image at all.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word

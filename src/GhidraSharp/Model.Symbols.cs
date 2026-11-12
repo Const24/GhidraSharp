@@ -196,3 +196,132 @@ public sealed record ByteSearchResult
     /// <summary>Blocks in bounds that are views of bytes another block holds, which would otherwise count twice.</summary>
     public required IReadOnlyList<MemoryBlockExtent> SkippedMapped { get; init; }
 }
+
+/// <summary>
+/// A program's resources, read from a PE image's resource directory in program memory. Any other format has
+/// none: <see cref="IsPortableExecutable"/> is false and <see cref="ExecutableFormat"/> names the format.
+/// </summary>
+public sealed record ProgramResources
+{
+    /// <summary>The program's executable format as its loader names it, e.g. <c>"Portable Executable (PE)"</c>.</summary>
+    public required string ExecutableFormat { get; init; }
+
+    /// <summary>Whether the program is a PE image, the one format whose resources are read.</summary>
+    public required bool IsPortableExecutable { get; init; }
+
+    /// <summary>Where the resource directory starts, as hex; <c>null</c> when the image has none.</summary>
+    public string? DirectoryAddress { get; init; }
+
+    /// <summary>The resources that matched, in directory order: by type, then id, then language.</summary>
+    public required IReadOnlyList<PeResource> Resources { get; init; }
+}
+
+/// <summary>
+/// One resource in one language. A string table's strings and a version resource's fields are decoded; any other
+/// type is named by where its data sits, for <see cref="GhidraClient.ReadBytesAsync"/>.
+/// </summary>
+public sealed record PeResource
+{
+    /// <summary>The type's number, e.g. 6 for a string table; 0 for a type with a name of its own.</summary>
+    public required int TypeId { get; init; }
+
+    /// <summary>The type's predefined name, e.g. <c>"RT_STRING"</c>, or the name it was given; empty for an unknown number.</summary>
+    public required string TypeName { get; init; }
+
+    /// <summary>The resource's number; 0 for one with a name. A string table's number is its block, from 1.</summary>
+    public required int Id { get; init; }
+
+    /// <summary>The resource's name, or <c>null</c> for a numbered one.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The language id, e.g. 1033; 0 is the neutral language.</summary>
+    public required int Language { get; init; }
+
+    /// <summary>Where the data starts, as hex; <c>null</c> when its data entry could not be read.</summary>
+    public string? Address { get; init; }
+
+    /// <summary>The data's size in bytes, as the data entry gives it.</summary>
+    public required uint Size { get; init; }
+
+    /// <summary>The code page the data entry names; usually 0.</summary>
+    public required int CodePage { get; init; }
+
+    /// <summary>
+    /// Why the resource could not be read in full, or <c>null</c> when it was. What was read before the damage
+    /// stays in <see cref="Strings"/>.
+    /// </summary>
+    public string? Error { get; init; }
+
+    /// <summary>A string table block's strings, each with the id a program loads it by; empty for any other type.</summary>
+    public required IReadOnlyList<ResourceString> Strings { get; init; }
+
+    /// <summary>A version resource's fields, or <c>null</c> for any other type or one that could not be read.</summary>
+    public VersionResource? Version { get; init; }
+}
+
+/// <summary>A string in a string table block. Block <c>n</c> holds the strings <c>(n - 1) * 16</c> to <c>n * 16 - 1</c>.</summary>
+public sealed record ResourceString
+{
+    /// <summary>The id a program loads the string by.</summary>
+    public required int Id { get; init; }
+
+    /// <summary>The string's text.</summary>
+    public required string Text { get; init; }
+
+    /// <summary>The address of its length, which the text follows, as hex.</summary>
+    public required string Address { get; init; }
+}
+
+/// <summary>A version resource: its fixed binary part, and the strings and translations after it.</summary>
+public sealed record VersionResource
+{
+    /// <summary>The fixed part, or <c>null</c> when the resource has none.</summary>
+    public FixedFileInfo? Fixed { get; init; }
+
+    /// <summary>Every string of every string table, in the order written.</summary>
+    public required IReadOnlyList<VersionString> Strings { get; init; }
+
+    /// <summary>The language and code page pairs the file says it is translated into, each as 8 hex digits, e.g. <c>"040904B0"</c>.</summary>
+    public required IReadOnlyList<string> Translations { get; init; }
+}
+
+/// <summary>A version resource's fixed binary part.</summary>
+public sealed record FixedFileInfo
+{
+    /// <summary>The file's version, as four numbers, e.g. <c>"1.2.3.4"</c>.</summary>
+    public required string FileVersion { get; init; }
+
+    /// <summary>The version of the product the file ships with, as four numbers.</summary>
+    public required string ProductVersion { get; init; }
+
+    /// <summary>Which bits of <see cref="FileFlags"/> are meant.</summary>
+    public required uint FileFlagsMask { get; init; }
+
+    /// <summary>The flags as written: only the bits <see cref="FileFlagsMask"/> names are meant.</summary>
+    public required uint FileFlags { get; init; }
+
+    /// <summary>The operating system the file was built for.</summary>
+    public required uint FileOs { get; init; }
+
+    /// <summary>The file's type, e.g. 1 for an application and 2 for a library.</summary>
+    public required uint FileType { get; init; }
+
+    /// <summary>The file's subtype, which means something only for a driver or a font.</summary>
+    public required uint FileSubtype { get; init; }
+
+    /// <summary>The file's date, as its two halves written together; usually 0.</summary>
+    public required ulong FileDate { get; init; }
+}
+
+/// <summary>A key and value from one of a version resource's string tables.</summary>
+public sealed record VersionString
+{
+    /// <summary>The table's language and code page, as 8 hex digits, e.g. <c>"040904B0"</c>.</summary>
+    public required string Table { get; init; }
+
+    /// <summary>The key, e.g. <c>"FileDescription"</c>.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>The value; empty when the key is written with none.</summary>
+    public required string Value { get; init; }
+}

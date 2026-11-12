@@ -17,6 +17,7 @@ import ghidra.app.script.GhidraState;
 import ghidra.app.script.ScriptControls;
 import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
+import ghidra.app.util.opinion.PeLoader;
 import ghidra.base.project.GhidraProject;
 import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.address.AddressOverflowException;
@@ -2174,6 +2175,55 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return DataTypeLayoutResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public ResourcesResult listResources(String type, String id) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return ResourcesResult.failure("no program open; call OpenProgram first");
+                }
+                String format = nz(program.getExecutableFormat());
+                if (!PeLoader.PE_NAME.equals(format)) {
+                    return new ResourcesResult(true, format, false, "", List.of(), "");
+                }
+                Address base = program.getImageBase();
+                Memory memory = program.getMemory();
+                PeResourceReader.Image image = new PeResourceReader.Image() {
+                    @Override
+                    public boolean read(long rva, byte[] into) {
+                        try {
+                            return into.length == 0 || memory.getBytes(base.add(rva), into) == into.length;
+                        } catch (Exception e) {
+                            return false;  // not in memory, not initialized, or past the address space
+                        }
+                    }
+
+                    @Override
+                    public String addressOf(long rva) {
+                        try {
+                            return base.add(rva).toString();
+                        } catch (Exception e) {
+                            return "";
+                        }
+                    }
+                };
+                long directory = PeResourceReader.locateDirectory(image);
+                if (directory < 0) {
+                    // Headers that were not loaded leave the section, which the directory starts.
+                    MemoryBlock section = memory.getBlock(".rsrc");
+                    directory = section == null ? 0 : section.getStart().subtract(base);
+                }
+                if (directory == 0) {
+                    return new ResourcesResult(true, format, true, "", List.of(), "");
+                }
+                return new ResourcesResult(true, format, true, image.addressOf(directory),
+                        new PeResourceReader(image, directory).read(type, id), "");
+            }
+        } catch (Exception e) {
+            return ResourcesResult.failure(describe(e));
         }
     }
 

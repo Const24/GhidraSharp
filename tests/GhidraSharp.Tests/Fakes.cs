@@ -398,6 +398,64 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         s.Members.Add(new DataTypeMember { Ordinal = 1, Offset = 4, Length = 4, FieldName = "size", DataType = "int", Comment = "byte count", IsBitfield = false });
         return Task.FromResult(s);
     }
+
+    /// <summary>The filters the last resources query was sent with.</summary>
+    public ListResourcesRequest? ResourcesAsked { get; private set; }
+
+    public override Task<ListResourcesReply> ListResources(ListResourcesRequest request, ServerCallContext context)
+    {
+        ResourcesAsked = request;
+        var reply = new ListResourcesReply
+        {
+            Success = true,
+            ExecutableFormat = "Portable Executable (PE)",
+            PortableExecutable = true,
+            DirectoryAddress = "00405000",
+        };
+        reply.Resources.Add(new Protocol.PeResource
+        {
+            TypeId = 6,
+            TypeName = "RT_STRING",
+            Id = 7,
+            Language = 1033,
+            Address = "00405100",
+            Size = 0x40,
+            Strings = { new Protocol.ResourceString { Id = 97, Text = "Ready", Address = "00405104" } },
+        });
+        reply.Resources.Add(new Protocol.PeResource
+        {
+            TypeId = 16,
+            TypeName = "RT_VERSION",
+            Id = 1,
+            Language = 1033,
+            Address = "00405200",
+            Size = 0x2a0,
+            CodePage = 1200,
+            Version = new Protocol.VersionResource
+            {
+                Fixed = new Protocol.FixedFileInfo
+                {
+                    FileVersion = "1.2.3.4",
+                    ProductVersion = "5.6.7.8",
+                    FileFlagsMask = 0x3f,
+                    FileFlags = 0x1,
+                    FileOs = 0x40004,
+                    FileType = 1,
+                    FileSubtype = 0,
+                    FileDate = 0x1_0000_0002,
+                },
+                Strings = { new Protocol.VersionString { Table = "040904B0", Key = "FileDescription", Value = "Sample tool" } },
+                Translations = { "040904B0" },
+            },
+        });
+        reply.Resources.Add(new Protocol.PeResource
+        {
+            TypeName = "CONFIG",
+            Name = "DEFAULTS",
+            Error = "its data entry is not in program memory",
+        });
+        return Task.FromResult(reply);
+    }
 }
 
 /// <summary>Echoes the comment type the client sent (as the error), to verify the
@@ -616,4 +674,7 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<GetDataTypeReply> GetDataType(GetDataTypeRequest request, ServerCallContext context) =>
         Task.FromResult(new GetDataTypeReply { Success = false, Error = Boom });
+
+    public override Task<ListResourcesReply> ListResources(ListResourcesRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListResourcesReply { Success = false, Error = Boom });
 }

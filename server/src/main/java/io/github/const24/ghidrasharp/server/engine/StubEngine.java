@@ -207,4 +207,9 @@ public final class StubEngine implements GhidraEngine {
     public DataTypeLayoutResult getDataType(String name) {
         return DataTypeLayoutResult.failure("GetDataType not implemented yet (StubEngine)");
     }
+
+    @Override
+    public ResourcesResult listResources(String type, String id) {
+        return ResourcesResult.failure("ListResources not implemented yet (StubEngine)");
+    }
 }
