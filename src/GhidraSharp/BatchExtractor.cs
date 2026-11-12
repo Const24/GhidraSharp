@@ -88,7 +88,7 @@ public sealed record AnchorOptions
     /// <summary>
     /// Emit mechanical data-path coverage to <c>&lt;stem&gt;.anchors.tsv</c>: for every symbol whose name contains an
     /// entry of <see cref="Apis"/>, list each referencing call site and the function that contains it. This is a
-    /// deterministic "did I find every data-path function?" check that does not depend on a model's judgement.
+    /// deterministic "did I find every data-path function?" check that does not depend on a model's judgment.
     /// </summary>
     public bool Enabled { get; init; } = true;
 
@@ -312,7 +312,7 @@ public static class BatchExtractor
         }
         finally
         {
-            // Fresh bounded token: the batch's own token is typically already cancelled
+            // Fresh bounded token: the batch's own token is typically already canceled
             // when cleanup runs, and the close is what releases the program's on-disk lock.
             using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             try { await client.CloseProgramAsync(closeCts.Token).ConfigureAwait(false); } catch { /* best effort */ }
@@ -335,7 +335,7 @@ public static class BatchExtractor
     private static string ShortHash(string s) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..8].ToLowerInvariant();
 
-    // Write via a temp file and move: a run cancelled or killed mid-write otherwise leaves a
+    // Write via a temp file and move: a run canceled or killed mid-write otherwise leaves a
     // truncated .c/.tsv that looks exactly like a complete one, and the output directory is the only
     // durable record — the summaries live in memory. A half-file read as whole is a silent wrong answer.
     private static async Task WriteArtifactAsync(string path, string content, CancellationToken ct)

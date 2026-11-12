@@ -65,7 +65,7 @@ public sealed record McpOptions
     private static readonly (string Name, string? Value, string Meaning)[] Flags =
     [
         ("--data-dir", "<dir>", "holds store/ and markup/ unless they are named apart; default: ghidrasharp-mcp in the user's local application data"),
-        ("--store-dir", "<dir>", "the analysed projects, a cache an import can rebuild"),
+        ("--store-dir", "<dir>", "the analyzed projects, a cache an import can rebuild"),
         ("--journal-dir", "<dir>", "the markup journals, which nothing can rebuild"),
         ("--source-dir", "<dir>", "binaries filed by sha256, for open_program by sha"),
         ("--max-open", "<n>", "programs resident at once, one JVM each; default 4"),

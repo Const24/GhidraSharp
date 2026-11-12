@@ -29,7 +29,7 @@ public sealed class CallLimitContractTests
     [Fact]
     public async Task A_call_given_up_on_is_named_until_the_engine_answers_again()
     {
-        // Cancelling looks like the end of a call and is only the end of the wait, so without this the next
+        // Canceling looks like the end of a call and is only the end of the wait, so without this the next
         // call just hangs behind it with nothing to say why.
         await using var run = await Watched.StartAsync(TimeSpan.FromHours(1), new OneLockEngine { Stuck = true });
         using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(Ct);

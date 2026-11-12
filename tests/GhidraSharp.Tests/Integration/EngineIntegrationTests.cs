@@ -233,7 +233,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
     [Fact]
     public async Task Opening_a_program_name_the_project_does_not_have_fails_instead_of_opening_another()
     {
-        // A fallback to the first program reports success, so a caller keying on success analyses the
+        // A fallback to the first program reports success, so a caller keying on success analyzes the
         // wrong binary, and a caller passing the project's name for the program's never finds out.
         Prerequisite.Require(fixture.Available, fixture.SkipReason);
         var ct = TestContext.Current.CancellationToken;

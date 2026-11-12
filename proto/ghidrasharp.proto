@@ -191,8 +191,8 @@ message OpenProgramReply {
   uint32 function_count = 5;
   string error = 6;
 
-  // What the import actually did. Without these, telling an image that analysed to nothing from
-  // one that was never analysed costs the caller an analysis run to watch the count move.
+  // What the import actually did. Without these, telling an image that analyzed to nothing from
+  // one that was never analyzed costs the caller an analysis run to watch the count move.
   bool analyzed = 7;
   uint32 functions_before_analysis = 8;  // equals function_count when no analyzer ran
 

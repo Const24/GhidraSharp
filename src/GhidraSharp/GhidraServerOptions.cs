@@ -59,7 +59,7 @@ public sealed class GhidraServerOptions
 
     /// <summary>
     /// How long the server may answer nothing, while a call waits on it, before it is killed, or <c>null</c>, the
-    /// default, for no limit. Nothing else gets back a call that never returns: cancelling stops only the wait, and
+    /// default, for no limit. Nothing else gets back a call that never returns: canceling stops only the wait, and
     /// the JVM keeps its engine lock with every later call queued behind it. A call waiting then throws
     /// <see cref="GhidraServerDiedException"/>, and whatever the program held unsaved is gone. Any answer restarts the
     /// count and a cancel does not. A script, an import and the whole-program sweep may rightly take hours, as may

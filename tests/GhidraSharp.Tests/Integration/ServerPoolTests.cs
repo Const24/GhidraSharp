@@ -99,10 +99,10 @@ public sealed class ServerPoolTests
     }
 
     [Fact]
-    public async Task Cancelling_a_batch_stops_it_instead_of_failing_every_remaining_item()
+    public async Task Canceling_a_batch_stops_it_instead_of_failing_every_remaining_item()
     {
         // Cancellation has to surface as OperationCanceledException, which the pool's filters match, not as
-        // RpcException(Cancelled), or a cancelled batch records every queued item as a failure. The cancel
+        // RpcException(Cancelled), or a canceled batch records every queued item as a failure. The cancel
         // goes through a real RPC, so this does not hold the drain loop's own check of the token.
         var (ok, reason, argFile) = Gate();
         Prerequisite.Require(ok, reason);

@@ -171,7 +171,7 @@ static async Task<int> Run(GhidraClient ghidra, Dictionary<string, string> opts,
         Console.WriteLine($"[decompile] {dec.Signature}  @ {dec.EntryPoint}");
         Console.WriteLine(dec.CCode);
 
-        // --context: show the function's immediate call-neighbourhood in one shot
+        // --context: show the function's immediate call-neighborhood in one shot
         // (callers + callees), so an agent sees the pak-read -> decrypt -> send path
         // without three extra round trips.
         if (opts.ContainsKey("context"))

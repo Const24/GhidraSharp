@@ -19,7 +19,7 @@ public sealed class ClientDepartureTests
         $"new java.io.File(\"{started.Replace('\\', '/')}\").createNewFile(); while (true) Thread.sleep(200);";
 
     [Fact]
-    public async Task A_force_close_ends_a_script_that_never_ends_with_a_cancelled_edit_queued_behind_it()
+    public async Task A_force_close_ends_a_script_that_never_ends_with_a_canceled_edit_queued_behind_it()
     {
         await using var run = await Scenario.StartAsync("ghs_departure_close_");
         await run.QueueACommentBehindAScriptThatNeverEndsAsync();
@@ -118,7 +118,7 @@ public sealed class ClientDepartureTests
             await Task.Delay(1000, ct);
         }
 
-        // A cancel and the close behind it are handled side by side, so the call it cancelled can still be
+        // A cancel and the close behind it are handled side by side, so the call it canceled can still be
         // on its way out for a moment, and a retry is what the refusal asks for. Forever is what it must not take.
         public async Task ForceCloseAsync()
         {

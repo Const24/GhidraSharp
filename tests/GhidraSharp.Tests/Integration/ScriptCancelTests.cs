@@ -30,7 +30,7 @@ public sealed class ScriptCancelTests
     }
 
     [Fact]
-    public async Task A_cancelled_script_takes_no_earlier_edit_with_it()
+    public async Task A_canceled_script_takes_no_earlier_edit_with_it()
     {
         await using var run = await Scene.StartAsync();
         await run.Server.Client.SetCommentAsync("0", CommentType.Plate, "kept", Ct);

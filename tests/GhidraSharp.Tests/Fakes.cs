@@ -418,7 +418,7 @@ internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
 /// <summary>
 /// Never answers. Signals that a call has arrived, then blocks until the caller cancels — so a test
 /// can cancel a call that is genuinely in flight, which is the case that matters and the only one
-/// that is deterministic (cancelling before a call starts races the transport's own cancellation).
+/// that is deterministic (canceling before a call starts races the transport's own cancellation).
 /// </summary>
 internal sealed class BlockingFake : ProtoSvc.GhidraSharpServiceBase
 {

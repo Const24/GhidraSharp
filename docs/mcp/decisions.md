@@ -6,7 +6,7 @@ Append-only. Why the `Const24.GhidraSharp.Mcp` server is shaped the way it is. S
 ## D1 — run_script is gated off by default and invisible when off, not human-gated per call
 
 **Accepted.** The escape hatch executes arbitrary Ghidra scripts — arbitrary code with the
-user's privileges. Measured artefact→agent prompt injection succeeds against exactly the
+user's privileges. Measured artifact→agent prompt injection succeeds against exactly the
 tools we expose (decompile, strings), so with the hatch open the chain terminates in RCE.
 
 The gate is r2mcp's model, not ida-pro-mcp's: an explicit process flag
@@ -53,13 +53,13 @@ becomes painful.
 
 **Accepted.** LRU eviction only ever frees a clean, idle program; a program with unsaved markup
 is never evicted, and `close_program` refuses a dirty program without `force`. A tool call whose
-JVM has died transparently reopens from the persist store (cached → seconds). The agent's labour
+JVM has died transparently reopens from the persist store (cached → seconds). The agent's labor
 is not discarded behind its back.
 
 ## D6 — the markup journal lives outside the regenerable project cache
 
 **Accepted.** The `.gpr` store is a regenerable cache keyed by content sha. The agent's
-renames/comments/types — irreplaceable human-equivalent labour — must not live only there, or a
+renames/comments/types — irreplaceable human-equivalent labor — must not live only there, or a
 cache wipe loses them. The append-only JSONL journal (one line per mutation, plus the full text
 of every run_script) sits in its own content-addressed root, physically separate from the store.
 It is read-only to the agent (`markup_history`); reverting is a human CLI operation, so a hijacked
@@ -172,7 +172,7 @@ evicted, reopened or disposed. The lock is held only for bookkeeping — never a
 a self-inflicted limit on exactly the cross-binary work this server exists for. Concurrent opens of
 the same sha collapse onto one in-flight import instead of racing.
 
-Two related holes closed at the same time, both of which broke D5's promise that the agent's labour
+Two related holes closed at the same time, both of which broke D5's promise that the agent's labor
 is never discarded behind its back:
 
 - Re-opening an already-open program at a different writability disposed it **without** the dirty
@@ -317,12 +317,12 @@ Both install paths are now verified: the dotnet tool against an unzipped Release
 had carried `languageId` on both entry points from the start; the MCP layer simply never passed it, so
 every input with no container — raw firmware, a decrypted payload, a ROM dump, the class this server is
 most useful for — died on Ghidra's `LoadException: No load spec found`. The second half of the gap made
-the first unusable anyway: nothing exposed the language catalogue, so a caller could not learn that the
+the first unusable anyway: nothing exposed the language catalog, so a caller could not learn that the
 id is spelled `SuperH:BE:32:SH-2` and not `sh2`.
 
 `open_program` takes `languageId`; `list_languages` (filterable, paginated) answers how to spell it. The
-catalogue cannot change while the install does not, so it is fetched once per process through a
-short-lived scratch server: no pool slot, no interference with an analysing program, and later calls are
+catalog cannot change while the install does not, so it is fetched once per process through a
+short-lived scratch server: no pool slot, no interference with an analyzing program, and later calls are
 free.
 
 The three questions the request deliberately left open, decided:
@@ -335,7 +335,7 @@ The three questions the request deliberately left open, decided:
   would otherwise succeed while doing nothing, leaving the caller believing an import happened. Naming
   the *same* id — an agent replaying its own recorded call after a restart — passes silently, which is
   the common case. The error says how to force a re-import.
-- **An unknown id fails immediately.** It is validated against the catalogue on the very server that is
+- **An unknown id fails immediately.** It is validated against the catalog on the very server that is
   about to do the import, so a typo costs a JVM start rather than an import, and the message carries
   near-matches instead of a loader stack.
 
@@ -345,7 +345,7 @@ the import lock. Keying the mismatch check on that would have meant the first bl
 headerless binary permanently blocked the corrected one — exactly the two-step sequence a caller walks.
 The check is keyed on the program-name marker, which only a completed import writes.
 
-## D20 — a raw image is placed before it is analysed, not scripted into place afterwards
+## D20 — a raw image is placed before it is analyzed, not scripted into place afterwards
 
 **Accepted.** D19 let a headerless binary name its processor, and that was necessary but not sufficient:
 the consumer's 8 KB SH-2 kernel imported with the right language and yielded **one block, zero
@@ -360,7 +360,7 @@ constants resolve to nothing, so the analyzer has nothing to follow.
 base are — 8 KB of dense SH-2 yields nothing.
 
 `open_program` takes `baseAddress` and `entryPoint`, and the engine applies them **before** analysis:
-rebasing afterwards would leave every reference resolved against the old placement, and analysing before
+rebasing afterwards would leave every reference resolved against the old placement, and analyzing before
 a single instruction exists gives the analyzer nothing to walk. The consumer had this working through
 `run_script` — `setImageBase`, mark executable, `disassemble`, `createFunction`, `analyzeAll` — three
 scripted steps that every raw image would need in the same order forever. That sequence is now what the
@@ -385,7 +385,7 @@ Decisions inside it:
   answer.
 
 Not built: a standalone `disassemble`/`analyze` verb, offered as the alternative. Analysis belongs to the
-import here, because the import is what the content-addressed cache stores; a verb that re-analyses an
+import here, because the import is what the content-addressed cache stores; a verb that re-analyzes an
 already-cached project would make the cached artifact depend on call history rather than on the binary.
 
 Confirmed on the real artifact: 59 functions and 59 symbols from the import alone where it had been 0,
@@ -394,9 +394,9 @@ census predicted.
 
 One thing the acceptance taught, from the consumer's own misstep rather than a defect: **the load base
 belongs to the individual image and cannot be carried between them.** A second kernel of the same product
-imported at the first one's base analysed to 1 function; measured against its own pointer census it loads
-at `0xFFFF8000` (132 self-pointers there against 1 at the other base) and then analysed to 21 with its
-S-box verbatim. The failure mode is the dangerous one — the import *succeeds* and quietly analyses to
+imported at the first one's base analyzed to 1 function; measured against its own pointer census it loads
+at `0xFFFF8000` (132 self-pointers there against 1 at the other base) and then analyzed to 21 with its
+S-box verbatim. The failure mode is the dangerous one — the import *succeeds* and quietly analyzes to
 almost nothing — so the parameter's description now says the base is per-image, says how to establish it,
 and deliberately carries no example address that could be copied to the wrong binary.
 
@@ -412,7 +412,7 @@ xrefs to iat_slot      0026bdf0           -> 0
 ```
 
 The path existed and worked. What failed is that the two addresses were called `external_address` and
-`resolved_address` — so the one that reads as an internal artefact was the load-bearing one, and the one
+`resolved_address` — so the one that reads as an internal artifact was the load-bearing one, and the one
 that reads as "the real address" returns nothing, forever, for every import. D2 recorded which to use;
 nothing in the tool surface did. An expert reader fed the plausible one, got a consistent empty answer
 across several APIs, and correctly concluded the operation was unsupported.
@@ -488,7 +488,7 @@ already refuses it correctly, and the value we add is telling the caller which n
 ## D24 — the import reports what it did, because a function count alone does not say
 
 **Accepted.** `open_program` returned a `program_id` and nothing about the import. For a headerless
-image that is the one thing worth knowing: a wrong base imports and analyses **successfully**, into
+image that is the one thing worth knowing: a wrong base imports and analyzes **successfully**, into
 almost no code, and the caller who sees a small number has no way to tell that from a small program.
 
 The reply now carries `functions` always, and an `import` object only when this call actually did the
@@ -497,7 +497,7 @@ one function the placement itself creates at the entry point from whatever the a
 find — which is exactly the "is this base right" signal.
 
 `import` is absent rather than false on a cached reopen. A reopen runs no analyzer, so reporting
-`analyzed: false` there would read as "never analysed" about a program analysed weeks ago — the same
+`analyzed: false` there would read as "never analyzed" about a program analyzed weeks ago — the same
 conflation of "no" with "nothing to say" that B8 and D22 exist to avoid. On the wire the invariant is
 the other half: `functions_before_analysis` equals `function_count` when no analyzer ran, never 0,
 because 0 is a real answer meaning "analysis found nothing".
@@ -526,7 +526,7 @@ What it costs: `AI` sits at ANALYSIS priority, below the `>= IMPORTED` line Ghid
 "trusted" (`ApplyFidEntriesCommand.hasUserOrImportedSymbols`, javadoc's word). Measured consequences —
 the FunctionID analyzer renames AI-sourced functions on re-analysis; Clear Flow and Repair clears
 them; the demangler and `DecompilerParameterIdCmd` replace signatures at `<= ANALYSIS`. Our own tools
-never re-analyse after markup exists, so the exposure is a human re-analysing in the GUI — which is
+never re-analyze after markup exists, so the exposure is a human re-analyzing in the GUI — which is
 the same human the filter exists for.
 
 Against keeping `USER_DEFINED`: it is the same laundering D23 refuses. D23 rejects `FUN_00001000`
@@ -595,10 +595,10 @@ reasoning, not just the fact of authorship. (`list_symbols` already returns `sou
 agent can read the flag today without a GUI; that makes `AI` visible-and-constant rather than
 invisible-and-constant, which changes nothing.)
 
-**A premise of mine was wrong and is corrected here.** D25 said "our tools never re-analyse after
-markup exists, so the exposure is a human re-analysing in the GUI". Not true of their loop:
+**A premise of mine was wrong and is corrected here.** D25 said "our tools never re-analyze after
+markup exists, so the exposure is a human re-analyzing in the GUI". Not true of their loop:
 `analyzeAll(currentProgram)` through `run_script` is routine — four runs in their journal on
-2026-07-30 — and the ROM phase is exactly rebase, analyse, name, analyse again as the base is
+2026-07-30 — and the ROM phase is exactly rebase, analyze, name, analyze again as the base is
 corrected. Verified in the journal rather than taken on report. So dropping below the `>= IMPORTED`
 line would put the FunctionID analyzer and `DecompilerParameterIdCmd` on top of the work that is most
 expensive to redo, in the phase they are entering.
@@ -631,7 +631,7 @@ as long as the session stays open, and the first symptom is whatever that proto 
 `dotnet publish` of the MCP project now also lays the server beside the dll, through the Gradle task
 `publishServerBeside`, with an argfile naming those copies and the Ghidra install. Measured on 2026-10-31
 with `server/build` renamed away: the launch the consumer has today dies with `ClassNotFoundException`, and
-the copy imports and analyses a real PE, decompiles from it, and its JVM's class-load log shows 1,563
+the copy imports and analyzes a real PE, decompiles from it, and its JVM's class-load log shows 1,563
 classes from the copy, 4,503 from Ghidra and none from the dev tree or Gradle's cache.
 
 Decisions inside it:
@@ -857,7 +857,7 @@ and D34's rule that unequal means nothing already covers a mismatch.
 ## D38 — an option under an unknown name is refused too
 
 **Accepted (extends D32 from values to names).** D32 fixed a bad value. The same failure survived one level up: the SDK
-binds an argument by its exact name and drops the rest, so a misspelt option looked like a success and answered a
+binds an argument by its exact name and drops the rest, so a misspelled option looked like a success and answered a
 question nobody asked, or wrote to a slot nobody named. Through a real server on 2026-11-01, `function` with `details`
 or `Detail` returned the summary, `comment` with `comment_type: "Pre"` wrote the EOL slot, and `xrefs` with `dir: "from"`
 returned the `to` rows. An agent spells these from memory, so this is the likely mistake and not the rare one.
@@ -949,7 +949,7 @@ Every new line opens with `v`, `ts`, `kind`, `actor`; which fields each kind add
   `includeScriptSource`. A line's `source` is checked against the stored shape before it is read, because the
   value comes from a file on disk and the text goes to the agent.
 - **A line takes no cancellation.** It records what already happened, and a caller going away must not cost that.
-- **One address normaliser.** Lowercase, no `0x`, no leading zeros, and the space kept with its case, because
+- **One address normalizer.** Lowercase, no `0x`, no leading zeros, and the space kept with its case, because
   Ghidra looks a space up by its exact name. It merges the copies in `SessionManager` and `GraphTools`, neither of
   which trimmed the digits after a space. `ram:401000` and `401000` stay different: only the program knows its
   default space.
@@ -991,7 +991,7 @@ where the import line is written; `cancelled`, and "how the run ended", on `scri
   out of the project. `SessionManager` writes both of these lines, so it takes the journal.
 - **The RPC that writes is not given the caller's token.** It took the token, so a cancel while an edit waited on
   the engine lock skipped the line and the dirty flag, and the JVM did the edit anyway, leaving an evictable session
-  holding edits nothing knew about. The tool now waits for the edit and writes the line. Cancelling can still stop
+  holding edits nothing knew about. The tool now waits for the edit and writes the line. Canceling can still stop
   what has not been sent. The cost is a call that outlives its cancel for as long as the engine is busy.
 - **`caller_left` replaces `cancelled`.** The line was on disk while the script ran on and its effects landed. Nothing
   stops a script, so the line can say only that the caller stopped waiting. Stopping one is its own decision.
@@ -1006,12 +1006,12 @@ the clear: [B20](../bridge/decisions.md).
 
 ## D42 — one write at a time reaches the engine, and keeps its turn until its line is down
 
-**Accepted (supersedes in D41: "the tool now waits for the edit", "cancelling can still stop what has not been sent",
+**Accepted (supersedes in D41: "the tool now waits for the edit", "canceling can still stop what has not been sent",
 and "the cost is a call that outlives its cancel for as long as the engine is busy"; in D12, that a leased session
 cannot be disposed, for a forced close over writes).** An attack on D41 through the real server found two defects
 with one cure, and `ClientDepartureTests` and `JournalIntegrationTests` reproduce them.
 
-- **D41 wedged the server.** With the caller's token gone from the RPC, a cancelled edit sent behind a script that
+- **D41 wedged the server.** With the caller's token gone from the RPC, a canceled edit sent behind a script that
   never ends held its lease for good. `close_program` with force, the way out of a runaway script, answered "busy, retry
   once it finishes". After the client left, the process stayed, and its JVM kept the project lock from the next server.
 - **A save line could vouch for edits it did not reach.** A line landed in reply order. If a save reached the engine
@@ -1074,7 +1074,7 @@ Not built: anything that prunes the folder or reopens from it. Getting markup ba
 ## D44 — a JVM that dies holding unsaved work says so, once, before anything else is answered
 
 **Accepted (supersedes in D5: "a tool call whose JVM has died transparently reopens", for a session holding unsaved
-work).** D5 promised that an agent's labour is not discarded behind its back, and its last sentence did that. The resume
+work).** D5 promised that an agent's labor is not discarded behind its back, and its last sentence did that. The resume
 cleared the mark, so `save_program` after a crash saved the reopened program and answered "saved", about edits already
 gone. D41 made the journal honest about them, but the journal speaks only on the next open, and a caller holding its id
 never opens again. `close_program` refused and sent it to save, which led to the same "saved". `list_programs` showed the
@@ -1189,12 +1189,12 @@ this is a count of what to look at, not a verdict.
 
 **Accepted (supersedes in D45: that the filter takes the report because "this caller has it").** A write's RPC outlives its
 caller (D42), so under a host whose timeout is shorter than the limit the tool was still waiting when the JVM went. The filter took
-the report for a reply that a cancelled request does not get, and the next `save_program` answered `saved` over a clean reopen. That
+the report for a reply that a canceled request does not get, and the next `save_program` answered `saved` over a clean reopen. That
 was the false "saved" D44 set out to end, on the path any hung write takes. The filter now leaves the report alone once its call
-is cancelled, and the next call through the id hears it.
+is canceled, and the next call through the id hears it.
 
 A cancel that arrives after that check and before the reply is written still loses it, since nothing here sees the write. That
-window is the time it takes to serialise one error.
+window is the time it takes to serialize one error.
 
 ## D51 — the limit holds under a host that gives up first, and a script waits for the engine to answer
 
@@ -1267,7 +1267,7 @@ leaves a host believing it set one. `--max-open` and `--call-limit-seconds` stil
 **Accepted.** `Page` and `TextBlock` took the SDK's Web defaults, so a reply mixed `hasMore` with `is_call` and a caller
 had to remember which fields came from which layer. It is a break for no gain on its own, and this release already breaks
 what reads `call_graph`, so a caller migrates once. The record property names stay C#; `JsonPropertyName` holds the wire. A test reads the field names through `McpJsonUtilities.DefaultOptions`,
-which is what the SDK serialises a reply with.
+which is what the SDK serializes a reply with.
 
 ## D56 — `call_graph` returns edges, keyed on entries, and says why it stopped
 
@@ -1279,7 +1279,7 @@ different edges. An empty `children` had four meanings. A path search with no `d
 limit, an exhausted search and a target that did not exist, in one sentence.
 
 So `up` and `down` are a breadth-first walk returning an edge list. Each function is expanded once, from its nearest route, and each
-expansion lists all its edges, so a neighbour already met keeps its edge and nothing has to mean "see above". A graph has no shape a
+expansion lists all its edges, so a neighbor already met keeps its edge and nothing has to mean "see above". A graph has no shape a
 tree reply can page; rows do, and D31 wants a continuation. The cap goes because it bounded nothing: the graph is in memory from
 one `ListFunctions`, and only the page reaches the context. A row reads from caller to callee in both directions, because a reader
 should not have to remember which walk produced it.
@@ -1523,7 +1523,7 @@ Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost
 
 **Accepted.** Narrows D20's "a raw import marks its block executable"; D20's default entry stands.
 
-`DisassembleCommand.applyTo` returns true with nothing decoded. On a 256-byte SH-2 image, an entry on words no instruction encodes, one on an odd address and one off the map all imported without a word while the check trusted that return value, and an image imported like that analyses to nothing, which reads as a poor image or a wrong base. So the import asks the listing whether an instruction stands at the entry.
+`DisassembleCommand.applyTo` returns true with nothing decoded. On a 256-byte SH-2 image, an entry on words no instruction encodes, one on an odd address and one off the map all imported without a word while the check trusted that return value, and an image imported like that analyzes to nothing, which reads as a poor image or a wrong base. So the import asks the listing whether an instruction stands at the entry.
 
 - **A stated entry with no instruction refuses the import.** It is a fact the caller gave, and it is wrong. The refused import leaves nothing the next open trips on, so the same image opens with the right address.
 - **A defaulted entry only reports**, in `import.entry`, because a first look at an image of unknown layout has to stay possible (D19).
@@ -1534,9 +1534,9 @@ Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost
 
 ## D68 — `define_function` is a journaled edit, and a refusal is an answer
 
-**Accepted (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb", on its disassemble half; analysis still belongs to the import).** D20's reason was that a verb re-analysing a cached project makes the artifact depend on call history rather than on the binary. Making one function re-analyses nothing. It is an edit like a rename: asked for, kept only on a save, and journaled, where a script doing the same is a block of source to read back. All of the consumer's mutating scripts made functions, disassembled, rebased or analysed, and the import already covers the last two.
+**Accepted (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb", on its disassemble half; analysis still belongs to the import).** D20's reason was that a verb re-analyzing a cached project makes the artifact depend on call history rather than on the binary. Making one function re-analyzes nothing. It is an edit like a rename: asked for, kept only on a save, and journaled, where a script doing the same is a block of source to read back. All of the consumer's mutating scripts made functions, disassembled, rebased or analyzed, and the import already covers the last two.
 
-- **Nothing is re-analysed**, so what the new function calls is decoded but not made a function. The tool's description says so, and the caller defines those too.
+- **Nothing is re-analyzed**, so what the new function calls is decoded but not made a function. The tool's description says so, and the caller defines those too.
 - **A refusal is a normal reply with a code**: `not_in_memory`, `no_bytes`, `unaligned`, `already_a_function`, `defined_data`, `inside_instruction`, `undecodable`, `name_refused`, `not_a_function`. The caller branches on the code, and a failed call is left to mean the call itself failed.
 - **A refused call writes nothing.** The checks run before the first write, with a pseudo-disassembly for `undecodable`, because a failed disassembly leaves an error bookmark in the program the caller was told is unchanged.
 - **Inside another function's body it carves.** Measured on SH-2 with Ghidra 12.2, a start at the second instruction of a three-instruction leaf left the holder with the one instruction before it and gave the new function the rest. `carved_from` names the holder and the journal keeps it as `old` (D22), because afterwards the address is no longer in that body and nothing else says what was displaced.
@@ -1647,9 +1647,9 @@ taken off. All of it has to agree, because a bare `x` is not evidence of anythin
 was running when it ended).** D43 accepted a false report for a killed import, because nobody is left to tell that project from
 one whose marker went. A cancel is not that. This server ran the import, wrote no marker, and let no caller reach the project, so
 nothing can be saved in it. Yet a cancel landing once the database existed left the folder, and the next open moved it aside. Then every
-open of that binary said `quarantined`, with the note that saved markup may be in it, which is the harm D43 itself names. Cancelling
+open of that binary said `quarantined`, with the note that saved markup may be in it, which is the harm D43 itself names. Canceling
 a long import given a wrong base and opening again at the right one is the ordinary way out, and for a large image the window is the
-whole analysis. Measured 2026-11-02 on real Ghidra: a 4 MB SH-2 image cancelled in analysis, and 6 of 6 cancels of a small one.
+whole analysis. Measured 2026-11-02 on real Ghidra: a 4 MB SH-2 image canceled in analysis, and 6 of 6 cancels of a small one.
 
 So anything that ends the import before its markers are down deletes the entry once its JVM has gone: a cancel, a refusal, the JVM
 dying under it, a marker that cannot be written. They are all one case, because what makes the project safe to delete is that this
@@ -1669,8 +1669,8 @@ untested.
 
 `SharedStart` holds the work's own signal and a count of who waits, and each waiter races its own token. Decisions inside it:
 
-- **Only the last caller leaving stops the work.** With nobody left it would hold a slot and a JVM to analyse something a host gave up on.
-- **A leaving caller does not wait for the stop.** A JVM busy importing takes up to ten seconds to go, and a cancelled request gets no
+- **Only the last caller leaving stops the work.** With nobody left it would hold a slot and a JVM to analyze something a host gave up on.
+- **A leaving caller does not wait for the stop.** A JVM busy importing takes up to ten seconds to go, and a canceled request gets no
   reply for those seconds to serve.
 - **A call that finds a start already told to stop waits it out and begins its own.** This is what a host's timeout followed by an agent's
   retry looks like from here, and joining would hand the retry a cancel that was never its own. The stopped work's unfinished project is
@@ -1831,7 +1831,7 @@ stands until a later decision says otherwise.
 - **`code_hash` needed nothing further.** A mask over PC-relative operands and flow targets kept 1,201 of 1,205 moved functions equal where the older
   mask kept 26: D57 built it. The measurement left open whether literal values should enter the hash, and D57 had settled that without measuring it,
   as a literal load's value was never in the text.
-- **Nothing on network behaviour.** Three new tools were checked before they saw data, and that is a practice and not a feature.
+- **Nothing on network behavior.** Three new tools were checked before they saw data, and that is a practice and not a feature.
 
 ## D86 — where a reply read clean and the program was wrong
 

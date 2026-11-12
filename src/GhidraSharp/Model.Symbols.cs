@@ -47,7 +47,7 @@ public sealed record GhidraReference
     /// </summary>
     public required string ReferenceType { get; init; }
 
-    /// <summary>Whether this reference is a call (any flavour of call <c>RefType</c>).</summary>
+    /// <summary>Whether this reference is a call (any flavor of call <c>RefType</c>).</summary>
     public required bool IsCall { get; init; }
 
     /// <summary>Whether this reference is a jump/branch.</summary>

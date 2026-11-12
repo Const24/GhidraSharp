@@ -279,7 +279,7 @@ internal sealed class WriteTurn(SemaphoreSlim turn, CancellationToken closing) :
 
 /// <summary>
 /// What an import produced. For a headerless image the two numbers are the answer to "is this base
-/// right": a wrong one imports and analyses successfully, into almost no code.
+/// right": a wrong one imports and analyzes successfully, into almost no code.
 /// </summary>
 /// <param name="Analyzed">Whether Ghidra's analyzers were run.</param>
 /// <param name="FunctionsBeforeAnalysis">Functions the loader defined on its own.</param>

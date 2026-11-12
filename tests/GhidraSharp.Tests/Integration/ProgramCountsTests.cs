@@ -246,7 +246,7 @@ public sealed class ProgramCountsTests
         Assert.Equal(listed.Count, info.FunctionCount);
     }
 
-    // The count taken before analysis, on the path that analyses. Unanalysed, the engine reports its one
+    // The count taken before analysis, on the path that analyzes. Unanalyzed, the engine reports its one
     // count in both fields, so a test there compares it with itself.
     [Fact]
     public async Task Functions_before_analysis_leaves_out_what_a_loader_made_for_its_imports()

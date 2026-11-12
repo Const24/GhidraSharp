@@ -61,7 +61,7 @@ static McpRequestHandler<CallToolRequestParams, CallToolResult> ExplainFailures(
         {
             throw new McpException("this call was ended because its program was closed or the server is stopping");
         }
-        // Only with a caller still there: a cancelled request gets no reply, and telling nobody would take the
+        // Only with a caller still there: a canceled request gets no reply, and telling nobody would take the
         // report from the next call, which would then answer as if nothing had gone (D50).
         catch (GhidraServerDiedException died) when (!ct.IsCancellationRequested)
         {

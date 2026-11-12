@@ -16,7 +16,7 @@ public sealed class JournalCancellationTests
     [Fact]
     public async Task A_caller_leaving_a_script_is_recorded_as_that_because_the_script_goes_on()
     {
-        // The JVM has no way to stop it, so calling this "cancelled" says a thing that is not so: the
+        // The JVM has no way to stop it, so calling this "canceled" says a thing that is not so: the
         // script below writes to the program after the line claiming it had ended.
         var options = ToolBench.RealEngine();
         var ct = TestContext.Current.CancellationToken;
@@ -96,7 +96,7 @@ public sealed class JournalCancellationTests
     }
 
     [Fact]
-    public async Task A_write_cancelled_while_it_waits_behind_a_script_gives_up_its_place()
+    public async Task A_write_canceled_while_it_waits_behind_a_script_gives_up_its_place()
     {
         // Nothing stops a script, so a write sent to the engine behind one that never ends could never
         // come back: its caller's cancel did nothing, and neither could anything else.
@@ -297,7 +297,7 @@ public sealed class JournalCancellationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var given = AnnotationTools.Comment(sessions, journal, id, "1000", "cancelled behind it", "Plate", cancel.Token);
+        var given = AnnotationTools.Comment(sessions, journal, id, "1000", "canceled behind it", "Plate", cancel.Token);
         var comment = AnnotationTools.Comment(sessions, journal, id, "1002", "after the script", "Plate", ct);
         await Task.Delay(300, ct);
         await cancel.CancelAsync();

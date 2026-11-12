@@ -359,7 +359,7 @@ public sealed class McpSessionTests
         Assert.NotEmpty(functions);
 
         // And the import says what it did. A bare count cannot be told from a project someone
-        // analysed last week; the pair separates the one function the placement itself made at the
+        // analyzed last week; the pair separates the one function the placement itself made at the
         // entry point from whatever the analyzer went on to find.
         Assert.NotNull(session.Imported);
         Assert.True(session.Imported.Analyzed);

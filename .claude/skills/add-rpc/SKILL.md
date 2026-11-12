@@ -17,7 +17,7 @@ Miss a layer and it either does not compile or silently does nothing in the test
    under the subject whose group the README lists the RPC in.
 7. `FakeEngine` and `FakeServer` in the tests: canned replies.
 8. Tests: a Java service test, a C# contract test against the fake, and an integration test if it
-   touches real Ghidra behaviour.
+   touches real Ghidra behavior.
 9. The README's list of what is bridged gets the RPC's line, in the same commit.
 10. Rebuild the server dist: `server/gradlew -p server installDist`, with `GHIDRA_INSTALL_DIR` set, and the
     install folder deleted first if Gradle refuses a non-empty one. The dist is a build artifact: without

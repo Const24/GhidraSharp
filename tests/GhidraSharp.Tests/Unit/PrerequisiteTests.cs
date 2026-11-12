@@ -11,7 +11,7 @@ public sealed class StrictVariableSerialization { }
 [Collection("GHIDRASHARP_REQUIRE_INTEGRATION")]
 public sealed partial class PrerequisiteTests
 {
-    // Spelled out here, because a comparison with the constant cannot catch a misspelt constant, and
+    // Spelled out here, because a comparison with the constant cannot catch a misspelled constant, and
     // this name is what the guide and the release checklist tell a person to set.
     private const string DocumentedVariable = "GHIDRASHARP_REQUIRE_INTEGRATION";
 

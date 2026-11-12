@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
 /// The import line: down before a project counts as imported, and nothing for the next open to report
-/// after an import that was refused or cancelled.
+/// after an import that was refused or canceled.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]
@@ -34,9 +34,9 @@ public sealed class JournalImportLinesTests
     }
 
     [Fact]
-    public async Task An_import_cancelled_with_its_database_on_disk_is_not_reported_as_a_damaged_project()
+    public async Task An_import_canceled_with_its_database_on_disk_is_not_reported_as_a_damaged_project()
     {
-        // Cancelling a long import given the wrong base and opening again at the right one is the ordinary way out,
+        // Canceling a long import given the wrong base and opening again at the right one is the ordinary way out,
         // and nothing can be saved in a project no caller ever reached. Told otherwise, the caller goes looking for it.
         var options = ToolBench.RealEngine();
         var ct = TestContext.Current.CancellationToken;

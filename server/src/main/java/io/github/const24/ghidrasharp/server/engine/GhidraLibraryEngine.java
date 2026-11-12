@@ -205,14 +205,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             synchronized (lock) {
                 closeCurrent();
                 boolean opened = false;
-                boolean analysed = false;
+                boolean analyzed = false;
                 int before = 0;
                 try {
                     if (projectPath != null && !projectPath.isBlank()) {
                         openFromProject(projectPath, programPath, writable);
                     } else if (programPath != null && new File(programPath).isFile()) {
                         importBinary(new File(programPath), languageId, analyze);
-                        analysed = analyze;
+                        analyzed = analyze;
                         before = importedFunctionsBeforeAnalysis;
                     } else {
                         return OpenResult.failure(
@@ -229,8 +229,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getImageBase().getOffset(),
                             count,
                             "",
-                            analysed,
-                            analysed ? before : count,
+                            analyzed,
+                            analyzed ? before : count,
                             compilerSpecOf(program),
                             createdWith(program),
                             null,
@@ -287,7 +287,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     @Override
     public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
-                              BooleanSupplier cancelled, Consumer<DecompileResult> sink) {
+                              BooleanSupplier canceled, Consumer<DecompileResult> sink) {
         synchronized (lock) {
             if (program == null) {
                 sink.accept(DecompileResult.failure("no program open; call OpenProgram first"));
@@ -299,7 +299,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             if (all) {
                 for (Function fn : definedFunctions(program)) {
-                    if (cancelled.getAsBoolean()) {
+                    if (canceled.getAsBoolean()) {
                         return;
                     }
                     sink.accept(safeDecompile(fn, timeoutSeconds));
@@ -314,7 +314,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
             } else {
                 for (String address : addresses) {
-                    if (cancelled.getAsBoolean()) {
+                    if (canceled.getAsBoolean()) {
                         return;
                     }
                     Function fn = resolveFunction(address, null);
@@ -1511,7 +1511,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             throw new IllegalStateException("no Program found in project root folder");
         }
         // Asking for a specific program and silently getting a different one is the worst outcome
-        // here: the caller keys on success and then analyses the wrong binary.
+        // here: the caller keys on success and then analyzes the wrong binary.
         if (desiredProgram != null && !desiredProgram.isBlank() && !chosen.getName().equals(desiredProgram)) {
             throw new IllegalArgumentException(
                     "no program named '" + desiredProgram + "' in the project (found '" + chosen.getName() + "')");
@@ -1598,7 +1598,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * where its code starts. Nothing here applies to a binary whose loader knew them.
      *
      * <p>Order is the point. Rebasing after analysis would leave every reference resolved against the
-     * old placement, and analysing before there is a single disassembled instruction finds nothing to
+     * old placement, and analyzing before there is a single disassembled instruction finds nothing to
      * follow — a raw import with a correct language and base still yields zero functions, because
      * auto-analysis has no entry point to start from.
      */
@@ -2258,18 +2258,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled) {
+    public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier canceled) {
         synchronized (lock) {
             scriptRunning = true;
             try {
-                return runScriptHoldingLock(scriptPath, args, cancelled);
+                return runScriptHoldingLock(scriptPath, args, canceled);
             } finally {
                 scriptRunning = false;
             }
         }
     }
 
-    private ScriptResult runScriptHoldingLock(String scriptPath, List<String> args, BooleanSupplier cancelled) {
+    private ScriptResult runScriptHoldingLock(String scriptPath, List<String> args, BooleanSupplier canceled) {
         if (program == null) {
             return ScriptResult.failure("no program open; call OpenProgram first");
         }
@@ -2310,7 +2310,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             StringWriter out = new StringWriter();
             StringWriter err = new StringWriter();
             ScriptControls controls = new ScriptControls(
-                    new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(cancelled));
+                    new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(canceled));
             try {
                 script.execute(state, controls);
             } catch (LinkageError e) {
@@ -2329,16 +2329,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // Only a script that checks its monitor hears of this: nothing can stop one that does not.
     private static final class CallMonitor extends TaskMonitorAdapter {
-        private final BooleanSupplier cancelled;
+        private final BooleanSupplier canceled;
 
-        CallMonitor(BooleanSupplier cancelled) {
+        CallMonitor(BooleanSupplier canceled) {
             super(true);
-            this.cancelled = cancelled;
+            this.canceled = canceled;
         }
 
         @Override
         public boolean isCancelled() {
-            return cancelled.getAsBoolean() || super.isCancelled();
+            return canceled.getAsBoolean() || super.isCancelled();
         }
 
         // The adapter's own check reads its field and not isCancelled().

@@ -101,7 +101,7 @@ internal sealed class CallEdges
     private static CallWalk Run(
         CallNode root,
         int depth,
-        Dictionary<string, List<CallEdge>> neighbours,
+        Dictionary<string, List<CallEdge>> neighbors,
         Func<CallEdge, CallNode> farEnd,
         string? target)
     {
@@ -121,7 +121,7 @@ internal sealed class CallEdges
             foreach (var node in frontier)
             {
                 expanded.Add(node.Entry);
-                foreach (var edge in neighbours.GetValueOrDefault(node.Entry) ?? [])
+                foreach (var edge in neighbors.GetValueOrDefault(node.Entry) ?? [])
                 {
                     walked.Add((edge, level));
                     var far = farEnd(edge);
@@ -137,12 +137,12 @@ internal sealed class CallEdges
             frontier = next;
         }
 
-        var unexpanded = reached ? 0 : frontier.Count(n => neighbours.ContainsKey(n.Entry));
+        var unexpanded = reached ? 0 : frontier.Count(n => neighbors.ContainsKey(n.Entry));
         var stoppedBy = reached ? "target" : unexpanded > 0 ? "depth" : "exhausted";
         var edges = walked.ConvertAll(w =>
         {
             var far = farEnd(w.Edge).Entry;
-            var past = expanded.Contains(far) ? 0 : neighbours.GetValueOrDefault(far)?.Count ?? 0;
+            var past = expanded.Contains(far) ? 0 : neighbors.GetValueOrDefault(far)?.Count ?? 0;
             return new WalkedEdge(w.Edge, w.Level, past);
         });
         return new CallWalk(

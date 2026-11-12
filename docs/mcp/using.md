@@ -5,7 +5,7 @@ tools it calls directly: open a program, find a string, walk its xrefs to the co
 decompile, chase the call chain, read the referenced bytes, and write findings back as renames and
 comments.
 
-Several programs stay open at once for cross-binary work, and analysed programs are cached by content
+Several programs stay open at once for cross-binary work, and analyzed programs are cached by content
 hash, so only the first open of a binary pays for analysis.
 
 ## Install and configure
@@ -35,7 +35,7 @@ and the JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x)
 | `--server-dir` | the unzipped server folder, or `ghidrasharp-server/` in a copy you published; or `--argfile` for a source build or that copy |
 | `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
 | `--data-dir` | root for everything below; each can be set individually |
-| `--store-dir` | the cache of analysed projects. The next open re-imports what is gone from it, but what was saved in a project is only there |
+| `--store-dir` | the cache of analyzed projects. The next open re-imports what is gone from it, but what was saved in a project is only there |
 | `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
 | `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
 | `--max-open` | how many programs hold a JVM at once (default 4) |
@@ -131,7 +131,7 @@ no known target. Read them before believing an empty callers list. They count wh
 
 The reply says what the import did — `functions`, and whether analysis is what found them. On a wrong
 base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how
-you see that the analyser added nothing.
+you see that the analyzer added nothing.
 
 `functions` means the functions this program defines, in every reply: it is `function_count` in
 `survey_program` and `total` in an unfiltered `list_functions`. Imported functions are counted apart, as
@@ -172,7 +172,7 @@ A few are worth knowing about before you need them:
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
-- **`define_function`** — makes a function where analysis did not, re-analysing nothing. Where its flow runs into a word
+- **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
   left there stays in the program.

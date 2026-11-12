@@ -192,7 +192,7 @@ public sealed class FlowGapsIntegrationTests
     }
 
     [Fact]
-    public async Task A_script_says_what_it_renamed_commented_and_labelled_with_old_and_new()
+    public async Task A_script_says_what_it_renamed_commented_and_labeled_with_old_and_new()
     {
         await using var bench = await Bench.OpenAsync(Sh2Image.Build());
 

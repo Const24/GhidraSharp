@@ -168,7 +168,7 @@ public sealed class SharedStartTests
     [Fact]
     public async Task The_last_caller_leaving_stops_the_import()
     {
-        // With nobody left to use it the work would hold a slot and a 1.1 GB JVM, to analyse something a host gave up on.
+        // With nobody left to use it the work would hold a slot and a 1.1 GB JVM, to analyze something a host gave up on.
         var ct = TestContext.Current.CancellationToken;
         await using var run = Run.Start("ghs_start_last_");
         var held = await run.HoldImportLockAsync();

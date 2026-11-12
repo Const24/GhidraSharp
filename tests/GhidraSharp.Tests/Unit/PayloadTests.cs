@@ -56,7 +56,7 @@ public sealed class PayloadTests
         Assert.True(reply.GetProperty("absence").GetProperty("address_in_memory").GetBoolean());
     }
 
-    // With the options the SDK serialises a tool's reply with.
+    // With the options the SDK serializes a tool's reply with.
     private static List<string> FieldsOnTheWire(object reply) =>
         [.. JsonSerializer.SerializeToElement(reply, McpJsonUtilities.DefaultOptions).EnumerateObject().Select(f => f.Name)];
 

@@ -63,7 +63,7 @@ public sealed class AnnotationTools
     [McpServerTool(Name = "define_function", Destructive = true)]
     [Description(
         "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
-        "the flow from that address and nothing is re-analysed, so what the new function calls is decoded but not " +
+        "the flow from that address and nothing is re-analyzed, so what the new function calls is decoded but not " +
         "made a function: define those too. Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +

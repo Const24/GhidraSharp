@@ -442,7 +442,7 @@ public sealed class HonestLossTests
     public async Task A_caller_leaving_the_first_language_fetch_costs_nobody_else_the_answer()
     {
         // The fetch ran on the first caller's token and every later caller waited on that one task, so a
-        // host timing out the first call cancelled every call there would ever be.
+        // host timing out the first call canceled every call there would ever be.
         var options = RequireServer();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_loss_languages_left_").FullName;

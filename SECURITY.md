@@ -16,7 +16,7 @@ the agent. Where that ends is `run_script`.
 
 So `run_script` is off by default and is not advertised in `tools/list` when off: a gated capability
 should be invisible, not merely refused. Turning it on with `--dangerously-allow-scripts` is a
-decision about the binaries you are analysing, not about convenience. Every invocation is journaled
+decision about the binaries you are analyzing, not about convenience. Every invocation is journaled
 with its source and how it ended.
 
 ## Reporting a vulnerability
@@ -43,6 +43,6 @@ running mismatched versions is unsupported and fails loudly by design.
   the documentation warns against in three places.
 - **`run_script` executing code.** That is the feature. The security property is the gate around it,
   not the absence of the capability.
-- **Ghidra's own behaviour** on a malformed or hostile input. Report those to
+- **Ghidra's own behavior** on a malformed or hostile input. Report those to
   [Ghidra](https://github.com/NationalSecurityAgency/ghidra/security); this project passes the bytes
   through and adds no parser of its own.

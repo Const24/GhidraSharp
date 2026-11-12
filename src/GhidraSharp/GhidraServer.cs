@@ -91,7 +91,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     public string? KilledFor { get; private set; }
 
     /// <summary>
-    /// The latest call whose caller gave up, if the engine has answered nothing since, or <c>null</c>. Cancelling ends
+    /// The latest call whose caller gave up, if the engine has answered nothing since, or <c>null</c>. Canceling ends
     /// the wait and not the work, so the JVM may still be on it, with every later call queued behind it.
     /// </summary>
     public string? CallGivenUp => _calls.GivenUp;

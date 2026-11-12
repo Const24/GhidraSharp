@@ -156,7 +156,7 @@ public sealed partial class SessionManager(
     /// <summary>
     /// The processor languages this Ghidra install supports — the answer to "how is this id spelled",
     /// which <see cref="OpenAsync"/> needs for a headerless binary. Needs no open program, and the
-    /// catalogue cannot change while the install does not, so it is fetched once per process: the
+    /// catalog cannot change while the install does not, so it is fetched once per process: the
     /// first call pays for a short-lived JVM, later calls are free.
     /// </summary>
     public async Task<IReadOnlyList<GhidraLanguage>> LanguagesAsync(CancellationToken ct)

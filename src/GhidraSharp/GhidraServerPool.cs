@@ -144,7 +144,7 @@ public sealed class GhidraServerPool : IAsyncDisposable
                 {
                     // Check here too, not only in WaitToReadAsync: the queue is filled up front, so a
                     // cancellation mid-drain would otherwise chew through every remaining item, each
-                    // failing against a cancelled token and each counted as a failure.
+                    // failing against a canceled token and each counted as a failure.
                     abort.Token.ThrowIfCancellationRequested();
                     PoolResult<T> result;
                     try

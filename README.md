@@ -8,7 +8,7 @@
 ![Ghidra 12.1+](https://img.shields.io/badge/Ghidra-12.1%2B-D22128)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Const24/GhidraSharp/blob/main/LICENSE)
 
-Import a binary, let Ghidra analyse it, then decompile, walk cross-references and write your findings
+Import a binary, let Ghidra analyze it, then decompile, walk cross-references and write your findings
 back — from C#, with no Python in the chain.
 
 - **Typed all the way.** Structured results are hand-written, documented .NET records, never generated
@@ -70,7 +70,7 @@ using Const24.GhidraSharp;
 await using var server = await GhidraServer.StartAsync();
 var ghidra = server.Client;
 
-// Import, analyse and save into a project under an existing folder. A headerless image says nothing about
+// Import, analyze and save into a project under an existing folder. A headerless image says nothing about
 // itself, so the call names its processor (a Renesas SH-2A here), where it sits and where its code starts.
 await ghidra.CreateProjectAsync(@"C:\images\target.bin", @"C:\work", "target",
     languageId: "SuperH:BE:32:SH-2A", baseAddress: "0x0", entryPoint: "0x400");
@@ -100,8 +100,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 **Program**
 
 - `Ping` — liveness, Ghidra version, server version, whether a script holds the engine
-- `OpenProgram` — open an analysed project, or import a binary transiently
-- `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analysed and saved; takes
+- `OpenProgram` — open an analyzed project, or import a binary transiently
+- `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analyzed and saved; takes
   `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
   switches and code and function seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
@@ -148,7 +148,7 @@ it replaced
 Architecture-agnostic by construction: it forwards a Ghidra language id, so the same code drives any
 processor Ghidra supports. Every result is a hand-written, documented record — the generated gRPC
 types stay internal, and the XML docs explain each Ghidra concept to a .NET developer who has never
-opened Ghidra. A failed call throws `GhidraException` carrying Ghidra's own diagnosis; a cancelled one
+opened Ghidra. A failed call throws `GhidraException` carrying Ghidra's own diagnosis; a canceled one
 throws `OperationCanceledException`, as a .NET caller expects.
 
 Not bridged, on purpose: the live Ghidra object graph, the decompiler's internals beyond C text and
@@ -168,7 +168,7 @@ Links are absolute so they work from nuget.org as well as from the repository.
 ## For agents
 
 A stdio MCP server that exposes the same surface as 35 tools an agent calls directly. It keeps several
-programs open at once and caches analysed programs by content hash. Every rename, comment, type,
+programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
 recorded, not replayed. `run_script`, a 36th tool, is off by default and not even listed until

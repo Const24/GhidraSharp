@@ -2,7 +2,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
 /// A raw x86 image written here: its function set and their exact instructions are known, it imports and
-/// analyses in seconds, and a script can give it the shapes a tool has to tell apart, such as two
+/// analyzes in seconds, and a script can give it the shapes a tool has to tell apart, such as two
 /// functions sharing a name and an imported function.
 /// </summary>
 internal static class X86Image

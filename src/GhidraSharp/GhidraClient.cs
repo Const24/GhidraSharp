@@ -60,7 +60,7 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
             MaxReceiveMessageSize = MaxMessageBytes,
             // Without this, grpc-dotnet reports a fired token as RpcException(Cancelled) — so every
             // `catch (OperationCanceledException)` a .NET caller writes silently fails to match, and a
-            // cancelled call is reported as a server failure instead of a cancellation.
+            // canceled call is reported as a server failure instead of a cancellation.
             ThrowOperationCanceledOnCancellation = true,
         };
         return GrpcChannel.ForAddress(address, options);

@@ -141,7 +141,7 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private static bool IsCancel(Exception ex) =>
         ex is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled };
 
-    // Cancelling ends the wait and not the work: the engine holds its lock until the call is through.
+    // Canceling ends the wait and not the work: the engine holds its lock until the call is through.
     private void GaveUp(string method) => GivenUp = method;
 
     private static bool MayMeanItsGone(StatusCode status) =>

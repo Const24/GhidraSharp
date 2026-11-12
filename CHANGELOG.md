@@ -264,7 +264,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 ### You have to change five calls
 
-Each break was chosen so the compiler stops you rather than the behaviour changing under a call that
+Each break was chosen so the compiler stops you rather than the behavior changing under a call that
 still compiles.
 
 - **`SetBookmarkAsync(address, comment, category, type)`** — the bookmark text is the second argument
@@ -281,7 +281,7 @@ still compiles.
 - **`GetDataTypeAsync(…).Kind` says `Structure`/`Union`/`Enum`**, matching `ListDataTypesAsync`. It
   used to say `struct`/`union`/`enum`, so one literal never matched both. ([B7](docs/bridge/decisions.md))
 
-Three behaviour changes with no signature to warn you:
+Three behavior changes with no signature to warn you:
 
 - **A rename is screened before it is applied.** Ghidra accepts `FUN_00001000` as a user-applied name,
   and the symbol then reads as named while carrying nothing the placeholder did not. Names with
@@ -289,7 +289,7 @@ Three behaviour changes with no signature to warn you:
   address) are refused rather than applied. A duplicate now says which name is taken.
   ([D23](docs/mcp/decisions.md))
 
-- Cancelling a call throws `OperationCanceledException`, not `RpcException`. Every
+- Canceling a call throws `OperationCanceledException`, not `RpcException`. Every
   `catch (OperationCanceledException)` a .NET caller writes used to miss. ([B2](docs/bridge/decisions.md))
 - Server JVMs exit on `OutOfMemoryError` by default (`GhidraServerOptions.ExitOnOutOfMemory`). HotSpot's
   own default leaves a process that is alive but may hold its engine lock forever — the one state
@@ -302,7 +302,7 @@ Three behaviour changes with no signature to warn you:
   as aborted marked the whole transaction aborted. The next `SaveProgram` rolled back to the last save,
   persisted the wiped state, and reported success. ([B1](docs/bridge/decisions.md))
 - **`OpenProgram(projectPath:)` matches the program's name inside the project.** It used to fall back
-  to the first program and report success, so a caller keying on success analysed the wrong binary.
+  to the first program and report success, so a caller keying on success analyzed the wrong binary.
 - **`ReadBytesAsync` returns what you asked for.** The server answers from at most 1 MiB, so a larger
   read came back short and looked like the end of readable memory. The client stitches. ([B6](docs/bridge/decisions.md))
 - **A batch that hits a broken environment stops promptly.** Three consecutive slot-restart failures

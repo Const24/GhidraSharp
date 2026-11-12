@@ -87,7 +87,7 @@ internal static class ImportLines
             note = sameFunctions && sameInstructions
                 ? null
                 : samePlacement
-                    ? "The same image under the same placement analysed differently, so this Ghidra or server is not the one that made the earlier project; addresses in the journal may no longer fall where they did."
+                    ? "The same image under the same placement analyzed differently, so this Ghidra or server is not the one that made the earlier project; addresses in the journal may no longer fall where they did."
                     : "The two imports were placed differently, so the program under this replay is not the one its edits were made on.",
         };
     }

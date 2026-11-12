@@ -22,7 +22,7 @@ public sealed partial class ScriptTools
         "On a program opened read-only a script runs as on any other, and what it changes is not saved: the reply says " +
         "writable false, and a notice says so. A script that throws once it has started may have changed the program too, and its " +
         "error carries the same notice. " +
-        "Nothing stops a script once it runs but ending its JVM: cancelling only stops the waiting, and until it ends other writes to " +
+        "Nothing stops a script once it runs but ending its JVM: canceling only stops the waiting, and until it ends other writes to " +
         "this program wait behind it. Cancel this call, then close_program with force: that is the way out of one that never ends. " +
         "DANGER: this executes code with your privileges; the script's source and outcome are journaled. Prefer a " +
         "typed tool where one exists.")]
@@ -234,7 +234,7 @@ public sealed partial class ScriptTools
         {
             return (declared.Groups[1].Value + ".java", text);
         }
-        // A complete script whose base class we do not recognise must not be wrapped: it would land
+        // A complete script whose base class we do not recognize must not be wrapped: it would land
         // inside run() as a local class, where `public` is illegal, and javac would complain about
         // the modifier rather than about the thing that is actually wrong.
         var foreignBase = ForeignScriptClass().Match(text);

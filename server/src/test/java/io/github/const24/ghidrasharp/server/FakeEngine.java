@@ -64,7 +64,7 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
-                              BooleanSupplier cancelled, Consumer<DecompileResult> sink) {
+                              BooleanSupplier canceled, Consumer<DecompileResult> sink) {
         sink.accept(new DecompileResult(true, "a", "void a(void)", "00001000", ""));
         sink.accept(new DecompileResult(true, "b", "void b(void)", "00002000", ""));
     }
@@ -193,7 +193,7 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled) {
+    public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier canceled) {
         return new ScriptResult(true, "hello from script", "", "",
                 new ScriptEffects(java.util.Map.of("SYMBOL_RENAMED", 1),
                         List.of(new ScriptEffectRow("rename", "1000", "old", "new", "")), false, 2));

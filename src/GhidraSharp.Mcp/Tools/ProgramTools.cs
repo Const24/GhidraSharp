@@ -40,7 +40,7 @@ public sealed class ProgramTools
             "pointers, jump tables and PC-relative constants resolve to nothing and analysis finds almost " +
             "no code. The base belongs to the individual image and must NOT be carried from a sibling: two " +
             "kernels from one product routinely load at different addresses, and at the wrong one the " +
-            "import succeeds and analyses to almost nothing rather than failing. Establish it from the " +
+            "import succeeds and analyzes to almost nothing rather than failing. Establish it from the " +
             "image itself — the base where the most of its own 32-bit words point back inside it.")]
         string? baseAddress = null,
         [Description(
@@ -109,7 +109,7 @@ public sealed class ProgramTools
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
             // Only when this call did the import. A cached reopen runs no analyzer, and saying so
-            // would read as "never analysed" about a program analysed on some earlier open.
+            // would read as "never analyzed" about a program analyzed on some earlier open.
             import = imported is null ? null : new
             {
                 analyzed = imported.Analyzed,
@@ -240,7 +240,7 @@ public sealed class ProgramTools
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
-        "cancelled it with nothing answered since: cancelling ends the wait and not the work, so the JVM may " +
+        "canceled it with nothing answered since: canceling ends the wait and not the work, so the JVM may " +
         "still be on it, with later calls queued behind it. A script keeps running after its caller leaves.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
@@ -294,7 +294,7 @@ public sealed class ProgramTools
         "it. Force also ends the edits in flight on this program, but a read, or a save or script that has " +
         "started, keeps it open while its caller waits: close is refused until that call answers or its caller " +
         "cancels. Not needed to free memory — idle programs are suspended automatically and a suspended one costs " +
-        "nothing. It is the way out of a call that will not end, such as a script whose caller has cancelled or " +
+        "nothing. It is the way out of a call that will not end, such as a script whose caller has canceled or " +
         "one list_programs shows under call_given_up, because closing ends the program's JVM.")]
     public static async Task<string> CloseProgram(
         SessionManager sessions,

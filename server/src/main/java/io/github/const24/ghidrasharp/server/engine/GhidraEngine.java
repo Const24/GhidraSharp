@@ -33,11 +33,11 @@ public interface GhidraEngine {
      * Batch decompile, pushing each result to {@code sink} as it is produced (so
      * the caller can stream them). When {@code all} is true the whole program is
      * swept; otherwise {@code addresses} (hex entry points) are decompiled. The
-     * sweep stops early once {@code cancelled} returns true (e.g. the client
-     * disconnected), so a cancelled batch doesn't keep decompiling.
+     * sweep stops early once {@code canceled} returns true (e.g. the client
+     * disconnected), so a canceled batch doesn't keep decompiling.
      */
     void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
-                       BooleanSupplier cancelled, Consumer<DecompileResult> sink);
+                       BooleanSupplier canceled, Consumer<DecompileResult> sink);
 
     /** List the functions in the current program (optionally with each one's callees). */
     ListResult listFunctions(boolean includeCalls);
@@ -94,7 +94,7 @@ public interface GhidraEngine {
     DataTypePreview previewDataType(String address, String dataType);
 
     /** Escape hatch: run a GhidraScript against the current program, capturing stdout/stderr. */
-    ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier cancelled);
+    ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier canceled);
 
     /**
      * Import a binary into a new persistent project on disk, analyze, save, and make it current.
@@ -168,7 +168,7 @@ public interface GhidraEngine {
             return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null);
         }
 
-        /** An open that ran no analysis — reopening an already-analysed project. */
+        /** An open that ran no analysis — reopening an already-analyzed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
             return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null);
         }

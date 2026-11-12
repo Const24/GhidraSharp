@@ -44,7 +44,7 @@ code — the only machine-readable thing a transport failure carries.
 
 ## B3 — no deadlines; a first analysis legitimately takes minutes
 
-**Accepted.** No RPC carries a gRPC deadline, and that is deliberate: importing and analysing an
+**Accepted.** No RPC carries a gRPC deadline, and that is deliberate: importing and analyzing an
 uncached binary blocks for minutes, and any deadline short enough to catch a wedge is short enough to
 kill real work. Cancellation is the caller's lever. What was added instead is death for the one state
 that could not be recovered from — see B4 — and a server-side clamp on the client-supplied decompiler
@@ -158,11 +158,11 @@ files at all, and the comparison read "no file" as "different file".
 
 The cause was our own correctness fix. `OpenProgram(projectPath:)` used to fall back to the first
 program in the project when the name did not match, and B-era work removed that fallback because a
-caller keying on success was analysing the wrong binary. `bench/GhidraSharp.Parity` opened the project
+caller keying on success was analyzing the wrong binary. `bench/GhidraSharp.Parity` opened the project
 by the **project** name and had been living off that fallback — exactly the way the integration
 fixture had, which was caught at the time. The bench was not.
 
-Two things are fixed, and the second is the one worth generalising:
+Two things are fixed, and the second is the one worth generalizing:
 
 - The extractor is told the program name rather than guessing it, and the pyghidra twin's approach —
   discover it from the project — is what it should have been doing all along.
@@ -386,7 +386,7 @@ count, because the first one carries that load and has the start's own deadline.
 The engine's hardcoded install path is gone, since a path nobody has only moved the failure. A `LinkageError` is no `Exception`,
 so a jar missing or from another version escaped every handler and gRPC said a bare `UNKNOWN`; an interceptor gives it its cause.
 
-## B25 — cancelling ends the wait, and a script may hear of it
+## B25 — canceling ends the wait, and a script may hear of it
 
 **Accepted (supersedes in B3: "Cancellation is the caller's lever").** Only the whole-program sweep ever checked for a cancel. For
 every other call a cancel ends the client's wait, the lease drops, and the JVM keeps its engine lock, so the next call is admitted
@@ -472,7 +472,7 @@ when it warns about one.
 analysis rightly takes minutes and any deadline short enough to catch a wedge kills real work. The rest of it no longer
 describes the client:
 
-- **A cancel ends the caller's wait, not the call** (B25). The JVM keeps its engine lock until the call ends, so cancelling is
+- **A cancel ends the caller's wait, not the call** (B25). The JVM keeps its engine lock until the call ends, so canceling is
   no way to free a server.
 - **Death is the answer to two states, not one.** `ExitOnOutOfMemory` still covers the JVM that cannot recover (B4). A call
   that never returns while its JVM lives is the second, and `GhidraServerOptions.CallLimit` ends it by ending the JVM (B22). The
