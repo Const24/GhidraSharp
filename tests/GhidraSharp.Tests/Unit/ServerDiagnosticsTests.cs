@@ -87,6 +87,33 @@ public sealed class ServerDiagnosticsTests
         Assert.Equal($"java 25.0.1, x64, at {run.Java}, from --java", jdk.Detail);
     }
 
+    // Seen live: server_info called a java "x86" that the failed start, a line further on, called "32-bit x86".
+    [Fact]
+    public void The_jdk_check_spells_an_architecture_as_a_failed_start_does()
+    {
+        var run = new Scene { Launcher = true };
+        var java = GhidraServer.LocateJava(run.Options.ToServerOptions());
+
+        var jdk = run.Checks().Single(c => c.Name == "jdk");
+
+        Assert.Contains($", {GhidraServer.ArchitectureText(java.Architecture)},", jdk.Detail, StringComparison.Ordinal);
+    }
+
+    // A client that passes on part of the environment leaves GHIDRA_INSTALL_DIR out on a machine that has it, so
+    // "set GHIDRA_INSTALL_DIR" alone sends the user to a variable they already set.
+    [Fact]
+    public void With_no_install_named_the_remedy_points_at_the_entry_of_this_server()
+    {
+        var run = new Scene();
+
+        var install = ServerDiagnostics.Run(run.Options with { GhidraInstallDir = null }, run.Environment)
+            .Single(c => c.Name == "ghidra_install");
+
+        Assert.Equal(ServerDiagnostics.Failed, install.Status);
+        Assert.Contains("--ghidra", install.Remedy, StringComparison.Ordinal);
+        Assert.Contains("in the env of this server's entry", install.Remedy, StringComparison.Ordinal);
+    }
+
     // A client that starts a stdio server with only part of the user's environment leaves both out.
     [Fact]
     public void A_start_hint_names_what_neither_a_flag_nor_the_environment_gives()
