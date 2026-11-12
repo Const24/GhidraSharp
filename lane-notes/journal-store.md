@@ -16,8 +16,8 @@ Under `#### The MCP server`:
 - **A `correction` line names the slot a format 1 comment held,** which its own line did not record. Appended to the journal by
   whoever read the slot off a store that still showed it, `{"kind":"correction","of":"comment","address":…,"slot":…}` from any
   `actor`, it makes `replay_markup` put the comment in that slot as stated, where it used to guess `Eol` or, with a later comment
-  there, refuse it as `slot_ambiguous`. The server writes no such line. (decision below: a correction line names the slot a
-  format 1 comment held)
+  there, refuse it as `slot_ambiguous`. `slot` is a comment type's name in any case. The server writes no such line. (decision
+  below: a correction line names the slot a format 1 comment held)
 - **A journal older than the `placement` field gets it back by an appended line.** Only an import line's `placement` is read
   when a wiped store is opened, from any `actor`; `docs/mcp/using.md` shows the line to append.
 
@@ -57,6 +57,10 @@ rewritten.
 - **A line of kind `correction`, `of: comment`, with `address` and `slot`, settles it.** The fold moves the format 1 comment
   standing at that address to the named slot, contest cleared, and a replay treats it as stated there. A correction where no
   format 1 comment stands is a record and does nothing.
+- **`slot` is read as the `comment` tool reads `commentType`:** a name, in any case, kept in the server's spelling. A replay
+  parses the slot ignoring case, so a second spelling kept as written would be a second edit of the same slot, and by
+  default its older text would be written over the newer. A `slot` that is no name, `"1"` included, which `Enum.Parse` would
+  take, is a record and settles nothing; the comment replays as a format 1 one.
 - **Read from any `actor`, written by none of the server's tools.** Whoever learned the slot appends the line; the server has no
   way to learn it that a `comment` call stating the text in its slot does not already give.
 - **A comment already in that slot keeps whichever of the two lines is later,** with the other's text as its past, so finding

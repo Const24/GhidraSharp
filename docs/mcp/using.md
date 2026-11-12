@@ -212,7 +212,8 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
   no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a slot settles it.
   So does a line appended by whoever learned the slot, from a store that still showed it, say:
   `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"ram:1000","slot":"Pre"}`. The server writes no
-  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there.
+  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `slot` takes a
+  name as `comment` takes its `commentType`, in any case; a slot that is no such name settles nothing.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM

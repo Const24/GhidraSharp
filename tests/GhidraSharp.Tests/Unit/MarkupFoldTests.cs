@@ -219,6 +219,25 @@ public sealed class MarkupFoldTests : IDisposable
     }
 
     [Fact]
+    public async Task A_correction_names_a_slot_as_the_comment_tool_reads_one()
+    {
+        // A replay reads "plate" as Plate, so kept as spelled it is a second edit of that slot, and by default its older
+        // text is written over the newer. "1" is no slot's name, though Enum.Parse would take it.
+        var fold = await FoldAsync(
+            FormatOneComment("10", "old words"),
+            Comment("10", "Plate", null, "new words"),
+            Correction("10", "plate"),
+            FormatOneComment("20", "other words"),
+            Correction("20", "1"));
+
+        Assert.Equal(
+            [("10", "Plate", "new words"), ("20", null, "other words")],
+            fold.Edits.Select(e => (e.Address, e.Slot, e.Wanted)));
+        Assert.Equal(["old words"], fold.Edits[0].HeldEarlier);
+        Assert.Equal((2, 1), (fold.Records, fold.Superseded));
+    }
+
+    [Fact]
     public async Task Taking_a_format_1_comment_out_keeps_the_order_of_what_came_after_it()
     {
         var fold = await FoldAsync(

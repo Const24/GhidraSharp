@@ -75,7 +75,7 @@ internal static partial class MarkupFold
             {
                 // From any actor, as no tool writes one. decision pending: a correction line names the slot a format 1 comment held
                 records++;
-                if (entry.Detail("of") == MarkupEntry.CommentKind && entry.Address is { } address && entry.Detail("slot") is { Length: > 0 } slot)
+                if (entry.Detail("of") == MarkupEntry.CommentKind && entry.Address is { } address && SlotName(entry.Detail("slot")) is { } slot)
                 {
                     SettleFormatOneSlot(address, slot);
                 }
@@ -189,6 +189,12 @@ internal static partial class MarkupFold
             }
             places[key] = settled;
         }
+
+        // A hand-written slot keys the place in the server's spelling, since a replay reads "plate" as Plate and two keys
+        // would be two edits of one slot. Names only, as the comment tool reads them: Enum.Parse would also take "1" and
+        // "Eol,Pre". A slot that is no name settles nothing, and the comment replays as a format 1 one.
+        static string? SlotName(string? slot) =>
+            Enum.GetNames<CommentType>().FirstOrDefault(name => string.Equals(name, slot, StringComparison.OrdinalIgnoreCase));
 
         // Only a time both lines state puts a format 1 line after the other, and the slot's own line wins any doubt.
         static bool WrittenAfter(FoldedEdit edit, FoldedEdit other) =>
