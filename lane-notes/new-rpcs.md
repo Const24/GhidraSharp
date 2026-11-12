@@ -24,8 +24,10 @@ means replacing that phrase with the number.
   markup. Each string of a string table comes with the id a program loads it by and its address; a version resource gives
   its fixed part, its string tables and its translations; any other resource gives where its data is and its size. A
   resource that cannot be read in full says why in `Error` and keeps what was read before it. A program that is not a PE
-  image is an answer, not an error: `IsPortableExecutable` is false and `ExecutableFormat` names what it is. (decision
-  pending: resources are read from the directory in program memory, not from the loader's markup)
+  image is an answer, not an error: `IsPortableExecutable` is false and `ExecutableFormat` names what it is. What one
+  call reads of the image and the characters it replies with count against 32 MB together; past that it fails and says
+  to ask for one type, or one type and id. (decision pending: resources are read from the directory in program memory, not from
+  the loader's markup)
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and
   the SHA-256 of the file it was imported from. It reads the project as a view, without its lock, so a project another
   process holds open is listed too. (decision pending: ListProjectPrograms reads a project as a view, without its lock)
@@ -83,8 +85,15 @@ walks the directory itself, from the header's data directory entry, in the progr
   ids `(n - 1) * 16` to `n * 16 - 1`; the reply gives each string its own id, and the MCP tool asks for the block a string's
   id is in.
 - **Damage is an answer.** A resource whose data runs past its block, leaves program memory, or stands where a directory is
-  carries an error and keeps what was read before it. A directory reached a second time reads as empty, so a looped image
-  costs one pass.
+  carries an error and keeps what was read before it. A directory reached a second time reads as empty, and a data entry
+  that a second entry leads to is decoded once: the repeat gives its address and size and says it was decoded already.
+- **One call has a budget.** Directories, names and data can overlap, and every row repeats its type's name, so an image of
+  a megabyte can describe gigabytes of reading and of reply: before this bound, 2000 entries leading to one 1 MB string
+  block, in an image of 1.06 MB, ran a 512 MB heap out, and a server JVM exits on that. What one call reads from the
+  image and the characters it replies with count against 32 MB; past it the call fails and says to ask for one type, or
+  one type and id. At three UTF-8 bytes a character the reply stays under the 256 MB message limit, and an image a
+  linker wrote spends about what its directory, names and decoded resources take in the file. A failure, not a cut
+  list: a list cut short by size alone would read as the whole of it.
 - **When the headers were not loaded**, the `.rsrc` block's start is taken for the directory. A program that is not a PE
   image says its format, with no error.
 - **The reader uses no Ghidra type**, so its unit tests run on images they write.
