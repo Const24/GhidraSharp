@@ -382,6 +382,10 @@ public sealed class McpSessionTests
         var again = await sessions.OpenAsync(
             raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ffff3000", null), ct);
         Assert.Equal(session.ProgramId, again.ProgramId);
+        // A base is always in the default space, so naming that space changes nothing.
+        var spaced = await sessions.OpenAsync(
+            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ram:ffff3000", null), ct);
+        Assert.Equal(session.ProgramId, spaced.ProgramId);
 
         // A misspelled id fails on the spelling, before paying for an import.
         var fresh = Path.Combine(work, "other.bin");
