@@ -2313,8 +2313,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(canceled));
             try {
                 script.execute(state, controls);
-            } catch (LinkageError e) {
-                // Out of the script's own run, so not the install mismatch LinkageFailureInterceptor reports.
+            } catch (OutOfMemoryError e) {
+                throw e;   // the whole JVM's trouble, which ExitOnOutOfMemoryError ends, and no failure of this script
+            } catch (Error e) {
+                // An Error is no Exception, so it passed every handler and reached the caller as a bare UNKNOWN. A
+                // script's StackOverflowError is unwound by now, and a LinkageError out of its own run is not the
+                // install mismatch LinkageFailureInterceptor reports.
                 return new ScriptResult(false, "", "", describe(e), effects.finish(program));
             }
             return new ScriptResult(true, out.toString(), err.toString(), "", effects.finish(program));
