@@ -124,6 +124,23 @@ public sealed class FindStringsRepliesTests
         Assert.Equal([ResourceBlock], blocks);
     }
 
+    // The way on that the absence names: the same text, as the bytes UTF-16 stores it in, found where it sits, and
+    // in either case when asked.
+    [Theory]
+    [InlineData(ResourceText, false)]
+    [InlineData("HIDDEN Text", true)]
+    public async Task Find_bytes_with_text_finds_what_find_strings_could_not(string text, bool ignoreCase)
+    {
+        await using var bench = await OpenWithResourceTextAsync();
+
+        var reply = await NavigationTools.FindBytes(
+            bench.Sessions, bench.ProgramId, text: text, encoding: "utf-16le", ignoreCase: ignoreCase, ct: Ct);
+
+        var match = Assert.Single((IEnumerable<object>)ToolReply.Field(reply, "matches")!);
+        Assert.Equal(ResourceTextAt, ToolReply.Field(match, "address"));
+        Assert.Equal(ResourceBlock, ToolReply.Field(match, "block"));
+    }
+
     // Asking for one match where four exist stops at the second, before it has read every block.
     [Fact]
     public async Task A_string_search_cut_short_names_no_block()

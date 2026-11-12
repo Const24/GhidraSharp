@@ -170,6 +170,10 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+- **`find_strings`** — searches only what Ghidra defined as a string. When it finds nothing, `absence` says how many
+  defined strings it read and which blocks hold none. Text in a resource, behind a length prefix, or anywhere analysis
+  made no string is found by `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource; `ignoreCase` matches
+  ASCII letters in either case, as `find_strings` always does.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further.
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word

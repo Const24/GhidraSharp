@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
@@ -81,7 +83,9 @@ public sealed partial class NavigationTools
     [McpServerTool(Name = "find_bytes", ReadOnly = true)]
     [Description(
         "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
-        "'DE AD ?? 4?'. Each match says its block and the function holding it, in address order. searched says " +
+        "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds text Ghidra never " +
+        "defined as a string, such as a resource or a string stored with a length prefix. Give pattern or text. " +
+        "Each match says its block and the function holding it, in address order. searched says " +
         "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
         "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
         "of bytes another block holds, so an address in one is never a match. Finding nothing " +
@@ -90,13 +94,17 @@ public sealed partial class NavigationTools
     public static async Task<object> FindBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string pattern,
+        [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string? pattern = null,
+        [Description("Text to find as the bytes encoding writes for it, instead of pattern.")] string? text = null,
+        [Description("How text is written; ascii when omitted. ascii refuses a character outside it."),
+            AllowedValues("ascii", "utf-8", "utf-16le", "utf-16be")] string? encoding = null,
+        [Description("Match the ASCII letters of text in either case; other characters match exactly.")] bool ignoreCase = false,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
-        var (bytes, mask) = BytePattern.Parse(pattern);
+        var (bytes, mask) = Searched(pattern, text, encoding, ignoreCase);
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var found = await lease.Session.Client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
@@ -121,5 +129,27 @@ public sealed partial class NavigationTools
             },
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };
+    }
+
+    // Refused rather than one of them quietly ignored: an encoding beside a hex pattern reads as if it changed the bytes.
+    internal static (byte[] Pattern, byte[] Mask) Searched(string? pattern, string? text, string? encoding, bool ignoreCase)
+    {
+        if (text is null)
+        {
+            if (pattern is null)
+            {
+                throw new McpException("give pattern, as hex, or text");
+            }
+            if (encoding is not null || ignoreCase)
+            {
+                throw new McpException("encoding and ignoreCase apply to text; a hex pattern is the bytes themselves");
+            }
+            return BytePattern.Parse(pattern);
+        }
+        if (pattern is not null)
+        {
+            throw new McpException("give pattern or text, not both");
+        }
+        return BytePattern.FromText(text, encoding ?? "ascii", ignoreCase);
     }
 }
