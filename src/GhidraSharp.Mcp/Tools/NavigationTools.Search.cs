@@ -14,11 +14,14 @@ public sealed partial class NavigationTools
         "defined as one was not searched, in any block: blocks_without_strings names the loaded blocks holding no defined " +
         "string at all, and a block it leaves out can still hold such text beside its strings. find_bytes with text " +
         "searches the raw bytes of the loaded blocks. A block that is not loaded is not listed, because find_bytes " +
-        "skips it.";
+        "skips it. " + ResourcesWayOn;
 
     private const string NoStringsScope =
         "nothing: Ghidra defined no string in this program, so this says nothing about the text. find_bytes with text " +
-        "searches the raw bytes of the loaded blocks.";
+        "searches the raw bytes of the loaded blocks. " + ResourcesWayOn;
+
+    private const string ResourcesWayOn =
+        "On a PE image, resources gives the strings of its string tables by id, read from the resource directory.";
 
     private const string BytesScope =
         "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
@@ -32,6 +35,7 @@ public sealed partial class NavigationTools
         "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
         "mean the text is not in the program: text no loader or analysis defined as a string is not searched, in any " +
         "block, including one that holds defined strings, and find_bytes with text reaches it in the loaded blocks. " +
+        "On a PE image, resources gives the strings of its string tables by id. " +
         "An empty reply's absence says how many defined strings were read and which loaded blocks hold none.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,

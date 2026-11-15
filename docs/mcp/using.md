@@ -222,8 +222,10 @@ A few are worth knowing about before you need them:
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
   still hold text no string was defined for: a PE's resources hold strings its loader defined and text it did not.
-  `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or
-  not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings` always does.
+  On a PE image, `resources` gives the strings of its string tables by id, read from the resource directory whatever
+  the loader defined. `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it
+  was defined or not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings`
+  always does.
   `find_bytes` skips a block that is not loaded, so there only a defined string is found.
 - **`resources`** — a PE image's string tables and version resource, read from program memory. A string's `id` is the
   number a program loads it by, and `id` with type `STRINGTABLE` finds that one string, though the directory files it under
