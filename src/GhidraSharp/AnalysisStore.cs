@@ -206,9 +206,32 @@ public partial class AnalysisStore(string baseDirectory)
         return Directory.Exists(rep) && Directory.EnumerateFiles(rep, "*.gbf", SearchOption.AllDirectories).Any();
     }
 
+    /// <summary>
+    /// The folders the damaged projects of a key were moved to, oldest first, whichever process moved them: each says why
+    /// only to its own caller, and each folder may hold saved markup.
+    /// </summary>
+    /// <param name="key">The program's store key.</param>
+    public IReadOnlyList<string> QuarantinedFolders(string key)
+    {
+        var quarantine = Path.Combine(BaseDirectory, QuarantineFolder);
+        return !Directory.Exists(quarantine)
+            ? []
+            : [.. Directory.EnumerateDirectories(quarantine, key + ".*", ExactNames)
+                .Where(dir => Path.GetFileName(dir) is { } name
+                    && name.StartsWith(key + ".", StringComparison.Ordinal)
+                    && QuarantineStamp().IsMatch(name[(key.Length + 1)..]))
+                .Order(StringComparer.Ordinal)];
+    }
+
+    private static readonly EnumerationOptions ExactNames = new() { MatchType = MatchType.Simple, IgnoreInaccessible = true };
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\d{8}T\d{9}Z$")]
+    private static partial System.Text.RegularExpressions.Regex QuarantineStamp();
+
     // Piece by piece, not the entry's folder: the import lock the caller holds is open inside that.
     private QuarantinedEntry MoveAside(string key, string dir, string reason)
     {
+        // QuarantineStamp reads this back.
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
         var aside = Path.Combine(BaseDirectory, QuarantineFolder, $"{key}.{stamp}");
         var projectMoved = false;

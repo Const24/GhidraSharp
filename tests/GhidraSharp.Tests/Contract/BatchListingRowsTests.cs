@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
 using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
@@ -286,6 +288,47 @@ public sealed class BatchListingRowsTests : IDisposable
         Assert.Contains(aside, summary.CacheNote, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(aside, Path.GetRelativePath(store.DirectoryFor(Stem), database))));
         Assert.Equal("GhidraSharp BatchExtractor", store.ReadImportedBy(Stem)?.Client);
+    }
+
+    // A batch writes no journal line, so an MCP server reading its journal alone took the project a batch made for the one its
+    // saves went into: the rename read as in it, and replay_markup went unnamed.
+    [Theory]
+    [InlineData("damaged")]
+    [InlineData("moved out")]
+    [InlineData("wiped")]
+    public async Task A_project_a_batch_made_reads_to_the_mcp_server_as_one_without_the_markup_saved_before(string how)
+    {
+        var cache = Path.Combine(_outDir, "cache");
+        var store = new PersistStore(cache);
+        using var journal = new MarkupJournal(Path.Combine(_outDir, "journal"));
+        var byTheServer = AnalysisStore.ImportProvenance.OfThisProcess("an mcp client 1.0");
+        var imported = new ImportOutcome(
+            Analyzed: true, FunctionsBeforeAnalysis: 0, FunctionsAfterAnalysis: 2, Program: "scripted.bin",
+            Processor: "x86:LE:64:default", Compiler: "gcc", Base: "0", Entry: null, EngineVersion: "12.2");
+        await journal.AppendImportAsync(Stem, imported with { ImportedAt = byTheServer.At });
+        MakeEntry(store, damaged: how == "damaged", byTheServer);
+        await journal.AppendWritableOpenAsync(Stem);
+        await journal.AppendRenameAsync(Stem, "1000", "FUN_1000", "parse");
+        await journal.AppendSaveAsync(Stem, "12.2");
+        // The server's own import, read from both records.
+        Assert.Null(MarkupSummary.Of(await journal.ReadAsync(Stem, Ct), store, Stem).UnrecordedImport);
+        if (how == "moved out")
+        {
+            Directory.Move(store.DirectoryFor(Stem), Path.Combine(_outDir, "moved"));
+        }
+        else if (how == "wiped")
+        {
+            Directory.Delete(cache, recursive: true);
+        }
+
+        await ExtractAsync(new ScriptedServer(), OnlyTheNewFiles with { CacheDirectory = cache });
+        var prior = MarkupSummary.Of(await journal.ReadAsync(Stem, Ct), store, Stem);
+
+        Assert.Equal((1, 1, true), (prior.Edits, prior.BeforeLastImport, prior.FreshlyImported));
+        Assert.Equal("GhidraSharp BatchExtractor", prior.UnrecordedImport?.Client);
+        Assert.Contains("replay_markup puts it back", prior.Note, StringComparison.Ordinal);
+        string[] setAside = how == "damaged" ? [MarkupSummary.SetAsideElsewhere] : [];
+        Assert.Equal(setAside, prior.Quarantined.Select(q => q.Reason));
     }
 
     private async Task<bool> ImportLockIsFreeAsync(AnalysisStore store)

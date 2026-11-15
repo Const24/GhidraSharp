@@ -278,7 +278,7 @@ public sealed partial class SessionManager
     {
         try
         {
-            var aside = MarkupSummary.Of(await journal.ReadAsync(key, CancellationToken.None).ConfigureAwait(false)).Quarantined;
+            var aside = MarkupSummary.Of(await journal.ReadAsync(key, CancellationToken.None).ConfigureAwait(false), store, key).Quarantined;
             return aside.Count == 0
                 ? null
                 : "A damaged project of this binary is set aside, and may hold saved markup: " +

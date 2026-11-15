@@ -64,6 +64,7 @@ public sealed partial class SessionManager
                 var created = await ImportAsync(server, sourcePath, store.DirectoryFor(key), spec, seeds, ct)
                     .ConfigureAwait(false);
                 var functions = await server.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+                var importedBy = PersistStore.ImportProvenance.OfThisProcess(client?.Invoke());
                 imported = new ImportOutcome(
                     created.Analyzed,
                     created.FunctionsBeforeAnalysis,
@@ -84,6 +85,7 @@ public sealed partial class SessionManager
                         : created.ImportReport,
                     Stated = spec,
                     PlacementFromJournal = placementFromJournal,
+                    ImportedAt = importedBy.At,
                 };
                 // Before the marker, which is what makes the project count: later opens are cached and
                 // write nothing, so a project with no line would read as if old edits could be in it. A
@@ -95,7 +97,7 @@ public sealed partial class SessionManager
                     spec with { CompilerSpec = created.CompilerSpec },
                     server.Info.ServerVersion,
                     new PersistStore.ImportedPlacement(created.LanguageId, created.ImageBase, created.Entry?.Address),
-                    PersistStore.ImportProvenance.OfThisProcess(client?.Invoke()));
+                    importedBy);
                 importUnfinished = false;
             }
 

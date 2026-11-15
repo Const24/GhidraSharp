@@ -410,6 +410,9 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             instructions = imported.Instructions,
             function_entries = imported.FunctionEntries,
             placement = imported.Stated is null ? null : ImportPlacement.Of(imported.Stated),
+            // The store's record of this import says the same instant, so an import whose record no line here matches is
+            // known to be another process's (D158).
+            imported_at = imported.ImportedAt?.ToString("o", CultureInfo.InvariantCulture),
         });
     }
 

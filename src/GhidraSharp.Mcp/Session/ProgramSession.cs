@@ -343,4 +343,7 @@ public sealed record ImportOutcome(
 
     /// <summary>Nobody stated a placement at this import, and an earlier import's journal line supplied it.</summary>
     public bool PlacementFromJournal { get; init; }
+
+    /// <summary>When the import finished, UTC, as the store's record of it says: what joins the journal's line to that record.</summary>
+    public DateTime? ImportedAt { get; init; }
 }
