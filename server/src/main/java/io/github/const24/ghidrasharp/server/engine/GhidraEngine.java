@@ -45,6 +45,10 @@ public interface GhidraEngine {
      * swept; otherwise {@code addresses} (hex entry points) are decompiled. The
      * sweep stops early once {@code canceled} returns true (e.g. the client
      * disconnected), so a canceled batch doesn't keep decompiling.
+     *
+     * <p>{@code sink} may block for as long as its consumer takes: the engine calls it holding no lock,
+     * so other calls are answered between two functions, and a sweep ends early, with a failure that
+     * names no function, once the program it began on is closed.
      */
     void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
                        BooleanSupplier canceled, Consumer<DecompileResult> sink);

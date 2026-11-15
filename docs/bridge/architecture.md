@@ -59,6 +59,12 @@ The practical consequences are worth stating, because they are not obvious from 
   long the engine answers nothing while someone waits (B30).
 - The decompiler timeout a caller supplies is clamped server-side, so one pathological function
   cannot pin the lock for as long as it asks.
+- A decompile sweep is the one long call that does not hold the lock throughout. `DecompileFunctions` takes it
+  for one function at a time and hands each result to the stream with the lock released, where it waits until
+  the transport can take another message. So a sweep goes no faster than its reader, the server's heap holds
+  one result that waits and not the rest of the program, and other calls are answered between two functions,
+  an edit or a close among them. A sweep whose program is closed under it ends with a failure that names no
+  function (B45).
 - Shutdown drains the gRPC server and *then* closes the program, because the JVM halts as soon as the
   hooks return and a program closed by process death leaves its on-disk lock for the next opener to
   reclaim.
@@ -122,10 +128,3 @@ against the function list, so a function it never answered for has a row just as
 
 `ProcessJob` attaches spawned JVMs to a Windows job object so they die with the parent instead of
 outliving a crashed run (D9 covers the same ground from the MCP side).
-
-## What is deliberately not here
-
-Streaming backpressure. `DecompileFunctions` writes without consulting `isReady()`, so a consumer
-slower than the decompiler accumulates output in server heap. Doing it properly means moving
-production out from under the engine lock. Deferred, and recorded in B11 so it is not rediscovered as
-a mystery OOM.

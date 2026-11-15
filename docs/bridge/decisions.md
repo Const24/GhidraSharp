@@ -854,3 +854,39 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   call, with the RPC that has those reads and writes.
 - **`GetFieldAccessesAsync`** returns `FieldAccesses`: the rows with `Kind` as an enum, and `Base` and `Variable` null where
   the server sent none. A `kind` the client does not know is refused, not read as one of the three.
+
+## B45 — the decompile stream waits for its reader, and the sweep takes the engine's lock a function at a time
+
+**Accepted.** Supersedes B11, which recorded the gap and why closing it was not cheap. `DecompileFunctions` called `onNext`
+for every function as fast as the decompiler produced it, under the engine's lock for the whole sweep. grpc-java never blocks
+`onNext`, so what a reader had not taken sat in the server's heap, and a wait for the reader, had there been one, would have
+stopped every other call on that server.
+
+- **The lock is taken for one function, and released before the result is handed over.** `GhidraLibraryEngine.decompileMany`
+  calls its sink holding no lock, and the sink may block. The engine interface says so, because the handler relies on it.
+- **The handler waits in the sink until the transport is ready,** `ServerCallStreamObserver.isReady()`, or the client has
+  left. One result waits in hand; the rest of the program is not decompiled until the reader takes more.
+- **It polls `isReady()`, from 1 ms doubling to 50 ms, and sets no `onReadyHandler`.** grpc-java runs a call's listener
+  callbacks one after another, and a server-streaming handler runs inside one of them, so a ready callback cannot arrive
+  while the handler is still producing. `isReady()` reads the transport's state directly and does change under a blocked
+  handler, as `isCancelled()`, which the sweep already polled, does. The poll costs nothing that shows: the producer waits
+  only when the reader is the slower side, and then the reader sets the pace.
+- **Rejected: a producer thread and an `onReadyHandler`.** It returns the handler and wakes the producer exactly, at the price
+  of a thread per sweep and of an exception in the sweep that no longer reaches gRPC by itself: a missed `onError` there is
+  a client that waits forever. Nothing measured asks for the exact wake.
+- **A sweep walks the entries the program had when it began,** and not a live iterator, since a call between two functions
+  can define or remove one. A function removed meanwhile gets a failure at its entry that says so; one defined meanwhile is
+  not in the sweep. A function renamed or retyped meanwhile is decompiled as it is when the sweep reaches it.
+- **A sweep whose program was closed under it ends with a failure that names no function,** as one whose decompiler could
+  not be recycled does, and the stream still completes. The check is the program's identity, so the same binary opened again
+  ends the sweep too.
+- **Other calls are answered between two functions, and are not starved.** Java's monitor is not fair, and the sweep takes
+  it again at once. Measured on a sweep of 301 functions read at full speed: each of 24 `ListFunctions` calls made beside it
+  was answered within one function of the sweep, in 7 to 31 ms.
+- **What holds it:** `DecompileStreamBackpressureTest` paces a client over the in-process transport, which is ready for
+  exactly as many messages as the client asked for, and sees the engine hand over no more than the one sent and the one
+  waiting. `DecompileStreamPacingTests` reads one reply from a real engine and stands still for twice the sweep's own
+  length: a rename of the last function is answered meanwhile and shows in that function's C, and a close ends the stream
+  with the failure above. With the lock held across the sink both calls time out; with no wait the rename comes too late.
+- **Narrows B38 in one remark.** Its reads stay unary and paged. That a stream "would have no backpressure either" is no
+  longer among the reasons.

@@ -207,18 +207,51 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void decompileFunctions(DecompileFunctionsRequest request, StreamObserver<DecompileReply> responseObserver) {
-        // Server-streaming: the observer exposes client cancellation so a batch can
-        // stop early instead of decompiling the whole program after a disconnect.
         ServerCallStreamObserver<DecompileReply> observer = (ServerCallStreamObserver<DecompileReply>) responseObserver;
+        // The engine calls the sink with its lock released, so the wait in it holds up this sweep alone (B45).
         engine.decompileMany(
                 request.getAddressesList(),
                 request.getAll(),
                 request.getTimeoutSeconds(),
-                observer::isCancelled,
-                result -> observer.onNext(toReply(result)));
+                () -> hasLeft(observer),
+                result -> {
+                    if (awaitReady(observer)) {
+                        observer.onNext(toReply(result));
+                    }
+                });
         if (!observer.isCancelled()) {
             observer.onCompleted();
         }
+    }
+
+    private static final long READY_POLL_MIN_MS = 1;
+    private static final long READY_POLL_MAX_MS = 50;
+
+    /**
+     * Holds a stream's producer until the transport can take another message; false when the client has left.
+     * grpc-java never blocks {@code onNext}: what the client has not read piles up in this JVM's heap. It polls
+     * because the handler runs on the thread that would deliver an {@code onReadyHandler} (B45).
+     */
+    private static boolean awaitReady(ServerCallStreamObserver<?> call) {
+        long pause = READY_POLL_MIN_MS;
+        while (!hasLeft(call)) {
+            if (call.isReady()) {
+                return true;
+            }
+            try {
+                Thread.sleep(pause);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            pause = Math.min(pause * 2, READY_POLL_MAX_MS);
+        }
+        return false;
+    }
+
+    // An interrupted handler thread is a server shutting down: nobody is left to read either.
+    private static boolean hasLeft(ServerCallStreamObserver<?> call) {
+        return call.isCancelled() || Thread.currentThread().isInterrupted();
     }
 
     private static DecompileReply toReply(GhidraEngine.DecompileResult r) {

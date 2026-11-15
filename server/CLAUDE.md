@@ -85,8 +85,12 @@ Each was invisible from the call site and expensive to find.
   refuses a project another process holds: Ghidra's lock-free view, read beside a holder that saves, made the
   holder's deletes fail, once came back short, and writes a folder into a project that lacks one (B33). Do not
   read a held project's files in place; read a copy, as the MCP layer's snapshot does (D99).
-- **`Ping` takes no engine lock.** A streaming sweep holds the lock for its whole length, so a liveness
+- **`Ping` takes no engine lock.** An import or an analysis holds the lock for its whole length, so a liveness
   check that took it would block for hours; the Ghidra version is cached after the first init.
+- **A decompile sweep takes the lock for one function at a time, and never while it hands a result over.**
+  The stream's handler waits there for the client to read, and a wait under the lock stops every other call
+  on the server. So between two functions of a sweep anything can happen to the program, a close included:
+  the sweep walks the entries it listed at its start and checks the program is still the one it began on (B45).
 - **Offsets from different address spaces do not compare.** On a Harvard target a data-space reference
   can fall numerically inside a code-space function; `AddressText` keeps the space, so `BatchExtractor`
   leaves the attribution blank rather than naming the wrong function.

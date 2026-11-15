@@ -376,47 +376,73 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     @Override
     public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
                               BooleanSupplier canceled, Consumer<DecompileResult> sink) {
+        // The lock is taken for one function at a time and never across sink.accept, which waits for the
+        // stream's consumer: held there, a consumer that stopped reading would stop every call on this server (B45).
+        Program swept;
+        List<Address> entries = List.of();
+        String refused = null;
         synchronized (lock) {
+            swept = program;
             if (program == null) {
-                sink.accept(DecompileResult.failure("no program open; call OpenProgram first"));
-                return;
-            }
-            if (decomp == null) {
-                sink.accept(DecompileResult.failure(DECOMPILER_UNAVAILABLE));
-                return;
-            }
-            if (all) {
+                refused = "no program open; call OpenProgram first";
+            } else if (decomp == null) {
+                refused = DECOMPILER_UNAVAILABLE;
+            } else if (all) {
+                // The entries and not a live iterator: another call may define or remove a function between two of these.
+                entries = new ArrayList<>(program.getFunctionManager().getFunctionCount());
                 for (Function fn : definedFunctions(program)) {
-                    if (canceled.getAsBoolean()) {
-                        return;
-                    }
-                    sink.accept(safeDecompile(fn, timeoutSeconds));
+                    entries.add(fn.getEntryPoint());
+                }
+            }
+        }
+        if (refused != null) {
+            sink.accept(DecompileResult.failure(refused));
+            return;
+        }
+        int count = all ? entries.size() : addresses.size();
+        for (int i = 0; i < count; i++) {
+            if (canceled.getAsBoolean()) {
+                return;
+            }
+            DecompileResult result = null;
+            String ended = null;
+            synchronized (lock) {
+                if (program != swept) {
+                    ended = "the program was closed while the decompile sweep ran; ended it early with partial results";
+                } else if (decomp == null) {
+                    ended = DECOMPILER_UNAVAILABLE;
+                } else {
+                    result = all ? decompileAtEntry(entries.get(i), timeoutSeconds) : decompileAsked(addresses.get(i), timeoutSeconds);
                     // A recycle failure (the native process cannot be respawned under memory pressure — the
                     // very scenario a large pool creates) must NOT abort the whole stream: end the sweep cleanly
                     // so every function decompiled so far is preserved (the client's onCompleted still fires).
                     if (!countAndMaybeRecycle()) {
-                        sink.accept(DecompileResult.failure(
-                                "decompiler recycle failed; ended decompile sweep early with partial results"));
-                        return;
-                    }
-                }
-            } else {
-                for (String address : addresses) {
-                    if (canceled.getAsBoolean()) {
-                        return;
-                    }
-                    Function fn = resolveFunction(address, null);
-                    sink.accept(fn == null
-                            ? DecompileResult.failureAt(address, "no function found at address " + address)
-                            : safeDecompile(fn, timeoutSeconds));
-                    if (!countAndMaybeRecycle()) {
-                        sink.accept(DecompileResult.failure(
-                                "decompiler recycle failed; ended decompile sweep early with partial results"));
-                        return;
+                        ended = "decompiler recycle failed; ended decompile sweep early with partial results";
                     }
                 }
             }
+            if (result != null) {
+                sink.accept(result);
+            }
+            if (ended != null) {
+                sink.accept(DecompileResult.failure(ended));
+                return;
+            }
         }
+    }
+
+    private DecompileResult decompileAtEntry(Address entry, int timeoutSeconds) {
+        Function fn = program.getFunctionManager().getFunctionAt(entry);
+        return fn == null
+                ? DecompileResult.failureAt(entry.toString(), "the function at " + entry + " was removed while the decompile sweep ran")
+                : safeDecompile(fn, timeoutSeconds);
+    }
+
+    private DecompileResult decompileAsked(String address, int timeoutSeconds) {
+        Function fn = resolveFunction(address, null);
+        return fn == null
+                ? DecompileResult.failureAt(address, "no function found at address " + address)
+                : safeDecompile(fn, timeoutSeconds);
     }
 
     /** Decompile one function; never throws (errors become a failure result for that function). */
