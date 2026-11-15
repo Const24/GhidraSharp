@@ -876,6 +876,9 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   sits there. `merged_with` names the other instructions the decompiler reads or writes with it as one
   value, and `wider_than_instruction` says the row keeps the decompiler's wider offset and size. Both are empty from a
   server older than the fields, whose rows are the decompiler's.
+- **A row with no base whose address started as a constant has that address in its `offset`,** plus the field's, as a
+  search gives it: on a 32-bit target `0xffff8000` plus `0x10` is `0xffff8010`, where the start read as signed made it
+  `-0x7ff0`.
 - **The filter runs in the server,** so a page that reads 500 functions returns the rows asked for and not every access in
   them.
 - **A function that does not decompile is a row of `failures`,** not a failed call. A base that is a fixed address fails the

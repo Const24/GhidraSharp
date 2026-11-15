@@ -332,7 +332,8 @@ A few are worth knowing about before you need them:
   holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function
   the program defines, a page at a time, decompiling each (D150, D151). A pointer that moves in a loop has no `base`, so a
   search by base leaves it out: read that function with no base to see it under `variable`. Nor has a pointer that started
-  null and a call sets through its address: its row is flagged, and its offset is the field's, counted from the null. A
+  null and a call sets through its address, nor what memory holds past it: such a row is flagged, and its offset is the
+  field's, counted from the null. A
   base matches by its text, and `ECX` in two functions is one object only if their callers pass one. A row is at the
   instruction that makes the access, the one in a branch's delay slot where it sits there, and `offset` and `size` are the
   bytes that instruction itself reads or writes, not the decompiler's: the two halves of a 64-bit field read by two

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -37,7 +38,8 @@ final class InstructionAccess {
         }
     }
 
-    private record Raw(List<Own> accesses, List<Varnode> written) {
+    // made: each register the instruction writes, as what it holds after, where that is a register plus a constant.
+    private record Raw(List<Own> accesses, List<Varnode> written, Map<Varnode, Value> made) {
     }
 
     // A register as the instruction finds it plus a constant; a null register is the constant alone.
@@ -169,10 +171,10 @@ final class InstructionAccess {
     }
 
     // Two accesses side by side the decompiler made one of, which stands at the later instruction. The others are looked
-    // for back from it, on the same register while nothing writes it, and taken only where they fit together one way. A
-    // half the decompiler also keeps for itself may be only that, and the half it joined an access of the same size on
-    // another register there, through a copy of the register: the join is then untold. One on the stack pointer is no
-    // such half, as the decompiler holds it as a local.
+    // for back from it, on the same register or a copy those instructions made of it, while nothing writes it, and taken
+    // only where they fit together one way. A half the decompiler also keeps for itself may be only that, and the half it
+    // joined an access of the same size on another register there, through a copy of the register: the join is then
+    // untold. One on the stack pointer is no such half, as the decompiler holds it as a local.
     private List<Piece> joinedAt(Address at, boolean write, int size, List<Own> own) {
         Set<Address> kept = write ? keptWrites : keptReads;
         Instruction instruction = program.getListing().getInstructionAt(at);
@@ -181,13 +183,7 @@ final class InstructionAccess {
             if (mine.register() == null) {
                 continue;
             }
-            List<Own> near = new ArrayList<>();
-            List<Own> rivals = new ArrayList<>();
-            for (Own other : own) {
-                if (other != mine) {
-                    sort(other, mine, near, rivals);
-                }
-            }
+            List<Raw> window = new ArrayList<>();
             Instruction before = instruction.getPrevious();
             Instruction after = instruction;
             for (int i = 0; i < WALK_BACK && before != null; i++) {
@@ -198,13 +194,34 @@ final class InstructionAccess {
                 if (raw.written().stream().anyMatch(w -> w.intersects(mine.register()))) {
                     break;
                 }
-                for (Own other : raw.accesses()) {
-                    if (other.write() == write) {
-                        sort(other, mine, near, rivals);
-                    }
-                }
+                window.add(raw);
                 after = before;
                 before = before.getPrevious();
+            }
+            // A register the window copies mine's into holds the same value until written again, so an access through it
+            // reaches the same bytes: a dead read on mine's register beside one through such a copy is two of one half.
+            List<Own> near = new ArrayList<>();
+            List<Own> rivals = new ArrayList<>();
+            Set<Varnode> copies = new HashSet<>();
+            for (int i = window.size() - 1; i >= 0; i--) {
+                Raw raw = window.get(i);
+                for (Own other : raw.accesses()) {
+                    if (other.write() == write) {
+                        sort(other, mine, copies, near, rivals);
+                    }
+                }
+                for (Map.Entry<Varnode, Value> made : raw.made().entrySet()) {
+                    copies.removeIf(c -> c.intersects(made.getKey()));
+                    Varnode from = made.getValue().register();
+                    if (from != null && made.getValue().delta() == 0 && (from.equals(mine.register()) || copies.contains(from))) {
+                        copies.add(made.getKey());
+                    }
+                }
+            }
+            for (Own other : own) {
+                if (other != mine) {
+                    sort(other, mine, copies, near, rivals);
+                }
             }
             List<Own> tiles = tiling(mine, near, size);
             if (tiles == null) {
@@ -223,8 +240,8 @@ final class InstructionAccess {
         return found;
     }
 
-    private void sort(Own other, Own mine, List<Own> near, List<Own> rivals) {
-        if (mine.register().equals(other.register())) {
+    private void sort(Own other, Own mine, Set<Varnode> copies, List<Own> near, List<Own> rivals) {
+        if (mine.register().equals(other.register()) || other.register() != null && copies.contains(other.register())) {
             near.add(other);
         } else if (!isStackPointer(other.register())) {
             rivals.add(other);
@@ -315,7 +332,7 @@ final class InstructionAccess {
         List<Varnode> written = new ArrayList<>();
         Instruction instruction = program.getListing().getInstructionAt(at);
         if (instruction == null) {
-            return new Raw(accesses, written);
+            return new Raw(accesses, written, Map.of());
         }
         // A branch's p-code holds what the instructions in its delay slots do, and the decompiler puts that at the branch:
         // an access one of them makes by its own p-code is that instruction's.
@@ -358,7 +375,11 @@ final class InstructionAccess {
                 }
             }
         }
-        return new Raw(accesses, written);
+        Map<Varnode, Value> made = new LinkedHashMap<>();
+        for (Varnode register : written) {
+            made.put(register, values.get(register));
+        }
+        return new Raw(accesses, written, made);
     }
 
     private static void add(List<Own> accesses, List<Own> slots, Address at, boolean write, int size, Value address) {
