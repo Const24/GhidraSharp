@@ -147,6 +147,20 @@ public sealed class GraphToolsTests
         Assert.Equal(true, ToolReply.Field(row, "is_call"));
     }
 
+    // A tail call hands the target its caller's return, so the target never returns to that call site.
+    [Theory]
+    [InlineData("one", true)]
+    [InlineData("dup", false)]
+    public async Task An_anchor_row_says_whether_the_call_is_a_tail_call(string fragment, bool tail)
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var rows = Matches(await GraphTools.AnchorsOf(server.Client, [fragment], 0, Ct));
+
+        Assert.NotEmpty(rows);
+        Assert.All(rows, row => Assert.Equal(tail, ToolReply.Field(row, "tail_call")));
+    }
+
     [Fact]
     public async Task A_program_with_no_block_of_that_name_has_no_text_bytes_rather_than_zero_of_them()
     {
@@ -991,6 +1005,7 @@ internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
             ToAddress = to,
             ReferenceType = "UNCONDITIONAL_CALL",
             IsCall = true,
+            TailCall = request.Address == One,
         }));
         return Task.FromResult(reply);
     }

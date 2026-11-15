@@ -671,3 +671,49 @@ which nothing deletes, came to 9,060 folders and 26 MB on one machine.
   not either. It finds no compiled folder left by a run that ran or by one that did not compile, and a script's `.properties`
   answer and `getSourceFile()` in its own folder. `GhidraSharpServiceImplTest` finds the reply carries what a failure printed
   and its frames.
+
+## B38 — references, data items and values over an address range, paged by address, and the tail call a reference hides
+
+**Accepted.** Every read of references and data took one address: a caller mapping a region, every reference into a
+table or every pointer a table holds, paid a round trip per address, and no RPC found a number in memory except as one
+`FindBytes` pattern per value, in byte order the caller worked out.
+
+- **`ListReferences(start, end, direction)`.** `to` walks the reference manager's destination iterator over the range
+  and gives each target's references, in target order; `from` walks its source iterator and gives each source's, in
+  source order. It reads what the manager holds at those addresses and nothing more: the references `GetReferencesTo`
+  adds for an import, its stubs' and its local symbol's (D39, D80 in the MCP log), sit at addresses the range does not
+  name.
+- **A page holds at most `limit` references, and can end inside one address's.** `next_start` is the address of the
+  first reference left out, and `next_skip` how many of that address's references came before it, which the next call
+  passes as `skip`. `skip` is a place in the order the reference manager gives one address's references, which holds
+  while the program does not change, as any row offset does.
+- **Rejected: ending a page only between addresses,** so that the address alone is the cursor. A function's entry holds
+  every call to the function, so a page that starts there would hold all of them whatever `limit` asked.
+- **`ListDataItems(start, end, data_type)`.** Without a type, the data the program defines from `start` to `end`, less
+  an item that starts below `start`, which the listing's iterator also yields. With one, `ReadDataAs` at each address in
+  turn, stepping by the length it read, writing nothing; an item that would run past `end` is not read. A reading
+  refused past the first item ends the page there, with `next_start` at that address, so a call from there returns the
+  refusal; refused at the first, the call fails.
+- **`FindValues(min_value, max_value, value_size, alignment, start, end)`.** It walks what `FindBytes` walks and reports
+  coverage the same way (D69, D73 in the MCP log). A value is `value_size` bytes, 1, 2, 4 or 8, at an address that is a
+  multiple of `alignment`, the size when 0, read unsigned in the program's byte order and compared unsigned; it may end
+  past `end` but not past the end of the memory walked there. Each match names its block, the function holding it, and the code
+  unit holding it, an instruction, defined data or undefined bytes, with where that unit starts. A size it does not
+  take, a negative alignment, a `min_value` above `max_value` or a `max_value` wider than the size is refused.
+- **Rejected: a range of values as `FindBytes` masks.** A range is one pattern only where it falls on nibbles: 0x2000 to
+  0x2fff at 4 bytes big-endian is `00 00 2? ??`, but 0x2050 to 0x20ff is eleven patterns, each in the byte order the
+  caller has to know.
+- **Unary with a continuation, not a stream,** as the reads before them, since a stream here would have no backpressure
+  either (B11). A page holds at most 10,000 rows, and by default 1000, or 100 matches as `FindBytes` gives; the MCP
+  layer asks for at most 1000.
+- **`Reference.tail_call`, measured.** On an SH-2 image under Ghidra 12.2, `bra` to a function's entry and `jmp @r1`
+  through a literal pool get the flow override `CALL_RETURN`, and their references are typed `UNCONDITIONAL_CALL` and
+  `COMPUTED_CALL`, as `bsr`'s is. The instruction's own flow type turns into `CALL_TERMINATOR` and
+  `COMPUTED_CALL_TERMINATOR`; only the prototype's, read with the instruction's context, keeps `UNCONDITIONAL_JUMP` and
+  `COMPUTED_JUMP`, against `UNCONDITIONAL_CALL` for `bsr`. So `tail_call` is true for a reference typed as a call whose
+  instruction's prototype flows as a jump, on every reply that carries a `Reference`.
+- **Rejected: typing such a reference as a jump.** It would rewrite what Ghidra recorded, and a reader that follows calls
+  would lose the edge to the function the jump reaches.
+
+`ReferencesImageTests` builds the SH-2 image in the test and holds each of these on Ghidra; `GhidraSharpServiceImplTest`
+holds the mapping of each field.

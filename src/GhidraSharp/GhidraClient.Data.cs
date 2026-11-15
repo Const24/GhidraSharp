@@ -65,6 +65,39 @@ public sealed partial class GhidraClient
         Defined = d.Defined,
     };
 
+    /// <summary>
+    /// The data items over an address range, in address order. With no <paramref name="dataType"/>, each item the
+    /// program defines that starts in the range; with one, the bytes from <paramref name="start"/> read as consecutive
+    /// items of that type, each wholly inside the range, with nothing written, as <see cref="ReadDataAsAsync"/> reads
+    /// one: a table of pointers, read as <c>pointer</c>, gives each slot's <see cref="DataItem.PointerTarget"/>.
+    /// </summary>
+    /// <param name="start">The first address of the range (hex).</param>
+    /// <param name="end">The last address an item may hold (hex), in the same address space.</param>
+    /// <param name="dataType">A type name or path to read the bytes as; <c>null</c> lists what the program defines.</param>
+    /// <param name="limit">Items per page; 0 or less takes the server's default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, an address is invalid, the range runs backwards or across
+    /// address spaces, or the first item cannot be read as <paramref name="dataType"/>.</exception>
+    /// <returns>One page, with where the next starts.</returns>
+    public async Task<DataItemPage> ListDataItemsAsync(
+        string start, string end, string? dataType = null, int limit = 0, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(start);
+        ArgumentException.ThrowIfNullOrWhiteSpace(end);
+        var reply = await _client.ListDataItemsAsync(
+            new ListDataItemsRequest { Start = start, End = end, DataType = dataType ?? "", Limit = limit },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListDataItems failed: {reply.Error}");
+        }
+        return new DataItemPage
+        {
+            Items = [.. reply.Items.Select(ToDataItem)],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+        };
+    }
+
     /// <summary>List data types known to the program (structs, enums, typedefs, …), optionally filtered by name.</summary>
     /// <param name="nameContains">Case-insensitive name filter; null/empty returns all.</param>
     /// <param name="ct">Cancellation token.</param>

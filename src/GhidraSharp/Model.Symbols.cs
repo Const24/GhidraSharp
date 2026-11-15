@@ -64,6 +64,39 @@ public sealed record GhidraReference
 
     /// <summary>Whether this is the primary reference from that source address/operand.</summary>
     public required bool IsPrimary { get; init; }
+
+    /// <summary>
+    /// Whether this is a call made by a jump: the instruction at <see cref="FromAddress"/> is a jump by its encoding,
+    /// and analysis typed the reference a call because the jump lands on a function's entry and does not come back, as
+    /// a tail call does. <see cref="IsCall"/> is true for it as for a call that returns.
+    /// </summary>
+    public bool IsTailCall { get; init; }
+}
+
+/// <summary>Which end of a reference an address range holds, for <see cref="GhidraClient.ListReferencesAsync"/>.</summary>
+public enum ReferenceDirection
+{
+    /// <summary>The range holds the references' targets: who refers into it.</summary>
+    To,
+
+    /// <summary>The range holds the references' sources: what the code and data in it refer to.</summary>
+    From,
+}
+
+/// <summary>One page of the references over an address range, from <see cref="GhidraClient.ListReferencesAsync"/>.</summary>
+public sealed record ReferencePage
+{
+    /// <summary>The references, ordered by the end the range holds, at most the limit asked for.</summary>
+    public required IReadOnlyList<GhidraReference> References { get; init; }
+
+    /// <summary>The address of the first reference this page did not hold, to pass as <c>start</c>, or <c>null</c>.</summary>
+    public string? NextStart { get; init; }
+
+    /// <summary>
+    /// How many of <see cref="NextStart"/>'s references came before the next page, to pass as <c>skip</c>: a page can
+    /// end inside one address's references. 0 when it ended between addresses or nothing is left.
+    /// </summary>
+    public int NextSkip { get; init; }
 }
 
 /// <summary>
@@ -201,6 +234,59 @@ public sealed record ByteSearchResult
     public required ulong SearchedBytes { get; init; }
 
     /// <summary>Blocks in bounds with no bytes to compare.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SkippedUninitialized { get; init; }
+
+    /// <summary>Blocks in bounds that hold bytes outside the running program's address space.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SkippedNotLoaded { get; init; }
+
+    /// <summary>Blocks in bounds that are views of bytes another block holds, which would otherwise count twice.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SkippedMapped { get; init; }
+}
+
+/// <summary>One place a value search matched, from <see cref="GhidraClient.FindValuesAsync"/>.</summary>
+public sealed record FoundValue
+{
+    /// <summary>Where the value starts.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The value, read unsigned in the program's byte order.</summary>
+    public required ulong Value { get; init; }
+
+    /// <summary>The memory block holding its first byte.</summary>
+    public required string Block { get; init; }
+
+    /// <summary>The function whose body holds it, or <c>null</c> if none does.</summary>
+    public string? FunctionName { get; init; }
+
+    /// <summary>That function's entry, or <c>null</c>.</summary>
+    public string? FunctionEntry { get; init; }
+
+    /// <summary>
+    /// What the listing holds on its first byte, as <see cref="AddressDescription.CodeUnit"/> names it:
+    /// <c>"instruction"</c>, <c>"data"</c> for defined data, or <c>"undefined"</c> for bytes no analysis decoded.
+    /// </summary>
+    public required string CodeUnit { get; init; }
+
+    /// <summary>Where that instruction or data item starts, below <see cref="Address"/> when the value is inside it.</summary>
+    public string? CodeUnitStart { get; init; }
+}
+
+/// <summary>What a value search found and what it covered, as <see cref="ByteSearchResult"/> says it.</summary>
+public sealed record ValueSearchResult
+{
+    /// <summary>The matches, in address order.</summary>
+    public required IReadOnlyList<FoundValue> Matches { get; init; }
+
+    /// <summary>The first match not returned, to pass as <c>start</c>, or <c>null</c> when none is left.</summary>
+    public string? NextStart { get; init; }
+
+    /// <summary>The blocks the search reached.</summary>
+    public required IReadOnlyList<MemoryBlockExtent> SearchedBlocks { get; init; }
+
+    /// <summary>How many addresses a match could start at that it looked at, aligned or not.</summary>
+    public required ulong SearchedBytes { get; init; }
+
+    /// <summary>Blocks in bounds with no bytes to read.</summary>
     public required IReadOnlyList<MemoryBlockExtent> SkippedUninitialized { get; init; }
 
     /// <summary>Blocks in bounds that hold bytes outside the running program's address space.</summary>

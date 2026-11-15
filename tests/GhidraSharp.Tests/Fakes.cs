@@ -188,6 +188,76 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<ReferencesReply> GetFunctionReferences(ReferencesRequest request, ServerCallContext context) =>
         Task.FromResult(Refs());
 
+    // The direction, limit and skip come back as the continuation, so a test sees the request carried them.
+    public override Task<ListReferencesReply> ListReferences(ListReferencesRequest request, ServerCallContext context)
+    {
+        var reply = new ListReferencesReply
+        {
+            Success = true,
+            NextStart = $"{request.Direction}:{request.Limit}",
+            NextSkip = request.Skip + 1,
+        };
+        reply.References.Add(Refs().References[0]);
+        reply.References.Add(new Reference
+        {
+            FromAddress = request.Start,
+            ToAddress = request.End,
+            ReferenceType = "COMPUTED_CALL",
+            IsCall = true,
+            OperandIndex = 0,
+            IsPrimary = true,
+            TailCall = true,
+        });
+        return Task.FromResult(reply);
+    }
+
+    public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListDataItemsReply
+        {
+            Success = true,
+            Items =
+            {
+                new Protocol.DataItem
+                {
+                    Address = request.Start,
+                    DataType = request.DataType.Length > 0 ? request.DataType : "pointer",
+                    Length = 4,
+                    Value = request.End,
+                    IsPointer = true,
+                    PointerTarget = "00001000",
+                    Defined = request.DataType.Length == 0,
+                },
+            },
+            NextStart = $"limit:{request.Limit}",
+        });
+
+    // The search comes back in the match: the bounds as value and start, the width and stride in the function fields.
+    public override Task<FindValuesReply> FindValues(FindValuesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FindValuesReply
+        {
+            Success = true,
+            Matches =
+            {
+                new ValueMatch
+                {
+                    Address = request.Start,
+                    Value = request.MaxValue,
+                    Block = request.End,
+                    FunctionName = $"size{request.ValueSize}",
+                    FunctionEntry = $"align{request.Alignment}",
+                    CodeUnit = "undefined",
+                    CodeUnitStart = request.MinValue.ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
+                },
+                new ValueMatch { Address = "00001010", Value = 7, Block = ".text", CodeUnit = "instruction", CodeUnitStart = "0000100e" },
+            },
+            NextStart = $"limit:{request.Limit}",
+            SearchedBlocks = { new BlockExtent { Name = ".text", Start = "00001000", Size = 4096 } },
+            SearchedBytes = 16,
+            SkippedUninitialized = { new BlockExtent { Name = ".bss", Start = "00004000", Size = 32 } },
+            SkippedNotLoaded = { new BlockExtent { Name = ".comment", Start = "OTHER:00000000", Size = 8 } },
+            SkippedMapped = { new BlockExtent { Name = "view", Start = "view:00000000", Size = 4096 } },
+        });
+
     public override Task<AckReply> CloseProgram(CloseProgramRequest request, ServerCallContext context) =>
         Task.FromResult(new AckReply { Success = true });
 
@@ -783,4 +853,13 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<ListProjectProgramsReply> ListProjectPrograms(ListProjectProgramsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListProjectProgramsReply { Success = false, Error = Boom });
+
+    public override Task<ListReferencesReply> ListReferences(ListReferencesRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListReferencesReply { Success = false, Error = Boom });
+
+    public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListDataItemsReply { Success = false, Error = Boom });
+
+    public override Task<FindValuesReply> FindValues(FindValuesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FindValuesReply { Success = false, Error = Boom });
 }

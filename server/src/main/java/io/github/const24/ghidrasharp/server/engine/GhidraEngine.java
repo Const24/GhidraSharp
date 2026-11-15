@@ -61,6 +61,24 @@ public interface GhidraEngine {
     /** Every reference originating in the body of the function at {@code address}, ordered by from-address. */
     ReferencesResult functionReferences(String address);
 
+    /**
+     * References whose target ({@code "to"}) or source ({@code "from"}) lies in {@code [start, end]}, by address, less
+     * the first {@code skip} of {@code start}'s own. A page holds at most {@code limit}, and can end inside an address.
+     */
+    ReferencePage listReferences(String start, String end, String direction, int skip, int limit);
+
+    /**
+     * The data items over {@code [start, end]}: each one the program defines that starts there, or with {@code dataType}
+     * the bytes from {@code start} read as consecutive items of that type, writing nothing.
+     */
+    DataItemsPage listDataItems(String start, String end, String dataType, int limit);
+
+    /**
+     * Search what {@link #findBytes} walks for unsigned values of {@code valueSize} bytes, in the program's byte order,
+     * between {@code minValue} and {@code maxValue} as unsigned numbers, at offsets that are multiples of {@code alignment}.
+     */
+    FindValuesResult findValues(long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit);
+
     /** List symbols, optionally only those named {@code name}; {@code includeDynamic} adds auto-generated ones. */
     SymbolsResult listSymbols(boolean includeDynamic, String name);
 
@@ -351,7 +369,8 @@ public interface GhidraEngine {
             boolean jump,
             boolean data,
             int operandIndex,
-            boolean primary) {
+            boolean primary,
+            boolean tailCall) {
     }
 
     /** Result of a references query. */
@@ -359,6 +378,17 @@ public interface GhidraEngine {
 
         public static ReferencesResult failure(String error) {
             return new ReferencesResult(false, List.of(), error);
+        }
+    }
+
+    /**
+     * One page of the references over a range; {@code nextStart} is empty when none is left, and {@code nextSkip} is how
+     * many of its references came before the next page, the {@code skip} that goes on from it.
+     */
+    record ReferencePage(boolean success, String error, List<ReferenceSummary> references, String nextStart, int nextSkip) {
+
+        public static ReferencePage failure(String error) {
+            return new ReferencePage(false, error, List.of(), "", 0);
         }
     }
 
@@ -428,6 +458,34 @@ public interface GhidraEngine {
 
         public static FindBytesResult failure(String error) {
             return new FindBytesResult(false, error, List.of(), "", List.of(), 0L, List.of(), List.of(), List.of());
+        }
+    }
+
+    /** One place a value search matched; {@code codeUnit} is what the listing holds on its first byte. */
+    record ValueMatch(
+            String address,
+            long value,
+            String block,
+            String functionName,
+            String functionEntry,
+            String codeUnit,
+            String codeUnitStart) {
+    }
+
+    /** Result of a value search, with what it covered as a byte search reports it. */
+    record FindValuesResult(
+            boolean success,
+            String error,
+            List<ValueMatch> matches,
+            String nextStart,
+            List<BlockExtent> searchedBlocks,
+            long searchedBytes,
+            List<BlockExtent> skippedUninitialized,
+            List<BlockExtent> skippedNotLoaded,
+            List<BlockExtent> skippedMapped) {
+
+        public static FindValuesResult failure(String error) {
+            return new FindValuesResult(false, error, List.of(), "", List.of(), 0L, List.of(), List.of(), List.of());
         }
     }
 
@@ -558,6 +616,14 @@ public interface GhidraEngine {
 
         public static DataResult failure(String error) {
             return new DataResult(false, null, error);
+        }
+    }
+
+    /** One page of the data items over a range; {@code nextStart} is empty when none is left. */
+    record DataItemsPage(boolean success, String error, List<DataItemInfo> items, String nextStart) {
+
+        public static DataItemsPage failure(String error) {
+            return new DataItemsPage(false, error, List.of(), "");
         }
     }
 

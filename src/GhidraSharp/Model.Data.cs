@@ -29,6 +29,19 @@ public sealed record DataItem
     public required bool Defined { get; init; }
 }
 
+/// <summary>One page of the data items over an address range, from <see cref="GhidraClient.ListDataItemsAsync"/>.</summary>
+public sealed record DataItemPage
+{
+    /// <summary>The items, in address order.</summary>
+    public required IReadOnlyList<DataItem> Items { get; init; }
+
+    /// <summary>
+    /// Where the first item this page did not hold starts, to pass as <c>start</c>, or <c>null</c> when none is left. A
+    /// reading that stops short of the range's end names the place it could not read, and a call from there says why.
+    /// </summary>
+    public string? NextStart { get; init; }
+}
+
 /// <summary>A data type known to the program (a struct, enum, typedef, pointer, built-in, …).</summary>
 public sealed record GhidraDataType
 {

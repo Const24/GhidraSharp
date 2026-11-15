@@ -74,6 +74,22 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public ReferencePage listReferences(String start, String end, String direction, int skip, int limit) {
+        return ReferencePage.failure("ListReferences not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public DataItemsPage listDataItems(String start, String end, String dataType, int limit) {
+        return DataItemsPage.failure("ListDataItems not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public FindValuesResult findValues(
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+        return FindValuesResult.failure("FindValues not implemented yet (StubEngine)");
+    }
+
+    @Override
     public SymbolsResult listSymbols(boolean includeDynamic, String name) {
         return SymbolsResult.failure("ListSymbols not implemented yet (StubEngine)");
     }

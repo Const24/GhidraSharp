@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -166,6 +167,83 @@ public sealed partial class NavigationTools
             },
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };
+    }
+
+    [McpServerTool(Name = "find_values", ReadOnly = true)]
+    [Description(
+        "Search the program's memory for numbers in a range: each place whose size bytes, read as an unsigned integer " +
+        "in the program's byte order, lie from min to max, as one constant does or every pointer into a region. The " +
+        "bytes are read whatever the listing holds on them, so a value in a literal pool, in data, or in code no analysis " +
+        "decoded is found alike, and code_unit says what holds each match: instruction, data or undefined, with " +
+        "code_unit_start where that unit starts. An immediate an instruction packs into some of its bits is no value in " +
+        "bytes and is not found. A match starts at a multiple of alignment, which is size unless given; 1 finds a value " +
+        "at any address. Each match says its block and the function holding it, and searched says what was walked, as " +
+        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left.")]
+    public static async Task<object> FindValues(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("The lowest value to find, hex, such as 0x2000.")] string min,
+        [Description("The highest value to find, hex; omit to find min alone.")] string? max = null,
+        [Description("Bytes in a value: 1, 2, 4 or 8."), AllowedValues(1, 2, 4, 8)] int size = 4,
+        [Description("A match starts at an address that is a multiple of this; omit for size, and 1 is any address.")]
+        int alignment = 0,
+        [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
+        [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
+        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
+        CancellationToken ct = default)
+    {
+        var low = HexValue(min, nameof(min));
+        var high = max is null ? low : HexValue(max, nameof(max));
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        return await FindValuesOf(lease.Session.Client, low, high, size, alignment, start, end, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FindValuesOf(
+        GhidraClient client, ulong min, ulong max, int size, int alignment, string? start, string? end, int limit,
+        CancellationToken ct)
+    {
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        var found = await client.FindValuesAsync(min, max, size, alignment, start, end, limit, ct).ConfigureAwait(false);
+        var digits = "x" + (size * 2).ToString(CultureInfo.InvariantCulture);
+        return new
+        {
+            matches = found.Matches.Select(m => new
+            {
+                address = m.Address,
+                value = "0x" + m.Value.ToString(digits, CultureInfo.InvariantCulture),
+                block = m.Block,
+                in_function = m.FunctionEntry is not null,
+                function = m.FunctionName,
+                function_entry = m.FunctionEntry,
+                code_unit = m.CodeUnit,
+                code_unit_start = m.CodeUnitStart,
+            }).ToList(),
+            limit,
+            next_start = found.NextStart,
+            searched = new
+            {
+                bytes = found.SearchedBytes,
+                blocks = found.SearchedBlocks.Select(Extent).ToList(),
+                skipped_uninitialized = found.SkippedUninitialized.Select(Extent).ToList(),
+                skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
+                skipped_mapped = found.SkippedMapped.Select(Extent).ToList(),
+            },
+            absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
+        };
+    }
+
+    // Hex as the rest of the tools write it, with or without 0x; a decimal spelling would read as hex and find another number.
+    internal static ulong HexValue(string text, string name)
+    {
+        var digits = text.Trim();
+        if (digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            digits = digits[2..];
+        }
+        return digits.Length > 0
+            && ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : throw new McpException($"{name} '{text}' is not a hex number of at most 16 digits");
     }
 
     // Refused rather than one of them quietly ignored: an encoding beside a hex pattern reads as if it changed the bytes (D103).

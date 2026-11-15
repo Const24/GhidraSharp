@@ -14,8 +14,13 @@ public sealed partial class NavigationTools
     private const string ReferencesScope =
         "only references analysis recorded: an indirect call or jump it did not resolve leaves none, so this does not prove nothing does.";
 
+    private const string RangeReferencesScope =
+        ReferencesScope + " The range is read as given, so one off the memory map is empty too; memory_map says what is mapped.";
+
     [McpServerTool(Name = "data_at", ReadOnly = true)]
-    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer. " +
+    [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer, " +
+        "with pointer_target_function and its pointer_target_function_entry, the function whose body holds the target: " +
+        "a slot of a method table read with asType 'pointer' names its method. " +
         "Undefined bytes come back as one byte of type undefined with defined false, and asType reads them as a type.")]
     public static async Task<object> DataAt(
         SessionManager sessions,
@@ -47,6 +52,9 @@ public sealed partial class NavigationTools
                 ? NoItemNotice(d.Address, await s.Client.DescribeAddressAsync(address, ct).ConfigureAwait(false))
                 : $"the bytes at {d.Address} are undefined. asType reads them as a type without defining it.";
         }
+        var target = d.IsPointer && d.PointerTarget.Length > 0
+            ? await PointerTargetAsync(s.Client, d.PointerTarget, ct).ConfigureAwait(false)
+            : null;
         return new
         {
             address = d.Address,
@@ -55,8 +63,87 @@ public sealed partial class NavigationTools
             value = d.Value,
             is_pointer = d.IsPointer,
             pointer_target = d.PointerTarget,
+            pointer_target_function = target?.FunctionName,
+            pointer_target_function_entry = target?.FunctionEntry,
             defined = d.Defined,
             notice,
+        };
+    }
+
+    // One describe for the one target rather than the whole function list, which list_data pays for its many. A target
+    // the server cannot read as an address names no function, and the item the caller asked for still comes back.
+    private static async Task<AddressDescription?> PointerTargetAsync(GhidraClient client, string target, CancellationToken ct)
+    {
+        try
+        {
+            return await client.DescribeAddressAsync(target, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException)
+        {
+            return null;
+        }
+    }
+
+    [McpServerTool(Name = "list_data", ReadOnly = true)]
+    [Description("The data items from start to end, in address order, each row as data_at gives it. With no asType, the " +
+        "items the program defines that start in the range, leaving out code and the bytes nothing defines. With asType, " +
+        "the bytes read one after another as that type, writing nothing, so defined is false and a table reads in one " +
+        "call whatever the program holds on it; an item that would run past end is not read. A pointer's row names " +
+        "pointer_target_function with its pointer_target_function_entry, the function whose body holds the target: for " +
+        "a table of method pointers read as 'pointer', the method in each slot. Paginated by next_start: pass it as " +
+        "start, and it is null when the range is done. A reading that stops short names in next_start the place it " +
+        "could not read, and a call from there says why.")]
+    public static async Task<object> ListData(
+        SessionManager sessions,
+        [Description("The program_id to query.")] string programId,
+        [Description("The first address of the range (hex).")] string start,
+        [Description("The last address of the range (hex).")] string end,
+        [Description("A type to read the bytes as, by name or path: pointer, dword, float, char[16]. Omit to list the " +
+            "data the program defines.")] string? asType = null,
+        [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        return await ListDataOf(lease.Session.Client, start, end, asType, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> ListDataOf(
+        GhidraClient client, string start, string end, string? asType, int limit, CancellationToken ct)
+    {
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        var type = string.IsNullOrWhiteSpace(asType) ? null : asType;
+        var page = await client.ListDataItemsAsync(start, end, type, limit, ct).ConfigureAwait(false);
+        // Only a page holding a pointer pays for the function list (D101).
+        var functions = page.Items.Any(i => i.IsPointer && i.PointerTarget.Length > 0)
+            ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
+            : null;
+        return new
+        {
+            items = page.Items.Select(d =>
+            {
+                var holder = d.IsPointer && d.PointerTarget.Length > 0 ? functions?.Containing(d.PointerTarget) : null;
+                return new
+                {
+                    address = d.Address,
+                    data_type = d.DataType,
+                    length = d.Length,
+                    value = d.Value,
+                    is_pointer = d.IsPointer,
+                    pointer_target = d.PointerTarget,
+                    pointer_target_function = holder?.Name,
+                    pointer_target_function_entry = holder?.EntryPoint,
+                    defined = d.Defined,
+                };
+            }).ToList(),
+            limit,
+            next_start = page.NextStart,
+            absence = page.Items.Count > 0 ? null : new
+            {
+                scope = type is null
+                    ? "only data the program defines that starts in the range: code and bytes nothing defines are not " +
+                        "listed, and asType reads them as a type"
+                    : $"the range ends before one {type} fits in it",
+            },
         };
     }
 
@@ -271,16 +358,26 @@ public sealed partial class NavigationTools
         "xref_address from imports — its IAT slot has no incoming references; a call through a stub analysis " +
         "made a thunk of the import comes back with the stub in 'to' — or use anchors, which does the lookup by name. " +
         "A row names from_function with its from_function_entry, the function whose body holds from; a row without " +
-        "them comes from outside every function, as a pointer in data does. An empty reply carries absence, saying what the address is: " +
+        "them comes from outside every function, as a pointer in data does. tail_call true marks a call made by a jump, " +
+        "a jmp or bra Ghidra typed as a call that returns, as a tail call is: control does not come back after it. " +
+        "An empty reply carries absence, saying what the address is: " +
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
-        "containing_function with its function_entry, where a reference to a function names that entry, and scope.")]
+        "containing_function with its function_entry, where a reference to a function names that entry, and scope. " +
+        "With end, address and end bound a range: 'to' gives every reference into it, in target order, and 'from' every " +
+        "reference made from it, in source order, the graph of a region in one call. That page holds at most limit rows " +
+        "and goes on from next_start and next_offset, passed as address and offset: it can end inside one address's " +
+        "references, as on a function's entry with many callers, and next_offset is how many of them came before.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("The address (hex) to look up references for.")] string address,
-        [Description("'to', 'from', or 'function'."), AllowedValues("to", "from", "function")] string direction = "to",
-        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description("The address (hex) to look up references for, or the first address of the range with end.")] string address,
+        [Description("'to', 'from', or 'function'; a range takes 'to' or 'from'."), AllowedValues("to", "from", "function")]
+        string direction = "to",
+        [Description("Row offset to start the page at; with end, how many of address's own references to pass over, " +
+            "the next_offset of the page before.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
+        [Description("The last address of a range, hex, to list the references of every address from address to " +
+            "here.")] string? end = null,
         CancellationToken ct = default)
     {
         var kind = direction?.ToLowerInvariant();
@@ -288,8 +385,52 @@ public sealed partial class NavigationTools
         {
             throw new McpException($"unknown direction '{direction}'; use to, from, or function");
         }
+        // Refused rather than read as the one address: a range of 'function' has no one answer.
+        if (end is not null && kind == "function")
+        {
+            throw new McpException("a range takes direction 'to' or 'from'; 'function' lists one function's references");
+        }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await XrefsOf(lease.Session.Client, address, kind, offset, limit, ct).ConfigureAwait(false);
+        return end is null
+            ? await XrefsOf(lease.Session.Client, address, kind, offset, limit, ct).ConfigureAwait(false)
+            : await XrefsInRange(lease.Session.Client, address, end, kind, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> XrefsInRange(
+        GhidraClient client, string start, string end, string kind, int offset, int limit, CancellationToken ct)
+    {
+        limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
+        var direction = kind == "to" ? ReferenceDirection.To : ReferenceDirection.From;
+        var page = await client.ListReferencesAsync(start, end, direction, limit, Math.Max(0, offset), ct)
+            .ConfigureAwait(false);
+        var functions = page.References.Count > 0
+            ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
+            : null;
+        return new
+        {
+            items = page.References.Select(r => XrefRow(r, functions)).ToList(),
+            limit,
+            next_start = page.NextStart,
+            next_offset = page.NextStart is null ? (int?)null : page.NextSkip,
+            absence = page.References.Count == 0 ? new { scope = RangeReferencesScope } : null,
+        };
+    }
+
+    private static object XrefRow(GhidraReference r, FunctionIndex? functions)
+    {
+        var holder = functions?.Containing(r.FromAddress);
+        return new
+        {
+            from = r.FromAddress,
+            from_function = holder?.Name,
+            from_function_entry = holder?.EntryPoint,
+            to = r.ToAddress,
+            type = r.ReferenceType,
+            is_call = r.IsCall,
+            is_jump = r.IsJump,
+            is_data = r.IsData,
+            tail_call = r.IsTailCall,
+        };
     }
 
     internal static async Task<object> XrefsOf(GhidraClient client, string address, string kind, int offset, int limit, CancellationToken ct)
@@ -305,21 +446,7 @@ public sealed partial class NavigationTools
         var functions = refs.Count > Math.Max(0, offset)
             ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
             : null;
-        var rows = refs.Select(r =>
-        {
-            var holder = functions?.Containing(r.FromAddress);
-            return new
-            {
-                from = r.FromAddress,
-                from_function = holder?.Name,
-                from_function_entry = holder?.EntryPoint,
-                to = r.ToAddress,
-                type = r.ReferenceType,
-                is_call = r.IsCall,
-                is_jump = r.IsJump,
-                is_data = r.IsData,
-            };
-        }).ToList();
+        var rows = refs.Select(r => XrefRow(r, functions)).ToList();
         var page = Paginate.Of(rows, offset, limit);
         if (rows.Count > 0)
         {

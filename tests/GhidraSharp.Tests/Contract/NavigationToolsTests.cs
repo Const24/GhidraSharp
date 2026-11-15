@@ -255,6 +255,37 @@ public sealed class NavigationToolsTests
     public async Task An_xrefs_direction_it_does_not_know_is_refused_before_any_session_is_touched(string? direction) =>
         await Assert.ThrowsAsync<McpException>(
             () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", direction!, ct: Ct));
+
+    // Answered, it would be the references of the one function holding address, which a range does not name.
+    [Fact]
+    public async Task An_xrefs_range_refuses_function_before_any_session_is_touched()
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", "function", end: "0x1fff", ct: Ct));
+
+        Assert.Contains("'to' or 'from'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0x2050", 0x2050UL)]
+    [InlineData("2050", 0x2050UL)]
+    [InlineData(" 0XFFFFFFFFFFFFFFFF ", ulong.MaxValue)]
+    public void A_value_to_find_reads_as_hex_with_or_without_0x(string text, ulong value) =>
+        Assert.Equal(value, NavigationTools.HexValue(text, "min"));
+
+    // Refused rather than read some other way: a sign, a letter past f or a seventeenth digit names no value of 8 bytes.
+    [Theory]
+    [InlineData("")]
+    [InlineData("0x")]
+    [InlineData("12g")]
+    [InlineData("-1")]
+    [InlineData("0x10000000000000000")]
+    public void A_value_that_is_not_hex_of_at_most_16_digits_is_refused(string text)
+    {
+        var refused = Assert.Throws<McpException>(() => NavigationTools.HexValue(text, "max"));
+
+        Assert.Contains("max", refused.Message, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>27,000 bytes of three-byte characters and a terminator, readable from any offset, as memory is.</summary>

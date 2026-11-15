@@ -9,6 +9,13 @@ import io.github.const24.ghidrasharp.proto.CreateLabelRequest;
 import io.github.const24.ghidrasharp.proto.DefineFunctionRequest;
 import io.github.const24.ghidrasharp.proto.FindBytesReply;
 import io.github.const24.ghidrasharp.proto.FindBytesRequest;
+import io.github.const24.ghidrasharp.proto.FindValuesReply;
+import io.github.const24.ghidrasharp.proto.FindValuesRequest;
+import io.github.const24.ghidrasharp.proto.ListDataItemsReply;
+import io.github.const24.ghidrasharp.proto.ListDataItemsRequest;
+import io.github.const24.ghidrasharp.proto.ListReferencesReply;
+import io.github.const24.ghidrasharp.proto.ListReferencesRequest;
+import io.github.const24.ghidrasharp.proto.ValueMatch;
 import io.github.const24.ghidrasharp.proto.DecompileFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.DescribeAddressReply;
 import io.github.const24.ghidrasharp.proto.DescribeAddressRequest;
@@ -263,20 +270,41 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setError(nullToEmpty(r.error()));
 
         for (GhidraEngine.ReferenceSummary ref : r.references()) {
-            reply.addReferences(Reference.newBuilder()
-                    .setFromAddress(nullToEmpty(ref.fromAddress()))
-                    .setToAddress(nullToEmpty(ref.toAddress()))
-                    .setReferenceType(nullToEmpty(ref.referenceType()))
-                    .setIsCall(ref.call())
-                    .setIsJump(ref.jump())
-                    .setIsData(ref.data())
-                    .setOperandIndex(ref.operandIndex())
-                    .setIsPrimary(ref.primary())
-                    .build());
+            reply.addReferences(toProto(ref));
         }
 
         observer.onNext(reply.build());
         observer.onCompleted();
+    }
+
+    private static Reference toProto(GhidraEngine.ReferenceSummary ref) {
+        return Reference.newBuilder()
+                .setFromAddress(nullToEmpty(ref.fromAddress()))
+                .setToAddress(nullToEmpty(ref.toAddress()))
+                .setReferenceType(nullToEmpty(ref.referenceType()))
+                .setIsCall(ref.call())
+                .setIsJump(ref.jump())
+                .setIsData(ref.data())
+                .setOperandIndex(ref.operandIndex())
+                .setIsPrimary(ref.primary())
+                .setTailCall(ref.tailCall())
+                .build();
+    }
+
+    @Override
+    public void listReferences(ListReferencesRequest request, StreamObserver<ListReferencesReply> responseObserver) {
+        GhidraEngine.ReferencePage page = engine.listReferences(
+                request.getStart(), request.getEnd(), request.getDirection(), request.getSkip(), request.getLimit());
+        ListReferencesReply.Builder reply = ListReferencesReply.newBuilder()
+                .setSuccess(page.success())
+                .setError(nullToEmpty(page.error()))
+                .setNextStart(nullToEmpty(page.nextStart()))
+                .setNextSkip(page.nextSkip());
+        for (GhidraEngine.ReferenceSummary ref : page.references()) {
+            reply.addReferences(toProto(ref));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
     }
 
     @Override
@@ -349,6 +377,39 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setBlock(nullToEmpty(m.block()))
                     .setFunctionName(nullToEmpty(m.functionName()))
                     .setFunctionEntry(nullToEmpty(m.functionEntry())));
+        }
+        r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
+        r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));
+        r.skippedNotLoaded().forEach(b -> reply.addSkippedNotLoaded(toExtent(b)));
+        r.skippedMapped().forEach(b -> reply.addSkippedMapped(toExtent(b)));
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void findValues(FindValuesRequest request, StreamObserver<FindValuesReply> responseObserver) {
+        GhidraEngine.FindValuesResult r = engine.findValues(
+                request.getMinValue(),
+                request.getMaxValue(),
+                request.getValueSize(),
+                request.getAlignment(),
+                request.getStart(),
+                request.getEnd(),
+                request.getLimit());
+        FindValuesReply.Builder reply = FindValuesReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setNextStart(nullToEmpty(r.nextStart()))
+                .setSearchedBytes(r.searchedBytes());
+        for (GhidraEngine.ValueMatch m : r.matches()) {
+            reply.addMatches(ValueMatch.newBuilder()
+                    .setAddress(nullToEmpty(m.address()))
+                    .setValue(m.value())
+                    .setBlock(nullToEmpty(m.block()))
+                    .setFunctionName(nullToEmpty(m.functionName()))
+                    .setFunctionEntry(nullToEmpty(m.functionEntry()))
+                    .setCodeUnit(nullToEmpty(m.codeUnit()))
+                    .setCodeUnitStart(nullToEmpty(m.codeUnitStart())));
         }
         r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
         r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));
@@ -516,6 +577,19 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     @Override
     public void getDataAt(DataAtRequest request, StreamObserver<DataReply> responseObserver) {
         respondData(engine.dataAt(request.getAddress(), request.getDataType()), responseObserver);
+    }
+
+    @Override
+    public void listDataItems(ListDataItemsRequest request, StreamObserver<ListDataItemsReply> responseObserver) {
+        GhidraEngine.DataItemsPage page = engine.listDataItems(
+                request.getStart(), request.getEnd(), request.getDataType(), request.getLimit());
+        ListDataItemsReply.Builder reply = ListDataItemsReply.newBuilder()
+                .setSuccess(page.success())
+                .setError(nullToEmpty(page.error()))
+                .setNextStart(nullToEmpty(page.nextStart()));
+        page.items().forEach(d -> reply.addItems(toDataItem(d)));
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
     }
 
     @Override

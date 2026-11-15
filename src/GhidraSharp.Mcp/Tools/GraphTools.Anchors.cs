@@ -19,7 +19,8 @@ public sealed partial class GraphTools
         "the reference points at, which for a call through a stub such as a PLT entry is the stub. " +
         "A row with no containing_function comes from outside every function, and reference_type says what it is: " +
         "a call or jump from code no function covers, or a pointer in data, which can be the only sign of how its " +
-        "target is reached. A call_site of 'Entry Point' is no address: it is Ghidra's mark that the target is an " +
+        "target is reached. tail_call true marks a call made by a jump, as a tail call is, so the call site does " +
+        "not get control back. A call_site of 'Entry Point' is no address: it is Ghidra's mark that the target is an " +
         "entry point of the program. targets accounts for each address " +
         "this reply looked at, under the first name that matched it, including those with no references: references " +
         "is how many it has, references_returned how many are in matches, and references_listed_earlier how many came " +
@@ -115,6 +116,7 @@ public sealed partial class GraphTools
                     containing_function = index.Containing(r.FromAddress)?.Name,
                     reference_type = r.ReferenceType,
                     is_call = r.IsCall,
+                    tail_call = r.IsTailCall,
                 });
             }
             ledger.Add(new
