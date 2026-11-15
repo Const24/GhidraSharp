@@ -297,12 +297,12 @@ public sealed class ServerPoolTests
         }
     }
 
-    // Windows opens one file under either spelling: two rows would be one file twice, and after an edit run under one
-    // spelling the other row would keep a hash and a size the file no longer has.
+    // A file system that folds case, as NTFS and APFS do by default, opens one file under either spelling: two rows would be
+    // one file twice, and after an edit run under one spelling the other row would keep a hash and a size the file no longer has.
     [Fact]
     public async Task BatchExtractor_gives_a_file_one_row_of_the_index_under_two_spellings_of_its_path()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "paths differing in case are different files elsewhere");
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "ext4, Linux's usual file system, keeps paths differing in case apart");
         var (ok, reason, argFile) = Gate();
         Prerequisite.Require(ok, reason);
         using var _ = StubEngine();
@@ -318,13 +318,273 @@ public sealed class ServerPoolTests
 
             await BatchExtractor.RunAsync(pool, [first, second], outDir, ct: ct);
             await BatchExtractor.RunAsync(pool, [shouted], outDir, ct: ct);
-
             Assert.Equal([second, shouted], IndexedPaths(outDir));
+
+            // Within one run too.
+            var oneRun = Path.Combine(outDir, "one run");
+            await BatchExtractor.RunAsync(pool, [first, shouted], oneRun, ct: ct);
+            Assert.Equal([shouted], IndexedPaths(oneRun));
         }
         finally
         {
             Directory.Delete(outDir, recursive: true);
         }
+    }
+
+    // Where the file system keeps case, first.bin and FIRST.BIN are two files, and the row of one is not the other's: on a
+    // Linux disk, and in a folder Windows was told is case-sensitive. Chosen by the operating system, one replaced the other.
+    [Fact]
+    public async Task BatchExtractor_gives_two_files_whose_names_differ_in_case_alone_a_row_each()
+    {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "APFS, macOS's usual file system, folds case, and no case-sensitive volume is made here");
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(outDir, "case-sensitive")).FullName;
+            if (OperatingSystem.IsWindows())
+            {
+                Prerequisite.Require(MarkCaseSensitive(folder), $"fsutil could not mark {folder} case-sensitive");
+            }
+            var lower = Binary(folder, "first.bin", 1);
+            var upper = Binary(folder, "FIRST.BIN", 2);
+            Assert.NotEqual(AnalysisStore.Sha256OfFile(lower), AnalysisStore.Sha256OfFile(upper));
+            var index = Path.Combine(outDir, "out");
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            await BatchExtractor.RunAsync(pool, [lower, upper], index, ct: ct);
+            Assert.Equal([lower, upper], IndexedPaths(index));
+            await BatchExtractor.RunAsync(pool, [upper], index, ct: ct);
+            Assert.Equal([lower, upper], IndexedPaths(index));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BatchExtractor_gives_a_path_given_twice_in_one_run_one_row_of_the_index()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var second = Binary(outDir, "second.bin", 2);
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            var summaries = await BatchExtractor.RunAsync(pool, [first, second, first], outDir, ct: ct);
+
+            Assert.Equal([first, second, first], summaries.Select(s => s.Path));
+            Assert.Equal([second, first], IndexedPaths(outDir));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    // The pool is done when the cancel comes, and a Progress<T> posts its callback, so the cancel lands a moment after the
+    // last binary: the writes after the pool then threw, outside the catch that writes the index, and left none.
+    [Fact]
+    public async Task BatchExtractor_leaves_the_index_of_a_run_canceled_as_its_last_binary_ends()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var work = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            string[] paths = [Binary(work, "first.bin", 1), .. Enumerable.Range(0, 300).Select(i => Path.Combine(work, $"missing{i}.bin"))];
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+            var withoutIndex = 0;
+            for (var round = 0; round < 20; round++)
+            {
+                var outDir = Path.Combine(work, $"out{round}");
+                using var cancel = new CancellationTokenSource();
+                var progress = new Progress<PoolProgress>(p =>
+                {
+                    if (p.Done == p.Total)
+                    {
+                        try { cancel.Cancel(); } catch (ObjectDisposedException) { /* the round is over */ }
+                    }
+                });
+                try
+                {
+                    await BatchExtractor.RunAsync(pool, paths, outDir, progress: progress, ct: cancel.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // A cancel the pool saw throws; one after it does not. Either way the index says which path each hash is.
+                }
+                withoutIndex += File.Exists(Path.Combine(outDir, BatchExtractor.IndexFileName)) ? 0 : 1;
+            }
+            Assert.Equal(0, withoutIndex);
+        }
+        finally
+        {
+            Directory.Delete(work, recursive: true);
+        }
+    }
+
+    // Found by the index writer, after every binary was done, a null threw away the summaries of all of them.
+    [Fact]
+    public async Task BatchExtractor_refuses_a_null_path_before_it_opens_any_binary()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            var refused = await Assert.ThrowsAsync<ArgumentException>(() => BatchExtractor.RunAsync(pool, [first, null!], outDir, ct: ct));
+
+            Assert.Equal("binaryPaths", refused.ParamName);
+            Assert.Empty(Directory.GetFiles(outDir, "*.tsv"));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    // A host may change its current directory while a run is on, and a relative folder taken against it again at each binary
+    // put the later binaries' files and analyses somewhere else.
+    [Fact]
+    public async Task BatchExtractor_takes_a_relative_output_and_cache_folder_against_the_current_directory_once()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var work = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        var was = Directory.GetCurrentDirectory();
+        try
+        {
+            var start = Directory.CreateDirectory(Path.Combine(work, "start")).FullName;
+            var later = Directory.CreateDirectory(Path.Combine(work, "later")).FullName;
+            string[] paths = [Binary(work, "first.bin", 1), Binary(work, "second.bin", 2)];
+            var ct = TestContext.Current.CancellationToken;
+            await using (var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct))
+            {
+                Directory.SetCurrentDirectory(start);
+                await BatchExtractor.RunAsync(
+                    pool, paths, "out", new BatchExtractorOptions { CacheDirectory = "analyses" },
+                    new Calls(p =>
+                    {
+                        if (p.Done == 1)
+                        {
+                            Directory.SetCurrentDirectory(later);
+                        }
+                    }),
+                    ct);
+                Directory.SetCurrentDirectory(was);
+            }
+
+            Assert.Empty(Directory.GetFileSystemEntries(later));
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(start, "out"), "*.failures.tsv").Length);
+            Assert.Equal(2, Directory.GetDirectories(Path.Combine(start, "analyses")).Length);
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(was);
+            Directory.Delete(work, recursive: true);
+        }
+    }
+
+    // Two runs into one folder at once each read index.tsv, added their rows and wrote it back, so the rows of one went, and
+    // both wrote index.tsv.partial, so one of them threw: of 30 rounds of two such runs, 10 lost rows, and 8 runs threw (B51).
+    [Fact]
+    public async Task BatchExtractor_refuses_a_second_run_into_a_folder_a_run_is_writing_into()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var second = Binary(outDir, "second.bin", 2);
+            var ct = TestContext.Current.CancellationToken;
+            await using var one = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+            await using var other = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+            using var reached = new SemaphoreSlim(0);
+            using var go = new SemaphoreSlim(0);
+            // The first run stops in its progress callback, after its binary and before its index.
+            var running = BatchExtractor.RunAsync(one, [first], outDir, progress: new Calls(_ =>
+            {
+                reached.Release();
+                go.Wait(ct);
+            }), ct: ct);
+            await reached.WaitAsync(ct);
+            try
+            {
+                var refused = await Assert.ThrowsAsync<IOException>(() => BatchExtractor.RunAsync(other, [second], outDir, ct: ct));
+                Assert.Contains(outDir, refused.Message, StringComparison.Ordinal);
+            }
+            finally
+            {
+                go.Release();
+            }
+            await running;
+            Assert.Equal([first], IndexedPaths(outDir));
+
+            // Once it has ended, the folder takes the next run.
+            await BatchExtractor.RunAsync(other, [second], outDir, ct: ct);
+            Assert.Equal([first, second], IndexedPaths(outDir));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    private static bool MarkCaseSensitive(string folder)
+    {
+        try
+        {
+            using var fsutil = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("fsutil.exe")
+            {
+                ArgumentList = { "file", "setCaseSensitiveInfo", folder, "enable" },
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            if (fsutil is null)
+            {
+                return false;
+            }
+            fsutil.StandardOutput.ReadToEnd();
+            fsutil.StandardError.ReadToEnd();
+            fsutil.WaitForExit();
+            return fsutil.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private sealed class Calls(Action<PoolProgress> call) : IProgress<PoolProgress>
+    {
+        public void Report(PoolProgress value) => call(value);
     }
 
     private static string Binary(string directory, string name, byte content)

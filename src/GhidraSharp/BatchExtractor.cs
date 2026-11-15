@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace Const24.GhidraSharp;
@@ -124,7 +123,7 @@ public sealed record BatchExtractorOptions
     /// bytes opens the project instead of analyzing again. <c>null</c>, the default, analyzes every binary and keeps
     /// nothing. The folder is an <see cref="AnalysisStore"/>, the format the MCP server keeps its programs in: pointed
     /// at that server's store, a run reads what is saved there, markup included, and leaves there what it imports.
-    /// A relative path is taken against the current directory.
+    /// A relative path is taken against the current directory once, when the run starts.
     /// </summary>
     public string? CacheDirectory { get; init; }
 }
@@ -198,19 +197,24 @@ public static partial class BatchExtractor
     /// its stem would name other bytes than were analyzed.
     /// </summary>
     /// <param name="pool">The server pool to run on (caller owns and disposes it).</param>
-    /// <param name="binaryPaths">The binaries to process. Paths with the same bytes are analyzed once.</param>
+    /// <param name="binaryPaths">The binaries to process, none of them <c>null</c>. Paths with the same bytes are analyzed once.</param>
     /// <param name="outDir">
-    /// Output directory (created if missing). Each binary's files are named by the SHA-256 of its bytes:
-    /// <c>&lt;stem&gt;.c</c>, <c>.symbols.tsv</c>, <c>.anchors.tsv</c>, <c>.functions.tsv</c>, <c>.listing.tsv</c>,
-    /// <c>.strings.tsv</c> and <c>.failures.tsv</c>. <c>index.tsv</c> gets a row for each input path, in input order,
-    /// after the rows an earlier run left there for paths this run was not given. A run that throws leaves there the rows
-    /// of the binaries it finished.
+    /// Output directory (created if missing; a relative one is taken against the current directory once, at the start).
+    /// Each binary's files are named by the SHA-256 of its bytes: <c>&lt;stem&gt;.c</c>, <c>.symbols.tsv</c>,
+    /// <c>.anchors.tsv</c>, <c>.functions.tsv</c>, <c>.listing.tsv</c>, <c>.strings.tsv</c> and <c>.failures.tsv</c>.
+    /// <c>index.tsv</c> gets a row for each input path, in input order, after the rows an earlier run left there for paths
+    /// this run was not given; a file given twice has one row, the later. A run that throws leaves there the rows of the
+    /// binaries it finished. The run holds <c>.batch.lock</c> there open from its start to its end, and leaves it.
     /// </param>
     /// <param name="options">What to emit; defaults to the C, the symbols and the default anchor set, with no cache.</param>
     /// <param name="progress">Optional progress reporter, fired as each distinct binary completes.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Cancellation token. A cancel that comes once every binary is done does not stop the run.</param>
     /// <returns>One <see cref="BinaryExtractSummary"/> per input path, in input order.</returns>
-    /// <exception cref="IOException"><c>index.tsv</c> could not be written; the binaries' own files are there.</exception>
+    /// <exception cref="ArgumentException"><paramref name="binaryPaths"/> holds a <c>null</c>; nothing was run.</exception>
+    /// <exception cref="IOException">
+    /// Another run is writing into <paramref name="outDir"/>, and nothing was run; or <c>index.tsv</c> could not be written, and
+    /// the binaries' own files are there.
+    /// </exception>
     public static async Task<IReadOnlyList<BinaryExtractSummary>> RunAsync(
         GhidraServerPool pool,
         IEnumerable<string> binaryPaths,
@@ -222,10 +226,22 @@ public static partial class BatchExtractor
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentNullException.ThrowIfNull(binaryPaths);
         ArgumentException.ThrowIfNullOrWhiteSpace(outDir);
-        options ??= new BatchExtractorOptions();
-        Directory.CreateDirectory(outDir);
-
         var paths = binaryPaths as IReadOnlyList<string> ?? [.. binaryPaths];
+        // Here, as the index writer would find it only once every binary was done, and the throw would take their summaries.
+        if (paths.Any(p => p is null))
+        {
+            throw new ArgumentException("a path in binaryPaths is null", nameof(binaryPaths));
+        }
+        // Once: a host that changes its current directory during a run would put the later binaries' files elsewhere.
+        outDir = Path.GetFullPath(outDir);
+        options ??= new BatchExtractorOptions();
+        if (options.CacheDirectory is { } cache)
+        {
+            options = options with { CacheDirectory = Path.GetFullPath(cache) };
+        }
+        Directory.CreateDirectory(outDir);
+        using var running = HoldOutputFolder(outDir);
+
         var inputs = paths.Select(BatchInput.Read).ToArray();
 
         // The same bytes under two paths are one binary: analyzed once and written once, under the first path.
@@ -279,16 +295,19 @@ public static partial class BatchExtractor
 
         // A binary whose body threw has no summary of its own — build one from the pool's
         // recorded error (the pool has already restarted the slot and retried once if the
-        // server process died; only an unhealable failure lands here).
+        // server process died; only an unhealable failure lands here). Every binary is done here, so a cancel has nothing
+        // left to stop, and honored by these writes it left no index: a Progress<T> posts its callback, so one that cancels
+        // on the last binary did so every time.
         for (var d = 0; d < distinct.Count; d++)
         {
             var i = distinct[d];
             byIndex[i] ??= await FailedBinaryAsync(
-                paths[i], inputs[i].Sha256!, outDir, recorded[i] ?? [], results[d].Error?.Message ?? "no result", ct).ConfigureAwait(false);
+                paths[i], inputs[i].Sha256!, outDir, recorded[i] ?? [], results[d].Error?.Message ?? "no result", CancellationToken.None)
+                .ConfigureAwait(false);
         }
 
         BinaryExtractSummary[] summaries = [.. Enumerable.Range(0, paths.Count).Select(i => SummaryOf(i)!)];
-        await WriteIndexAsync(outDir, summaries, ct).ConfigureAwait(false);
+        await WriteIndexAsync(outDir, summaries, CancellationToken.None).ConfigureAwait(false);
         return summaries;
     }
 
@@ -469,19 +488,20 @@ public static partial class BatchExtractor
     {
         if (cacheDirectory is null)
         {
-            var imported = await client.OpenProgramAsync(path, analyze: true, ct: ct).ConfigureAwait(false);
-            ThrowIfChangedSinceHashed(path, sha256);
-            return (imported, false, null);
+            return (await AnalyzeUncachedAsync(client, path, sha256, ct).ConfigureAwait(false), false, null);
         }
 
         var store = new AnalysisStore(cacheDirectory);
-        using var importing = await store.AcquireImportLockAsync(sha256, ct).ConfigureAwait(false);
-        // A run killed mid-import leaves a lock nobody owns and half a project, and either would fail every later open.
-        var note = store.Heal(sha256) is { } aside
-            ? $"a damaged project of this binary was moved out of the cache to {aside.Path}: {aside.Reason}"
-            : null;
-        if (store.IsAnalyzed(sha256))
+        using (await store.AcquireImportLockAsync(sha256, ct).ConfigureAwait(false))
         {
+            // A run killed mid-import leaves a lock nobody owns and half a project, and either would fail every later open.
+            var note = store.Heal(sha256) is { } aside
+                ? $"a damaged project of this binary was moved out of the cache to {aside.Path}: {aside.Reason}"
+                : null;
+            if (!store.IsAnalyzed(sha256))
+            {
+                return (await ImportIntoAsync(client, store, path, sha256, ct).ConfigureAwait(false), false, note);
+            }
             try
             {
                 var gpr = store.GprPathFor(sha256);
@@ -492,13 +512,25 @@ public static partial class BatchExtractor
             }
             catch (GhidraException held) when (AnalysisStore.IsHeldByAnother(held))
             {
-                // Its artifacts are still owed, and the bytes are in hand: what the holder has saved is not read.
-                var analyzed = await client.OpenProgramAsync(path, analyze: true, ct: ct).ConfigureAwait(false);
-                ThrowIfChangedSinceHashed(path, sha256);
-                return (analyzed, false, "its project in the cache is open in another process, so this run analyzed the binary again and read nothing saved there");
+                // Analyzed below, with the lock let go: the analysis writes nothing into the store, and every open of this
+                // binary that needs the lock, the MCP server's included, would wait the whole length of it.
             }
         }
+        // Its artifacts are still owed, and the bytes are in hand: what the holder has saved is not read.
+        var analyzed = await AnalyzeUncachedAsync(client, path, sha256, ct).ConfigureAwait(false);
+        return (analyzed, false, "its project in the cache is open in another process, so this run analyzed the binary again and read nothing saved there");
+    }
 
+    private static async Task<ProgramInfo> AnalyzeUncachedAsync(GhidraClient client, string path, string sha256, CancellationToken ct)
+    {
+        var analyzed = await client.OpenProgramAsync(path, analyze: true, ct: ct).ConfigureAwait(false);
+        ThrowIfChangedSinceHashed(path, sha256);
+        return analyzed;
+    }
+
+    // Called under the store's import lock.
+    private static async Task<ProgramInfo> ImportIntoAsync(GhidraClient client, AnalysisStore store, string path, string sha256, CancellationToken ct)
+    {
         try
         {
             var created = await client.CreateProjectAsync(path, store.DirectoryFor(sha256), AnalysisStore.ProjectName, ct: ct).ConfigureAwait(false);
@@ -513,7 +545,7 @@ public static partial class BatchExtractor
                 server.ServerVersion,
                 new AnalysisStore.ImportedPlacement(created.LanguageId, created.ImageBase, created.Entry?.Address),
                 AnalysisStore.ImportProvenance.OfThisProcess("GhidraSharp BatchExtractor"));
-            return (created, false, note);
+            return created;
         }
         catch
         {
@@ -545,48 +577,6 @@ public static partial class BatchExtractor
                 $"the binary changed while the run was on it: its bytes hashed to {sha256} when the run began and to {now} after the import, "
                 + "so what was analyzed is not what that hash names. None of its files was written and nothing was cached; run it again.");
         }
-    }
-
-    // A row for each input path. Rows an earlier run wrote for other paths stay, so a folder filled over several runs
-    // still says which path each of its hashes is.
-    private static async Task WriteIndexAsync(string outDir, IReadOnlyList<BinaryExtractSummary> summaries, CancellationToken ct)
-    {
-        var file = Path.Combine(outDir, IndexFileName);
-        var rows = summaries.Select(s => (Path: FullPathOrAsGiven(s.Path), Summary: s)).ToList();
-        // Windows does not tell a.so from A.SO: the row an earlier run left under another spelling is of this file.
-        var given = rows.Select(r => r.Path).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        var sb = new StringBuilder(IndexHeader).Append('\n');
-        if (File.Exists(file))
-        {
-            var earlier = await File.ReadAllLinesAsync(file, ct).ConfigureAwait(false);
-            // Rows under any other header are another format's, and their columns would be read wrong.
-            if (earlier.Length > 0 && earlier[0] == IndexHeader)
-            {
-                foreach (var line in earlier.Skip(1))
-                {
-                    var fields = line.Split('\t');
-                    if (fields.Length > 1 && !given.Contains(fields[1]))
-                    {
-                        sb.Append(line).Append('\n');
-                    }
-                }
-            }
-        }
-        foreach (var (path, s) in rows)
-        {
-            sb.Append(s.OutputStem).Append('\t').Append(OneLine(path)).Append('\t')
-              .Append(s.OutputStem.Length == 0 ? "" : s.Size.ToString(CultureInfo.InvariantCulture)).Append('\t')
-              .Append(s.LanguageId).Append('\t')
-              .Append(s.LanguageId.Length == 0 ? "" : s.FromCache ? "cached" : "analyzed").Append('\t')
-              .Append(s.Error is null ? "ok" : "failed: " + OneLine(s.Error)).Append('\n');
-        }
-        await WriteArtifactAsync(file, sb.ToString(), ct).ConfigureAwait(false);
-    }
-
-    private static string FullPathOrAsGiven(string path)
-    {
-        try { return Path.GetFullPath(path); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
     }
 
     // Written with only its header when nothing failed: no file then means this run did not finish the binary.
