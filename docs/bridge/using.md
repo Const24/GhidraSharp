@@ -98,11 +98,22 @@ var summaries = await BatchExtractor.RunAsync(
 **`index.tsv` joins a stem to a path.** Its columns are `sha256`, `path`, `size`, `language`, `analysis` (`analyzed`
 or `cached`) and `outcome` (`ok`, or `failed:` and the reason). The same bytes under two paths are analyzed once and
 have a row each. A path that could not be read has a row with no `sha256` and no files. Rows a former run wrote for
-other paths stay, so one folder can be filled over several runs. The index is written when the run ends.
+other paths stay, so one folder can be filled over several runs. The index is written when the run ends, and when it
+throws: a canceled run leaves the rows of the binaries it finished. On Windows a path given again under another case
+replaces its row.
+
+**A binary that changes during the run fails.** Its bytes are hashed when the run begins and again once a server has
+imported it; if the two differ, what was analyzed is not what the stem names, so nothing is written or cached for it
+and its `outcome` says so. Run it again.
+
+**Give one output folder one set of options.** A run writes the files its options ask for and leaves the others alone,
+so after a run with fewer options a stem's older files are still there, and nothing says which run wrote which. With a
+cache an analyst saves into, the two can show different names for the same function.
 
 **`CacheDirectory` keeps each analysis,** and a later run over the same bytes opens it instead of analyzing again.
-The folder is an `AnalysisStore`, the format of the MCP server's store (`--store-dir`): pointed at that store, a batch
-reads the programs saved there, with their markup, and the MCP server opens what a batch imported. A project another
+A relative path is taken against the current directory. The folder is an `AnalysisStore`, the format of the MCP
+server's store (`--store-dir`): pointed at that store, a batch reads the programs saved there, with their markup, and
+the MCP server opens what a batch imported. A project another
 process has open is not waited for: the binary is analyzed again, and `BinaryExtractSummary.CacheNote` says so. Left
 `null`, nothing is kept.
 
@@ -111,7 +122,9 @@ process has open is not waited for: the binary is analyzed again, and `BinaryExt
 two binaries are the same code at different addresses. **`<stem>.listing.tsv`** has what the hash was made of:
 `function`, `address`, `bytes`, `mnemonic`, `operands`, `masked` and `operand_kinds`. A function's `code_hash` is `v2:`
 and the first 16 hex digits of the SHA-256 of its `masked` rows joined by a line feed. `operand_kinds` has a word for
-each operand: `plain`, or `address`, `pc_relative` and `target` joined by `+`: what in the operand moves with the code.
+each operand: `plain`, or `address`, `pc_relative` and `target` joined by `+`: what in the operand moves with the code. `pc_relative` is a number
+beside the program counter, which the mask takes; an operand that only names the register, as the return `pop {pc}` does,
+is `plain`.
 
 **`<stem>.strings.tsv`** has `address`, `charset`, `length`, `text` and `xrefs`. In `text` a backslash is `\\`, a
 tab `\t`, a line feed `\n`, a carriage return `\r`, another control character `\xNN`, and the line separators

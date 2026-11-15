@@ -70,7 +70,8 @@ against an older server, so update the server with the client.
   says which hash is its. Code that built a file name from the input's name reads `OutputStem` or the index. Two paths with
   the same bytes are analyzed once and share their files, so `PoolProgress.Total` counts distinct binaries; a path that
   cannot be read has a row of the index, an empty `OutputStem` and no failures file. The first line of a `.c` names the
-  hash. ([B47](docs/bridge/decisions.md))
+  hash. A binary whose bytes change between the start of the run and its import fails, as the hash would name other
+  bytes than were analyzed. ([B47, B50](docs/bridge/decisions.md))
 - **`ListImportsAsync` lists an import that sits in a namespace,** as demangled C++ imports do, with the namespaces in its name:
   `std::ostream::put`. ([D35](docs/mcp/decisions.md))
 - **`GetInstructionsAsync(address)` reads the whole function, whichever address names it,** and reads only in that address's own
@@ -282,7 +283,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   The folder is an `AnalysisStore`, the format of the MCP server's store, so a batch pointed at that store reads what is
   saved there, markup included, and the MCP server opens what a batch imported. `BinaryExtractSummary.FromCache` says
   which happened, and `CacheNote` says when a project was held by another process, and so analyzed again, or was damaged
-  and moved aside. ([B46](docs/bridge/decisions.md))
+  and moved aside. ([B46, B50](docs/bridge/decisions.md))
 - **`BatchExtractor` writes three more files when asked,** each off by default: `<stem>.functions.tsv`
   (`BatchExtractorOptions.Functions`), every function's fingerprint in the format of the MCP server's
   `function_fingerprints` file; `<stem>.listing.tsv` (`Listing`), every instruction of every function with its bytes, its
@@ -292,8 +293,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([B48, B49](docs/bridge/decisions.md))
 - **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
   `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
-- **`GhidraInstruction.Operands`** says of each operand whether it prints an address, names the program counter, or is where
-  a jump or a call goes: what a reader that masks by a rule of its own asks of it. ([B48](docs/bridge/decisions.md))
+- **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
+  counter, or is where a jump or a call goes: what a reader that masks by a rule of its own asks of it.
+  ([B48, B50](docs/bridge/decisions.md))
 - **`FoundString.Charset` and `FoundString.Length`** are Ghidra's name for a found string's charset and the bytes it takes
   in memory, terminator included. ([B49](docs/bridge/decisions.md))
 - **`AnalysisStore`** is the store of analyzed projects by content hash that the MCP server keeps, for a caller that wants

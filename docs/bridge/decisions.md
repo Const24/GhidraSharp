@@ -1003,3 +1003,42 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
   for: that is a different question, with a different error.
 - **What holds it:** `BatchListingRowsTests` for the escapes, `BatchExtractorIntegrationTests` for the strings of a real
   program, and the Java and C# mapping tests for the two fields.
+
+## B50 — a batch hashes a binary again after its import, and corrections to B46, B47 and B48
+
+**Accepted.** Each was found by a probe on Ghidra 12.2 after B46 to B49 were written, and none of them raised an error.
+
+- **A binary is hashed again once its import returns, and one whose hash moved fails.** A run hashes every input before
+  any server opens one, and a server reads a file when its turn comes, which in a corpus is hours later. A file written
+  in between was analyzed as its new bytes, while its files, its row of the index and its cache entry carried the hash
+  of the old ones. The cache then held another binary's analysis under that hash for good: a later run over the old
+  bytes got two functions at the other binary's addresses as a cache hit, where an uncached run of the same bytes gave
+  seven. Now the reason names both hashes, nothing is written for the binary but its failures row, and the project just
+  made is removed before the markers that would make it count.
+- **The file is hashed, and the program's own record of its source is not read.** The open reply does not carry that
+  record, and reading it means listing the project. Equal hashes before and after the import say the server read these
+  bytes, short of a file changed and changed back within one import, which nothing here guards.
+- **A project opened from the cache is not checked.** No server read the file, and the entry is keyed by the hash the
+  files are named by.
+- **Corrects B46: a relative `CacheDirectory` is the folder of that name in the current directory.** Ghidra makes a
+  project only at an absolute path, so a relative one failed every binary with `Absolute path required`, and the
+  guide's example was one. `AnalysisStore` makes its folder absolute when it is constructed, once, so a later change of
+  the current directory moves nothing.
+- **Corrects B47: a run that throws writes the index too,** with the rows of the paths whose binaries it finished and
+  of the paths it could not read; a former run's rows for other paths stay as they do in a run that ends. The files are
+  named by hash and the summaries go with the throw, so a first run that was canceled left a folder of hashes that
+  nothing joined to a path. A binary the run was on, or one that failed before the throw, has no row from it.
+- **Corrects B47: on Windows the index compares paths without case,** as the file system does. One file given as
+  `a.so` and as `A.SO` had two rows, and after the file was edited and run under one spelling, the other row kept a hash
+  and a size the file no longer had. Elsewhere the two are two files and two rows.
+- **Corrects B48: an operand is `pc_relative` where it names the program counter beside a number,** which is what the
+  mask takes. The flag was set by the register alone, so the return `pop {pc}` was `pc_relative` while its masked text
+  was its own: a reader masking by kind hashed every such return apart from the `masked` column.
+- **Not done: removing a stem's files that the options of this run do not ask for.** A run with fewer options leaves
+  the former run's files beside its own, and with a store an analyst saves into, the two can be of different states of
+  the program. Deleting them would also delete what a caller filling a folder in several passes asked for, and nothing
+  in a file says which run wrote it. The guide says to give one folder one set of options.
+- **What holds it:** `BatchListingRowsTests` scripts a server that writes the file as it imports it, with and without
+  a cache, and one given a relative folder. `BatchExtractorIntegrationTests` writes a file while a real engine is on
+  another and runs its old bytes again, cancels a run after its first binary, and lists a Thumb function that returns
+  through `pop {pc}`. `ServerPoolTests` gives one file under two spellings.
