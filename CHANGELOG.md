@@ -449,6 +449,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   a snapshot opens its copy that way. While another process holds the project, that open is refused with the holder named and
   writes nothing into the entry. A project with no program, or more than one, recording the SHA-256 fails the open, naming each
   program and the hash it records. ([D114](docs/mcp/decisions.md), [D115](docs/mcp/decisions.md))
+- `decompile` and `function` cut a page of code that has no line break in reach between the two halves of a character outside
+  the BMP, such as an emoji. The transport sent each half as U+FFFD, so following `next_offset` lost the character. That cut
+  ends a character earlier. ([D31](docs/mcp/decisions.md))
 
 ### Under the hood
 

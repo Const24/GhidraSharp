@@ -119,6 +119,27 @@ public sealed class PayloadTests
         Assert.Equal(text, walked.ToString());
     }
 
+    // A cap that falls inside a character outside the BMP, on a line too long to cut at a newline. Rebuilt from what the SDK
+    // sends rather than from the blocks, since a string holding half of a surrogate pair is what the wire cannot carry.
+    [Theory]
+    [InlineData("ab\U0001F600cd", 3)]
+    [InlineData("\U0001F600\U0001F600\U0001F600", 3)]
+    public void Following_next_offset_through_the_wire_rebuilds_a_character_the_cap_falls_inside(string text, int cap)
+    {
+        var walked = new System.Text.StringBuilder();
+
+        int? next = 0;
+        while (next is { } offset)
+        {
+            var block = Truncate.Text(text, offset, cap);
+            var sent = JsonSerializer.SerializeToElement(block, McpJsonUtilities.DefaultOptions);
+            walked.Append(sent.GetProperty("text").GetString());
+            next = block.NextOffset;
+        }
+
+        Assert.Equal(text, walked.ToString());
+    }
+
     [Fact]
     public void A_cut_lands_on_a_line_boundary_when_there_is_one()
     {
