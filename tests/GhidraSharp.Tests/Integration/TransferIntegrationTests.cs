@@ -84,11 +84,11 @@ public sealed class TransferIntegrationTests
 
         public SessionManager Sessions { get; }
 
-        public async Task<string> OpenAsync(string name, byte[] image, bool writable)
+        public async Task<string> OpenAsync(string name, byte[] image, bool writable, string language = Sh2Image.Language)
         {
             var path = Path.Combine(_work, name);
             await File.WriteAllBytesAsync(path, image, Ct);
-            var opened = await ProgramTools.OpenProgram(Sessions, Journal, path, writable, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, ct: Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, path, writable, language, Sh2Image.Base, Sh2Image.Base, ct: Ct);
             return (string)ToolReply.Field(opened, "program_id")!;
         }
 
@@ -203,6 +203,74 @@ public sealed class TransferIntegrationTests
         // A dry run only reads, so a read-only target takes it.
         var dry = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, ct: Ct);
         Assert.Equal(1, Count(dry, MarkupTransfer.Applied, "rename"));
+    }
+
+    // On a real engine the name written a second time is taken, and rename by that name then refuses to choose.
+    [Fact]
+    public async Task A_name_another_function_of_the_target_holds_stays_the_only_one_of_its_name()
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: true);
+        await bench.MarkUpAsync(old);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, rebuilt, "0x" + NewFormula, "sum_three", Ct);
+
+        var report = await AnnotationTools.TransferMarkup(
+            bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, onConflict: "keep_source", ct: Ct);
+
+        Assert.Equal("FUN_" + NewSumThree, await bench.NameAsync(rebuilt, NewSumThree));
+        Assert.Equal("sum_three", await bench.NameAsync(rebuilt, NewFormula));
+        var row = Assert.Single(Rows(report), r => r.Kind == "rename");
+        Assert.Equal((MarkupTransfer.NotCarried, TransferReason.NameTaken, NewSumThree), (row.Outcome, row.Reason, row.Target));
+        Assert.Equal([NewFormula], row.NameHeldBy);
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(2, Count(report, MarkupTransfer.Applied, "comment"));
+        // The name still says which function: the call that the doubled name made fail goes through.
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, rebuilt, "sum_three", "sum_of_three", Ct);
+        Assert.Equal("sum_of_three", await bench.NameAsync(rebuilt, NewFormula));
+    }
+
+    // Ghidra's processor name is not the instruction family: the words SH-2 and SH-4 share print alike under either
+    // name, as those SH-1 and SH-2 share do, so a pair is compared whatever its two languages are called.
+    [Theory]
+    [InlineData("SuperH:BE:32:SH-1", false)]
+    [InlineData("SuperH4:BE:32:default", true)]
+    public async Task One_instruction_family_is_matched_under_two_variants_and_under_two_processor_names(string language, bool twoNames)
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true, language: language);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: false);
+        await bench.MarkUpAsync(old);
+
+        var dry = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, ct: Ct);
+
+        Assert.Equal(1, Count(dry, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(2, Count(dry, MarkupTransfer.Applied, "comment"));
+        Assert.Equal(NewSumThree, Assert.Single(Rows(dry), r => r.Kind == "rename").Target);
+        Assert.Equal(language, ToolReply.Field(ToolReply.Field(dry, "source")!, "language"));
+        Assert.Equal(Sh2Image.Language, ToolReply.Field(ToolReply.Field(dry, "target")!, "language"));
+        // Only the pair Ghidra names two processors is told that its names differ.
+        Assert.Equal(twoNames, ((string)ToolReply.Field(dry, "note")!).Contains("two processors", StringComparison.Ordinal));
+    }
+
+    // The same bytes read as another processor's: the pass is run, matches nothing, and its note says what was compared.
+    [Fact]
+    public async Task Another_processor_matches_nothing_and_the_note_names_the_two_languages()
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var foreign = await bench.OpenAsync("foreign.bin", NewBuild(), writable: true, language: "x86:LE:32:default");
+        await bench.MarkUpAsync(old);
+
+        var report = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, foreign, dryRun: false, ct: Ct);
+
+        Assert.Equal(0, ToolReply.Field(ToolReply.Field(report, "source_functions")!, "matched"));
+        Assert.All(Rows(report), r => Assert.Equal(MarkupTransfer.NotCarried, r.Outcome));
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename") + Count(report, MarkupTransfer.Applied, "comment"));
+        var note = (string)ToolReply.Field(report, "note")!;
+        Assert.Contains(Sh2Image.Language, note, StringComparison.Ordinal);
+        Assert.Contains("x86:LE:32:default", note, StringComparison.Ordinal);
+        Assert.Contains("two processors", note, StringComparison.Ordinal);
     }
 
     [Fact]
