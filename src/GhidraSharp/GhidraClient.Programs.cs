@@ -49,6 +49,44 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
+    /// Open the program in a project that records <paramref name="sha256"/> as the SHA-256 of the file it was
+    /// imported from (<see cref="ProjectProgram.Sha256"/>), in whichever folder it sits, and make it the server's
+    /// current program. The project is opened, and its lock taken, before any program in it is read, so a project
+    /// another process holds fails here as any open of it does, without being read.
+    /// </summary>
+    /// <param name="projectPath">A Ghidra project: its <c>.gpr</c>, its <c>.rep</c> folder, or the folder holding them.</param>
+    /// <param name="sha256">The hash, in hex.</param>
+    /// <param name="writable">Open the program for modification; changes are never auto-saved.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">
+    /// The project could not be opened, or no program or more than one records the hash; the message names each
+    /// program and the hash it records. Also a server older than this client, which opened a program without
+    /// reading the hash.
+    /// </exception>
+    public async Task<ProgramInfo> OpenProgramBySha256Async(
+        string projectPath, string sha256, bool writable = false, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        var reply = await _client.OpenProgramAsync(
+            new OpenProgramRequest { ProjectPath = projectPath, ProgramSha256 = sha256, Writable = writable },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"OpenProgram failed: {reply.Error}");
+        }
+        // A server older than program_sha256 skips it as an unknown field and opens the first program in the root folder,
+        // whatever it records; every server that reads the hash says where the program it opened sits.
+        if (reply.PathInProject.Length == 0)
+        {
+            throw new GhidraException(
+                $"the server opened '{reply.ProgramName}' without saying which program records SHA-256 {sha256}: it is older "
+                + "than this client and opened the first program in the project's root folder; update your server");
+        }
+        return ToProgramInfo(reply);
+    }
+
+    /// <summary>
     /// Import a binary into a new persistent Ghidra project on disk, analyze it,
     /// save it, and make it the current program. Reopen later with
     /// <see cref="OpenProgramAsync"/> pointed at the project.
@@ -187,6 +225,7 @@ public sealed partial class GhidraClient
             FunctionCreated = entry.FunctionCreated,
         },
         InstructionCount = checked((long)reply.InstructionCount),
+        PathInProject = NullIfEmpty(reply.PathInProject),
         ImportReport = reply.ImportReport is not { } report ? null : new ImportReport
         {
             Warnings = [.. report.Warnings],
@@ -222,13 +261,16 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
-    /// List the programs a project on disk holds, in every folder, ordered by path. The project is read, not
-    /// opened: no lock is taken, a project another process holds is listed as it stands on disk, and the current
-    /// program stays current.
+    /// List the programs a project on disk holds, in every folder, ordered by path. The project is read under its
+    /// lock, which is let go before the reply, and not opened, so the current program stays current. The project
+    /// this server has open is read from that open.
     /// </summary>
     /// <param name="projectPath">A Ghidra project: its <c>.gpr</c>, its <c>.rep</c> folder, or the folder holding them.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No project is at the path, or it could not be read.</exception>
+    /// <exception cref="GhidraException">
+    /// No project is at the path, or it could not be read, or another process holds it: that refusal says
+    /// <c>Unable to lock project</c>, as an open of it does, and names the user and host Ghidra's lock file names.
+    /// </exception>
     public async Task<IReadOnlyList<ProjectProgram>> ListProjectProgramsAsync(string projectPath, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);

@@ -15,6 +15,7 @@ public sealed class ValidationContractTests(HappyServerFixture fixture) : IClass
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Client.GetFunctionAtAsync("", ct: ct));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Client.GetSymbolsAtAsync("", ct));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => Client.OpenProgramAsync("", ct: ct));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => Client.OpenProgramBySha256Async("p.gpr", " ", ct: ct));
     }
 
     [Fact]

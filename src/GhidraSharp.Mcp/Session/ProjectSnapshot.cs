@@ -12,7 +12,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// <param name="Folder">The copy, in a folder of its own under the store's snapshots folder.</param>
 /// <param name="OfProject">The <c>.gpr</c> of the project it is a copy of.</param>
 /// <param name="TakenUtc">When the copy was taken.</param>
-// Why a copy, and not Ghidra's lock-free view of the project: D99.
+// Why a copy, and not Ghidra's lock-free view of the project: D99, D116.
 internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime TakenUtc)
 {
     /// <summary>The folder in the store root that holds every copy.</summary>

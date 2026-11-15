@@ -2072,6 +2072,9 @@ was still there, or what to end.
   JVM nobody has been told of goes to the copy, so the open's `jvm_death` still says what it took. Rejected: a refusal that
   says to `close_program` first, which is one more round trip to the same place.
 
+**Narrowed by D116:** Ghidra's view, measured beside a holder that saves (B33), failed no save but made the holder's deletes
+fail and wrote into the project, so it stays rejected on that reason, and the copy stays.
+
 ## D100 — an open under a running script leaves the counts out
 
 **Proposed (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
@@ -2348,3 +2351,40 @@ of a changed placement (D19) is keyed on the import having finished rather than 
   without starting a JVM to ask the project.
 - **A snapshot (D99) asks its copy for the name**, which holds what the cached project does, and writes no marker into an
   entry another process holds.
+
+**Narrowed by D115:** the open finds the program by its hash once it holds the project, and writes the marker after; the
+only program is no longer taken when none records the hash.
+
+## D115 — an open whose name marker went takes the project before it reads it, and writes the marker after
+
+**Accepted (narrows D114).** D114 read a lost name with `ListProjectPrograms` before the open, through Ghidra's lock-free
+view, and wrote it back as `.program` then. Only the open after that learned that another process held the project, so the
+held project was read, and its entry gained a marker, before the refusal D98 gives. D114 says no marker goes into an entry
+another process holds.
+
+- **Opened by the binary's hash** (`OpenProgram` with `program_sha256`, B33). The server takes the project's lock first, so
+  a held project is refused with its holder named before any of it is read, and then opens the program that records the
+  entry's sha, in whichever folder it sits.
+- **The marker after the open,** from the path the open reports, in D114's form: the bare name in the root folder, the
+  path in any other.
+- **A snapshot opens its copy the same way,** and writes no marker. The MCP server no longer calls `ListProjectPrograms`.
+- **The only program is no longer taken when none records the sha** (narrows D114's rule). The store's import records the
+  sha in the program it makes, so a program that records another one was imported from another file. That open fails as
+  any cached open Ghidra refuses does, with the entry's folder named, and the server's words name each program in the
+  project with the hash it records.
+- **Rejected: taking the lock with an open of the first program in the root folder, then listing inside it.** It opens a
+  program that may not be the one, opens again when it is not, letting the lock go in between, and fails for a project
+  whose root folder holds no program.
+
+## D116 — a held project is still read through a copy: Ghidra's view fails no save, but it gets in the holder's way
+
+**Accepted (narrows D99's reason for rejecting Ghidra's view).** D99 rejected the view because a reader holding a file the
+holder's save replaces could fail that save on Windows. A save replaces no file: it writes the next version beside the last
+and deletes the older ones, ignoring a delete that fails, and over 4500 saves with a JVM listing the project through the
+view meanwhile none failed (B33). What the view did instead: in one run of 1000 saves it made 9 of the holder's deletes of
+an old version fail and once came back without the program or its hash, and it writes a `versioned` folder into a project
+that lacks one. The bridge's list no longer reads a held project for those reasons (B33), and they keep the view rejected here.
+
+- **The copy stays.** A session reads its program for hours, which nothing measured. A view would hold the version it read
+  all that time, past every save the holder makes, and those saves could not delete it. A copy costs the project's size
+  once, and once it is taken nothing it reads is the holder's.

@@ -152,9 +152,10 @@ against an older server, so update the server with the client.
   `not_counted` saying why; a reader taking `functions` as always there reads it as optional. The next open after the script
   ends counts again. ([D100](docs/mcp/decisions.md))
 - **`PersistStore.StoreEntry.ProgramName` is `string?`, and `list_store` can give a null program name.** An entry whose
-  `.program` marker went is listed with no name instead of being left out, and the next open reads the name from its
-  project. The change is in nullability alone, so compiled code keeps running; code that reads the record gets a nullable
-  warning where it takes the name as given. ([D114](docs/mcp/decisions.md))
+  `.program` marker went is listed with no name instead of being left out, and the next open finds the program in its
+  project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
+  record gets a nullable warning where it takes the name as given. ([D114](docs/mcp/decisions.md),
+  [D115](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -240,10 +241,17 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   replies with count against 32 MB together; past that it fails and says to ask for one type, or one type and id.
   ([B31](docs/bridge/decisions.md))
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
-  SHA-256 of the file it was imported from. It reads the project as a view, without its lock, so a project another process holds
-  open is listed too. **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as `ListProjectProgramsAsync`
-  gives it, and so opens a program in a folder, which no bare name reached. A path that holds no program fails and says to ask
-  `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
+  SHA-256 of the file it was imported from. It reads the project under its lock, which it lets go before it returns; a project
+  another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names
+  ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as
+  `ListProjectProgramsAsync` gives it, and so opens a program in a folder, which no bare name reached. A path that holds no
+  program fails and says to ask `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
+- **`OpenProgramBySha256Async(projectPath, sha256)`** opens the program in a project that records that SHA-256 of the file it was
+  imported from, in whichever folder it sits. It takes the project's lock before it reads any program, so a project another
+  process holds fails as any open of it does. None or several programs recording the hash fail, naming each with the hash it
+  records. Against a server older than this client, which skips the hash and opens the first program in the root folder, it
+  fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
+  program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
 
 #### The MCP server
 
@@ -417,8 +425,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `not_reached`. It answers `goal_status: "unknown"` with `stopped_by: "not_disassembled"`. ([D112](docs/mcp/decisions.md))
 - An MCP store entry that lost its `.program` marker was taken for an unfinished import: it went to `quarantine/`, and the next
   open re-imported and left the project's saved markup in that folder. With its `.import` record there the entry is whole, and
-  the next open reads the program's name from the project and writes the marker again; a snapshot reads it from its copy.
-  ([D114](docs/mcp/decisions.md))
+  the next open takes the project's lock, opens the program that records the binary's SHA-256 and then writes the marker again;
+  a snapshot opens its copy that way. While another process holds the project, that open is refused with the holder named and
+  writes nothing into the entry. A project with no program, or more than one, recording the SHA-256 fails the open, naming each
+  program and the hash it records. ([D114](docs/mcp/decisions.md), [D115](docs/mcp/decisions.md))
 
 ### Under the hood
 

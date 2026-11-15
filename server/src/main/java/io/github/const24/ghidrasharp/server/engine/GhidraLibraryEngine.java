@@ -2,6 +2,8 @@ package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.GhidraApplicationLayout;
 import generic.jar.ResourceFile;
+import generic.util.FileLocker;
+import generic.util.LockFactory;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
@@ -21,6 +23,7 @@ import ghidra.app.util.opinion.PeLoader;
 import ghidra.base.project.GhidraProject;
 import ghidra.framework.data.DefaultProjectData;
 import ghidra.framework.model.ProjectLocator;
+import ghidra.framework.store.LockException;
 import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.address.AddressOverflowException;
 import ghidra.program.model.address.AddressRange;
@@ -87,6 +90,8 @@ import ghidra.util.task.TaskMonitor;
 import ghidra.util.task.TaskMonitorAdapter;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -99,9 +104,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 /**
@@ -210,8 +217,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable) {
+    public OpenResult open(String projectPath, String programPath, String programSha256, String languageId, boolean analyze, boolean writable) {
         try {
+            boolean bySha256 = programSha256 != null && !programSha256.isBlank();
+            if (bySha256 && (projectPath == null || projectPath.isBlank() || (programPath != null && !programPath.isBlank()))) {
+                return OpenResult.failure("program_sha256 picks a program in a project: give project_path, and no program_path");
+            }
             ensureInitialized();
             synchronized (lock) {
                 closeCurrent();
@@ -219,8 +230,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 boolean analyzed = false;
                 int before = 0;
                 try {
-                    if (projectPath != null && !projectPath.isBlank()) {
-                        openFromProject(projectPath, programPath, writable);
+                    boolean inProject = projectPath != null && !projectPath.isBlank();
+                    if (inProject) {
+                        openFromProject(projectPath, bySha256 ? null : programPath, bySha256 ? programSha256.trim() : null, writable);
                     } else if (programPath != null && new File(programPath).isFile()) {
                         importBinary(new File(programPath), languageId, analyze);
                         analyzed = analyze;
@@ -247,7 +259,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             null,
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
-                            null);
+                            null,
+                            inProject ? program.getDomainFile().getPathname() : "");
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -1304,7 +1317,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             placed,
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
-                            report);
+                            report,
+                            program.getDomainFile().getPathname());
                 } finally {
                     if (!opened) {
                         try {
@@ -1545,10 +1559,29 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // --- open helpers -------------------------------------------------------
 
-    private void openFromProject(String projectPath, String desiredProgram, boolean writable) throws Exception {
+    private void openFromProject(String projectPath, String desiredProgram, String sha256, boolean writable) throws Exception {
         ProjectPlace place = locateProject(projectPath);
         project = GhidraProject.openProject(place.directory(), place.name(), false);
-        program = openProgramFromProject(project, desiredProgram, writable);
+        program = sha256 == null
+                ? openProgramFromProject(project, desiredProgram, writable)
+                : openProgramRecording(project, sha256, writable);
+    }
+
+    // Read only after openProject has taken the lock, so a project another process holds is refused before a byte
+    // of it is read (B33).
+    private Program openProgramRecording(GhidraProject project, String sha256, boolean writable) throws Exception {
+        List<ProjectProgram> programs = programsIn(project.getRootFolder());
+        List<ProjectProgram> recording = programs.stream().filter(p -> p.sha256().equalsIgnoreCase(sha256)).toList();
+        if (recording.size() != 1) {
+            String listed = programs.stream()
+                    .map(p -> p.path() + " (" + (p.sha256().isEmpty() ? "no SHA-256 recorded" : p.sha256()) + ")")
+                    .collect(Collectors.joining(", "));
+            throw new IllegalArgumentException(
+                    (recording.isEmpty() ? "no program in the project records" : recording.size() + " programs in the project record")
+                    + " SHA-256 " + sha256 + "; it holds " + programs.size() + (programs.isEmpty() ? "" : ": " + listed));
+        }
+        DomainFile file = project.getProjectData().getFile(recording.get(0).path());
+        return project.openProgram(file.getParent().getPathname(), file.getName(), !writable /* readOnly */);
     }
 
     /** Where a project is: the folder holding its {@code .gpr}, and the name before that suffix. */
@@ -2356,18 +2389,39 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (project != null && locator.equals(project.getProject().getProjectLocator())) {
                     return new ProjectProgramsResult(true, programsIn(project.getRootFolder()), "");
                 }
-                // A view, as Ghidra opens another user's project: read-only, so it takes no lock, and a project
-                // another process holds open is read as it stands on disk (B32).
-                DefaultProjectData data = new DefaultProjectData(locator, false, false);
+                // Ghidra's view takes no lock, and beside a holder that saved it wrote into the project and failed the
+                // holder's deletes, so it reads under the lock Ghidra's open takes, and a held project is refused (B33).
+                FileLocker projectLock = LockFactory.createFileLocker(locator.getProjectLockFile());
+                if (!projectLock.lock()) {
+                    throw new LockException("Unable to lock project! " + locator + ": another process holds it, and "
+                            + lockFileHolder(locator.getProjectLockFile()) + "; list it once that process lets it go");
+                }
                 try {
-                    return new ProjectProgramsResult(true, programsIn(data.getRootFolder()), "");
+                    DefaultProjectData data = new DefaultProjectData(locator, false, false);
+                    try {
+                        return new ProjectProgramsResult(true, programsIn(data.getRootFolder()), "");
+                    } finally {
+                        data.close();
+                    }
                 } finally {
-                    data.close();
+                    projectLock.release();
                 }
             }
         } catch (Exception e) {
             return ProjectProgramsResult.failure(describe(e));
         }
+    }
+
+    // Read through NIO, which shares delete on Windows, so the holder letting go meanwhile can still delete its lock file.
+    private static String lockFileHolder(File lockFile) {
+        Properties holder = new Properties();
+        try (InputStream in = Files.newInputStream(lockFile.toPath())) {
+            holder.load(in);
+        } catch (IOException e) {
+            return "its lock file " + lockFile + " could not be read (" + describe(e) + ")";
+        }
+        return "Ghidra's lock file " + lockFile + " names user '" + holder.getProperty("Username", "")
+                + "' on host '" + holder.getProperty("Hostname", "") + "', locked at '" + holder.getProperty("Timestamp", "") + "'";
     }
 
     private static List<ProjectProgram> programsIn(DomainFolder root) {

@@ -356,6 +356,16 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void openProgram_passes_the_hash_it_picks_a_program_by_and_maps_the_path_it_opened() {
+        OpenProgramReply r = stub.openProgram(OpenProgramRequest.newBuilder()
+                .setProjectPath("/work/prog.gpr").setProgramSha256("cd".repeat(32)).build());
+
+        assertEquals("cd".repeat(32), engine.openProgramSha256);
+        assertEquals("/older/prog.bin", r.getPathInProject());
+        assertEquals("/created.bin", stub.createProject(CreateProjectRequest.getDefaultInstance()).getPathInProject());
+    }
+
+    @Test
     void listProjectPrograms_passes_the_path_and_maps_each_program() {
         ListProjectProgramsReply r = stub.listProjectPrograms(
                 ListProjectProgramsRequest.newBuilder().setProjectPath("/work/prog.gpr").build());

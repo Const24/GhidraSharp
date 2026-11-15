@@ -94,15 +94,24 @@ public sealed partial class SessionManager
                 importUnfinished = false;
             }
 
-            var name = store.ReadProgramName(sha) ?? await NameFromProjectAsync(server.Client, sha, ct).ConfigureAwait(false);
+            var marked = store.ReadProgramName(sha);
             ProgramInfo opened;
             try
             {
-                opened = await OpenProjectAsync(server, name, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
+                opened = marked is null
+                    ? await OpenProjectBySha256Async(server, sha, store.GprPathFor(sha), writable, ct).ConfigureAwait(false)
+                    : await OpenProjectAsync(server, marked, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
             }
             catch (GhidraException ex) when (imported is null && ex is not GhidraServerDiedException)
             {
                 throw CachedOpenFailed(sha, ex);
+            }
+            var name = marked ?? NameInProject(opened);
+            if (marked is null)
+            {
+                // Once this server holds the project, as nothing goes into an entry another process holds. It is written
+                // back for a server that reads only the marker (D114).
+                store.SaveProgramName(sha, name);
             }
             await RecordOpenAsync(sha, writable).ConfigureAwait(false);
             return (server, name, opened, imported);
@@ -128,26 +137,9 @@ public sealed partial class SessionManager
             "replay_markup puts the journal's edits back.",
             ex);
 
-    // The name marker is a copy of what the project holds, so with it gone the project says: the program imported
-    // from this binary is the one whose hash is its sha. It is written back for a server that reads only the marker (D114).
-    private async Task<string> NameFromProjectAsync(GhidraClient client, string sha, CancellationToken ct)
-    {
-        var name = await NameInProjectAsync(client, store.GprPathFor(sha), sha, ct).ConfigureAwait(false);
-        store.SaveProgramName(sha, name);
-        return name;
-    }
-
-    // A snapshot asks its copy, which holds what the cached project does, and writes no marker into an entry it does not hold.
-    private static async Task<string> NameInProjectAsync(GhidraClient client, string gprPath, string sha, CancellationToken ct)
-    {
-        var programs = await client.ListProjectProgramsAsync(gprPath, ct).ConfigureAwait(false);
-        var imported = programs.Where(p => string.Equals(p.Sha256, sha, StringComparison.OrdinalIgnoreCase)).ToList();
-        var chosen = (imported.Count == 1 ? imported[0] : programs.Count == 1 ? programs[0] : null)
-            ?? throw new McpException(
-                $"cached project for {Short(sha)} has no program-name marker, and nothing tells which of its " +
-                $"{programs.Count} programs was imported from this binary");
-        return chosen.Path == "/" + chosen.Name ? chosen.Name : chosen.Path;
-    }
+    // The form the name marker takes: the bare name at the project's root, and the path, which no bare name reaches, in a folder.
+    private static string NameInProject(ProgramInfo opened) =>
+        opened.PathInProject is { } path && path != "/" + opened.Name ? path : opened.Name;
 
     // The import is where a headerless binary fails, and Ghidra's own words for it —
     // "LoadException: No load spec found" — name neither the cause nor the cure.

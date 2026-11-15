@@ -23,8 +23,12 @@ public interface GhidraEngine {
     /** Whether a script holds the engine at this moment, answered as {@code Ping} is: without waiting for the engine. */
     boolean scriptRunning();
 
-    /** Open (importing + analyzing if requested) a program and make it current. */
-    OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable);
+    /**
+     * Open (importing + analyzing if requested) a program and make it current. In a project, a blank
+     * {@code programPath} with a {@code programSha256} opens the program that records that hash, found once the
+     * project's lock is taken.
+     */
+    OpenResult open(String projectPath, String programPath, String programSha256, String languageId, boolean analyze, boolean writable);
 
     /** Decompile a function identified by entry address (hex) or name. */
     DecompileResult decompile(String address, String name, int timeoutSeconds);
@@ -158,7 +162,10 @@ public interface GhidraEngine {
      */
     ResourcesResult listResources(String type, String id);
 
-    /** The programs a project on disk holds, read without opening the project or taking its lock. */
+    /**
+     * The programs a project on disk holds, read under the project's lock without opening it; one another process holds
+     * is refused, naming who Ghidra's lock file says holds it.
+     */
     ProjectProgramsResult listProjectPrograms(String projectPath);
 
     /** Result of opening a program. */
@@ -176,15 +183,16 @@ public interface GhidraEngine {
             PlacedEntry entry,
             boolean rawImage,
             long instructionCount,
-            ImportReport importReport) {
+            ImportReport importReport,
+            String pathInProject) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null);
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null, "");
         }
 
         /** An open that ran no analysis — reopening an already-analyzed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
-            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null);
+            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null, "");
         }
     }
 

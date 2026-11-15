@@ -19,8 +19,13 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
         Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "test-version", ServerVersion = "test-server" });
 
-    public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context) =>
-        Task.FromResult(new OpenProgramReply
+    /// <summary>The last open as it was sent.</summary>
+    public OpenProgramRequest? Opened { get; private set; }
+
+    public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
+    {
+        Opened = request;
+        return Task.FromResult(new OpenProgramReply
         {
             Success = true,
             ProgramName = "prog.bin",
@@ -30,7 +35,9 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             FunctionCount = 7,
             Analyzed = false,
             FunctionsBeforeAnalysis = 7,
+            PathInProject = request.ProjectPath.Length == 0 ? "" : "/older/prog.bin",
         });
+    }
 
     public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context) =>
         Task.FromResult(new OpenProgramReply
