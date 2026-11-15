@@ -342,8 +342,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`GetFieldAccessesAsync`** gives the memory each function reads and writes through an address it computes, as the
   decompiler keeps it: each access by the value the address is made from, the offset from that value and its size, with the
   address itself being passed on as a third kind. It reads the functions named or every one the program defines, a page of
-  functions at a time, and keeps the accesses on one base, at one offset, or both. A row's offset and size are what its
-  instruction reads or writes: `MergedWith` names the other instructions the decompiler reads with it as one value, and
+  functions at a time, and keeps the accesses on one base, at one offset, or both. A row is at the instruction that makes
+  the access, the one in a delay slot where it sits there, and its offset and size are what that instruction reads or
+  writes: `MergedWith` names the other instructions the decompiler reads or writes with it as one value, and
   `IsWiderThanInstruction` marks a row that keeps the decompiler's wider bytes. An older server answers it as an unknown
   call. ([D150, D151, D157](docs/mcp/decisions.md), [B44](docs/bridge/decisions.md))
 - **`AnalyzeAsync`** runs auto-analysis again on the open program, over all of it or over one range, with analyzers switched on
@@ -523,8 +524,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   as the value the address is made from and the offset from it, in the functions named or over every function the program
   defines, a page of functions at a time. `fieldOffset`, `fieldSize` and `base` keep the accesses that match. A row says
   where the address itself is passed on, where an index was added, and where the base came past a call or a store that may
-  have changed it. A row's `offset` and `size` are the bytes its instruction reads or writes: two instructions the
-  decompiler reads as one value are a row each, with `merged_with` naming the other, and `wider_than_instruction` marks a
+  have changed it. A row is at the instruction that makes the access, the one in a delay slot where it sits there, and
+  its `offset` and `size` are the bytes that instruction reads or writes: two instructions the decompiler reads or writes
+  as one value are a row each, with `merged_with` naming the other, and `wider_than_instruction` marks a
   row that keeps the decompiler's wider bytes. ([D150, D151, D152, D157](docs/mcp/decisions.md))
 - **`analyze`** runs Ghidra's auto-analysis again on a writable program, as its import ran it, so that what code
   `define_function` or a script decoded calls is made functions. `start` and `end` bound it to one range, `analyzerOptions`

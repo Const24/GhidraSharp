@@ -327,15 +327,17 @@ A few are worth knowing about before you need them:
   computes, as a `base` and an `offset` from it: a register or stack location as the function has it at entry, what memory
   holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function
   the program defines, a page at a time, decompiling each (D150, D151). A pointer that moves in a loop has no `base`, so a
-  search by base leaves it out: read that function with no base to see it under `variable`. A base matches by its text, and
-  `ECX` in two functions is one object only if their callers pass one. `offset` and `size` are the bytes the instruction
-  itself reads or writes, not the decompiler's: the two halves of a 64-bit field read by two instructions are two rows,
-  each with `merged_with` naming the other, and a row marked `wider_than_instruction` keeps the decompiler's wider bytes,
-  so it can be in a search for a neighboring field (D157). A pointer the function stored in memory itself is under what it
-  stored, not under `*(0x...)`. Memory at a fixed address is not here, nor a table at one under an index: `xrefs` has it
-  where the program has memory at the address, and nothing has it where the program has none. Two things near that are
-  rows: a local array under an index, on the stack pointer, and on a 64-bit target a table under a 32-bit index, with no
-  base and the table's address as its `offset`.
+  search by base leaves it out: read that function with no base to see it under `variable`. Nor has a pointer that started
+  null and a call sets through its address: its row is flagged, and its offset is the field's, counted from the null. A
+  base matches by its text, and `ECX` in two functions is one object only if their callers pass one. A row is at the
+  instruction that makes the access, the one in a branch's delay slot where it sits there, and `offset` and `size` are the
+  bytes that instruction itself reads or writes, not the decompiler's: the two halves of a 64-bit field read by two
+  instructions are two rows, each with `merged_with` naming the other, and a row marked `wider_than_instruction` keeps the
+  decompiler's wider bytes, so it can be in a search for a neighboring field (D157). A pointer the function stored in
+  memory itself is under what it stored, not under `*(0x...)`. Memory at a fixed address is not here, nor a table at one
+  under an index: `xrefs` has it where the program has memory at the address, and nothing has it where the program has
+  none. Two things near that are rows: a local array under an index, on the stack pointer, and on a 64-bit target a table
+  under a 32-bit index, with no base and the table's address as its `offset`.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.
