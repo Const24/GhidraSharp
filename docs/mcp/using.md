@@ -209,8 +209,10 @@ A few are worth knowing about before you need them:
   code no function covers. A row found under targets of two replies comes in both, so a sum over replies counts it twice.
 - **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
   and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no",
-  and when a function the search reached has no code decoded, `functions_not_disassembled` names it. Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target` named as a stub of
-  an import means the import, and given by address it means that function.
+  and when a search that ran out of edges reached a function other than an import with no call out of it and no code at its
+  entry, or started at one, `functions_not_disassembled` names it. A search the depth stopped does not look, so it names
+  none it passed. Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target`
+  named as a stub of an import means the import, and given by address it means that function.
 - **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
@@ -289,9 +291,11 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
   comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with `slot_ambiguous` when
   no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a slot settles it.
   So does a line appended by whoever learned the slot, from a store that still showed it, say:
-  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"ram:1000","slot":"Pre"}`. The server writes no
-  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `slot` takes a
-  name as `comment` takes its `commentType`, in any case; a slot that is no such name settles nothing.
+  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
+  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `address` is the
+  format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
+  that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes a name as `comment`
+  takes its `commentType`, in any case; a slot that is no such name settles nothing.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
