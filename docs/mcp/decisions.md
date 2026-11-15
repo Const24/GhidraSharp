@@ -2049,7 +2049,7 @@ was still there, or what to end.
 
 ## D99 — a held project is read through a copy, not through Ghidra's lock-free view of it
 
-**Proposed.** A project another process holds could be read only once that process let go.
+**Accepted.** A project another process holds could be read only once that process let go.
 
 - **A copy.** `snapshot: true` copies the `.gpr` and `.rep` into `snapshots/<sha prefix>.<server pid>.<time>` in the store,
   under the import lock, and opens the copy read-only under the program's usual `program_id`. A save the holder makes during
