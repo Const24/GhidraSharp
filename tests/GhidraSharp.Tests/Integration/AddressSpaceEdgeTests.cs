@@ -29,25 +29,44 @@ public sealed class AddressSpaceEdgeTests
         return image;
     }
 
+    private const string DefineThreeFunctions = """
+        import ghidra.app.script.GhidraScript;
+
+        public class DefineThreeFunctions extends GhidraScript {
+            @Override protected void run() throws Exception {
+                String[][] functions = { { "code:0060", "called_api" }, { "code:0040", "first_caller" }, { "code:0050", "second_caller" } };
+                for (String[] function : functions) {
+                    disassemble(toAddr(function[0]));
+                    createFunction(toAddr(function[0]), function[1]);
+                }
+            }
+        }
+        """;
+
+    // This language has several memory spaces, so Ghidra prints every address with its space's name, and reads bare hex
+    // as the code space. Compared as typed, a bare bound matched no body, and the reply said no function was there.
+    [Theory]
+    [InlineData("0x40", "0x50")]
+    [InlineData("code:0040", "code:0050")]
+    public async Task A_bare_bound_lists_the_functions_where_every_address_names_its_space(string start, string end)
+    {
+        await using var bench = await ToolBench.OpenAsync(CallsWhereAddressesCountWords(), writable: true, "0x0", WordAddressed);
+        await bench.RunScriptAsync("DefineThreeFunctions", DefineThreeFunctions);
+
+        var page = await NavigationTools.ListFunctions(bench.Sessions, bench.ProgramId, start: start, end: end, ct: Ct);
+
+        var names = ((System.Collections.IEnumerable)ToolReply.Field(page, "Items")!)
+            .Cast<object>().Select(row => (string)ToolReply.Field(row, "name")!);
+        Assert.Equal(["first_caller", "second_caller"], names);
+    }
+
     // Every body here ends in a word's last byte, which the server prints as code:0041.1. The index could not read
     // that, so it held no function at all, and every caller read as code no function covers.
     [Fact]
     public async Task Anchors_names_the_caller_where_addresses_count_words()
     {
         await using var bench = await ToolBench.OpenAsync(CallsWhereAddressesCountWords(), writable: true, "0x0", WordAddressed);
-        await bench.RunScriptAsync("DefineThreeFunctions", """
-            import ghidra.app.script.GhidraScript;
-
-            public class DefineThreeFunctions extends GhidraScript {
-                @Override protected void run() throws Exception {
-                    String[][] functions = { { "code:0060", "called_api" }, { "code:0040", "first_caller" }, { "code:0050", "second_caller" } };
-                    for (String[] function : functions) {
-                        disassemble(toAddr(function[0]));
-                        createFunction(toAddr(function[0]), function[1]);
-                    }
-                }
-            }
-            """);
+        await bench.RunScriptAsync("DefineThreeFunctions", DefineThreeFunctions);
 
         var rows = (IEnumerable<object>)ToolReply.Field(
             await GraphTools.Anchors(bench.Sessions, bench.ProgramId, ["called_api"], ct: Ct), "matches")!;

@@ -105,6 +105,10 @@ service GhidraSharpService {
   // What the program's call and flow records cannot show, as counts.
   rpc GetFlowGaps(FlowGapsRequest) returns (FlowGapsReply);
 
+  // What the decompiler passes at each recorded call to a function, a page of call sites at a time: each argument's
+  // value where it folds to a constant, decompiling each caller.
+  rpc CallArguments(CallArgumentsRequest) returns (CallArgumentsReply);
+
   // Import a binary into a NEW persistent Ghidra project on disk (.gpr/.rep),
   // analyze it, save it, and make it current. Reopen later via OpenProgram.
   rpc CreateProject(CreateProjectRequest) returns (OpenProgramReply);
@@ -316,6 +320,10 @@ message DecompileReply {
   repeated string ambiguous_entries = 6;  // the name asked for belongs to each of these; none was chosen
   // No function holds the entry: the code was decompiled from it as asked by as_entry, and nothing was written.
   bool no_function = 7;
+  // What the function reads before it writes, in the decompiler's data flow: each register and stack location whose
+  // value at entry reaches its code, as "ECX:4" or "Stack[0x4]:4". A register only saved and restored is not among
+  // them, nor the stack pointer, nor a global. Empty on a failure, and from a server older than this field.
+  repeated string inputs = 8;
 }
 
 message DecompileFunctionsRequest {
@@ -1248,4 +1256,42 @@ message ProjectProgram {
   string path = 2;
   string language_id = 3;  // as the program records it; empty if it does not say
   string sha256 = 4;       // of the file it was imported from, as the program records it; empty if it does not say
+}
+
+message CallArgumentsRequest {
+  string address = 1;          // the called function's entry, or any address in its body (hex)
+  int32 offset = 2;            // call sites to skip, in address order
+  int32 limit = 3;             // call sites to read; 0 => 100, and the server reads at most 1000
+  int32 timeout_seconds = 4;   // each caller's decompile; 0 => server default
+}
+
+message CallArgumentsReply {
+  bool success = 1;
+  string error = 2;
+  string function_entry = 3;   // the called function, as resolved
+  int32 total = 4;             // recorded calls to it, over all pages: to its entry and to the stubs that forward to it
+  // From offset, in address order; fewer than asked when the server stopped the page early, as its time for a page ran out
+  // or its decompiler could not be brought back.
+  repeated CallSite sites = 5;
+  int32 other_references = 6;  // references to it that are not from a call, such as a pointer in data: no arguments to read
+}
+
+message CallSite {
+  string address = 1;          // the calling instruction
+  string caller_entry = 2;     // the function holding it; empty when none does
+  string caller_name = 3;
+  string error = 4;            // why there are no arguments; empty when they were read
+  repeated CallArgument arguments = 5;  // as the decompiler passes them, the first at index 0
+}
+
+message CallArgument {
+  int32 index = 1;
+  string data_type = 2;        // the decompiler's type for the value
+  // The value, hex and unsigned at its size, when the decompiler's expression for it folds to a number from constants
+  // alone: through copies, casts, extensions, arithmetic and bit operations. Unset when it reads a register, memory, a
+  // call's result or the stack pointer, so a pointer to a local is no constant.
+  optional string constant = 3;
+  string variable = 4;         // the decompiler's name for the value where it has one, such as param_2 or iVar1
+  string target_name = 5;      // for a constant that is an address in memory: the primary symbol there
+  string target_value = 6;     // ... and the defined data there, as the listing shows it, cut at 200 characters
 }

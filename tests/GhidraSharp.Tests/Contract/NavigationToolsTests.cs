@@ -30,6 +30,64 @@ public sealed class NavigationToolsTests
         Assert.True(notice is null || notice.Contains("imports", StringComparison.Ordinal), notice);
     }
 
+    // A range keeps every function holding code in it: the one whose entry lies below the range and whose body
+    // runs into it as well, the one split across it, and not the one in another space at the same numbers.
+    [Theory]
+    [InlineData("0x1800", "0x2fff", "below,inside")]
+    [InlineData("0x3000", null, "split")]
+    [InlineData(null, "0x1000", "below")]
+    [InlineData("data:0x1000", "data:0x1fff", "other_space")]
+    [InlineData("0x9000", "0x9fff", "")]
+    public async Task A_range_lists_the_functions_whose_body_holds_an_address_in_it(string? start, string? end, string expected)
+    {
+        await using var server = await FakeServer.StartAsync<RangedFunctionsFake>();
+
+        var page = await NavigationTools.ListFunctionsOf(server.Client, null, start, end, 0, 100, Ct);
+
+        var names = ((System.Collections.IEnumerable)ToolReply.Field(page, nameof(Page<>.Items))!)
+            .Cast<object>().Select(row => (string)ToolReply.Field(row, "name")!);
+        Assert.Equal(expected, string.Join(',', names));
+        Assert.Equal(expected.Length == 0, ToolReply.Field(page, nameof(Page<>.Notice)) is string notice && notice.Contains("holds an address", StringComparison.Ordinal));
+    }
+
+    // A bound reads as the server reads it in any other tool, so either spelling of an address finds what the body
+    // printed in the other one holds: a Harvard program names the space of every address, the default's too, and a
+    // program with one memory space names none of its own.
+    [Theory]
+    [InlineData(false, "ram:0x1800", "ram:00002fff", "below,inside")]
+    [InlineData(false, "0x1800", "ram:2fff", "below,inside")]
+    [InlineData(true, "0x1800", "0x2fff", "below,inside")]
+    [InlineData(true, null, "0x1000", "below")]
+    [InlineData(true, "CODE:1800", "CODE:2fff", "below,inside")]
+    [InlineData(true, "DATA:0x1000", null, "other_space")]
+    public async Task A_bound_finds_the_same_functions_in_either_spelling(bool harvard, string? start, string? end, string expected)
+    {
+        await using var server = harvard
+            ? await FakeServer.StartAsync<HarvardFunctionsFake>()
+            : await FakeServer.StartAsync<RangedFunctionsFake>();
+
+        var page = await NavigationTools.ListFunctionsOf(server.Client, null, start, end, 0, 100, Ct);
+
+        var names = ((System.Collections.IEnumerable)ToolReply.Field(page, nameof(Page<>.Items))!)
+            .Cast<object>().Select(row => (string)ToolReply.Field(row, "name")!);
+        Assert.Equal(expected, string.Join(',', names));
+    }
+
+    [Theory]
+    [InlineData(false, "0x2000", "0x1000")]
+    [InlineData(false, "0x1000", "data:0x2000")]
+    [InlineData(false, "nowhere", null)]
+    [InlineData(true, "0x1000", "DATA:2000")]
+    [InlineData(true, "code:1000", null)]
+    public async Task A_range_that_names_no_run_of_addresses_is_refused(bool harvard, string? start, string? end)
+    {
+        await using var server = harvard
+            ? await FakeServer.StartAsync<HarvardFunctionsFake>()
+            : await FakeServer.StartAsync<RangedFunctionsFake>();
+
+        await Assert.ThrowsAsync<McpException>(() => NavigationTools.ListFunctionsOf(server.Client, null, start, end, 0, 100, Ct));
+    }
+
     // Hex is the one unbroken form, for copying bytes exactly, so a read small enough to afford it keeps it.
     [Fact]
     public async Task A_read_up_to_4096_bytes_comes_with_hex()
@@ -360,3 +418,65 @@ internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
             });
     }
 }
+
+// Functions printed, and addresses read, as Ghidra prints and reads them: it names the space of every address on a
+// program with several memory spaces, and on a program with one only an overlay's. It reads either spelling, bare hex in
+// the default space, and a space's name only as the program spells it.
+internal abstract class PrintedAddressesFake(
+    string defaultSpace,
+    IReadOnlyDictionary<string, bool> printsName,
+    string digits,
+    params (string Name, (string Space, ulong Start, ulong End)[] Runs)[] functions) : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
+    {
+        var reply = new ListFunctionsReply { Success = true };
+        foreach (var (name, runs) in functions)
+        {
+            var info = new FunctionInfo { Name = name, EntryAddress = Printed(runs[0].Space, runs[0].Start), Size = 1 };
+            info.Body.AddRange(runs.Select(r =>
+                new Protocol.AddressRange { Start = Printed(r.Space, r.Start), End = Printed(r.Space, r.End) }));
+            reply.Functions.Add(info);
+        }
+        return Task.FromResult(reply);
+    }
+
+    public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context)
+    {
+        var colon = request.Address.LastIndexOf(':');
+        var space = colon < 0 ? defaultSpace : request.Address[..colon];
+        var hex = request.Address[(colon + 1)..];
+        hex = hex.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? hex[2..] : hex;
+        return Task.FromResult(printsName.ContainsKey(space)
+            && ulong.TryParse(
+                hex, System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out var offset)
+                ? new DescribeAddressReply { Success = true, Address = Printed(space, offset) }
+                : new DescribeAddressReply { Error = "bad address: " + request.Address });
+    }
+
+    private string Printed(string space, ulong offset)
+    {
+        var number = offset.ToString(digits, System.Globalization.CultureInfo.InvariantCulture);
+        return printsName[space] ? $"{space}:{number}" : number;
+    }
+}
+
+// One memory space, printed bare, and an overlay printed with its name. Four functions around 0x1000-0x5fff: one below
+// the ranges the tests ask for, one inside, one split across two runs, and one at the same numbers in the overlay.
+internal sealed class RangedFunctionsFake() : PrintedAddressesFake(
+    "ram",
+    new Dictionary<string, bool>(StringComparer.Ordinal) { ["ram"] = false, ["data"] = true },
+    "x8",
+    ("below", [("ram", 0x1000, 0x1fff)]),
+    ("inside", [("ram", 0x2000, 0x20ff)]),
+    ("split", [("ram", 0x5000, 0x50ff), ("ram", 0x3000, 0x30ff)]),
+    ("other_space", [("data", 0x1000, 0x1fff)]));
+
+// Two memory spaces, as on a Harvard target, so every address prints with its space's name, the default's too.
+internal sealed class HarvardFunctionsFake() : PrintedAddressesFake(
+    "CODE",
+    new Dictionary<string, bool>(StringComparer.Ordinal) { ["CODE"] = true, ["DATA"] = true },
+    "x4",
+    ("below", [("CODE", 0x1000, 0x1fff)]),
+    ("inside", [("CODE", 0x2000, 0x20ff)]),
+    ("other_space", [("DATA", 0x1000, 0x1fff)]));

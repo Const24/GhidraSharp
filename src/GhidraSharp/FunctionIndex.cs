@@ -83,4 +83,48 @@ public sealed class FunctionIndex
         }
         return candidate >= 0 && position.CompareTo(runs[candidate].End) <= 0 ? runs[candidate].Function : null;
     }
+
+    /// <summary>
+    /// The functions whose bodies hold any address from <paramref name="start"/> to <paramref name="end"/>, both
+    /// included, each once, by the lowest such address. A function that starts below the range and runs into it is
+    /// among them.
+    /// </summary>
+    /// <remarks>
+    /// A bound's address space is matched by the name the bodies are printed with. The server reads other spellings of
+    /// an address too, such as bare hex on a program whose bodies name their space, and one of those matches nothing here:
+    /// <see cref="GhidraClient.DescribeAddressAsync"/> gives the printed form of any address the server reads.
+    /// </remarks>
+    /// <param name="start">The lowest address, as the server prints it, or <c>null</c> for the lowest in the space <paramref name="end"/> names.</param>
+    /// <param name="end">The highest address, or <c>null</c> for the highest in the space <paramref name="start"/> names.</param>
+    /// <exception cref="ArgumentException">Neither is given, one is not an address, the two name different address spaces, or start lies past end.</exception>
+    public IReadOnlyList<GhidraFunction> Holding(string? start, string? end)
+    {
+        if (start is null && end is null)
+        {
+            throw new ArgumentException("a range needs a start, an end or both");
+        }
+        var low = start is null ? (0UL, 0UL) : AddressText.Position(start)
+            ?? throw new ArgumentException($"'{start}' is not an address", nameof(start));
+        var high = end is null ? (ulong.MaxValue, ulong.MaxValue) : AddressText.Position(end)
+            ?? throw new ArgumentException($"'{end}' is not an address", nameof(end));
+        var space = AddressText.Space(start ?? end);
+        // The same number in two spaces is two unrelated places, so a range across spaces has no meaning.
+        if (start is not null && end is not null && AddressText.Space(end) != space)
+        {
+            throw new ArgumentException($"'{start}' and '{end}' name different address spaces");
+        }
+        if (low.CompareTo(high) > 0)
+        {
+            throw new ArgumentException($"'{start}' lies past '{end}'");
+        }
+        if (!_runsBySpace.TryGetValue(space, out var runs))
+        {
+            return [];
+        }
+        var seen = new HashSet<GhidraFunction>(ReferenceEqualityComparer.Instance);
+        return [.. runs
+            .Where(run => run.End.CompareTo(low) >= 0 && run.Start.CompareTo(high) <= 0)
+            .Select(run => run.Function)
+            .Where(seen.Add)];
+    }
 }

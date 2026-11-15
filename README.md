@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 39 tools, 40 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 42 tools, 43 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -117,8 +117,11 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 
 ### Code
 
-- `DecompileFunction` / `DecompileFunctions` — function → C; the second streams a whole program. The first, asked to,
-  decompiles from an address no function holds as if one started there, writing nothing
+- `DecompileFunction` / `DecompileFunctions` — function → C, and the registers and stack locations it reads at entry; the
+  second streams a whole program. The first, asked to, decompiles from an address no function holds as if one started
+  there, writing nothing
+- `CallArguments` — what each recorded call to a function passes, as the decompiler reads the caller: each argument's type,
+  name, and value where it folds to a constant, a page of call sites at a time
 - `ListFunctions` — every function the program defines, the runs of addresses in its body, its callees by name and entry
   address, and what a thunk forwards to, built to query client-side with LINQ; `FunctionIndex` answers which holds an address
 - `GetFunction` — one function in full: typed signature, parameters, locals, callers
@@ -195,11 +198,11 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 39 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 42 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 37th tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 40th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh

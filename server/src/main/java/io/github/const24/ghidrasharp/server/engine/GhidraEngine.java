@@ -145,6 +145,12 @@ public interface GhidraEngine {
      */
     FlowGapsResult flowGaps(List<String> addresses);
 
+    /**
+     * What the decompiler passes at each recorded call to the function holding {@code address}, from {@code offset}
+     * in address order, decompiling each caller once a page.
+     */
+    CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds);
+
     /** Persist the current (writable, project-backed) program to disk. */
     SaveResult saveProgram();
 
@@ -300,25 +306,32 @@ public interface GhidraEngine {
             String entryAddress,
             String error,
             List<String> ambiguousEntries,
-            boolean noFunction) {
+            boolean noFunction,
+            List<String> inputs) {
 
         public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error) {
-            this(success, cCode, signature, entryAddress, error, List.of(), false);
+            this(success, cCode, signature, entryAddress, error, List.of(), false, List.of());
         }
 
         public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error,
                                List<String> ambiguousEntries) {
-            this(success, cCode, signature, entryAddress, error, ambiguousEntries, false);
+            this(success, cCode, signature, entryAddress, error, ambiguousEntries, false, List.of());
+        }
+
+        /** A decompiled function and what it reads before it writes. */
+        public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error,
+                               List<String> ambiguousEntries, List<String> inputs) {
+            this(success, cCode, signature, entryAddress, error, ambiguousEntries, false, inputs);
         }
 
         /** The same result, decompiled from an address no function holds. */
         public DecompileResult withoutFunction() {
-            return new DecompileResult(success, cCode, signature, entryAddress, error, ambiguousEntries, true);
+            return new DecompileResult(success, cCode, signature, entryAddress, error, ambiguousEntries, true, inputs);
         }
 
         /** Asked for by a name several functions have, so none was decompiled. */
         public static DecompileResult ambiguous(String error, List<String> entries) {
-            return new DecompileResult(false, "", "", "", error, entries);
+            return new DecompileResult(false, "", "", "", error, entries, List.of());
         }
 
         public static DecompileResult failure(String error) {
@@ -734,6 +747,28 @@ public interface GhidraEngine {
 
     /** How many of the places flow went on to and could not decode another variant of the processor decodes. */
     record VariantDecodes(String languageId, int flowTargets) {
+    }
+
+    /** A page of the calls to one function, and what each passes. */
+    record CallArgumentsResult(
+            boolean success,
+            String error,
+            String functionEntry,
+            int total,
+            List<CallSiteArguments> sites,
+            int otherReferences) {
+
+        public static CallArgumentsResult failure(String error) {
+            return new CallArgumentsResult(false, error, "", 0, List.of(), 0);
+        }
+    }
+
+    /** One call: where it is, who makes it, and its arguments, or why there are none. */
+    record CallSiteArguments(String address, String callerEntry, String callerName, String error, List<CallArgumentValue> arguments) {
+    }
+
+    /** One argument; {@code constant} is null where the value is not one, and the targets empty where it names no place. */
+    record CallArgumentValue(int index, String dataType, String constant, String variable, String targetName, String targetValue) {
     }
 
     /** Result of saving the current program. */

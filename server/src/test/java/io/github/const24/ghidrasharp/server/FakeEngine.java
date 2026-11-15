@@ -67,7 +67,22 @@ final class FakeEngine implements GhidraEngine {
         if ("shared".equals(name)) {
             return DecompileResult.ambiguous("two functions", List.of("00001000", "00002000"));
         }
-        return new DecompileResult(true, "void fn(void) { return; }", "void fn(void)", "00001000", "");
+        return new DecompileResult(true, "void fn(void) { return; }", "void fn(void)", "00001000", "", List.of(), List.of("ECX:4", "Stack[0x4]:4"));
+    }
+
+    /** The page a call-arguments request asked for, so a service test can pin that it reached the engine. */
+    int callArgumentsOffset;
+    int callArgumentsLimit;
+
+    @Override
+    public CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds) {
+        callArgumentsOffset = offset;
+        callArgumentsLimit = limit;
+        return new CallArgumentsResult(true, "", "00001040", 7, List.of(
+                new CallSiteArguments("00001008", "00001000", "caller", "", List.of(
+                        new CallArgumentValue(0, "char *", "404000", "", "s_hello_00404000", "\"hello\""),
+                        new CallArgumentValue(1, "int", null, "iVar1", "", ""))),
+                new CallSiteArguments("00002004", "", "", "no function holds this call", List.of())), 2);
     }
 
     @Override

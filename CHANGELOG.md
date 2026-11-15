@@ -317,6 +317,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
   does not come back; the reference keeps the type Ghidra gave it. False from an older server. ([B38](docs/bridge/decisions.md))
 
+- **`GetCallArgumentsAsync(address, offset, limit)`** gives, for a page of the recorded calls to a function, the caller and each
+  argument as the decompiler passes it: its type, its name, and its value where it folds to a constant. **`Decompilation.Inputs`**
+  names the registers and stack locations a function reads before it writes, leaving out the stack pointer, a register only
+  saved and restored, and globals; empty from an older server. ([D137](docs/mcp/decisions.md), [B39](docs/bridge/decisions.md))
+
 #### New in the MCP server
 
 - **`replay_markup`** compares the journal's last word on each place with the program and, with `dryRun` false, writes the
@@ -451,6 +456,25 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   memory `find_bytes` walks, whatever the listing holds on those bytes. Each match gives its `value`, its function, and in
   `code_unit` whether an instruction, defined data or undefined bytes hold it, and `searched` says what was covered.
   ([D134](docs/mcp/decisions.md))
+
+- **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
+  one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
+  the default space. A range across two address spaces, or one whose start lies past its end, is refused.
+  `FunctionIndex.Holding` in the client answers the same question for bounds in the form the server prints.
+  ([D135](docs/mcp/decisions.md))
+- **`function` takes `decompile`:** with `detail` `full`, false gives parameters, locals and callers without running the
+  decompiler. ([D135](docs/mcp/decisions.md))
+- **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
+  `toFile` all of them in one tab-separated file. A function with no instructions disassembled has a row and no `code_hash`.
+  ([D136](docs/mcp/decisions.md))
+- **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
+  beside it, and replies with their paths and counts. ([D136](docs/mcp/decisions.md))
+- **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
+  ([D136](docs/mcp/decisions.md))
+- **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
+  constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
+  parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
+  at entry. ([D137](docs/mcp/decisions.md))
 
 ### Fixed
 

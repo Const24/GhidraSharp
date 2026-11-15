@@ -34,6 +34,10 @@ import io.github.const24.ghidrasharp.proto.ScriptEffects;
 import io.github.const24.ghidrasharp.proto.ScriptEffectRow;
 import io.github.const24.ghidrasharp.proto.FlowGapsRequest;
 import io.github.const24.ghidrasharp.proto.FlowGapsReply;
+import io.github.const24.ghidrasharp.proto.CallArgument;
+import io.github.const24.ghidrasharp.proto.CallArgumentsReply;
+import io.github.const24.ghidrasharp.proto.CallArgumentsRequest;
+import io.github.const24.ghidrasharp.proto.CallSite;
 import io.github.const24.ghidrasharp.proto.ImportReport;
 import io.github.const24.ghidrasharp.proto.AnalyzerOutcome;
 import io.github.const24.ghidrasharp.proto.SeedOutcome;
@@ -217,6 +221,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setError(nullToEmpty(r.error()))
                 .addAllAmbiguousEntries(r.ambiguousEntries())
                 .setNoFunction(r.noFunction())
+                .addAllInputs(r.inputs())
                 .build();
     }
 
@@ -902,6 +907,41 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                                 .build())
                         .toList())
                 .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void callArguments(CallArgumentsRequest request, StreamObserver<CallArgumentsReply> responseObserver) {
+        GhidraEngine.CallArgumentsResult r = engine.callArguments(
+                request.getAddress(), request.getOffset(), request.getLimit(), request.getTimeoutSeconds());
+        CallArgumentsReply.Builder reply = CallArgumentsReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setFunctionEntry(nullToEmpty(r.functionEntry()))
+                .setTotal(r.total())
+                .setOtherReferences(r.otherReferences());
+        for (GhidraEngine.CallSiteArguments site : r.sites()) {
+            CallSite.Builder out = CallSite.newBuilder()
+                    .setAddress(nullToEmpty(site.address()))
+                    .setCallerEntry(nullToEmpty(site.callerEntry()))
+                    .setCallerName(nullToEmpty(site.callerName()))
+                    .setError(nullToEmpty(site.error()));
+            for (GhidraEngine.CallArgumentValue argument : site.arguments()) {
+                CallArgument.Builder value = CallArgument.newBuilder()
+                        .setIndex(argument.index())
+                        .setDataType(nullToEmpty(argument.dataType()))
+                        .setVariable(nullToEmpty(argument.variable()))
+                        .setTargetName(nullToEmpty(argument.targetName()))
+                        .setTargetValue(nullToEmpty(argument.targetValue()));
+                // Unset, not empty, is how a reply says the value is not a constant.
+                if (argument.constant() != null) {
+                    value.setConstant(argument.constant());
+                }
+                out.addArguments(value);
+            }
+            reply.addSites(out);
+        }
+        responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
     }
 

@@ -20,7 +20,7 @@ public sealed class CodeTools
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. With asEntry, an address no function holds is decompiled from as if a function started there, writing nothing, so on a program opened read-only too; no_function says so. The reply names the language and compiler spec it was decompiled under.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. With asEntry, an address no function holds is decompiled from as if a function started there, writing nothing, so on a program opened read-only too; no_function says so. The reply names the language and compiler spec it was decompiled under, and inputs lists what the function reads before it writes, each register and stack location as ECX:4 or Stack[0x4]:4, leaving out the stack pointer, a register only saved and restored, and globals.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -41,7 +41,7 @@ public sealed class CodeTools
         "written. define_function makes the function, on a program opened writable.";
 
     // D127: what the decompiler makes of the code from an address, where D104 refuses for want of a function.
-    private static async Task<object> DecompileFromAddressOf(GhidraClient client, ProgramStamp stamp, string address, int offset, CancellationToken ct)
+    internal static async Task<object> DecompileFromAddressOf(GhidraClient client, ProgramStamp stamp, string address, int offset, CancellationToken ct)
     {
         var d = await client.DecompileFromAddressAsync(address, ct: ct).ConfigureAwait(false);
         return new
@@ -55,6 +55,7 @@ public sealed class CodeTools
             language = stamp.Language,
             compiler_spec = stamp.CompilerSpec,
             code = Truncate.Text(d.CCode, offset),
+            inputs = d.IsSuccess ? d.Inputs : null,
         };
     }
 
@@ -77,18 +78,102 @@ public sealed class CodeTools
             language = stamp.Language,
             compiler_spec = stamp.CompilerSpec,
             code = Truncate.Text(d.CCode, offset),
+            inputs = d.IsSuccess ? d.Inputs : null,
+        };
+    }
+
+    [McpServerTool(Name = "decompile_all", ReadOnly = true)]
+    [Description(
+        "Decompile every function this program defines into one C file under the server's export folder, and reply with its " +
+        "path and counts rather than the text. Each function is headed by a line '// -- fn @<entry>  <signature> --'. Those " +
+        "the decompiler failed on are rows of a tab-separated file beside it, with the reason; the reply names the first " +
+        "few. The file is rewritten on each call. A large program takes minutes to hours, and other calls on it wait.")]
+    public static async Task<object> DecompileAll(
+        SessionManager sessions,
+        McpOptions options,
+        [Description("The program_id to query.")] string programId,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var session = lease.Session;
+        return await DecompileAllOf(
+            session.Client,
+            new ProgramStamp(session.Language, session.CompilerSpec),
+            ExportFiles.PathFor(options, programId, "decompiled.c"),
+            ExportFiles.PathFor(options, programId, "decompiled.failures.tsv"),
+            ct).ConfigureAwait(false);
+    }
+
+    // The reply names this many failures; the file beside the C holds them all.
+    internal const int FailuresShown = 20;
+
+    internal static async Task<object> DecompileAllOf(
+        GhidraClient client, ProgramStamp stamp, string path, string failuresPath, CancellationToken ct)
+    {
+        var functions = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        var code = new System.Text.StringBuilder()
+            .Append("// ").Append(functions.Count).Append(" functions, decompiled under ")
+            .Append(stamp.Language).Append(' ').Append(stamp.CompilerSpec).Append('\n').Append('\n');
+        var decompiled = new HashSet<string>(StringComparer.Ordinal);
+        var refused = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unattributed = new List<string>();
+        await foreach (var d in client.DecompileManyAsync(all: true, ct: ct).ConfigureAwait(false))
+        {
+            if (d.IsSuccess)
+            {
+                code.Append("// -- fn @").Append(d.EntryPoint).Append("  ").Append(d.Signature).Append(" --\n")
+                    .Append(d.CCode.TrimEnd()).Append('\n').Append('\n');
+                decompiled.Add(d.EntryPoint);
+            }
+            else if (d.EntryPoint.Length > 0)
+            {
+                refused[d.EntryPoint] = d.Error;
+            }
+            else
+            {
+                unattributed.Add(d.Error);
+            }
+        }
+
+        // A sweep the server ends early, when its decompiler cannot be brought back, answers once with no address, so a
+        // function can be missing with nothing said about it: the list names every one it did not decompile.
+        var unanswered = unattributed.Count > 0
+            ? string.Join("; ", unattributed.Distinct(StringComparer.Ordinal))
+            : "the decompile stream ended without answering for this function";
+        var failures = functions
+            .Where(f => !decompiled.Contains(f.EntryPoint))
+            .Select(f => (Entry: f.EntryPoint, f.Name, Reason: refused.GetValueOrDefault(f.EntryPoint, unanswered)))
+            .ToList();
+        var rows = new System.Text.StringBuilder("entry\tname\treason\n");
+        foreach (var (entry, name, reason) in failures)
+        {
+            rows.AppendJoin('\t', entry, ExportFiles.Field(name), ExportFiles.Field(reason)).Append('\n');
+        }
+        await ExportFiles.WriteAsync(path, code.ToString(), ct).ConfigureAwait(false);
+        await ExportFiles.WriteAsync(failuresPath, rows.ToString(), ct).ConfigureAwait(false);
+        return new
+        {
+            path,
+            failures_path = failuresPath,
+            functions = functions.Count,
+            decompiled = decompiled.Count,
+            failed = failures.Count,
+            failures = failures.Take(FailuresShown).Select(f => new { entry = f.Entry, name = f.Name, reason = f.Reason }).ToList(),
+            language = stamp.Language,
+            compiler_spec = stamp.CompilerSpec,
         };
     }
 
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
-        "locals, callers and decompiled C, 'calls' for what its code calls, the data it refers to, with names, types " +
+        "locals, callers and decompiled C (decompile false leaves the C out, and the decompiler is not run), 'calls' " +
+        "for what its code calls, the data it refers to, with names, types " +
         "and values, and the constants in its operands, without decompiling. size counts the addresses its body " +
         "holds, which can lie in several runs. " +
         "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
         "or no memory. When the decompiler fails, 'full' still returns the rest, with " +
-        "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
+        "decompile_error in place of decompilation, and inputs as decompile gives them. unattributed_call_refs counts calls into it from code in no " +
         "function, which no callers list can show, and unresolved_call_sites its calls with no known target: counts " +
         "of what is known to be missing, and zero does not mean complete.")]
     public static async Task<object> Function(
@@ -97,6 +182,7 @@ public sealed class CodeTools
         [Description("A function name or an address in it. A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
         [Description("'summary' (default), 'full' or 'calls'."), AllowedValues("summary", "full", "calls")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
+        [Description("With detail 'full', false gives parameters, locals and callers without the decompiled C, whose text can run to tens of thousands of characters.")] bool decompile = true,
         CancellationToken ct = default)
     {
         var level = ParseDetail(detail);
@@ -104,7 +190,7 @@ public sealed class CodeTools
         var client = lease.Session.Client;
         return level == Detail.Calls
             ? await CallsOf(client, nameOrAddress, ct).ConfigureAwait(false)
-            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, ct).ConfigureAwait(false);
+            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, decompile, ct).ConfigureAwait(false);
     }
 
     internal enum Detail { Summary, Full, Calls }
@@ -226,8 +312,12 @@ public sealed class CodeTools
     private static string? Cut(string value) =>
         value.Length == 0 ? null : value.Length <= ValueAtMost ? value : value[..ValueAtMost] + "...";
 
+    internal static Task<object> FunctionOf(
+        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct) =>
+        FunctionOf(client, stamp, nameOrAddress, full, offset, decompile: true, ct);
+
     internal static async Task<object> FunctionOf(
-        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
+        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, bool decompile, CancellationToken ct)
     {
         var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
@@ -248,7 +338,7 @@ public sealed class CodeTools
         }
 
         // By entry, so nothing can put one function's code beside another's signature.
-        var dc = await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false);
+        var dc = decompile ? await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false) : null;
         return new
         {
             language = stamp.Language,
@@ -265,8 +355,9 @@ public sealed class CodeTools
             callers_scope = fd.Callers is { Count: 0 } ? CallersScope : null,
             unattributed_call_refs = gaps.UnattributedCallRefs,
             unresolved_call_sites = gaps.UnresolvedCallSites,
-            decompilation = dc.IsSuccess ? Truncate.Text(dc.CCode, offset) : null,
-            decompile_error = dc.IsSuccess ? null : dc.Error,
+            decompilation = dc is { IsSuccess: true } ? Truncate.Text(dc.CCode, offset) : null,
+            decompile_error = dc is { IsSuccess: false } ? dc.Error : null,
+            inputs = dc is { IsSuccess: true } ? dc.Inputs : null,
         };
     }
 

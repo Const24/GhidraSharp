@@ -18,6 +18,9 @@ public sealed record McpOptions
     /// <summary>Where the append-only markup journals live — separate from the store so a cache wipe can't lose them.</summary>
     public required string JournalDir { get; init; }
 
+    /// <summary>Where a tool writes what is too large for a reply, a folder per program. Regenerable, like the store.</summary>
+    public string ExportDir { get; init; } = Path.Combine(Path.GetTempPath(), "ghidrasharp-mcp-exports");
+
     /// <summary>Optional content-addressed source-binary tree the resolver reads for <c>open_program(sha)</c>.</summary>
     public string? SourceDir { get; init; }
 
@@ -71,6 +74,7 @@ public sealed record McpOptions
         ("--data-dir", "<dir>", "holds store/ and markup/ unless they are named apart; default: ghidrasharp-mcp in the user's local application data"),
         ("--store-dir", "<dir>", "the analyzed projects, a cache an import can rebuild"),
         ("--journal-dir", "<dir>", "the markup journals, which nothing can rebuild"),
+        ("--export-dir", "<dir>", "what a tool writes that is too large for a reply, such as decompile_all's file"),
         ("--source-dir", "<dir>", "binaries filed by sha256, for open_program by sha"),
         ("--max-open", "<n>", "programs resident at once, one JVM each; default 4"),
         ("--server-dir", "<dir>", "an unzipped ghidrasharp-server"),
@@ -128,6 +132,7 @@ public sealed record McpOptions
             AllowScripts = switches.Contains("--dangerously-allow-scripts"),
             StoreDir = values.GetValueOrDefault("--store-dir") ?? Path.Combine(dataRoot, "store"),
             JournalDir = values.GetValueOrDefault("--journal-dir") ?? Path.Combine(dataRoot, "markup"),
+            ExportDir = values.GetValueOrDefault("--export-dir") ?? Path.Combine(dataRoot, "exports"),
             SourceDir = values.GetValueOrDefault("--source-dir"),
             MaxOpen = Number(values, "--max-open", least: 1) ?? 4,
             ServerDir = values.GetValueOrDefault("--server-dir"),

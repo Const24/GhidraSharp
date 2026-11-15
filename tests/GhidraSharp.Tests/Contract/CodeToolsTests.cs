@@ -77,6 +77,21 @@ public sealed class CodeToolsTests
         Assert.Null(reply.GetType().GetProperty("decompilation"));
     }
 
+    // The decompiled C of one function ran to 50,000 characters in the field, when only its variables and callers
+    // were wanted. The fake answers UNIMPLEMENTED to a decompile, so a full read that still ran it would throw.
+    [Fact]
+    public async Task Full_detail_without_decompile_gives_the_rest_and_does_not_run_the_decompiler()
+    {
+        await using var server = await FakeServer.StartAsync<SharedNameFake.NoDecompile>();
+
+        var reply = await CodeTools.FunctionOf(server.Client, default, "0x2000", full: true, offset: 0, decompile: false, Ct);
+
+        Assert.Equal(SharedNameFake.SecondEntry, ToolReply.Field(reply, "entry"));
+        Assert.NotNull(ToolReply.Field(reply, "parameters"));
+        Assert.Null(ToolReply.Field(reply, "decompilation"));
+        Assert.Null(ToolReply.Field(reply, "decompile_error"));
+    }
+
     // Without it a summary sends the caller to list_functions, or to a full read, to learn how big it is.
     [Fact]
     public async Task Summary_says_how_many_addresses_the_body_holds()
