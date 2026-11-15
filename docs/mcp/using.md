@@ -61,7 +61,8 @@ over, and any check that fails. `server_info` says the same and more, with no JV
 or `unknown`, and `unknown` means it could not be read, not that anything is wrong. `list_store` lists every
 placement of every binary in the cache, open or not: what each was imported as, and when and by which client.
 
-`--max-open` is a memory knob, not a limit on how many programs you can work with. Past it the
+`--max-open` is a memory knob, not a limit on how many programs you can work with, except that
+`transfer_markup` holds two programs resident for its whole pass and needs 2 or more. Past it the
 least-recently-used program is suspended: its JVM goes, its `program_id` stays valid, and the next
 call through that id brings it back from the cache in seconds. Raise it if you interleave many
 binaries and have the RAM — each JVM is around 1 GB.
@@ -421,7 +422,10 @@ defaults to a dry run, like a replay, and counts each name and comment by kind:
   `target_candidates` name the entries where there are any, to settle by hand with `rename` and `comment`. A row of kind
   `rename` with reason `name_taken` is a matched function whose name another function of the target holds when the pass
   ends, at `name_held_by`: it is written under neither `onConflict`, and its comments still go. A name that `keep_source`
-  took off its holder in the same pass is free and is carried (D156).
+  took off its holder in the same pass is free and is carried (D156). A journal that refuses a line stops the pass, with
+  `completed` false, and what the pass did not reach is not counted: a name still waiting for the end has reason
+  `pass_stopped` instead, since a write the pass did not reach could have freed it, and a second pass settles it once the
+  journal takes lines (D149, D156).
 - **`conflict`** means the target holds another real name, or another comment in that slot. `onConflict` says whose stands:
   `keep_target`, the default, or `keep_source` (D148).
 - **`unmapped`** is a comment at an address no instruction of its function starts at.

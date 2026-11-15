@@ -327,6 +327,7 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal([("00005000", "a"), ("00006000", "b"), ("00007000", "c")], target.Renames);
         Assert.Equal(0, Count(report, MarkupTransfer.NotCarried, "rename"));
         Assert.Equal(["c", "b", "a"], Rows(report).Select(r => r.Value));
+        Assert.DoesNotContain("pass_stopped", Note(report), StringComparison.Ordinal);
     }
 
     // The control for the two above: under keep_target the holder keeps its name, so the name stays taken, and two
@@ -446,6 +447,36 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal([("00005000", "checksum_block")], target.Renames);
         Assert.False((bool)ToolReply.Field(report, "completed")!);
         Assert.Equal("the journal is full", transfer.Unrecorded);
+    }
+
+    // The writes a stopped pass did not reach could have freed a name still waiting, and one it made may have: what the
+    // target holds at the stop settles nothing, and read as name_taken it named no holder at all.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_name_still_waiting_when_the_journal_stops_the_pass_says_the_pass_stopped(int refusedLine)
+    {
+        // c waits on 6000, b on 5000; a goes over 5000's b and frees b, whose write over 6000's c frees c.
+        var source = new BuildFake().With("c", "00003000", ParserRebuilt).With("b", "00002000", Parser).With("a", "00001000", Checksum);
+        var target = new BuildFake().With("b", "00005000", Checksum).With("c", "00006000", Parser).With("FUN_00007000", "00007000", ParserRebuilt);
+        await using var pass = await BetweenAsync(source, target);
+        var lines = 0;
+
+        var (transfer, report) = await pass.RunAsync(
+            keepSource: true, record: _ => Task.FromResult<string?>(++lines == refusedLine ? "the journal is full" : null));
+
+        Assert.False(transfer.Completed);
+        Assert.Equal(refusedLine == 1 ? [("00005000", "a")] : [("00005000", "a"), ("00006000", "b")], target.Renames);
+        // c is still held at the first stop and free at the second, and it is one reason either way.
+        var waiting = Rows(report).Where(r => r.Outcome == MarkupTransfer.NotCarried).ToList();
+        Assert.Equal(refusedLine == 1 ? ["c", "b"] : ["c"], waiting.Select(r => r.Value));
+        Assert.All(waiting, r =>
+        {
+            Assert.Equal(TransferReason.PassStopped, r.Reason);
+            Assert.Null(r.NameHeldBy);
+        });
+        Assert.Equal(waiting.Count, Count(report, MarkupTransfer.NotCarried, "rename"));
+        Assert.Contains("reason pass_stopped", Note(report), StringComparison.Ordinal);
     }
 
     // A count nobody can add up hides what a pass skipped: every name and comment of the source's functions is in one bucket.

@@ -48,10 +48,13 @@ public sealed class TransferRefusalTests : IDisposable
         Assert.Contains("--max-open is 1", refusal, StringComparison.Ordinal);
     }
 
-    // The control for the three above: nothing refuses a well-formed call before it looks for its programs.
-    [Fact]
-    public async Task A_well_formed_call_gets_as_far_as_its_programs() =>
-        Assert.Contains("no program 'prog_new' is open", await RefusalAsync(), StringComparison.Ordinal);
+    // The control for the three above: nothing refuses a well-formed call before it looks for its programs, and a floor
+    // of one instruction, the boundary of the refusal, is well formed.
+    [Theory]
+    [InlineData(AnnotationTools.DefaultMinInstructions)]
+    [InlineData(1)]
+    public async Task A_well_formed_call_gets_as_far_as_its_programs(int minInstructions) =>
+        Assert.Contains("no program 'prog_new' is open", await RefusalAsync(minInstructions: minInstructions), StringComparison.Ordinal);
 
     [Theory]
     [InlineData("SuperH:BE:32:SH-1", "SuperH:BE:32:SH-2", true)]

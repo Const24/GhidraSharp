@@ -41,7 +41,8 @@ public sealed partial class AnnotationTools
         "programs take minutes. Each write is journaled in the target as a rename or a comment that names the source " +
         "program and address, so replay_markup puts it back after a rebuild; writing needs the target writable, and " +
         "save_program keeps it. A journal that refuses a line stops the pass, with completed false and notice saying " +
-        "what the journal lacks.")]
+        "what the journal lacks: what the pass did not reach is not counted, and a name that waited for the end of the " +
+        "pass has reason pass_stopped instead of name_taken.")]
     public static async Task<object> TransferMarkup(
         SessionManager sessions,
         MarkupJournal journal,
