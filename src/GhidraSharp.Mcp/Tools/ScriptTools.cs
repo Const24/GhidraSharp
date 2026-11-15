@@ -36,7 +36,8 @@ public sealed partial class ScriptTools
         MarkupJournal journal,
         [Description("The program_id to run against.")] string programId,
         [Description("Inline GhidraScript text (Java). Provide this or scriptPath.")] string? inlineText = null,
-        [Description("Path to a GhidraScript file on disk. Provide this or inlineText.")] string? scriptPath = null,
+        [Description("Path to a GhidraScript file on disk. Provide this or inlineText. A .java file compiles alone: a class " +
+            "it uses from another file in its folder belongs in this file.")] string? scriptPath = null,
         [Description("Arguments passed to the script.")] string[]? args = null,
         CancellationToken ct = default)
     {

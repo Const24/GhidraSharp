@@ -387,7 +387,9 @@ it printed in all. Output over 30,000 characters, the two streams together, goes
 folder, in `ghidrasharp-mcp/script-output`: `stdout_file` and `stdout_chars`, and the `stderr_` pair, say where and how long,
 `stdout` holds the head, and a failure names the file in its text. A file older than seven days is deleted when the next one
 is written. A Java script is compiled alone, from a copy in a folder of its own, so a file beside it neither refuses it by
-declaring the same class nor adds its compile errors to the script's.
+declaring the same class nor adds its compile errors to the script's. Nor does a class in another file beside it reach the
+script, so keep a helper class in the script's own file. The script still runs as the file you named: a `.properties` file
+beside it answers its `ask` calls, and `getSourceFile()` is that file.
 
 ## When a call gets no answer
 

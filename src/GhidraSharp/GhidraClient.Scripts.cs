@@ -8,7 +8,10 @@ public sealed partial class GhidraClient
     /// Escape hatch: run a GhidraScript file against the current program and capture its output.
     /// For the long tail the typed API does not cover — untyped by design.
     /// </summary>
-    /// <param name="scriptPath">Path to a GhidraScript file (<c>.java</c>, <c>.py</c>, …).</param>
+    /// <param name="scriptPath">
+    /// Path to a GhidraScript file (<c>.java</c>, <c>.py</c>, …). A <c>.java</c> file is compiled on its own, so a class it
+    /// uses from another file in its folder belongs in this file.
+    /// </param>
     /// <param name="args">Arguments passed to the script (available via its <c>getScriptArgs()</c>).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, the script is missing, or it threw.</exception>

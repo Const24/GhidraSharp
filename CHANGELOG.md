@@ -79,6 +79,10 @@ against an older server, so update the server with the client.
 - **`.anchors.tsv` names an import's row by the name `ListImportsAsync` gives it**, namespaces and all, so a C++ import's rows
   read `std::ostream::put` where they read `put`. A fragment is matched against that name too, so `ostream::put` finds the
   import, and an address two names lead to is one anchor, under the import's name.
+- **A `.java` script compiles without the other files in its folder,** through `RunScriptAsync` and through `run_script` with
+  `scriptPath`. A class it took from another `.java` file beside it is refused with `cannot find symbol`: move that class into
+  the script's own file. A `META-INF/MANIFEST.MF` in the folder no longer applies to it. A `.properties` file beside it still
+  answers its `ask` calls, and `getSourceFile()` still names it. ([B37](docs/bridge/decisions.md))
 
 #### The MCP server
 
@@ -455,7 +459,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   program and the hash it records. ([D114](docs/mcp/decisions.md), [D115](docs/mcp/decisions.md))
 - A Java script was compiled with every file in its folder: a file beside it declaring the same class refused it, every error
   in the folder came back as its own, and each run left a compiled bundle under Ghidra's user settings that nothing deleted. It
-  compiles alone from a copy, and its bundle goes after the run. ([B37](docs/bridge/decisions.md))
+  compiles alone from a copy, and its bundle goes after the run, whether the script ran or did not compile. What that changes
+  for a script that took a class from a file beside it is under What you have to change. ([B37](docs/bridge/decisions.md))
 
 ### Under the hood
 

@@ -151,25 +151,77 @@ public sealed class ScriptRunTests
 
         Assert.Contains("myUndeclaredName", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("neighborsUndeclaredName", refused.Message, StringComparison.Ordinal);
+        // The script's own path, not that of the copy it was compiled from, which is gone once the run ends.
+        Assert.Contains(mine, refused.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task A_script_leaves_no_compiled_bundle_behind()
+    public async Task A_script_leaves_no_compiled_bundle_behind_whether_it_ran_or_did_not_compile()
     {
         // Each run compiled into a folder of its own under Ghidra's user settings and nothing took it away: 9,060 of
-        // them had built up on one machine.
+        // them had built up on one machine. Ghidra's clean() leaves the folder of a build that had errors.
         await using var run = await Run.OpenAsync(writable: false);
-
-        var reply = await run.ScriptAsync(inlineText: """
-            println("folder " + getSourceFile().getParentFile().getAbsolutePath());
+        var where = (string)ToolReply.Field(await run.ScriptAsync(inlineText: """
+            println("temp " + System.getProperty("java.io.tmpdir"));
             println("settings " + ghidra.framework.Application.getUserSettingsDirectory().getAbsolutePath());
-            """);
+            """), "stdout")!;
+        var temp = Printed(where, "temp ").TrimEnd('\\', '/');
+        var compiledBundles = Path.Combine(Printed(where, "settings "), "osgi", "compiled-bundles");
+        Assert.True(Directory.Exists(compiledBundles), where);
+
+        // The copy a run compiles from has a random name, and a script that does not compile never runs to print it.
+        var copies = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var watcher = new FileSystemWatcher(temp, "ghs_script_*")
+        {
+            NotifyFilter = NotifyFilters.DirectoryName,
+            InternalBufferSize = 64 * 1024,
+        };
+        watcher.Created += (_, e) =>
+        {
+            if (e.Name is { Length: > 11 } name && !name.AsSpan(11).ContainsAnyExceptInRange('0', '9'))
+            {
+                copies.Enqueue(Path.Combine(temp, name));
+            }
+        };
+        watcher.EnableRaisingEvents = true;
+
+        await run.ScriptAsync(inlineText: "println(\"ran\");");
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => run.ScriptAsync(inlineText: "int n = notDeclaredAnywhere;"));
+
+        for (var waited = 0; copies.Count < 2 && waited < 50; waited++)
+        {
+            await Task.Delay(100, Ct);
+        }
+        Assert.True(copies.Count >= 2, $"saw {copies.Count} copies made in {temp}");
+        Assert.All(copies, copy =>
+            Assert.False(Directory.Exists(Path.Combine(compiledBundles, JavaHash(copy))), $"{copy} left {JavaHash(copy)} behind"));
+    }
+
+    [Fact]
+    public async Task A_script_compiled_from_a_copy_still_finds_its_own_folder()
+    {
+        // Only the compile needs the copy. On a headless server a .properties file beside the script answers its ask
+        // calls, and getSourceFile() is where it finds what lies beside it: both pointed into the copy's folder.
+        await using var run = await Run.OpenAsync(writable: false);
+        var folder = Directory.CreateDirectory(Path.Combine(run.Root, "scripts")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "Asks.properties"), "Row name = from beside\n", Ct);
+        var mine = Path.Combine(folder, "Asks.java");
+        await File.WriteAllTextAsync(mine, """
+            import ghidra.app.script.GhidraScript;
+
+            public class Asks extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    println("lives in " + getSourceFile().getAbsolutePath());
+                    println("answer " + askString("Row", "name"));
+                }
+            }
+            """, Ct);
+
+        var reply = await run.ScriptAsync(scriptPath: mine);
 
         var stdout = (string)ToolReply.Field(reply, "stdout")!;
-        var folder = Printed(stdout, "folder ");
-        var compiled = Path.Combine(Printed(stdout, "settings "), "osgi", "compiled-bundles", JavaHash(folder));
-        Assert.True(Directory.Exists(Path.GetDirectoryName(compiled)), stdout);
-        Assert.False(Directory.Exists(compiled), $"{compiled} is still there");
+        Assert.Equal(mine, Printed(stdout, "lives in "), ignoreCase: true);
+        Assert.Contains("answer from beside", stdout, StringComparison.Ordinal);
     }
 
     [Fact]

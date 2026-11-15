@@ -2543,10 +2543,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         if (program == null) {
             return ScriptResult.failure("no program open; call OpenProgram first");
         }
-        File file = new File(scriptPath);
-        if (!file.isFile()) {
+        File original = new File(scriptPath);
+        if (!original.isFile()) {
             return ScriptResult.failure("script not found: " + scriptPath);
         }
+        File file = original;
         // Ghidra builds a Java script's whole folder as one bundle, so a neighbor declaring the same helper class
         // refused it and every error in the folder came back as its own. A copy in a folder of its own compiles alone (B37).
         Path alone = null;
@@ -2585,9 +2586,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 script = provider.getScriptInstance(source, new PrintWriter(compiler, true));
             } catch (GhidraScriptLoadException e) {
                 // A compile error comes out as a class that could not be found, and javac's diagnostic only on the writer.
+                // It names the copy, which is gone by the time anyone reads it.
                 String diagnostic = compiler.toString().strip();
+                if (alone != null && original.getAbsoluteFile().getParent() != null) {
+                    diagnostic = diagnostic.replace(alone.toString(), original.getAbsoluteFile().getParent());
+                }
                 return ScriptResult.failure(diagnostic.isEmpty() ? describe(e) : "the script does not compile:\n" + diagnostic);
             }
+            // Only the compile needs the copy. A headless script's ask calls are answered from a .properties file beside
+            // it, and what it reads beside itself it finds through getSourceFile().
+            script.setSourceFile(new ResourceFile(original));
             if (args != null && !args.isEmpty()) {
                 script.setScriptArgs(args.toArray(new String[0]));
             }
@@ -2628,6 +2636,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try {
             if (bundle instanceof ghidra.app.plugin.core.osgi.GhidraSourceBundle compiled) {
                 compiled.clean();
+                // clean() only forgets the build errors of a build that had some and leaves its folder, so every script
+                // that did not compile would leave one.
+                deleteTree(ghidra.app.plugin.core.osgi.GhidraSourceBundle.getCompiledBundlesDir()
+                        .resolve(ghidra.app.plugin.core.osgi.GhidraSourceBundle.sourceDirHash(bundle.getFile())));
             }
             bundleHost.remove(bundle);
         } catch (RuntimeException e) {
