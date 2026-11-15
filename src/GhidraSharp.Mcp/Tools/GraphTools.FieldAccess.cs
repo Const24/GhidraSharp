@@ -25,11 +25,15 @@ public sealed partial class GraphTools
         "register or stack location as the function has it at entry (ECX, Stack[0x4], the names decompile gives in " +
         "inputs), what memory holds at another base or at a fixed address (*(ECX+0x4), *(0x404300)), or a call's result " +
         "(call(00401020), by the calling instruction). base is absent where the decompiler makes the address another way, " +
-        "as a pointer that moves in a loop, and variable is then its name for it. kind is read, write, or address: the " +
-        "field's address itself goes into a call, into memory or out as the result, so the access is made elsewhere. " +
-        "offset and size are the bytes the instruction at address itself reads or writes: where the decompiler makes one " +
-        "value of what two instructions read or write, as the halves of a 64-bit field on a 32-bit target, each " +
-        "instruction is a row and merged_with names the others; wider_than_instruction marks a row whose offset and size " +
+        "as a pointer that moves in a loop, and variable is then its name for it; it is absent too where the pointer " +
+        "started as a constant or a number a call or a store between may have replaced, as a local that starts null and " +
+        "a call sets through its address, and the row then has base_may_have_changed set and as its offset the field's, " +
+        "plus the start where that is a constant. kind is read, write, or address: the field's address itself goes into a call, into " +
+        "memory or out as the result, so the access is made elsewhere. address is the instruction that makes the access, " +
+        "the one in a branch's delay slot where it sits there, and offset and size are the bytes that instruction itself " +
+        "reads or writes: where the decompiler makes one value of what two instructions read or write, as the halves of " +
+        "a 64-bit field on a 32-bit target, each instruction is a row and merged_with names the others; " +
+        "wider_than_instruction marks a row whose offset and size " +
         "are the decompiler's, wider than the instruction's, where its own bytes could not be told. Give " +
         "fieldOffset, base or both to keep the accesses that match, in the functions named or, with none named, over " +
         "every function the program defines, a page of functions at a time, each decompiled. A base matches as a row " +
