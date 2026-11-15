@@ -3414,8 +3414,9 @@ the one kind of base both can name.
 
 ## D151 — what a `field_access` row is: a base, an offset, and what was passed on the way
 
-**Accepted.** A row is one `LOAD` or `STORE` of the decompiled function, at the instruction it comes from, with the address
-followed back through copies, casts, added and subtracted constants and pointer arithmetic to a root.
+**Accepted.** A row is what one instruction reads or writes through an address the code computes: a `LOAD` or `STORE` of the
+decompiled function, held against the instruction it stands at (D156), with the address followed back through copies, casts,
+added and subtracted constants and pointer arithmetic to a root.
 
 - **`base` prints the root:** a register or stack location as the function has it at entry (`ECX`, `Stack[0x4]`, the names
   `decompile` gives in `inputs`, D137), what memory holds at another base or at a fixed address (`*(ECX+0x4)`,
@@ -3425,18 +3426,32 @@ followed back through copies, casts, added and subtracted constants and pointer 
   `base`, so a search by base leaves it out. `FieldAccessIntegrationTests` has `ADD EAX,[ECX]` with `ECX` stepping in a loop
   under no base and absent from a search on `ECX`. A join inside a join that would agree once resolved is left without a
   base too: the miss is on the side of saying less.
+- **Each join is followed from itself, before any access is read.** Followed from a value inside its loop, a join met that
+  value half followed and found no agreement, so one read had the register as its base and the same read placed after the
+  loop's call had the memory the register was kept in. Followed first, a join gives one answer to every access:
+  `FieldAccessIntegrationTests` has both reads under `ECX`. In the first 1000 functions of the x86 sample 3309 rows have no
+  base, where 3467 had none; in an x86-64 build of the same library, all 1602 functions, 4715 where 4827.
 - **`indexed`** says a term that is no constant was added, as an array index is; the offset is then the constant part.
 - **`base_may_have_changed`.** The decompiler puts an `INDIRECT` on a value kept where a call or a store between could have
   written. The value is followed through it and the row says so. Stopping there would lose a `this` kept across a call: the
   measurement found 52 more accesses on an entry register this way on x86 and 9 on x86-64, 58 of the 61 also found by the
-  symbolic pass.
+  symbolic pass. The flag is kept in two places the first cut lost it: a join's input that comes back to the join past a
+  call marks the join, as a pointer read at the head of a loop that calls; and a base read through another base carries
+  that one's flag, so `*(ECX+0x4)` is unsure where `ECX` is. `FieldAccessIntegrationTests` has both. With them, and with
+  the joins followed first, 1719 of the 14556 rows of the x86 sample carry the flag, where 1487 of 14534 did, and 1235 of
+  the 28369 of the x86-64 one, where 763 of 28359 did.
+- **A pointer the function itself stored in memory is under what it stored.** After `MOV [0x404300],ECX` a read through
+  `[0x404300]` is a row on `ECX`, flagged where a call lies between, and not on `*(0x404300)`: the decompiler follows the
+  value through the location. A search by `*(0x404300)` finds the functions that only read the pointer, and the notice
+  of an empty match says so. Not taken: matching the location a value passed through as well, which gives one row two
+  bases.
 - **`kind` is `read`, `write` or `address`.** An `address` row is the field's address going into a call, into memory or out
   as the result, so the access is made elsewhere. It is given only where a constant was added, since the base alone is
   passed wherever the whole object is. With neither a base nor an offset asked for it is given only where the decompiler
   types the value a pointer: an integer plus one being stored is the same p-code, and was a row of the first cut.
 - **A filter keeps a row** whose base is the text asked for, ignoring case, whose `variable` is, or whose root is the
-  register asked for under any of its names, and whose bytes overlap `fieldSize` bytes at `fieldOffset`. An offset of zero
-  is a filter; an offset left out is none.
+  register asked for under any of its names, and whose bytes overlap `fieldSize` bytes at `fieldOffset`. The bytes are the
+  instruction's own (D156). An offset of zero is a filter; an offset left out is none.
 - **The match is on text, not on the object.** `ECX` in two functions is one object only if their callers pass one, and the
   tool's description says so. What follows a pointer across calls is `call_arguments` (D137).
 - **Memory at a fixed address has no row, and a base that is one is refused** with where to look: the program records each
@@ -3450,14 +3465,20 @@ followed back through copies, casts, added and subtracted constants and pointer 
   of the x86 one. `FieldAccessIntegrationTests` has `MOV [EDX*4+0x40006000],EAX` and a byte table under `MOVZX EAX,CL` with
   no row, beside `MOV EAX,[EDX+ECX*4+8]` as `EDX`, `0x8`, `indexed`. Where the other term is not visibly a number, as a
   displacement read from memory or an index neither scaled nor widened, the p-code does not say which term is the address,
-  and the row has that term as `base` and the address as `offset`: with an offset past `0x10000`, 4 of the 14534 rows left
-  on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table) and none of the 313 on Thumb. `xrefs` lists a table the
+  and the row has the address as `offset`, and that term as `base` where a base stands for it: with an offset past
+  `0x10000`, 4 of the 14556 rows on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table), none of the 313 on Thumb
+  and none of the 2476 on AArch64. A value widened from four bytes to eight is left alone as well, since half a register can
+  keep a pointer, so on a 64-bit target a table under a 32-bit index is a row, with no base: 18 of the 28369 rows of the
+  x86-64 build, none indexed (`MOV qword ptr [RCX + RDX*0x1 + 0x50],RAX`, `RCX` an object at a fixed address and `RDX` a
+  displacement read from a table and widened). `FieldAccessIntegrationTests` has one written. `xrefs` lists a table the
   program has memory for at the instruction that names it. An address outside the program's memory has no reference, so a
-  device's registers the program has no memory for are in neither.
+  device's registers the program has no memory for are in neither, and the tool's description and its refusal of a fixed
+  address as a base say so.
 - **Not rows:** a local the decompiler holds as a stack location, which is no `LOAD` or `STORE` and which `function` `full`
   lists; the address of a local passed on, since the stack pointer is no base of an `address` row; and an access the
-  decompiler dropped as unused. A `LOAD` or `STORE` the decompiler leaves on the stack pointer is not dropped: the read or
-  write is a row, with that register as its `base` where the root is the register at entry. Read from the code, not yet run.
+  decompiler dropped as unused. A `LOAD` or `STORE` the decompiler leaves on the stack pointer is not dropped: a local array
+  under an index is a row with that register as its `base`. `FieldAccessIntegrationTests` has `MOV [ESP+EDX*4],ECX` as
+  `ESP`, `-0x20`, `indexed`, and the x86 and x86-64 samples have 12 such rows each, the AArch64 one 10.
 
 ## D152 — `field_access` pages by function, and an empty match says what it read
 
@@ -3492,3 +3513,52 @@ The sweep now takes the lock a function at a time ([B45](../bridge/decisions.md)
   own reason.
 - **The tool still drains the stream into memory before it writes,** so it is never the slow reader B45 waits for. Its
   memory is in this process and bounded by the C it writes.
+
+## D156 — a `field_access` row is held against its instruction's own p-code
+
+**Accepted.** A `LOAD` or `STORE` of the decompiled function is not always what an instruction does, in two ways that were
+measured, and a row that follows the decompiler there names the wrong instruction or the wrong bytes.
+
+- **The decompiler makes one value of two instructions' accesses.** Two reads or writes side by side become one twice as
+  wide, standing at the later instruction, and the earlier has none. `MOV EAX,[ECX+0x18]; MOV EDX,[ECX+0x1c]; RET` under an
+  eight-byte return type was the one row `00401103`, `ECX`, `0x18`, 8 bytes, so a search for the field at `0x18` returned the
+  instruction that reads `0x1c` and left out the one that reads `0x18`.
+- **The decompiler reads what a type says and takes the instruction's bytes out of it.** Where a pointer is typed, a read of
+  one byte is a read of the element pointed at, cut down or masked at once: `CMP byte ptr [ESI+0x48],0x0` was a 4-byte row,
+  and a filter kept it for a field it does not touch.
+- **The check.** The server reads the raw p-code of the instruction a `LOAD` or `STORE` stands at: its own loads and
+  stores, their sizes, and each address as a register plus a constant where it is one. A decompiler access no wider than
+  one of the instruction's stands as it is: where the decompiler splits what an instruction reads, as a 16-byte move read
+  as two halves, a row is one piece.
+- **A wider read that is cut down at once is the bytes cut out.** Every use of the value has to take the same bytes, by
+  `SUBPIECE` or by a constant mask that reaches no further than the instruction read, and the instruction has to read that
+  many. The row is those bytes at their own offset.
+- **A wider access that is a join is a row for each instruction.** The others are looked for back from the instruction,
+  through at most 32 that only fall through, on the same register while no instruction writes it, and are taken only where
+  the pieces cover the decompiler's bytes in one way. Each row has its instruction's own offset and size, and `merged_with`
+  names the other instructions. An instruction the decompiler reads both for itself and as half of a join is one row, which
+  names the other half.
+- **What cannot be told is said.** A join whose halves go through two registers, or past an instruction that writes the
+  register, keeps the decompiler's offset and size in one row marked `wider_than_instruction`. A search that takes such a
+  row in may be taking a neighbor's bytes, and the mark is how the reader knows.
+- **Measured** on three of the samples of D150 and an x86-64 build of the x86 one, before and after, through the client.
+  The comparison is of a row's size with the one memory operand of its instruction in the listing, which x86 text states.
+
+| Program                                | Rows  | Wider than the operand, before | After | Halves of a join | Marked |
+| -------------------------------------- | ----- | ------------------------------ | ----- | ---------------- | ------ |
+| x86, the first 1000 functions          | 14556 | 375 of 14219 compared          | 0     | 44               | 0      |
+| x86-64, the same library, 1602 of 1602 | 28369 | 645 of 27551 compared          | 0     | 0                | 0      |
+| AArch64, 287 of 287                    | 2476  | not compared                   |       | 2                | 0      |
+| ARM Thumb, 99 of 99                    | 313   | not compared                   |       | 0                | 0      |
+
+- **It costs no time that shows.** The raw p-code is read once for an instruction, and only for one with a row: the x86-64
+  sample took 54.6 s before and 50.6 s after, each beside another run, which shows no slowdown and is no benchmark.
+- **Only the size is checked.** Where the sizes agree the decompiler's offset is taken as it is, and an instruction whose
+  raw p-code has no load or store of the kind leaves the row as the decompiler has it.
+- **`FieldAccessIntegrationTests`** has the three instructions above as two rows that name each other and a search for
+  `0x18` that returns `00401100` alone; the join through a copy of `ECX` as one marked row; and `MOV AL,[ECX+0x48]` and
+  `TEST byte ptr [ECX+0x48],0x1` under an `int *` as one-byte rows a field at `0x4a` does not match.
+- **Rejected: a second decompile in a style that does not join.** It doubles the decompiler's time, which is the cost of
+  the call (D150), and has neither the names nor the types a row's `variable` and its `address` kind are read from.
+- **Rejected: marking every wider row and splitting none.** The instruction that reads the field asked for would still
+  have no row.

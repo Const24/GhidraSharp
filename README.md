@@ -123,8 +123,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `CallArguments` — what each recorded call to a function passes, as the decompiler reads the caller: each argument's type,
   name, and value where it folds to a constant, a page of call sites at a time
 - `FieldAccess` — which instructions read and write a field: the memory each function reaches through an address it
-  computes, as the decompiler keeps it, each access by the value the address is made from and its offset from that value,
-  a page of functions at a time
+  computes, as the decompiler keeps it, each access by the value the address is made from, its offset from that value and
+  the bytes its instruction reads or writes, a page of functions at a time
 - `ListFunctions` — every function the program defines, the runs of addresses in its body, its callees by name and entry
   address, and what a thunk forwards to, built to query client-side with LINQ; `FunctionIndex` answers which holds an address
 - `GetFunction` — one function in full: typed signature, parameters, locals, callers

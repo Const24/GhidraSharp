@@ -41,7 +41,8 @@ public sealed partial class GraphTools
         "decompiler types the value a pointer. Not here: memory at a fixed address, alone or as a table under an index, " +
         "which xrefs lists where the program has memory at the address and nothing lists where it has none; a local, " +
         "which function 'full' lists, though a local array under an index is a row on the stack pointer; and an access " +
-        "the decompiler dropped as unused.")]
+        "the decompiler dropped as unused. On a 64-bit target a table at a fixed address under a 32-bit index is a row, " +
+        "with no base and the table's address as its offset.")]
     public static async Task<object> FieldAccess(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
