@@ -1,4 +1,5 @@
 // markdownlint's defaults, with lines of up to 140 characters: prose, headings, code blocks and tables alike.
+// A `name:` in the front matter is a file's title, as memory files and skills write it.
 {
   "gitignore": true,
   "config": {
@@ -8,6 +9,7 @@
       "heading_line_length": 140,
       "code_block_line_length": 140
     },
+    "MD041": { "front_matter_title": "^\\s*(title|name)\\s*[:=]" },
     "MD060": { "style": "aligned" }
   }
 }
