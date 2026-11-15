@@ -84,6 +84,10 @@ against an older server, so update the server with the client.
 - **`.anchors.tsv` names an import's row by the name `ListImportsAsync` gives it**, namespaces and all, so a C++ import's rows
   read `std::ostream::put` where they read `put`. A fragment is matched against that name too, so `ostream::put` finds the
   import, and an address two names lead to is one anchor, under the import's name.
+- **A `.java` script compiles without the other files in its folder,** through `RunScriptAsync` and through `run_script` with
+  `scriptPath`. A class it took from another `.java` file beside it is refused with `cannot find symbol`: move that class into
+  the script's own file. A `META-INF/MANIFEST.MF` in the folder no longer applies to it. A `.properties` file beside it still
+  answers its `ask` calls, and `getSourceFile()` still names it. ([B37](docs/bridge/decisions.md))
 
 #### The MCP server
 
@@ -128,6 +132,9 @@ against an older server, so update the server with the client.
   be reached. ([D61](docs/mcp/decisions.md))
 - **`read_bytes` leaves `hex` out above 4,096 bytes,** with `hex_omitted` true. `dump` has every byte; read in pieces of 4,096 for
   the unbroken string. ([D63](docs/mcp/decisions.md))
+- **`read_bytes` gives at most 8,192 bytes a read, not 16,384:** a read of 16,384 came to over 82,000 characters, past the
+  50,000 Claude Code shows of a result. `stopped_by: "length_ceiling"` and `next_address` say where to read on.
+  ([D131](docs/mcp/decisions.md))
 - **`code_hash` is `v2:`, and a recorded `v1:` value cannot be compared with it.** It covers the whole body and masks what moves
   with the code, branch and call targets, other operands Ghidra prints as addresses, and values relative to the program counter,
   so the same function at another address hashes equal; `masked_operands` counts them, and `instruction_count` counts the whole
@@ -203,6 +210,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
   still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
   ([D109](docs/mcp/decisions.md))
+- **`run_script` on a program opened read-only writes no line and no copy of the script,** as on a snapshot, so `scripts` in
+  `prior_markup` counts runs on a writable program alone. ([D129](docs/mcp/decisions.md))
 
 ### What is new
 
@@ -293,6 +302,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   records. Against a server older than this client, which skips the hash and opens the first program in the root folder, it
   fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
+- **`GhidraScriptFailedException` carries `Stdout`, `Stderr` and `ScriptStack`** for a script that threw once it had started:
+  what it printed, and its frames down to its own deepest one. `RunScriptReply` has `stack`, and `stdout` and `stderr` on a
+  failure too. ([B37](docs/bridge/decisions.md))
 
 #### New in the MCP server
 
@@ -408,6 +420,12 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
+- **A `run_script` that throws says where and what it printed first:** its frames down to its own deepest one, a run of one
+  frame folded to a count, and what it wrote to stdout and stderr before it threw. An inline snippet keeps its line numbers in
+  javac's errors and in the frames. ([D130](docs/mcp/decisions.md))
+- **`run_script` output over 30,000 characters goes whole to a file** under the system temp folder: `stdout_file` and
+  `stdout_chars`, and the `stderr_` pair, say where and how long, and `stdout` holds its head. A file goes after seven days.
+  ([D130](docs/mcp/decisions.md))
 
 ### Fixed
 
@@ -495,6 +513,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   a snapshot opens its copy that way. While another process holds the project, that open is refused with the holder named and
   writes nothing into the entry. A project with no program, or more than one, recording the SHA-256 fails the open, naming each
   program and the hash it records. ([D114](docs/mcp/decisions.md), [D115](docs/mcp/decisions.md))
+- A Java script was compiled with every file in its folder: a file beside it declaring the same class refused it, every error
+  in the folder came back as its own, and each run left a compiled bundle under Ghidra's user settings that nothing deleted. It
+  compiles alone from a copy, and its bundle goes after the run, whether the script ran or did not compile. What that changes
+  for a script that took a class from a file beside it is under What you have to change. ([B37](docs/bridge/decisions.md))
 
 ### Under the hood
 

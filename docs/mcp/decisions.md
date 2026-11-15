@@ -2890,3 +2890,87 @@ function pointers names.
 `ImportPlanIntegrationTests` reads an SH-2 table naming one function twice and an address off the map, and an ARM v7
 table whose pointer has bit 0 set, which decodes as Thumb `movs`, 2 bytes, where the language's default decodes `ldrbmi`.
 `SeedListTests` and `GhidraSharpServiceImplTest` hold the file and the wire.
+
+## D129 — `run_script` on a program opened read-only writes nothing into the journal
+
+**Accepted (narrows D1's "every invocation is journaled" and D22's attempt line to a writable program, as D99 did for a
+snapshot).** A run on a program opened read-only wrote a `run_script` line, a `script_result` line and a copy of the script
+under `scripts/`, in the consumer's journal folder. `prior_markup` counted those lines as scripts run on the project since its
+import, so an open said a script might have changed a project it could not reach, and `replay_markup` refused each as a line it
+cannot replay. A read-only open is how a program is read beside its writer, so these lines piled up where nothing they said held.
+
+- **Nothing a script changes there reaches the project, measured.** On a program opened read-only the domain file says it is
+  read-only and cannot save, `save` throws `ReadOnlyException: File is read-only`, and the file has no parent folder to create
+  another in. `ScriptRunTests` runs a script that tries both and reads the refusals back.
+- **So neither a line nor a copy is written:** not the attempt before, not the outcome after. The reply already says `writable`
+  false, and its `notice` that nothing it changed will be saved (D94, D96).
+- **Rejected: journaling only a run that changed the program.** The attempt line is written before the run, because a failed run
+  is the one the record must keep (D22), and nobody knows then what the run will change. A change on a read-only program does not
+  reach the project either way.
+- **Rejected: keeping the lines as a record of what was executed,** for a binary that steered its agent into a script. The journal
+  is the project's provenance, read to put markup back; the call and its reply are the host's to keep, in its transcript. That
+  costs something for a script given by `scriptPath`: the transcript holds the path, and the file can change after the run.
+- **What a script changed does show in later reads of that open program,** until it is closed or evicted, and nothing in
+  `markup_history` says a script ran there. The reply's `notice` is the record of it.
+- The startup banner, `SECURITY.md` and the tool's description say a run is journaled on a writable program.
+  `ScriptRunTests` runs one script on a program opened read-only and one on the same program writable, and finds lines and a
+  `scripts/` folder only for the second.
+
+## D130 — a script that throws says where and what it printed first, and long output goes whole to a file
+
+**Accepted (applies D31 to `run_script`'s output).** A script that threw came back as one line, `RunScript failed:
+IllegalStateException: bad row`: no frame, and nothing of what it had printed, which is often the one clue to how far it got.
+The engine dropped both streams on a failure.
+
+- **Where it threw:** its frames from the throw down to the deepest frame of the script's own class, its local and nested
+  classes included. The frames Ghidra and this server ran it through say nothing about the script and are cut. A run of one
+  frame, which a stack overflow leaves 1,024 of, is one line and `... the frame above N more times`; past 40 frames the rest is
+  a count; a cause follows as `Caused by:`, to a depth of six. A frame is `class.method(File:line)`, without the class loader's
+  name that Java puts first, which for a script is its bundle's location.
+- **What it printed:** stdout and stderr up to the throw, in the error's text, under the same room as a reply's.
+- **An inline snippet keeps its line numbers.** The wrapper put the class and `run()` on lines of their own and moved leading
+  comments, so a line of a snippet came back as a later one in javac's errors and in the frames. The class now opens on the
+  line of the first statement, an import stays on its line, and a `package` line is left blank.
+- **Output too long for a reply goes whole to a file.** Past 30,000 characters, stdout and stderr together, each stream that does
+  not fit is written to the system temp folder under `ghidrasharp-mcp/script-output`, named by the program's hash, the time and a
+  random part. The reply holds its head, cut at a line, and `stdout_file` and `stdout_chars` (the `stderr_` pair likewise) say
+  where it is and how long; a failure names the file in its text. Standard error keeps a quarter of the room when both are long.
+  30,000 is three quarters of `SoftCapChars`, as the reply carries effects rows and JSON escaping beside the output.
+- **A file, not an offset,** because a script's output exists once, in this reply, and no call can read on in it.
+- **Out of the consumer's folders, and kept seven days:** a file older is deleted when the next one is written. Nothing in it is
+  worth keeping past its reading, and D129 is about what piles up in the journal folder. A file that cannot be written leaves
+  the whole text in the reply: past the host's ceiling the host still keeps it, and cut with nowhere to read the rest it is lost.
+- **The error is the MCP error's text.** `run_script` turns the client's `GhidraScriptFailedException` into an error that holds
+  the message, the frames, what was printed and, on a read-only program, the notice; the exception stays its inner exception.
+- `ScriptRunTests` throws from a local class at line 5 of a snippet called at line 8, overflows the stack, and prints 4,000 lines;
+  `InlineScriptTests` checks every line of a snippet keeps its number, and `ScriptFailureTests` what the error says.
+
+## D131 — Claude Code shows a tool result whole up to 50,000 characters, measured
+
+**Accepted (the measurement D31, D62 and D63 waited for).** Measured on 2026-11-15 with Claude Code 2.1.314 and no
+`MAX_MCP_OUTPUT_TOKENS` set: a nested `claude -p` called a one-tool MCP server that returns a text of a given length and kind,
+and reported what it was given.
+
+| Text                | Shown whole            | Kept in a file, 2 KB shown | Refused as too many tokens |
+| ------------------- | ---------------------- | -------------------------- | -------------------------- |
+| hex digits          | 40,000, 50,000         | 50,001                     | 60,000 to 200,000          |
+| code-like lines     | 40,000, 50,000         | 50,001                     | 80,000, 100,000            |
+| CJK characters      | 10,000, 20,000, 40,000 | 50,001                     | 60,000                     |
+| one repeated letter |                        | 50,001                     |                            |
+
+Past 50,000 characters, whatever the text, the host saves the result to a file and shows its first 2 KB, saying where the
+file is; further on it refuses the result with `exceeds maximum allowed tokens` and saves it too. The second threshold counts
+tokens, so it moves with the text. What counts is the result's text as serialized, where each of `<`, `>`, `&`, `'`, `+` and a
+backtick takes six characters.
+
+- **`SoftCapChars` stays 40,000,** under the ceiling with room for what a reply carries beside its text.
+  `Truncate.HostCeilingChars` names the measured number.
+- **`read_bytes` still leaves hex out above 4,096 bytes.** The dump and hex of 4,096 bytes come to 28,777 characters as JSON,
+  and to 49,257 for a run of `<`; the reply's other fields add a few hundred.
+- **`read_bytes` gives at most 8,192 bytes, not 16,384.** A reply of 16,384 bytes came to 82,278 characters, which the host
+  shows only as a file's first 2 KB, and one of 8,192 comes to 41,316. A run of `<` doubles the dump, to 82,016 characters for
+  8,192 bytes, and no length near that keeps such a run under the ceiling without giving up the text column. A read further on
+  recovers the rest from `next_address`, so lowering it loses nothing (D63). `NavigationToolsTests` reads at the ceiling and
+  measures the reply.
+- **`anchors`' row cap is past the ceiling too,** at about 200,000 characters for 1,000 rows (D62), and has its continuation.
+  It is left for a change of its own.

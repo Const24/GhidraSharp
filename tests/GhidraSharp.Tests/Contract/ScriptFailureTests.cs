@@ -5,7 +5,7 @@ using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
-/// <summary><c>run_script</c>'s failure over the real client and a fake server: what the caller of a read-only program is told.</summary>
+/// <summary><c>run_script</c>'s failure over the real client and a fake server: what its caller is told.</summary>
 public sealed class ScriptFailureTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -19,13 +19,31 @@ public sealed class ScriptFailureTests
         var neverStarted = await Assert.ThrowsAsync<GhidraScriptFailedException>(
             () => server.Client.RunScriptAsync(ThrewAfterAChangeFake.NeverStarted, ct: Ct));
 
-        var told = ScriptTools.ReadOnlyFailure(threw, writable: false);
+        var told = ScriptTools.Failure(threw, writable: false, "", Folder).Message;
 
-        Assert.Contains(ThrewAfterAChangeFake.Error, told?.Message ?? "", StringComparison.Ordinal);
-        Assert.Contains("will not be saved", told?.Message ?? "", StringComparison.Ordinal);
-        Assert.Null(ScriptTools.ReadOnlyFailure(threw, writable: true));
-        Assert.Null(ScriptTools.ReadOnlyFailure(neverStarted, writable: false));
+        Assert.Contains(ThrewAfterAChangeFake.Error, told, StringComparison.Ordinal);
+        Assert.Contains("will not be saved", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("will not be saved", ScriptTools.Failure(threw, writable: true, "", Folder).Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("will not be saved", ScriptTools.Failure(neverStarted, writable: false, "", Folder).Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_script_that_threw_is_told_where_it_threw_and_what_it_printed_first()
+    {
+        // The failure was the throw's one line, though what it printed is often the one clue to how far it got.
+        await using var server = await FakeServer.StartAsync<ThrewAfterAChangeFake>();
+        var threw = await Assert.ThrowsAsync<GhidraScriptFailedException>(() => server.Client.RunScriptAsync("threw.java", ct: Ct));
+
+        var told = ScriptTools.Failure(threw, writable: true, "", Folder).Message;
+
+        Assert.Equal(ThrewAfterAChangeFake.Printed, threw.Stdout);
+        Assert.Equal(ThrewAfterAChangeFake.Stack, threw.ScriptStack);
+        Assert.Contains("Threw.helper(Threw.java:7)", told, StringComparison.Ordinal);
+        Assert.Contains("It printed before it failed:\n" + ThrewAfterAChangeFake.Printed, told, StringComparison.Ordinal);
+        Assert.Contains("On standard error:\nwarned first", told, StringComparison.Ordinal);
+    }
+
+    private static string Folder => Path.Combine(Path.GetTempPath(), "ghs_script_failure_tests");
 }
 
 /// <summary>A script that made a label and then threw, as the engine reports it: a failure carrying what it did.</summary>
@@ -33,6 +51,8 @@ internal sealed class ThrewAfterAChangeFake : ProtoSvc.GhidraSharpServiceBase
 {
     public const string Error = "RuntimeException: after the change";
     public const string NeverStarted = "does_not_compile.java";
+    public const string Printed = "got as far as the second table";
+    public const string Stack = "\tat Threw.helper(Threw.java:7)\n\tat Threw.run(Threw.java:3)";
 
     public override Task<RunScriptReply> RunScript(RunScriptRequest request, ServerCallContext context) =>
         Task.FromResult(request.ScriptPath == NeverStarted
@@ -41,6 +61,9 @@ internal sealed class ThrewAfterAChangeFake : ProtoSvc.GhidraSharpServiceBase
             {
                 Success = false,
                 Error = Error,
+                Stdout = Printed,
+                Stderr = "warned first",
+                Stack = Stack,
                 Effects = new Protocol.ScriptEffects { Counts = { ["label"] = 1 }, Complete = true },
             });
 }

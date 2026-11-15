@@ -2663,12 +2663,29 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         if (program == null) {
             return ScriptResult.failure("no program open; call OpenProgram first");
         }
-        File file = new File(scriptPath);
-        if (!file.isFile()) {
+        File original = new File(scriptPath);
+        if (!original.isFile()) {
             return ScriptResult.failure("script not found: " + scriptPath);
         }
+        File file = original;
+        // Ghidra builds a Java script's whole folder as one bundle, so a neighbor declaring the same helper class
+        // refused it and every error in the folder came back as its own. A copy in a folder of its own compiles alone (B37).
+        Path alone = null;
+        if (file.getName().endsWith(".java")) {
+            try {
+                alone = Files.createTempDirectory("ghs_script_");
+                file = Files.copy(file.toPath(), alone.resolve(file.getName())).toFile();
+            } catch (IOException e) {
+                deleteTree(alone);
+                return ScriptResult.failure("the script could not be copied to compile it alone: " + describe(e));
+            }
+        }
         ghidra.app.plugin.core.osgi.BundleHost bundleHost = GhidraScriptUtil.acquireBundleHostReference();
+        ghidra.app.plugin.core.osgi.GhidraBundle added = null;
         ScriptEffectsRecorder effects = new ScriptEffectsRecorder();
+        StringWriter out = new StringWriter();
+        StringWriter err = new StringWriter();
+        GhidraScript script = null;
         // Flushed first, as what is still queued was done by whoever came before.
         program.flushEvents();
         program.addListener(effects);
@@ -2678,27 +2695,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             // its provider can compile/load the class.
             ResourceFile scriptDir = source.getParentFile();
             if (scriptDir != null && bundleHost.getGhidraBundle(scriptDir) == null) {
-                bundleHost.add(scriptDir, true, false);
+                added = bundleHost.add(scriptDir, true, false);
             }
             GhidraScriptProvider provider = GhidraScriptUtil.getProvider(source);
             if (provider == null) {
                 return ScriptResult.failure("no GhidraScript provider for " + scriptPath);
             }
             StringWriter compiler = new StringWriter();
-            GhidraScript script;
             try {
                 script = provider.getScriptInstance(source, new PrintWriter(compiler, true));
             } catch (GhidraScriptLoadException e) {
                 // A compile error comes out as a class that could not be found, and javac's diagnostic only on the writer.
+                // It names the copy, which is gone by the time anyone reads it.
                 String diagnostic = compiler.toString().strip();
+                if (alone != null && original.getAbsoluteFile().getParent() != null) {
+                    diagnostic = diagnostic.replace(alone.toString(), original.getAbsoluteFile().getParent());
+                }
                 return ScriptResult.failure(diagnostic.isEmpty() ? describe(e) : "the script does not compile:\n" + diagnostic);
             }
+            // Only the compile needs the copy. A headless script's ask calls are answered from a .properties file beside
+            // it, and what it reads beside itself it finds through getSourceFile().
+            script.setSourceFile(new ResourceFile(original));
             if (args != null && !args.isEmpty()) {
                 script.setScriptArgs(args.toArray(new String[0]));
             }
             GhidraState state = new GhidraState(null, null, program, null, null, null);
-            StringWriter out = new StringWriter();
-            StringWriter err = new StringWriter();
             ScriptControls controls = new ScriptControls(
                     new PrintWriter(out, true), new PrintWriter(err, true), new CallMonitor(canceled));
             try {
@@ -2709,16 +2730,112 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 // An Error is no Exception, so it passed every handler and reached the caller as a bare UNKNOWN. A
                 // script's StackOverflowError is unwound by now, and a LinkageError out of its own run is not the
                 // install mismatch LinkageFailureInterceptor reports.
-                return new ScriptResult(false, "", "", describe(e), effects.finish(program));
+                return new ScriptResult(false, out.toString(), err.toString(), describe(e), scriptStack(e, script.getClass()),
+                        effects.finish(program));
             }
-            return new ScriptResult(true, out.toString(), err.toString(), "", effects.finish(program));
+            return new ScriptResult(true, out.toString(), err.toString(), "", "", effects.finish(program));
         } catch (Exception e) {
-            // What it did before it threw still stands: nothing around a script rolls it back.
-            return new ScriptResult(false, "", "", describe(e), effects.finish(program));
+            // What it did before it threw still stands: nothing around a script rolls it back, and what it printed is
+            // often the one clue to how far it got.
+            return new ScriptResult(false, out.toString(), err.toString(), describe(e),
+                    script == null ? "" : scriptStack(e, script.getClass()), effects.finish(program));
         } finally {
             program.removeListener(effects);
+            forget(bundleHost, added);
             GhidraScriptUtil.releaseBundleHostReference();
+            deleteTree(alone);
         }
+    }
+
+    // Each run's folder is a bundle of its own, compiled under Ghidra's user settings, where nothing else takes it away:
+    // 9,060 of them had built up on one machine. Best effort, as what stays behind is disk, never a wrong answer.
+    private static void forget(ghidra.app.plugin.core.osgi.BundleHost bundleHost, ghidra.app.plugin.core.osgi.GhidraBundle bundle) {
+        if (bundle == null) {
+            return;
+        }
+        try {
+            if (bundle instanceof ghidra.app.plugin.core.osgi.GhidraSourceBundle compiled) {
+                compiled.clean();
+                // clean() only forgets the build errors of a build that had some and leaves its folder, so every script
+                // that did not compile would leave one.
+                deleteTree(ghidra.app.plugin.core.osgi.GhidraSourceBundle.getCompiledBundlesDir()
+                        .resolve(ghidra.app.plugin.core.osgi.GhidraSourceBundle.sourceDirHash(bundle.getFile())));
+            }
+            bundleHost.remove(bundle);
+        } catch (RuntimeException e) {
+            // see above
+        }
+    }
+
+    private static void deleteTree(Path root) {
+        if (root == null) {
+            return;
+        }
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (IOException | RuntimeException e) {
+            // a temp folder left behind costs nothing a caller sees
+        }
+    }
+
+    private static final int SCRIPT_STACK_FRAMES = 40;
+
+    // Where a script threw, from the top down to its own deepest frame: what Ghidra and this server ran it through says
+    // nothing about the script. A run of one frame, as a stack overflow leaves 1,024 of, is one line and a count.
+    static String scriptStack(Throwable thrown, Class<?> scriptClass) {
+        String own = scriptClass.getName();
+        StringBuilder sb = new StringBuilder();
+        Throwable t = thrown;
+        for (int depth = 0; t != null && depth < 6; depth++) {
+            if (depth > 0) {
+                sb.append("Caused by: ").append(t.getClass().getName());
+                if (t.getMessage() != null) {
+                    sb.append(": ").append(t.getMessage());
+                }
+                sb.append('\n');
+            }
+            StackTraceElement[] frames = t.getStackTrace();
+            int end = frames.length;
+            for (int i = frames.length - 1; i >= 0; i--) {
+                String name = frames[i].getClassName();
+                if (name.equals(own) || name.startsWith(own + "$")) {
+                    end = i + 1;
+                    break;
+                }
+            }
+            int shown = 0;
+            for (int i = 0; i < end; ) {
+                int same = i + 1;
+                while (same < end && frames[same].equals(frames[i])) {
+                    same++;
+                }
+                if (shown == SCRIPT_STACK_FRAMES) {
+                    sb.append("\t... ").append(end - i).append(" more frames\n");
+                    break;
+                }
+                sb.append("\tat ").append(frame(frames[i])).append('\n');
+                if (same - i > 1) {
+                    sb.append("\t... the frame above ").append(same - i - 1).append(" more times\n");
+                }
+                shown++;
+                i = same;
+            }
+            Throwable next = t.getCause();
+            if (next == t) {
+                break;
+            }
+            t = next;
+        }
+        return sb.toString().stripTrailing();
+    }
+
+    // StackTraceElement.toString prefixes the class loader's name, which for a script is the bundle's location.
+    private static String frame(StackTraceElement e) {
+        String where = e.isNativeMethod() ? "Native Method"
+                : e.getFileName() == null ? "Unknown Source"
+                : e.getLineNumber() >= 0 ? e.getFileName() + ":" + e.getLineNumber()
+                : e.getFileName();
+        return e.getClassName() + "." + e.getMethodName() + "(" + where + ")";
     }
 
     // Only a script that checks its monitor hears of this: nothing can stop one that does not.

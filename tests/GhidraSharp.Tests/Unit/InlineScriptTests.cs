@@ -101,4 +101,29 @@ public sealed class InlineScriptTests
         Assert.DoesNotContain("package ", source, StringComparison.Ordinal);
         Assert.Contains("println(\"hi\");", source, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Every_line_of_a_snippet_keeps_its_number_in_the_generated_class()
+    {
+        // javac and a stack frame name lines of the generated file, and the wrapper had pushed each down by the lines it
+        // added, so line 5 of the caller's snippet came back as line 8.
+        string[] snippet =
+        [
+            "// what this does",
+            "import ghidra.program.model.listing.Function;",
+            "",
+            "println(\"first\");",
+            "for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {",
+            "    println(f.getName());",
+            "}",
+        ];
+
+        var (_, source) = ScriptTools.PrepareInline(string.Join('\n', snippet), Generated);
+
+        var generated = source.Split('\n');
+        for (var i = 0; i < snippet.Length; i++)
+        {
+            Assert.EndsWith(snippet[i], generated[i], StringComparison.Ordinal);
+        }
+    }
 }

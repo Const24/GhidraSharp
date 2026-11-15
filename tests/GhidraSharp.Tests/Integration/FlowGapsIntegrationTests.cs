@@ -171,7 +171,7 @@ public sealed class FlowGapsIntegrationTests
     {
         await using var bench = await Bench.OpenAsync(Sh2Image.Build());
 
-        var refused = await Assert.ThrowsAsync<GhidraScriptFailedException>(() => RunAsync(bench, "int n = undeclaredName;"));
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => RunAsync(bench, "int n = undeclaredName;"));
 
         // It read as a missing class, and the line that says what is wrong went nowhere.
         Assert.Contains("undeclaredName", refused.Message, StringComparison.Ordinal);
@@ -184,7 +184,7 @@ public sealed class FlowGapsIntegrationTests
     {
         await using var bench = await Bench.OpenAsync(Sh2Image.Build());
 
-        var refused = await Assert.ThrowsAsync<GhidraScriptFailedException>(
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => RunAsync(bench, "throw new NoClassDefFoundError(\"example/Missing\");"));
 
         Assert.Contains("example/Missing", refused.Message, StringComparison.Ordinal);
@@ -197,14 +197,14 @@ public sealed class FlowGapsIntegrationTests
     {
         await using var bench = await Bench.OpenAsync(Sh2Image.Build());
 
-        var refused = await Assert.ThrowsAsync<GhidraScriptFailedException>(() => RunAsync(bench, """
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => RunAsync(bench, """
             class Deep { int down(int n) { return down(n + 1) + 1; } }
             println("" + new Deep().down(0));
             """));
         var after = await RunAsync(bench, "println(\"still here\");");
 
         Assert.Contains("StackOverflowError", refused.Message, StringComparison.Ordinal);
-        Assert.NotNull(refused.Effects);
+        Assert.NotNull(Assert.IsType<GhidraScriptFailedException>(refused.InnerException).Effects);
         Assert.Contains("still here", (string)ToolReply.Field(after, "stdout")!, StringComparison.Ordinal);
     }
 

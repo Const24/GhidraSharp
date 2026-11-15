@@ -150,9 +150,10 @@ No tool writes here except by doing what it records. That is not a security boun
 damaged-line entry rather than silently dropped or made fatal — this is the store that cannot be regenerated.
 
 Mutations, imports and saves journal **after** they succeed, deliberately: an entry for an edit that never
-happened actively lies, while a missing entry merely omits (D22). `run_script` journals its source and the
+happened actively lies, while a missing entry merely omits (D22). `run_script` on a writable program journals its source and the
 attempt before, because there the record is forensic and a failed run is exactly what must be kept, and its
-outcome after. That outcome is `ok`, `error`, or `caller_left`, which says only that the caller stopped waiting:
+outcome after. On a program opened read-only it journals nothing, as on a snapshot: nothing it changes there reaches the
+project (D129). That outcome is `ok`, `error`, or `caller_left`, which says only that the caller stopped waiting:
 nothing stops the script. A save writes `save_attempt` before as well, because a missing `save` line does not merely
 omit: it reads as those edits being gone.
 

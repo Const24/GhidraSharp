@@ -634,3 +634,40 @@ same way.
   the code it leads to. The server holds the count limit, 4096; the client refuses only a count below one, as a negative
   one would wrap in the unsigned field. An older server skips the tables and reports no row for them, so a caller counting
   its `pointer` rows sees that none were read.
+
+## B37 — a Java script is compiled alone, leaves no bundle behind, and a failure carries what it printed and where
+
+**Accepted.** `RunScript` registered the script's folder as a source bundle, and Ghidra builds a source bundle's whole folder at
+once. So every file beside the script was compiled with it, and every diagnostic of the folder came back as the script's own.
+A file beside it declaring a class of the same name refused it as a duplicate, whichever of the two Ghidra met second. A file
+that does not compile did not refuse it, measured before the change: Ghidra drops the files that fail and builds again. And
+each run's bundle stayed: its classes under `osgi/compiled-bundles/<hash of the folder's path>` in Ghidra's user settings,
+which nothing deletes, came to 9,060 folders and 26 MB on one machine.
+
+- **A `.java` script is copied into a new temporary folder of its own,** and that folder is the bundle. A script in another
+  language runs where it is, as before.
+- **Only the compile sees the copy.** Before the script runs, its source file is set back to the file the caller named, so a
+  `.properties` file beside it still answers its `ask` calls on the headless server, and `getSourceFile()` still names where it
+  lives. A compile error names that file too, not the copy, which is gone by the time anyone reads it.
+- **The cost: the rest of the folder is no longer part of the compile.** A script that used a class from another `.java` file
+  beside it, which the folder's bundle used to supply, is refused with `cannot find symbol`. Such a class goes into the
+  script's own file, as a nested class or a second top-level one. A `META-INF/MANIFEST.MF` in the folder no longer applies.
+  The `@importpackage` tag in the script's own header is still read, since it is in the copy too.
+- **After the run, whatever its end, the bundle goes.** `GhidraSourceBundle.clean()` deactivates it, the server deletes its
+  compiled folder, `compiled-bundles/<hash of the copy's folder>`, the bundle host forgets it, and the temporary folder is
+  deleted. The server deletes the compiled folder itself because `clean()` does not, after a build with errors: it only forgets
+  those errors. So every script that did not compile left a folder. Cleanup is best effort, since what stays behind costs disk
+  and never a wrong answer.
+- **A failure once the script has started carries what it printed and where it threw.** `stdout` and `stderr` are filled on a
+  failure too, and `stack` (field 6 of `RunScriptReply`) holds the script's frames, which D130 describes. The client's
+  `GhidraScriptFailedException` has `Stdout`, `Stderr` and `ScriptStack`. Fields are added and none removed: an older client
+  skips `stack`, and an older server leaves it empty.
+- **Rejected: keeping the folder and removing the bundle after the run.** The neighbor that refused the script would still be
+  compiled with it.
+- **Rejected: compiling the copy with the original folder as javac's `-sourcepath`,** which would find a helper class without
+  compiling the rest of the folder. `GhidraSourceBundle` builds its javac options in a private method, so the only way in is
+  a bundle class of our own.
+- `ScriptRunTests` runs a script beside a file that declares its class, and one that does not compile beside a file that does
+  not either. It finds no compiled folder left by a run that ran or by one that did not compile, and a script's `.properties`
+  answer and `getSourceFile()` in its own folder. `GhidraSharpServiceImplTest` finds the reply carries what a failure printed
+  and its frames.

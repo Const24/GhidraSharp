@@ -98,11 +98,13 @@ public sealed class AddressSpaceEdgeTests
         Assert.Equal("length_ceiling", ToolReply.Field(first, "stopped_by"));
         var next = (string)ToolReply.Field(first, "next_address")!;
         var second = await NavigationTools.ReadBytes(bench.Sessions, bench.ProgramId, next, 16, Ct);
-        Assert.Equal(NavigationTools.HexDump(image[16384..16400]), ToolReply.Field(second, "dump"));
+        Assert.Equal(NavigationTools.HexDump(image[NavigationTools.MaxReadBytes..(NavigationTools.MaxReadBytes + 16)]), ToolReply.Field(second, "dump"));
 
+        // A string scan goes twice as far as a read, so two reads on reach where it says to go on.
         var text = await NavigationTools.ReadString(bench.Sessions, bench.ProgramId, "code:0000", maxBytes: 16384, ct: Ct);
+        var third = await NavigationTools.ReadBytes(bench.Sessions, bench.ProgramId, next, NavigationTools.MaxReadBytes, Ct);
         Assert.Equal("scan_limit", ToolReply.Field(text, "stopped_by"));
-        Assert.Equal(next, ToolReply.Field(text, "next_address"));
+        Assert.Equal(ToolReply.Field(third, "next_address"), ToolReply.Field(text, "next_address"));
     }
 
     // Nothing lies past the top of a space: a read reaching it keeps its bytes, and does not wrap to the block at 0.

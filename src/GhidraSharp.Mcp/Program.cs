@@ -111,7 +111,7 @@ if (options.AllowScripts)
     Console.Error.WriteLine(
         "[GhidraSharp.Mcp] run_script is ENABLED (--dangerously-allow-scripts): arbitrary code execution " +
         "with your privileges. A binary's own content can steer the agent into running code (prompt " +
-        $"injection). Only for binaries you trust. Every invocation is journaled under {options.JournalDir}.");
+        $"injection). Only for binaries you trust. Every invocation on a writable program is journaled under {options.JournalDir}.");
 }
 
 var host = builder.Build();

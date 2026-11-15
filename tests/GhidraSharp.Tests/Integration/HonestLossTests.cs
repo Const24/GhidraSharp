@@ -136,7 +136,7 @@ public sealed class HonestLossTests
 
         var onReadOnly = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => ScriptTools.RunScript(readOnly.Sessions, readOnly.Journal, readOnly.Id, inlineText: Script, ct: ct));
-        var onWritable = await Assert.ThrowsAsync<GhidraScriptFailedException>(
+        var onWritable = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => ScriptTools.RunScript(writable.Sessions, writable.Journal, writable.Id, inlineText: Script, ct: ct));
         var after = await ScriptTools.RunScript(
             readOnly.Sessions, readOnly.Journal, readOnly.Id, inlineText: "println(getSymbolAt(toAddr(0x1000)).getName());", ct: ct);
