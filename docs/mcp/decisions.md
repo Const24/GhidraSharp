@@ -2229,9 +2229,6 @@ was still there, or what to end.
   JVM nobody has been told of goes to the copy, so the open's `jvm_death` still says what it took. Rejected: a refusal that
   says to `close_program` first, which is one more round trip to the same place.
 
-**Narrowed by D116:** Ghidra's view, measured beside a holder that saves (B33), failed no save but made the holder's deletes
-fail and wrote into the project, so it stays rejected on that reason, and the copy stays.
-
 ## D100 — an open under a running script leaves the counts out
 
 **Accepted (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
@@ -2428,6 +2425,10 @@ rewritten.
 Rejected: reading the slot only from a live store (`slot_recovered`) and keeping such lines as notes. Then a journal can carry
 what it learned and still replay a guess.
 
+Left **Proposed** on two counts. No test has both lines state a time with the format 1 one the later, so the branch where it
+wins is unrun. And which of two corrections naming one address wins is not decided: the fold takes the first, which moves the
+comment, and the second finds no format 1 comment there to move.
+
 ## D110 — a save the journal cannot record is not sent, and one whose JVM died while it waited writes no line
 
 **Accepted (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
@@ -2509,9 +2510,6 @@ of a changed placement (D19) is keyed on the import having finished rather than 
 - **A snapshot (D99) asks its copy for the name**, which holds what the cached project does, and writes no marker into an
   entry another process holds.
 
-**Narrowed by D115:** the open finds the program by its hash once it holds the project, and writes the marker after; the
-only program is no longer taken when none records the hash.
-
 ## D115 — an open whose name marker went takes the project before it reads it, and writes the marker after
 
 **Accepted (narrows D114).** D114 read a lost name with `ListProjectPrograms` before the open, through Ghidra's lock-free
@@ -2588,7 +2586,7 @@ third way, .NET's `us-ascii`, `utf-16` and `utf-16BE`, of which `find_bytes` ref
 
 ## D119 — a replay the journal stops recording stops writing, and what `not_a_function` decoded is not replayed
 
-**Proposed (adds to D22 for a replay's lines, and to D113).** A replay writes first and journals after, as an edit does: a line
+**Accepted (adds to D22 for a replay's lines, and to D113).** A replay writes first and journals after, as an edit does: a line
 of actor `replay` holding what a write displaced, and the pass's own `replay` line. When the journal refused either one, the I/O
 error was the reply, so a pass that had written read as one that had not, and its caller acted on a program that held the writes.
 

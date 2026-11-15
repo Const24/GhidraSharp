@@ -538,10 +538,6 @@ open.
 - **`OpenProgram` takes that path.** A name that starts with `/` is a path, since no program name holds one, and it is the
   only way to a program in a folder. A bare name is matched as before.
 
-**Superseded by B33 on the lock:** the list reads under the project's lock and refuses a project another process holds,
-and a caller that goes on to open a program opens it by hash. Every folder, by path, and `OpenProgram` taking that path
-stand.
-
 ## B33 — a program is found by its hash under the project's lock, and the list reads under that lock too
 
 **Accepted (supersedes B32 on the lock).** The MCP layer found the program of an entry whose name marker went with B32's
