@@ -60,6 +60,9 @@ final class InstructionDecoder {
         List<DecodedInstruction> out = new ArrayList<>();
         Address at = start;
         int delaySlotsLeft = 0;
+        // Before its first instruction outside a slot, the walk has read no branch to say a slot comes: a count can end a
+        // walk between a branch and its slot, and the stopped_at handed back starts the next walk in it. The listing says.
+        boolean leading = true;
         String reason = "count";
         while (out.size() < (count == 0 ? DEFAULT_COUNT : count)) {
             MemoryBlock block = program.getMemory().getBlock(at);
@@ -67,9 +70,11 @@ final class InstructionDecoder {
                 reason = "no_bytes";
                 break;
             }
+            boolean inDelaySlot = delaySlotsLeft > 0 || leading && under.listedInDelaySlot(at);
+            leading = leading && inDelaySlot;
             Instruction decoded;
             try {
-                decoded = under.decode(at, delaySlotsLeft > 0);
+                decoded = under.decode(at, inDelaySlot);
             } catch (InsufficientBytesException | MemoryAccessException | AddressOverflowException
                      | AddressOutOfBoundsException e) {
                 // Too few bytes left for an instruction, or, for another language, an offset its space does not hold.
@@ -144,6 +149,9 @@ final class InstructionDecoder {
     private interface Under {
         Instruction decode(Address at, boolean inDelaySlot) throws InsufficientBytesException, UnknownInstructionException,
                 UnknownContextException, MemoryAccessException, AddressOverflowException;
+
+        /** Whether the listing holds the instruction at this address as one in a delay slot, under this language. */
+        boolean listedInDelaySlot(Address at);
     }
 
     // The program's own language reads the context the program records at each address, as its disassembler would.
@@ -170,6 +178,15 @@ final class InstructionDecoder {
             MemBuffer bytes = new DumbMemBufferImpl(program.getMemory(), there);
             InstructionPrototype prototype = program.getLanguage().parse(bytes, context, true);
             return new PseudoInstruction(program, there, prototype, bytes, context);
+        }
+
+        @Override
+        public boolean listedInDelaySlot(Address at) {
+            // Where the instruction is: an odd address in a language with a low-bit code mode names the even one below it.
+            Address there = PseudoDisassembler.setTargetContextForDisassembly(
+                    new PseudoDisassemblerContext(program.getProgramContext()), at);
+            Instruction listed = program.getListing().getInstructionAt(there);
+            return listed != null && listed.isInDelaySlot();
         }
     }
 
@@ -209,6 +226,12 @@ final class InstructionDecoder {
             }
             InstructionPrototype prototype = language.parse(bytes, context, inDelaySlot);
             return new PseudoInstruction(language.getAddressFactory(), there, prototype, bytes, context);
+        }
+
+        // The listing's slots were found by the program's language, whose flow need not be this one's.
+        @Override
+        public boolean listedInDelaySlot(Address at) {
+            return false;
         }
     }
 }

@@ -558,12 +558,17 @@ message DecodeInstructionsRequest {
 message DecodedInstruction {
   string address = 1;
   string mnemonic = 2;
-  string representation = 3;  // full instruction text, as the listing writes it
+  // Full instruction text, as the listing writes it. An instruction in a branch's delay slot is marked, "_nop" for
+  // "nop", where the walk passed the branch, or, under the program's own language, where the listing holds it in a
+  // slot. A walk that starts in a slot otherwise reads it unmarked: under language_id, or where the listing holds no
+  // instruction there.
+  string representation = 3;
   bytes raw_bytes = 4;
   // Ghidra's flow type name: FALL_THROUGH, CONDITIONAL_JUMP, UNCONDITIONAL_CALL, TERMINATOR, ...
   string flow = 5;
-  // What the listing holds at the address: "same", this instruction; "other_instruction", another one starting
-  // there; "inside_instruction", one that starts earlier; "data", defined data; "undefined", nothing.
+  // What the listing holds at the address: "same", this instruction, by its text and length; "other_instruction",
+  // another one starting there, as is a slot read unmarked where the listing marks it; "inside_instruction", one that
+  // starts earlier; "data", defined data; "undefined", nothing.
   string in_listing = 6;
 }
 
@@ -576,7 +581,8 @@ message DecodeInstructionsReply {
   // "undecodable", the bytes encode no instruction of the language; "no_bytes", no initialized memory, or too
   // few bytes left for an instruction. It is the address that decodes on: where the low bit of an address names
   // the instruction set, a walk asked for at an odd address stops at an odd one, and its rows are at even ones,
-  // under language_id as under the program's own language.
+  // under language_id as under the program's own language. A count can end a walk on a branch, and then this is the
+  // branch's delay slot.
   string stopped_at = 5;
   string stop_reason = 6;
 }

@@ -801,6 +801,56 @@ public sealed class Sh2ImageTests
         },
     };
 
+    // A count can end a walk between a branch and its slot, and the stopped_at it gives starts the next walk in the slot,
+    // with no branch of its own before it: the listing is what says the instruction there is in one.
+    [Fact]
+    public async Task A_walk_handed_the_delay_slot_a_count_stopped_at_reads_it_as_the_listing_writes_it()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+
+        var cut = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x2020", count: 2, ct: Ct);
+        Assert.Equal(("00002024", "count"), ((string)ToolReply.Field(cut, "stopped_at")!, (string)ToolReply.Field(cut, "stop_reason")!));
+
+        var on = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x2024", count: 1, ct: Ct);
+        Assert.Equal(["_nop same"], ((IEnumerable<object>)ToolReply.Field(on, "instructions")!).Select(r => $"{ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+    }
+
+    // In a set the low bit of a code address selects, a slot is read in the branch's set: from an odd address the slot's
+    // is odd too, and names the even one below it, and from an even one the program's context gives the set.
+    [Theory]
+    [MemberData(nameof(BranchesInASixteenBitSet))]
+    public async Task Under_the_program_language_a_delay_slot_in_a_sixteen_bit_set_is_read_in_that_set(
+        string language, byte[] image, string[] expected)
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, entry: null, language, "0x1000", writable: true);
+        await bench.ScriptAsync(
+            "SixteenBitSet",
+            "clearListing(toAddr(0x1000L), toAddr(0x100fL)); "
+            + "currentProgram.getProgramContext().setValue(currentProgram.getRegister(\"ISA_MODE\"), toAddr(0x1000L), toAddr(0x100fL), java.math.BigInteger.ONE); "
+            + "disassemble(toAddr(0x1000L));");
+
+        foreach (var start in (string[])["0x1000", "0x1001"])
+        {
+            var own = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, start, count: 2, ct: Ct);
+            Assert.Equal(expected, ((IEnumerable<object>)ToolReply.Field(own, "instructions")!).Select(r => $"{ToolReply.Field(r, "address")} {ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+        }
+
+        var cut = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1001", count: 1, ct: Ct);
+        Assert.Equal("00001003", ToolReply.Field(cut, "stopped_at"));
+        var on = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1003", count: 1, ct: Ct);
+        Assert.Equal([expected[1]], ((IEnumerable<object>)ToolReply.Field(on, "instructions")!).Select(r => $"{ToolReply.Field(r, "address")} {ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+    }
+
+    public static TheoryData<string, byte[], string[]> BranchesInASixteenBitSet => new()
+    {
+        // MIPS16: jr ra, then a nop in its slot.
+        { "MIPS:BE:32:default", [0xE8, 0x20, 0x65, 0x00, 0x65, 0x00, 0x65, 0x00], ["00001000 jr ra same", "00001002 _nop same"] },
+        // microMIPS: jr16 ra, then a move16 in its slot.
+        { "MIPS:BE:32:micro", [0x45, 0x9F, 0x0C, 0x00, 0x0C, 0x00, 0x0C, 0x00], ["00001000 jr16 ra same", "00001002 _move16 zero,zero same"] },
+    };
+
     // Cortex, v8-m and v8T set Thumb only in their processor specifications, and a context with no value decoded them as ARM.
     [Fact]
     public async Task Thumb_code_imported_under_an_ARM_variant_is_decoded_by_the_variants_that_start_in_Thumb()
