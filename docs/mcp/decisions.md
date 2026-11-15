@@ -3561,7 +3561,7 @@ in the new one: a probe had one edit, `before_last_import` 0, no `freshly_import
 - **Known limit: a store shared by two machines compares two clocks.** The lines carry this server's time and a record
   the importer's, and a skew wider than the time between the last line and another machine's import reads that import
   as older than the line.
-- **What holds it:** `MarkupSummaryTests` for the join, the window and the folders; `BatchListingRowsTests` for a batch
-  that heals an entry, and that imports into an entry moved out and into a wiped store; `PersistStoreHealTests` for the
-  listing of the quarantine; `JournalImportLinesTests` for `open_program` on a real engine and the instant both records
-  of its import share.
+- **What holds it:** `MarkupSummaryTests` for the join, the window and the folders; `MarkupJournalTests` for the field
+  on the import line, written to the tick; `BatchListingRowsTests` for a batch that heals an entry, and that imports
+  into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine;
+  `JournalImportLinesTests` for `open_program` on a real engine and the instant both records of its import share.
