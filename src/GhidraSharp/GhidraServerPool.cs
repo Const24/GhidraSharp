@@ -78,7 +78,10 @@ public sealed class GhidraServerPool : IAsyncDisposable
 
     /// <summary>Run <paramref name="body"/> for every item, one item per server at a time. Per-item
     /// exceptions are captured into the result (never crash the pool); progress is reported as items
-    /// complete. Results are returned in the same order as <paramref name="items"/>.</summary>
+    /// complete. Results are returned in the same order as <paramref name="items"/>. A cancel stops the batch before its
+    /// next item, with <see cref="OperationCanceledException"/>. Once the last item has started it reaches only the bodies
+    /// still running, through their token: a body that throws for it ends the batch so, and if none does the batch returns
+    /// its results.</summary>
     /// <remarks>One batch at a time per pool. Overlapping batches would put two items on one server,
     /// and a server holds ONE program — the second open silently swaps the program under the first
     /// item, so its output is written from the wrong binary with no error anywhere.</remarks>
@@ -138,31 +141,28 @@ public sealed class GhidraServerPool : IAsyncDisposable
 
         async Task Worker(int slot)
         {
-            while (await channel.Reader.WaitToReadAsync(abort.Token).ConfigureAwait(false))
+            // The queue is filled and completed up front, so there is nothing to wait for. The token is checked before each
+            // item and nowhere else: a cancellation mid-drain would otherwise chew through every remaining item, each failing
+            // against a canceled token, and one checked again after the last item threw away the results of a finished batch.
+            while (channel.Reader.TryRead(out var idx))
             {
-                while (channel.Reader.TryRead(out var idx))
+                abort.Token.ThrowIfCancellationRequested();
+                PoolResult<T> result;
+                try
                 {
-                    // Check here too, not only in WaitToReadAsync: the queue is filled up front, so a
-                    // cancellation mid-drain would otherwise chew through every remaining item, each
-                    // failing against a canceled token and each counted as a failure.
-                    abort.Token.ThrowIfCancellationRequested();
-                    PoolResult<T> result;
-                    try
-                    {
-                        result = await RunItemAsync(slot, work[idx], body, ct).ConfigureAwait(false);
-                    }
-                    catch (RestartFailedException ex)
-                    {
-                        Interlocked.CompareExchange(ref environmentFailure, ex, null);
-                        await abort.CancelAsync().ConfigureAwait(false);
-                        throw;
-                    }
-                    results[idx] = result;
-
-                    var d = Interlocked.Increment(ref done);
-                    var f = result.IsSuccess ? Volatile.Read(ref failed) : Interlocked.Increment(ref failed);
-                    progress?.Report(new PoolProgress(d, total, f));
+                    result = await RunItemAsync(slot, work[idx], body, ct).ConfigureAwait(false);
                 }
+                catch (RestartFailedException ex)
+                {
+                    Interlocked.CompareExchange(ref environmentFailure, ex, null);
+                    await abort.CancelAsync().ConfigureAwait(false);
+                    throw;
+                }
+                results[idx] = result;
+
+                var d = Interlocked.Increment(ref done);
+                var f = result.IsSuccess ? Volatile.Read(ref failed) : Interlocked.Increment(ref failed);
+                progress?.Report(new PoolProgress(d, total, f));
             }
         }
 

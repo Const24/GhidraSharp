@@ -64,7 +64,8 @@ durable handle onto a scarce process.
 by the binary's sha, `<aa>/<sha>/`, for its first import. Another placement of the same binary is another import beside it,
 `<aa>/<sha>-<tag>/`, the tag eight hex digits of the hash of what its caller stated, and an open goes to the first import
 or the later one that agrees with all it states (D123), a field its caller left to the loader agreeing as what the import
-came to (D125). It is regenerable in that the next open re-imports, though only a
+came to (D125). The format is the client library's `AnalysisStore`, which `BatchExtractor` caches into as well, so either
+opens what the other imported (D154). It is regenerable in that the next open re-imports, though only a
 project holds what was saved in it. Beside each project sit three markers — `.program` for the domain-file name,
 `.import` for how the image was placed (what the caller stated, the compiler spec read back, and the language, base and
 entry point the import came to, with when, by which client, server process and machine: D124), and `.holder` for the
@@ -106,7 +107,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
 | `script_result`   | `source`, `outcome`, `changed`, `effects_complete`, `effects`, `stdoutBytes`, `stderr`, `error` |
-| `import`          | the eleven fields below                                                                         |
+| `import`          | the twelve fields below                                                                         |
 | `writable_open`   | nothing                                                                                         |
 | `save_attempt`    | nothing                                                                                         |
 | `save`            | `engineVersion`                                                                                 |
@@ -119,8 +120,10 @@ What the lines say beyond their fields:
 
 - `script_result`: `effects` is what the program's change events said, and no record of intent (D85).
 - `import` adds `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions`, `instructions`,
-  `function_entries` (the sha256 of the sorted entries), and `placement`: what the caller stated, which a later open of a
-  wiped store takes back, and absent when the container said it all.
+  `function_entries` (the sha256 of the sorted entries), `placement`: what the caller stated, which a later open of a
+  wiped store takes back, and absent when the container said it all, and `imported_at`, the time the store's record of
+  the same import gives. A record whose time no line has, later than the last import line, is an import another process
+  made, and `prior_markup` reads it as one (D158).
 - `writable_open`: a new writable JVM took the project from disk.
 - `save_attempt`: a save was sent, and until a `save` follows nobody knows how it ended.
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.

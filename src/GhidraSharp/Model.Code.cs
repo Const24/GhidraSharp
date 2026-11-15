@@ -422,6 +422,34 @@ public sealed record GhidraInstruction
     /// analysis made a reference from is an address, so neither is here. Empty from an older server.
     /// </summary>
     public IReadOnlyList<string> Constants { get; init; } = [];
+
+    /// <summary>
+    /// Its operands, in operand order, each with what <see cref="MaskedRepresentation"/> masks it for, so a reader
+    /// that masks the text itself can. Empty from an older server, and for an instruction with no operands.
+    /// </summary>
+    public IReadOnlyList<ListedOperand> Operands { get; init; } = [];
+}
+
+/// <summary>One operand of a listed instruction, and what moves with the code in it.</summary>
+/// <param name="Text">The operand as the listing prints it.</param>
+/// <param name="IsAddress">It prints an address, which <see cref="GhidraInstruction.MaskedRepresentation"/> replaces with <c>ADDR</c>: a jump or call target among them.</param>
+/// <param name="IsPcRelative">It names the program counter beside a number, which is masked too: the address it resolves to. An operand that only names the register, as the return <c>pop {pc}</c> does, is not.</param>
+/// <param name="IsFlowTarget">
+/// Analysis recorded a jump or a call from this operand. It says where the flow goes, not what is masked: a register
+/// the analysis resolved a computed call through, <c>jsr @r1</c> or <c>CALL R8</c>, has it and keeps its text, and a
+/// computed jump analysis did not resolve has none.
+/// </param>
+public sealed record ListedOperand(string Text, bool IsAddress, bool IsPcRelative, bool IsFlowTarget)
+{
+    /// <summary>
+    /// What Ghidra prints before it: after the mnemonic and a space for the first operand, after the operand before
+    /// for the others, as <c>,</c> in <c>r0,r1</c>. It can hold a bracket no operand's text has, as the one AVR32's
+    /// <c>RCALL</c> prints before its displacement. Empty from an older server.
+    /// </summary>
+    public string SeparatorBefore { get; init; } = "";
+
+    /// <summary>The operand as <see cref="GhidraInstruction.MaskedRepresentation"/> prints it. Empty from an older server.</summary>
+    public string MaskedText { get; init; } = "";
 }
 
 /// <summary>Instructions read from the listing, and how far the read went before the first of them.</summary>

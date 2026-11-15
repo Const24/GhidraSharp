@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 
@@ -197,6 +199,99 @@ public sealed class MarkupSummaryTests
 
         Assert.Contains("markup_history", note, StringComparison.Ordinal);
         Assert.Contains("A script's effects are not recorded", note, StringComparison.Ordinal);
+    }
+
+    private static readonly DateTime Start = new(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc);
+
+    private static string Minute(double minutes) => Start.AddMinutes(minutes).ToString("o", CultureInfo.InvariantCulture);
+
+    private static JsonElement Text(string text) => JsonSerializer.SerializeToElement(text);
+
+    // A journal written as "kind@minute" words, and "import@minute=minute" for an import line that says when its record was
+    // written; with the store's record of its entry's import, made that many minutes in, or none.
+    private static MarkupSummary Summary(string journal, double? storeImportedAt) =>
+        MarkupSummary.Of(
+            [.. journal.Split(' ').Select(word =>
+            {
+                var (kind, when) = (word[..word.IndexOf('@')], word[(word.IndexOf('@') + 1)..]);
+                var (written, importedAt) = when.Split('=') is [var w, var a] ? (w, a) : (when, null);
+                return new MarkupEntry
+                {
+                    Version = 2,
+                    Timestamp = Minute(double.Parse(written, CultureInfo.InvariantCulture)),
+                    Kind = kind,
+                    Actor = "agent",
+                    Details = importedAt is null ? null : new() { ["imported_at"] = Text(Minute(double.Parse(importedAt, CultureInfo.InvariantCulture))) },
+                };
+            })],
+            storeImportedAt is { } at ? new AnalysisStore.ImportProvenance(Start.AddMinutes(at), "GhidraSharp BatchExtractor", 1, Start, "host") : null,
+            []);
+
+    [Theory]
+    // A batch healed the entry, or imported it into a store wiped or an entry moved out by hand, and wrote no line here.
+    [InlineData("import@0=0 rename@1 save@2", 5.0, "edits 1, before_last_import 1, freshly_imported 1", true)]
+    [InlineData("rename@1 save@2", 5.0, "edits 1, before_last_import 1, freshly_imported 1", true)]
+    // What was journaled after that import is in its project, as below an import line.
+    [InlineData("import@0=0 rename@1 save@2 rename@6", 5.0, "edits 2, unsaved 1, before_last_import 1", true)]
+    // The import the line is of, said by the time both carry, or by a record written just after a line that carries none.
+    [InlineData("import@0=0 rename@1 save@2", 0.0, "edits 1", false)]
+    [InlineData("import@0=0.5 rename@1 save@2", 0.5, "edits 1", false)]
+    [InlineData("import@0 rename@2 save@3", 0.01, "edits 1", false)]
+    [InlineData("import@0 rename@2 save@3", 5.0, "edits 1, before_last_import 1, freshly_imported 1", true)]
+    // A line that says its record's time needs no slack: another import half a minute after it is another.
+    [InlineData("import@0=0 rename@0.1 save@0.2", 0.5, "edits 1, before_last_import 1, freshly_imported 1", true)]
+    // An import record older than the last import line says the two disagree, and the lines are read as they were.
+    [InlineData("import@3=3 rename@4", 1.0, "edits 1, unsaved 1", false)]
+    // An entry from before the record was kept.
+    [InlineData("import@0=0 rename@1", null, "edits 1, unsaved 1", false)]
+    public void An_import_the_store_records_and_no_line_does_starts_a_new_project(
+        string journal, double? storeImportedAt, string counts, bool unrecorded)
+    {
+        var summary = Summary(journal, storeImportedAt);
+
+        Assert.Equal(counts, Counts(summary));
+        Assert.Equal(unrecorded, summary.UnrecordedImport is not null);
+    }
+
+    [Fact]
+    public void The_note_says_who_made_an_import_no_line_records_and_what_puts_the_markup_back()
+    {
+        var note = Summary("import@0=0 rename@1 save@2", 5.0).Note;
+
+        Assert.Contains($"This project was imported at {Minute(5)} by GhidraSharp BatchExtractor, which wrote no line here", note, StringComparison.Ordinal);
+        Assert.Contains("replay_markup puts it back", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_folder_the_quarantine_holds_is_said_once_and_with_the_reason_a_line_gave_where_one_names_it()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_summary_unit_").FullName;
+        try
+        {
+            var named = Directory.CreateDirectory(Path.Combine(root, "quarantine", Sha + ".20261101T100000000Z")).FullName;
+            var unnamed = Directory.CreateDirectory(Path.Combine(root, "quarantine", Sha + ".20261102T100000000Z")).FullName;
+            // The base as another start of the server spelled it.
+            var spelledOtherwise = Path.Combine(root, ".", "quarantine", Path.GetFileName(named));
+            var line = new MarkupEntry
+            {
+                Version = 2,
+                Timestamp = Minute(0),
+                Kind = "quarantine",
+                Actor = "agent",
+                Details = new() { ["path"] = Text(spelledOtherwise), ["reason"] = Text("its index is empty") },
+            };
+
+            var summary = MarkupSummary.Of([line], null, [named, unnamed]);
+
+            Assert.Equal(
+                [(spelledOtherwise, "its index is empty"), (unnamed, MarkupSummary.SetAsideElsewhere)],
+                summary.Quarantined.Select(q => (q.Path, q.Reason)));
+            Assert.True(summary.HasAnything);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { /* best effort */ }
+        }
     }
 
     [Fact]

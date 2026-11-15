@@ -65,6 +65,22 @@ against an older server, so update the server with the client.
 - **`GetReferencesToAsync` on an import's `ExternalAddress` also returns the calls through each stub analysis made a thunk of
   it,** so an import and its stub return the same references. If you ask for each symbol, keep one per from and to, as
   `BatchExtractor` does, and `api_addr` in `.anchors.tsv` is the address the reference names. ([D39, D88](docs/mcp/decisions.md))
+- **`BatchExtractor` names a binary's files by the SHA-256 of its bytes,** where it used the input's file name:
+  `BinaryExtractSummary.OutputStem` is that hash, and `index.tsv` in the output folder has a row for each input path that
+  says which hash is its. Code that built a file name from the input's name reads `OutputStem` or the index. Two paths with
+  the same bytes are analyzed once and share their files, so `PoolProgress.Total` counts distinct binaries; a path that
+  cannot be read has a row of the index, an empty `OutputStem` and no failures file. The first line of a `.c` names the
+  hash. A binary whose bytes change between the start of the run and its import fails, as the hash would name other
+  bytes than were analyzed. A path given twice has one row, the later, and two spellings of a path that differ in case
+  alone are one path where its folder folds case; one file reached by two paths, as through a link, has a row for each.
+  A `null` path throws `ArgumentException` before anything runs, and a cancel that comes once every binary is done does
+  not stop the run. ([B47, B50](docs/bridge/decisions.md))
+- **`GhidraServerPool.ForEachAsync` checks its token before each item only,** so a cancel once the last item has started
+  reaches only the bodies still running, and a batch none of them throws for returns its results, where it threw
+  `OperationCanceledException`. ([B50](docs/bridge/decisions.md))
+- **`BatchExtractor.RunAsync` refuses a second run into an output folder a run is writing into,** with an `IOException`
+  that names the folder, where the two used to lose each other's rows of `index.tsv`. Give each of two runs at once a
+  folder of its own. A run leaves `.batch.lock` in the folder. ([B51](docs/bridge/decisions.md))
 - **`ListImportsAsync` lists an import that sits in a namespace,** as demangled C++ imports do, with the namespaces in its name:
   `std::ostream::put`. ([D35](docs/mcp/decisions.md))
 - **`GetInstructionsAsync(address)` reads the whole function, whichever address names it,** and reads only in that address's own
@@ -182,6 +198,10 @@ against an older server, so update the server with the client.
   the script to end before answering, since counting needs the engine the script holds. It answers at once now, with
   `not_counted` saying why; a reader taking `functions` as always there reads it as optional. The next open after the script
   ends counts again. ([D100](docs/mcp/decisions.md))
+- **The store's layout, locks and repair are `AnalysisStore` in the client library, and `PersistStore` derives from it.**
+  Source that names them through `PersistStore` compiles as it did; `ImportedPlacement`, `ImportProvenance`,
+  `QuarantinedEntry` and `PartlySetAsideException` are nested in `AnalysisStore` now, so code that reflects on them or
+  was compiled against 0.7.0 needs the new name or a rebuild. ([D154](docs/mcp/decisions.md))
 - **`PersistStore.StoreEntry.ProgramName` is `string?`, and `list_store` can give a null program name.** An entry whose
   `.program` marker went is listed with no name instead of being left out, and the next open finds the program in its
   project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
@@ -211,6 +231,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`prior_markup` on `open_program` counts edits as `edits`, not `entries`,** and script runs apart as `scripts`. It adds
   `unsaved`, `lost`, `save_unknown`, `before_last_import`, `freshly_imported`, `damaged_lines`, `quarantined` and `replayed`, each
   absent at zero. ([D49](docs/mcp/decisions.md))
+- **`prior_markup` reads the store beside the journal.** An import the store's entry records and no line does, as a batch
+  run makes into the same store, starts a new project as an import line does, and `unrecorded_import` says when and by
+  whom; `quarantined` lists the folders in the store's quarantine that no line names, with a reason saying so. The
+  `import` line gained `imported_at` for it, the time the store's record of the same import gives, during this release:
+  a line written before has none, and is still read. ([D158](docs/mcp/decisions.md))
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
   still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
   ([D109](docs/mcp/decisions.md))
@@ -266,9 +291,38 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `null_pointer`. ([D128](docs/mcp/decisions.md), [B36, B42](docs/bridge/decisions.md))
 - **`GhidraServerOptions.CallLimit`** kills a server whose engine has answered nothing for that long while a call waits, off by
   default, and asks first whether a script holds the engine (`ServerInfo.ScriptRunning`). ([B22, B23, B27](docs/bridge/decisions.md))
-- **`BatchExtractor` writes `<name>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
+- **`BatchExtractor` writes `<stem>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
   rows: a function the decompiler refused or the sweep did not reach, a symbol whose references the server refused, or the whole
   binary. Read it before trusting that binary's `.c` and `.anchors.tsv`. ([B28](docs/bridge/decisions.md))
+- **`BatchExtractor` keeps its analyses when given `BatchExtractorOptions.CacheDirectory`,** and a later run over the same
+  bytes opens the saved project: measured on a 2.6 MB binary of 6,395 functions, under 2 s where the analysis took 53 s.
+  The folder is an `AnalysisStore`, the format of the MCP server's store, so a batch pointed at that store reads what is
+  saved there, markup included, and the MCP server opens what a batch imported. `BinaryExtractSummary.FromCache` says
+  which happened, and `CacheNote` says when a project was held by another process, and so analyzed again, or was damaged
+  and moved aside. A relative folder is taken against the current directory once, when the run starts.
+  ([B46, B50](docs/bridge/decisions.md))
+- **`BatchExtractor` writes three more files when asked,** each off by default: `<stem>.functions.tsv`
+  (`BatchExtractorOptions.Functions`), every function's fingerprint in the format of the MCP server's
+  `function_fingerprints` file; `<stem>.listing.tsv` (`Listing`), every instruction of every function with its bytes, its
+  text, the masked text the fingerprint hashes, a word for each operand that says whether that mask changed it, and
+  each operand's text; and `<stem>.strings.tsv` (`Strings`), every defined string with its charset, its length in
+  memory and the addresses that refer to it. A function whose instructions the server refused has a failure of the new
+  kind `ExtractFailureKind.Listing`. A server older than the operands' separators fails the listing, and one older
+  than the strings' charset and length fails the strings; neither refusal writes any of the three. The format of
+  `listing.tsv` changed before 0.8.0 was published: `address` and `pc_relative` in `operand_kinds` are now on an
+  operand exactly where `masked` changes its text, where a RIP-relative or an A32 literal address was masked with no
+  word for it; `target` masks nothing; and the column `operand_texts` is new. ([B48, B49](docs/bridge/decisions.md))
+- **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
+  `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
+- **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
+  counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
+  masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
+- **`FoundString.Charset` and `FoundString.Length`** are Ghidra's name for a found string's charset and the bytes it takes
+  in memory, terminator included. ([B49](docs/bridge/decisions.md))
+- **`AnalysisStore`** is the store of analyzed projects by content hash that the MCP server keeps, for a caller that wants
+  one of its own: where a binary's project is, the lock that makes one import of a new binary, the repair after a
+  killed one, and `QuarantinedFolders`, where the repair put what it set aside. ([B46](docs/bridge/decisions.md),
+  [D154, D158](docs/mcp/decisions.md))
 - **A failed script throws `GhidraScriptFailedException`,** whose `Effects` says what it did before it failed, and `ScriptOutput`
   gains `Effects`. A script's `monitor` reports a client caller's cancel, so a script that checks it ends.
   ([B25](docs/bridge/decisions.md))

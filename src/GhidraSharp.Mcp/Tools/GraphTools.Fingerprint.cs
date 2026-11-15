@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
@@ -9,12 +8,6 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 public sealed partial class GraphTools
 {
-    // Carried in the value itself so a fingerprint recorded beside a finding stays self-describing:
-    // a rename or a change of masking rules produces different hashes for identical code, and without
-    // this the two look like an ordinary mismatch instead of two incomparable measurements.
-    // Bump whenever the masking or the hashed text changes.
-    private const string CodeHashVersion = "v2:";
-
     [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
     [Description(
         "Two signatures of a function, for different questions. code_hash hashes the instructions of its " +
@@ -119,8 +112,8 @@ public sealed partial class GraphTools
             page.Notice is null ? FingerprintNote : page.Notice + " " + FingerprintNote);
     }
 
-    internal const string FingerprintsHeader =
-        "entry\tname\tsize\tinstruction_count\tcode_hash\tmasked_operands\tcallee_count\tnamed_callees";
+    // The library's, which the batch extractor writes as <stem>.functions.tsv: one file format from either (D155).
+    internal const string FingerprintsHeader = CodeFingerprint.TsvHeader;
 
     internal static async Task<object> FingerprintsToFileAsync(GhidraClient client, string path, CancellationToken ct)
     {
@@ -131,10 +124,7 @@ public sealed partial class GraphTools
         {
             var print = Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
             unhashed += print.CodeHash is null ? 1 : 0;
-            text.AppendJoin('\t',
-                    function.EntryPoint, ExportFiles.Field(function.Name), function.Size, print.InstructionCount, print.CodeHash ?? "",
-                    print.MaskedOperands, print.CalleeCount, string.Join(' ', print.NamedCallees.Select(ExportFiles.Field)))
-                .Append('\n');
+            text.Append(print.TsvRow(function)).Append('\n');
         }
         await ExportFiles.WriteAsync(path, text.ToString(), ct).ConfigureAwait(false);
         return new
@@ -158,50 +148,19 @@ public sealed partial class GraphTools
         + "marks how it was computed — prefixes that differ were produced by different algorithms and "
         + "are not comparable at all.";
 
-    internal sealed record FunctionPrint(
-        int InstructionCount, string? CodeHash, int MaskedOperands, int CalleeCount, IReadOnlyList<string> NamedCallees);
-
-    // One function's two signatures, from its row of the list with calls and its instructions. No instructions give no hash:
-    // a hash of no text looks like any other, and every such function would share it.
-    internal static FunctionPrint Fingerprint(GhidraFunction self, IReadOnlyList<GhidraInstruction> instructions)
+    // One function's two signatures, from its row of the list with calls and its instructions: the library's, which the
+    // batch extractor writes too, so a hash from either is one measurement (D155).
+    internal static CodeFingerprint Fingerprint(GhidraFunction self, IReadOnlyList<GhidraInstruction> instructions)
     {
-        // An older server sends no masked text, and every function of one length would hash alike.
-        if (instructions.Any(i => string.IsNullOrEmpty(i.MaskedRepresentation)))
+        try
         {
-            throw new McpException("the server gave instructions with no masked text: it is older than this client; update your server");
+            return CodeFingerprint.Of(self, instructions);
         }
-
-        // Operands are masked, NOT dropped: on mnemonics alone, two functions differing only in a constant
-        // (a key, an S-box pointer) hash the same. The engine masks what its operand pieces call an address
-        // (D57), and this pattern the rest: LEA prints a bracketed plain number.
-        var texts = instructions.Select(i => AbsoluteReferencePattern().Replace(i.MaskedRepresentation, "[ADDR]")).ToList();
-        var hash = texts.Count == 0 ? null : CodeHashVersion + Convert.ToHexStringLower(
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', texts))))[..16];
-
-        // Only real names survive across versions: an auto-generated one embeds an address.
-        var callees = self.Calls ?? [];
-        var namedCallees = callees
-            .Where(IsRealName)
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToList();
-        return new FunctionPrint(texts.Count, hash, texts.Sum(t => AddressMaskPattern().Count(t)), callees.Count, namedCallees);
+        catch (GhidraServerTooOldException old)
+        {
+            throw new McpException(old.Message, old);
+        }
     }
 
-    [GeneratedRegex(@"\[\s*(?:0x)?[0-9a-fA-F]{5,}\s*\]")]
-    private static partial Regex AbsoluteReferencePattern();
-
-    [GeneratedRegex(@"\bADDR\b")]
-    private static partial Regex AddressMaskPattern();
-
-    internal static bool IsRealName(string name)
-    {
-        while (name.StartsWith("thunk_", StringComparison.Ordinal))
-        {
-            name = name["thunk_".Length..];
-        }
-        return !name.StartsWith("FUN_", StringComparison.Ordinal)
-            && !name.StartsWith("LAB_", StringComparison.Ordinal)
-            && !name.StartsWith("DAT_", StringComparison.Ordinal)
-            && !name.StartsWith("SUB_", StringComparison.Ordinal);
-    }
+    internal static bool IsRealName(string name) => CodeFingerprint.IsRealName(name);
 }

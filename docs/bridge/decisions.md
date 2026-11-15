@@ -919,3 +919,243 @@ stopped every other call on that server.
   sink alone says the row was not handed over.
 - **Narrows B38 in one remark.** Its reads stay unary and paged. That a stream "would have no backpressure either" is no
   longer among the reasons.
+
+## B46 — the batch keeps its analyses in the store the MCP server keeps, and the store's format is the library's
+
+**Accepted.** `BatchExtractor` analyzed every binary on every run and kept nothing, so a second pass over a corpus, for one
+more file or a changed option, paid for every analysis again.
+
+- **Measured first, on Ghidra 12.2 and a public binary, Ghidra's own `decompile.exe`: 2,600,960 bytes, 6,395 functions.**
+  Starting a server and answering one ping took 2.4 s. Import, analysis and save to a project took 55.8 s from a cold
+  start; import and analysis with no save took 55.8 s as well, so saving costs nothing that shows. Opening the saved
+  project took 4.3 s and 3.9 s from a cold start, which is 1.5 to 1.9 s past the server's own start, against about 53 s
+  of analysis. A cache pays from the second run on, and costs the first one nothing.
+- **And end to end, on that binary and Ghidra's `sleigh.exe`, 809,984 bytes and 2,260 functions, with two servers:** a
+  run writing the symbols, functions, listing and strings of both, 660,523 instructions in all, took 91.5 s, and the same
+  run again took 24.0 s and wrote the same bytes to all three new files of each.
+- **`BatchExtractorOptions.CacheDirectory` names the folder, and `null`, the default, keeps nothing.** A run that keeps
+  nothing leaves no project behind for anyone to clear, which is what a caller who runs once wants.
+- **The folder is the MCP server's store, and there is one reader and one writer of its format: `AnalysisStore`,** in the
+  client library. The layout, the markers, the import lock, the repair after a killed import and the listing moved there
+  from the MCP server's `PersistStore`, which now derives from it ([D154](../mcp/decisions.md)). A second format for
+  the batch would have been a second copy of the repair code, and a corpus analyzed twice by a user of both.
+- **So each reads what the other left.** A batch pointed at the MCP server's store opens the programs saved there, with
+  their markup: its files then show the names and types an analyst saved. The MCP server opens by hash, or by path, what a
+  batch imported, and `list_store` lists it, as imported by `GhidraSharp BatchExtractor`.
+- **The batch imports only a binary's first import,** the one a path with nothing stated opens: it states no language, base
+  or entry, and reads no import after the first. A headerless image the MCP server imported with a placement is opened as
+  it was placed there.
+- **An import is made under the store's import lock,** so two runs, or a run and the MCP server, given one new binary make
+  one project, and the second opens it. The lock is held for the import only: while the entry is healed and its project
+  opened or made, and let go before a held project's binary is analyzed again, which writes nothing into the store.
+  Held across that analysis, it kept every other open of the binary that takes it, the MCP server's among them, waiting
+  the length of it.
+- **A project another process holds is left alone.** Ghidra opens a project in one process at a time. The batch analyzes
+  such a binary again, keeps nothing, and says so in `BinaryExtractSummary.CacheNote`: its files are still owed, the bytes
+  are in hand, and failing the binary would make a corpus run depend on what an analyst has open.
+- **The batch writes no line in the MCP server's journal,** which lives apart from the store, under the server's
+  `--journal-dir`, and which a batch given a store cannot find. The server reads an import or a set-aside project the
+  batch made from the store itself ([D158](../mcp/decisions.md)).
+- **A damaged project is moved aside, never deleted,** by the same `Heal` the MCP server runs, and `CacheNote` says where:
+  it may hold saved markup. An import that fails is removed, so half a project does not read as a cached one.
+- **The batch opens a cached project read-only and saves nothing into it.**
+- **Not done: skipping a binary whose files a former run wrote.** The cache makes the analysis cheap, and the files are
+  written again. Whether a file is whole and of these options is a second question, with no caller yet.
+- **What holds it:** `BatchListingRowsTests` scripts a server and sees one import then one open, the re-analysis beside a
+  held project, nothing left by a failed import, the lock taken for an import and free while a held project's binary is
+  analyzed again, and a damaged project moved aside with its database and named in `CacheNote`.
+  `BatchExtractorIntegrationTests` runs a real engine twice and compares
+  the files of the two runs, then opens what the batch saved through the MCP server's `SessionManager` by hash alone.
+
+## B47 — a batch names a binary's files by the hash of its bytes, and `index.tsv` says which path that is
+
+**Accepted.** Supersedes the naming of 0.7.0, the input's file name with a suffix where two inputs shared one.
+
+- **The stem is the SHA-256 of the binary's bytes, lowercase hex.** A name with a suffix depended on what else was in the
+  run, so the same binary had different files in two runs, and nothing joined a file to the store entry or the MCP program
+  id of the same bytes. The hash is the key of all three.
+- **`index.tsv` has a row for each input path:** `sha256`, `path` (absolute), `size`, `language`, `analysis` (`analyzed` or
+  `cached`) and `outcome` (`ok`, or `failed:` and the reason). Rows are in input order, after the rows a former run left
+  for paths this run was not given, so a folder filled over several runs still names every path. A path given again, in
+  the same run or a later one, has one row, the later, and so does a path that an index merged from two folders lists
+  twice. The row is the path's and not the file's: one file reached by two paths, through a junction, a link or a
+  second drive letter, has a row for each, and after an edit run under one the other keeps its old hash and size. Rows
+  keyed by the file's identity on its volume would join them, and no caller has asked for that.
+- **The same bytes under two paths are one binary:** analyzed once, written once, with a row of the index for each path.
+  `PoolProgress.Total` therefore counts distinct binaries, and not paths.
+- **A path that cannot be read has a row, an empty `sha256`, and no file of its own,** since there is no stem to name a
+  failures file by. Its reason is in `outcome` and in its summary.
+- **There is no second way to name the files.** An option for names by path would be a second layout for every reader
+  to handle, and the index gives the path to whoever wants it.
+- **The index is written once, when the run ends,** and by a run that throws as well (B50). The binaries' own files say
+  what was finished, as before (B28).
+- **What holds it:** `ServerPoolTests`, on the stub engine: a row for each path with the unreadable one among them, one
+  failures file for two paths with the same bytes, a former run's rows kept, one row for a path given twice in one run,
+  and one for a path a former index has twice. `BatchExtractorIntegrationTests` sees one analysis and two rows on a real
+  engine.
+
+## B48 — `functions.tsv` and `listing.tsv`: every function's fingerprint and the instructions under it
+
+**Accepted.** A reader that compares code across binaries had to open each program through the MCP server, one at a time,
+to get what `function_fingerprints` writes. The batch writes it for a corpus.
+
+- **`<stem>.functions.tsv` is the file `function_fingerprints` writes with `toFile`, column for column:** `entry`, `name`,
+  `size`, `instruction_count`, `code_hash`, `masked_operands`, `callee_count`, `named_callees`. Both call
+  `CodeFingerprint` in the client library ([D155](../mcp/decisions.md)), so a hash from either is the same hash.
+- **`<stem>.listing.tsv` has a row for each instruction of each function:** `function` (its entry), `address`, `bytes`,
+  `mnemonic`, `operands`, `masked`, `operand_kinds` and `operand_texts`. `masked` is the line `code_hash` hashes: a
+  function's hash is `v2:` and the first 16 hex digits of the SHA-256 of its `masked` rows joined by a line feed. A
+  reader checks the hash, or builds another from the unmasked columns, with no server.
+- **`Instruction.operands` is new on the wire, a `ListingOperand` for each operand:** its `text`; `is_address` (it
+  prints an address), `pc_relative` (it names the program counter beside a number) and `flow_target` (analysis recorded
+  a jump or a call from it); `separator_before`, what Ghidra prints before it; and `masked_text`, the operand as
+  `masked_representation` prints it. A reader masking by its own rule needs to know why an operand would be masked,
+  and the masked text alone says only that it was.
+- **`operand_kinds` has a word for each operand, and its mask words follow the library's mask:** `plain`, or
+  `address`, `pc_relative` and `target` joined by `+`. An operand is `address` or `pc_relative` exactly where `masked`
+  changes its text, `pc_relative` where its `pc_relative` flag is, and `address` where its `is_address` flag is or its
+  `pc_relative` flag is not, so one the server flags both ways has both. The words name the operands `code_hash`
+  masked, and not how much of each: the mask keeps part of some, `qword ptr [ADDR]` on x86 and `@(ADDR,pc)` on SH-2,
+  so a reader masking each named operand whole gets the same operands and a coarser hash. A probe found it giving
+  `JMP 0x00403419` and `JMP dword ptr [0x0040b034]` one hash, which `code_hash` keeps apart; only the `masked` column
+  gives `code_hash` back. The flags alone are not that: the library masks a bracketed number of five or more
+  hex digits after the engine, and x86-64 prints a RIP-relative address as one, `LEA RCX,[0x400187]`, with no piece
+  Ghidra calls an address. On the flags that operand was `plain` while `masked` read `LEA RCX,[ADDR]`.
+- **Which operand a bracketed number falls on is found from where each operand prints, not from its own text.** Ghidra
+  can print a bracket outside the operands' texts: AVR32's `RCALL` prints `PC[` and `]` around its displacement, the
+  `[` as the displacement's `separator_before`. From `separator_before` and `masked_text` the client rebuilds both texts
+  of the instruction and marks each operand a match overlaps. On Ghidra 12.2 that does not decide a real `RCALL`, whose
+  displacement the engine masks itself, and no program run here has had a bracketed number the engine left whose
+  operand's own text would miss it: the placement guards a case only `BatchListingRowsTests` scripts.
+- **`target` is data and no mask.** It says analysis recorded a flow reference from the operand, which a reader
+  building a call graph from the listing wants. A register a computed call was resolved through has one, `jsr @r1` on
+  SH-2 or `CALL RAX` after a constant load on x86-64, and its text is not masked; a computed jump analysis did not
+  resolve has none.
+- **`operand_texts` is each operand's text, a JSON array of strings in the order of the words.** Ghidra splits operands
+  by its own grammar and not at the commas of the text: A32 prints `stmdb sp!,{r4,lr}` with one operand, and an x86
+  memory operand holds spaces. No character is free of operand texts, so a separator the guide named could not carry
+  the split, and a JSON array is one any reader's parser undoes. The array is empty, as are the words, for an
+  instruction with no operands.
+- **No RPC was added.** `GetInstructions` already returned a function's instructions with their masked text, and one
+  call for each function serves both files.
+- **Both are off by default.** They cost a call for each function, and the listing is the largest file of a binary.
+- **A function whose instructions the server refuses has a row in `functions.tsv` with no hash, no rows in the listing,
+  and a row of kind `listing` in `<stem>.failures.tsv`.** It is a kind of its own, since `DecompiledFailed` counts the
+  `function` rows.
+- **A server too old to mask fails the binary,** as it would fail every function of it.
+- **So does a listing from a server that sends no operands:** a program whose instructions print operands and describe
+  none is an older server's, and each row of its listing would read as an instruction with no operand. The fingerprints
+  need only the masked text, so `functions.tsv` alone is still written against that server.
+- **And a listing from a server whose operands do not make the instruction's text:** one that sends operands with no
+  `separator_before` and `masked_text` is older than the words, which could not be placed. Neither table is written.
+- **What holds it:** `BatchListingRowsTests` for the rows, the words against the mask with a bracket between operands
+  and on an operand flagged both ways, the texts with commas and quotes in them, and the refusals;
+  `BatchExtractorIntegrationTests` recomputes every function's hash from the listing of real x86-64 and A32 programs
+  and reads the words of a RIP-relative `LEA`, a call through a register, an A32 literal load and `adr`, and three
+  calls to imports.
+
+## B49 — `strings.tsv`, and a found string says its charset and its length in memory
+
+**Accepted.** The strings of a binary are how a reader finds where to look, and the batch wrote none.
+
+- **`<stem>.strings.tsv` has a row for each defined string, in address order:** `address`, `charset`, `length`, `text`
+  and `xrefs`, the addresses that refer to it, separated by spaces. Off by default.
+- **`FoundStringInfo` gains `charset` and `length`,** Ghidra's name for the charset and the bytes the string takes in
+  memory, terminator included. Without them a reader cannot tell a UTF-16 string from its ASCII reading, or where the
+  next datum starts.
+- **It is `FindStrings` with no query and no limit of its own.** The limit is the server's cap on one reply, and a file
+  cut at a limit would read as a whole one.
+- **A row is one line whatever the text holds:** a backslash is `\\`, a tab `\t`, a line feed `\n`, a carriage return
+  `\r`, any other control character `\xNN`, and U+2028 and U+2029 are `\u2028` and `\u2029`, which some readers take
+  for line breaks. The escapes are undone left to right.
+- **The text is Ghidra's value of the string, and the file is valid UTF-8.** Ghidra reads an unpaired UTF-16
+  surrogate as U+FFFD, so none reaches the file. A high one takes the unit after it along: on Ghidra 12.2 the UTF-16
+  string `A`, U+D800, `B` reads `A` and U+FFFD, and `length` still says its 8 bytes.
+- **Only what analysis defined as a string is there.** Bytes that read as text and were not defined are not searched
+  for: that is a different question, with a different error.
+- **A server older than the two fields fails the binary when strings are asked for,** since every row would have an
+  empty charset and a length of 0. Length 0 is the sign: Ghidra gives every defined datum a byte at least, and a
+  string's charset falls back to `US-ASCII`, so the current server sends neither for a real string. The strings are
+  read before `functions.tsv` and `listing.tsv` are written, and none of the three is. A server that lacked only these
+  two fields would write the other two without `Strings`, as `BatchListingRowsTests` scripts, but none was built: the
+  operands of B48 came in the same change, so a real server older than the fields fails the listing too, and writes
+  `functions.tsv` alone when `Listing` is off as well.
+- **What holds it:** `BatchListingRowsTests` for the escapes and the refusal, `BatchExtractorIntegrationTests` for the
+  strings of a real program, and the Java and C# mapping tests for the two fields. The surrogates were read once, by
+  a probe, and no test holds Ghidra to them; the file stays UTF-8 regardless, as its writer replaces what it cannot
+  encode.
+
+## B50 — a batch hashes a binary again after its import, and corrections to B46, B47 and B48
+
+**Accepted.** Each was found by a probe on Ghidra 12.2 after B46 to B49 were written, and none of them raised an error.
+
+- **A binary is hashed again once its import returns, and one whose hash moved fails.** A run hashes every input before
+  any server opens one, and a server reads a file when its turn comes, which in a corpus is hours later. A file written
+  in between was analyzed as its new bytes, while its files, its row of the index and its cache entry carried the hash
+  of the old ones. The cache then held another binary's analysis under that hash for good: a later run over the old
+  bytes got two functions at the other binary's addresses as a cache hit, where an uncached run of the same bytes gave
+  seven. Now the reason names both hashes, nothing is written for the binary but its failures row, and the project just
+  made is removed before the markers that would make it count. A binary analyzed again beside a held project is hashed
+  again after that analysis, for the same reason: its stem would name other bytes than were analyzed.
+- **The file is hashed, and the program's own record of its source is not read.** The open reply does not carry that
+  record, and reading it means listing the project. Equal hashes before and after the import say the server read these
+  bytes, short of a file changed and changed back within one import, which nothing here guards.
+- **A project opened from the cache is not checked.** No server read the file, and the entry is keyed by the hash the
+  files are named by.
+- **Corrects B46: a relative `CacheDirectory` is the folder of that name in the current directory.** Ghidra makes a
+  project only at an absolute path, so a relative one failed every binary with `Absolute path required`, and the
+  guide's example was one. `RunAsync` makes it absolute when the run starts, and `outDir` with it, once: the batch makes
+  an `AnalysisStore` for each binary, which took the directory current then, so a host that changed its current
+  directory during a run had its later binaries' projects and files put elsewhere.
+- **Corrects B47: a run that throws writes the index too,** with the rows of the paths whose binaries it finished and
+  of the paths it could not read; a former run's rows for other paths stay as they do in a run that ends. The files are
+  named by hash and the summaries go with the throw, so a first run that was canceled left a folder of hashes that
+  nothing joined to a path. A binary the run was on, or one that failed before the throw, has no row from it.
+- **And a cancel that comes once every binary is done does not stop the run.** The writes after the pool took the run's
+  token, and a `Progress<T>` posts its callback, so one that canceled as the last binary ended left no index in all 40
+  rounds of a probe: there was nothing left to stop but the index. And the pool's workers checked the token once more
+  after their last item, so a reporter that does not post, and canceled on the last report, threw away every summary:
+  10 rounds of 10 in a probe. `GhidraServerPool.ForEachAsync` now checks it before each item only, as its queue is
+  filled before the workers start, and a cancel once the last item has started reaches only the bodies still running.
+- **A `null` among the paths throws `ArgumentException` before any binary is read.** It reached the index writer only
+  once every binary was done, and its `NullReferenceException` took their summaries with it.
+- **Corrects B47: two spellings of a path that differ in case alone are one file where its folder folds case,** as NTFS
+  and APFS do by default, and two files where it does not, as ext4 does and a folder Windows marked case-sensitive does.
+  It is a property of each folder, so the index asks the folders for the names they store, and only for paths that
+  meet another spelling so. One file given as `a.so` and as `A.SO` had two rows, and after the file was edited and run
+  under one spelling, the other row kept a hash and a size the file no longer had. On Windows the root is put in upper
+  case, as no folder lists the drive or the share it is on.
+- **Corrects B48: an operand is `pc_relative` where it names the program counter beside a number,** which is what the
+  mask takes. The flag was set by the register alone, so the return `pop {pc}` was `pc_relative` while its masked text
+  was its own: a reader masking by kind hashed every such return apart from the `masked` column.
+- **Not done: removing a stem's files that the options of this run do not ask for.** A run with fewer options leaves
+  the former run's files beside its own, and with a store an analyst saves into, the two can be of different states of
+  the program. Deleting them would also delete what a caller filling a folder in several passes asked for, and nothing
+  in a file says which run wrote it. The guide says to give one folder one set of options.
+- **What holds it:** `BatchListingRowsTests` scripts a server that writes the file as it imports it, with and without
+  a cache, and as it analyzes it beside a held project, and one given a relative folder. `BatchExtractorIntegrationTests`
+  writes a file while a real engine is on another and runs its old bytes again, cancels a run after its first binary, and
+  lists a Thumb function that returns through `pop {pc}`. `ServerPoolTests` gives one file under two spellings and
+  under either case of its drive letter, two files differing in case alone in a folder marked case-sensitive, a null
+  path, relative folders under a host that changes its current directory mid-run, twenty runs canceled as their last
+  binary ends, and one canceled by its last report.
+
+## B51 — one run at a time writes into an output folder, and a second is refused
+
+**Accepted.** Two runs into one folder at once each read `index.tsv`, added their rows and wrote it back, and both wrote
+it through `index.tsv.partial`. A probe ran two such runs at once 30 times on the stub engine: in 10 rounds rows were
+lost, and 8 runs threw `IOException` on the other's `index.tsv.partial`.
+
+- **A run holds `.batch.lock` in the folder open, shared with nobody, from its start to its end.** A second run into the
+  folder throws `IOException` before it reads a binary, and the message names the folder and says to give each of two
+  runs at once a folder of its own.
+- **Refused, not waited for.** A corpus run takes hours, and a run waiting on it would wait all of them for a folder
+  that another folder would serve at once. A pool refuses a second batch the same way (B5). Two runs at once are often
+  two sets of options too, and a stem both wrote would have files from each, which B50 already tells a caller not to
+  do.
+- **The file stays after the run.** The operating system lets go of it when its process ends, killed or not, so there is
+  nothing to clear. Deleted as a run ended, it could be deleted from under a run that had just opened it, and a third
+  run would make a new one and run beside that one.
+- **What holds it:** `ServerPoolTests` holds one run in its progress callback, sees a second refused with the folder in
+  its message, then runs the second alone and finds both rows. `BatchExtractorIntegrationTests` lists every file a run
+  over a real engine leaves in its folder, `.batch.lock` among them.

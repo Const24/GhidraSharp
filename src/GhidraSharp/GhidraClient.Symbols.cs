@@ -297,6 +297,8 @@ public sealed partial class GhidraClient
                 Text = s.Text,
                 IsUnicode = s.IsUnicode,
                 XrefFrom = [.. s.XrefFrom],
+                Charset = s.Charset,
+                Length = (int)s.Length,
             })],
             SearchedStrings = (long)reply.SearchedStrings,
             BlocksWithoutStrings = Extents(reply.BlocksWithoutStrings),

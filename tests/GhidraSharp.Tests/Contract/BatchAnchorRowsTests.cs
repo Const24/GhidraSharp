@@ -7,11 +7,17 @@ namespace Const24.GhidraSharp.Tests.Contract;
 /// <summary>Which names a batch's anchor scan matches its fragments against, and under which name a row goes.</summary>
 public sealed class BatchAnchorRowsTests : IDisposable
 {
-    private const string Stem = "image.bin";
+    private readonly HashedBinary _binary = new();
 
     private readonly string _outDir = Directory.CreateTempSubdirectory("ghs_batch_anchors_").FullName;
 
-    public void Dispose() => Directory.Delete(_outDir, recursive: true);
+    private string Stem => _binary.Sha256;
+
+    public void Dispose()
+    {
+        Directory.Delete(_outDir, recursive: true);
+        _binary.Dispose();
+    }
 
     // A C++ import has its namespaces only in the import list: a symbol carries the short name, so the name a
     // caller copies from imports found nothing. The short name finds the import and its symbol, one address and
@@ -29,7 +35,7 @@ public sealed class BatchAnchorRowsTests : IDisposable
             Anchors = new AnchorOptions { Apis = [fragment] },
         };
 
-        var summary = await BatchExtractor.ExtractOneAsync(host.Client, Stem, Stem, _outDir, options, [], TestContext.Current.CancellationToken);
+        var summary = await BatchExtractor.ExtractOneAsync(host.Client, _binary.Path, Stem, _outDir, options, [], TestContext.Current.CancellationToken);
 
         var rows = (await File.ReadAllLinesAsync(Path.Combine(_outDir, Stem + ".anchors.tsv"), TestContext.Current.CancellationToken))[1..];
         Assert.Equal([$"std::ostream::put\t{ImportedMethodFake.Import}\t00001004\tcaller"], rows);

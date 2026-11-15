@@ -138,6 +138,19 @@ class GhidraSharpServiceImplTest {
         assertEquals(List.of("0x10"), r.getInstructions(0).getConstantsList());
     }
 
+    // Each flag reads as false when dropped, which is the answer for a plain operand.
+    @Test
+    void getInstructions_says_of_each_operand_what_masks_it() {
+        InstructionsReply r = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x1000").build());
+
+        var operands = r.getInstructions(0).getOperandsList();
+        assertEquals(List.of("r1", "0x1028"), operands.stream().map(o -> o.getText()).toList());
+        assertFalse(operands.get(0).getIsAddress() || operands.get(0).getPcRelative() || operands.get(0).getFlowTarget());
+        assertTrue(operands.get(1).getIsAddress() && operands.get(1).getPcRelative() && operands.get(1).getFlowTarget());
+        assertEquals(List.of("", ","), operands.stream().map(o -> o.getSeparatorBefore()).toList());
+        assertEquals(List.of("r1", "ADDR"), operands.stream().map(o -> o.getMaskedText()).toList());
+    }
+
     @Test
     void getReferencesTo_maps_xref() {
         ReferencesReply r = stub.getReferencesTo(ReferencesRequest.newBuilder().setAddress("00001000").build());
@@ -575,6 +588,8 @@ class GhidraSharpServiceImplTest {
         assertFalse(s.getIsUnicode());
         assertEquals(1, s.getXrefFromCount());
         assertEquals("00001500", s.getXrefFrom(0));
+        assertEquals("US-ASCII", s.getCharset());
+        assertEquals(11, s.getLength());
         // The flag that tells a survey its result was capped — the one thing here that is silent if dropped.
         assertTrue(r.getTruncated());
     }

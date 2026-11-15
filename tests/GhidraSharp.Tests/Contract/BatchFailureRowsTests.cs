@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Tests.Contract;
 /// <summary>What a batch records of a binary that partly failed, on a server scripted to fail that way.</summary>
 public sealed class BatchFailureRowsTests : IDisposable
 {
-    private const string Stem = "image.bin";
+    private readonly HashedBinary _binary = new();
     private const string Header = "kind\taddress\tname\treason";
     private const string SweepEnded = "decompiler recycle failed; ended decompile sweep early with partial results";
 
@@ -20,7 +20,13 @@ public sealed class BatchFailureRowsTests : IDisposable
 
     private string FailuresFile => Path.Combine(_outDir, Stem + ".failures.tsv");
 
-    public void Dispose() => Directory.Delete(_outDir, recursive: true);
+    private string Stem => _binary.Sha256;
+
+    public void Dispose()
+    {
+        Directory.Delete(_outDir, recursive: true);
+        _binary.Dispose();
+    }
 
     [Fact]
     public async Task A_function_the_decompiler_refused_is_a_row_with_its_address_name_and_reason()
@@ -128,7 +134,7 @@ public sealed class BatchFailureRowsTests : IDisposable
         var recorded = new List<ExtractFailure>();
 
         await Assert.ThrowsAsync<GhidraException>(() => BatchExtractor.ExtractOneAsync(
-            host.Client, Stem, Stem, _outDir, new BatchExtractorOptions(), recorded, Ct));
+            host.Client, _binary.Path, Stem, _outDir, new BatchExtractorOptions(), recorded, Ct));
         var summary = await BatchExtractor.FailedBinaryAsync(Stem, Stem, _outDir, recorded, "the server went away", Ct);
 
         Assert.Equal("the server went away", summary.Error);
@@ -156,7 +162,7 @@ public sealed class BatchFailureRowsTests : IDisposable
     private async Task<BinaryExtractSummary> ExtractAsync(ScriptedServer server, BatchExtractorOptions? options = null)
     {
         await using var host = await FakeServer.StartAsync(server);
-        return await BatchExtractor.ExtractOneAsync(host.Client, Stem, Stem, _outDir, options ?? new BatchExtractorOptions(), [], Ct);
+        return await BatchExtractor.ExtractOneAsync(host.Client, _binary.Path, Stem, _outDir, options ?? new BatchExtractorOptions(), [], Ct);
     }
 
     private async Task<string[]> RowsAsync()

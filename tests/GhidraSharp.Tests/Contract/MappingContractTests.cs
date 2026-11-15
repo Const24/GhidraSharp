@@ -368,6 +368,20 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(["0x10"], row.Constants);
     }
 
+    // Each flag reads as false when dropped, which is the answer for a plain operand.
+    [Fact]
+    public async Task Instructions_say_of_each_operand_what_masks_it()
+    {
+        var row = Assert.Single(await Client.GetInstructionsAsync("0x1000", ct: TestContext.Current.CancellationToken));
+
+        Assert.Equal(
+            [
+                new ListedOperand("r1", false, false, false) { MaskedText = "r1" },
+                new ListedOperand("0x1028", true, true, true) { SeparatorBefore = ",", MaskedText = "ADDR" },
+            ],
+            row.Operands);
+    }
+
     [Fact]
     public async Task InstructionDetail_maps_operands_and_pcode()
     {
@@ -550,6 +564,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("config.ini", s.Text);
         Assert.False(s.IsUnicode);
         Assert.Equal("00001500", Assert.Single(s.XrefFrom));
+        Assert.Equal("US-ASCII", s.Charset);
+        Assert.Equal(11, s.Length);
     }
 
     // Dropped, both read as the answer for a program where Ghidra defined no string at all.

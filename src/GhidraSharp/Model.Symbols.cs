@@ -160,6 +160,12 @@ public sealed record FoundString
 
     /// <summary>The distinct from-addresses that reference this string (its xref sites).</summary>
     public required IReadOnlyList<string> XrefFrom { get; init; }
+
+    /// <summary>The charset its bytes are read in, as Ghidra names it: <c>US-ASCII</c>, <c>UTF-16</c>. Empty from an older server.</summary>
+    public string Charset { get; init; } = "";
+
+    /// <summary>The bytes the defined string takes in memory, with any terminator. 0 from an older server.</summary>
+    public int Length { get; init; }
 }
 
 /// <summary>

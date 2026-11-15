@@ -1,3 +1,4 @@
+using System.Globalization;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -117,5 +118,36 @@ public sealed class JournalImportLinesTests
             Assert.Equal(true, Field(prior, "freshly_imported"));
             Assert.Equal(1, Field(prior, "before_last_import"));
         }
+    }
+
+    // A batch run imports into the store, and heals an entry, writing no line here. The open reads the entry's own record
+    // of its import, and the quarantine, beside the journal; this record is rewritten as a batch would leave it.
+    [Fact]
+    public async Task An_open_reads_an_import_and_a_folder_set_aside_that_the_store_has_and_no_line_records()
+    {
+        var options = ToolBench.RealEngine();
+        var ct = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("ghs_journal_unrecorded_").FullName;
+        var image = WriteRawImage(root);
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = Sessions(root, "store", options, journal);
+        var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable: true, languageId: Sh2, baseAddress: Base, ct: ct);
+        var id = (string)Field(opened, "program_id")!;
+        var sha = (string)Field(opened, "sha")!;
+        await AnnotationTools.Comment(sessions, journal, id, "1000", "saved before the batch", "Plate", ct);
+        await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+        var store = sessions.Store;
+        // One instant on both records of the server's own import is what tells it from another's.
+        var line = Assert.Single(await journal.ReadAsync(sha, ct), l => l.Kind == "import");
+        Assert.Equal(store.ReadImportedBy(sha)?.At?.ToString("o", CultureInfo.InvariantCulture), line.Detail("imported_at"));
+        Assert.Null(Field(Field(await ProgramTools.OpenProgram(sessions, journal, image, ct: ct), "prior_markup") ?? new { }, "unrecorded_import"));
+
+        store.SaveImportRecord(sha, [], null, store.ReadImportedAs(sha), AnalysisStore.ImportProvenance.OfThisProcess("GhidraSharp BatchExtractor"));
+        var aside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{sha}.20200101T000000000Z")).FullName;
+        var prior = Field(await ProgramTools.OpenProgram(sessions, journal, image, ct: ct), "prior_markup")!;
+
+        Assert.Equal("GhidraSharp BatchExtractor", Field(Field(prior, "unrecorded_import") ?? new { }, "by"));
+        Assert.Equal(1, Field(prior, "before_last_import"));
+        Assert.Equal(aside, Field(Assert.Single((IEnumerable<object>)Field(prior, "quarantined")!), "path"));
     }
 }

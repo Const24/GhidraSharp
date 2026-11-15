@@ -117,6 +117,7 @@ import io.github.const24.ghidrasharp.proto.GhidraSymbol;
 import io.github.const24.ghidrasharp.proto.Instruction;
 import io.github.const24.ghidrasharp.proto.InstructionsReply;
 import io.github.const24.ghidrasharp.proto.InstructionsRequest;
+import io.github.const24.ghidrasharp.proto.ListingOperand;
 import io.github.const24.ghidrasharp.proto.ListSymbolsReply;
 import io.github.const24.ghidrasharp.proto.ListSymbolsRequest;
 import io.github.const24.ghidrasharp.proto.Reference;
@@ -565,7 +566,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         }
 
         for (GhidraEngine.InstructionInfo i : r.instructions()) {
-            reply.addInstructions(Instruction.newBuilder()
+            Instruction.Builder instruction = Instruction.newBuilder()
                     .setAddress(nullToEmpty(i.address()))
                     .setMnemonic(nullToEmpty(i.mnemonic()))
                     .setRepresentation(nullToEmpty(i.representation()))
@@ -573,8 +574,17 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setLength(i.length())
                     .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
                     .addAllStackVariables(i.stackVariables())
-                    .addAllConstants(i.constants())
-                    .build());
+                    .addAllConstants(i.constants());
+            for (GhidraEngine.ListingOperand operand : i.operands()) {
+                instruction.addOperands(ListingOperand.newBuilder()
+                        .setText(nullToEmpty(operand.text()))
+                        .setIsAddress(operand.address())
+                        .setPcRelative(operand.pcRelative())
+                        .setFlowTarget(operand.flowTarget())
+                        .setSeparatorBefore(nullToEmpty(operand.separatorBefore()))
+                        .setMaskedText(nullToEmpty(operand.maskedText())));
+            }
+            reply.addInstructions(instruction.build());
         }
 
         responseObserver.onNext(reply.build());
@@ -784,6 +794,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setText(nullToEmpty(s.text()))
                     .setIsUnicode(s.unicode())
                     .addAllXrefFrom(s.xrefFrom())
+                    .setCharset(nullToEmpty(s.charset()))
+                    .setLength(s.length())
                     .build());
         }
         responseObserver.onNext(reply.build());

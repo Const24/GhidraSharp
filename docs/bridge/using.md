@@ -72,22 +72,94 @@ counter resets on any success, so one transient failure does not throw away twel
 
 ## Decompiling a corpus to files
 
-`BatchExtractor` is the ready-made job for the common case. Point it at a set of binaries; it writes
-`<name>.c`, `<name>.symbols.tsv`, `<name>.anchors.tsv` and `<name>.failures.tsv` per input, with same-basename
-inputs disambiguated so nothing is overwritten.
+`BatchExtractor` is the ready-made job for the common case. Point it at a set of binaries; it writes each
+binary's files under one stem, the SHA-256 of its bytes, and `index.tsv`, which says which path each stem is.
 
 ```csharp
 await using var pool = await GhidraServerPool.StartAsync(size: 8, new GhidraServerOptions());
-var summaries = await BatchExtractor.RunAsync(pool, binaryPaths, outDir: "out");
+var summaries = await BatchExtractor.RunAsync(
+    pool,
+    binaryPaths,
+    outDir: "out",
+    new BatchExtractorOptions { Functions = true, Listing = true, Strings = true, CacheDirectory = "analyses" });
 ```
 
-**Read `<name>.failures.tsv` before trusting the other three.** Its columns are `kind`, `address`, `name` and
+| file                   | option, and its default | what it holds                                                                 |
+| ---------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `<stem>.c`             | `Decompile`, on         | the C of every function the decompiler gave                                   |
+| `<stem>.symbols.tsv`   | `Symbols`, on           | `address`, `name`, `type`, `source` of every symbol                           |
+| `<stem>.anchors.tsv`   | `Anchors`, on           | each reference to an API whose name marks a data path, and the function in it |
+| `<stem>.functions.tsv` | `Functions`, off        | every function's entry, name, size and fingerprint                            |
+| `<stem>.listing.tsv`   | `Listing`, off          | every instruction of every function, with what the fingerprint masks          |
+| `<stem>.strings.tsv`   | `Strings`, off          | every defined string, with its charset, length and references                 |
+| `<stem>.failures.tsv`  | always                  | a row for each item that failed                                               |
+| `index.tsv`            | always                  | a row for each input path: its stem, and how its binary went                  |
+
+**`index.tsv` joins a stem to a path.** Its columns are `sha256`, `path`, `size`, `language`, `analysis` (`analyzed`
+or `cached`) and `outcome` (`ok`, or `failed:` and the reason). The same bytes under two paths are analyzed once and
+have a row each. A path that could not be read has a row with no `sha256` and no files. Rows a former run wrote for
+other paths stay, so one folder can be filled over several runs. The index is written when the run ends, and when it
+throws: a canceled run leaves the rows of the binaries it finished, and a cancel that comes once every binary is done
+does not stop the run. A path given twice, in one run or in two, has one row, the later. Two spellings of a path that
+differ in case alone are one path where its folder folds case, as NTFS and APFS do by default, and two files with a row
+each where it does not, as on ext4 or in a folder Windows marked case-sensitive. A row is the path's and not the
+file's: one file reached by two paths, as through a junction or a link, has a row for each, and a run under one path
+leaves the other's row as it was.
+
+**A binary that changes during the run fails.** Its bytes are hashed when the run begins and again once a server has
+analyzed it; if the two differ, what was analyzed is not what the stem names, so nothing is cached for it, nothing is
+written but its row of kind `binary` in `<stem>.failures.tsv`, under the stem of the bytes it was given as, and its
+`outcome` says so. Run it again.
+
+**One output folder takes one run at a time.** A run holds `.batch.lock` there open until it ends, and a second run
+into the folder throws `IOException` before it reads a binary: two runs at once would each write `index.tsv` over the
+other's rows. Give each a folder of its own. The file stays after the run, and is let go of when its process dies.
+
+**Give one output folder one set of options.** A run writes the files its options ask for and leaves the others alone,
+so after a run with fewer options a stem's older files are still there, and nothing says which run wrote which. With a
+cache an analyst saves into, the two can show different names for the same function.
+
+**`CacheDirectory` keeps each analysis,** and a later run over the same bytes opens it instead of analyzing again.
+A relative path is taken against the current directory once, when the run starts, as a relative `outDir` is. The
+folder is an `AnalysisStore`, the format of the MCP server's store (`--store-dir`): pointed at that store, a batch
+reads the programs saved there, with their markup, and the MCP server opens what a batch imported. The batch writes
+nothing in the server's journal, and the server's `prior_markup` reads an import or a damaged project set aside by a
+batch from the store. A project another process has open is not waited for: the binary is analyzed again, and
+`BinaryExtractSummary.CacheNote` says so. Left `null`, nothing is kept.
+
+**`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
+`instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values are
+the same instruction text once what moves with the code is masked. Where a masked operand points is not compared, so
+two functions reading different globals or branching differently can hash equal. Unequal values do not mean different
+functions: a compiler can fold an address into an immediate, and a relative value printed as a plain number is not
+masked.
+
+**`<stem>.listing.tsv`** has what the hash was made of: `function`, `address`, `bytes`, `mnemonic`, `operands`,
+`masked`, `operand_kinds` and `operand_texts`. A function's `code_hash` is `v2:` and the first 16 hex digits of the
+SHA-256 of its `masked` rows joined by a line feed. `operand_kinds` has a word for each operand: `plain`, or `address`,
+`pc_relative` and `target` joined by `+`. An operand has `address`, `pc_relative` or both exactly where `masked`
+changes its text: `pc_relative` where it names the program counter beside a number, `address` where it prints an
+address or names no program counter, and both where it prints an address beside the program counter. The words name
+the operands the hash masked, and not how much of each: the mask can keep part of one, as in `qword ptr [ADDR]` and
+`@(ADDR,pc)`, so masking each named operand whole groups functions more coarsely than `code_hash`, and only the
+`masked` column gives the hash back. The return `pop {pc}` only names the register, and is `plain`. `target` says
+analysis recorded a jump or a call from the operand, and masks nothing: a register a call goes through can have it and
+keeps its text. `operand_texts` is each operand's text as a JSON array, in the order of the words; read it with a JSON
+parser, since an operand's text can hold commas, as `sp!,{r4,lr}` does.
+
+**`<stem>.strings.tsv`** has `address`, `charset`, `length`, `text` and `xrefs`. In `text` a backslash is `\\`, a
+tab `\t`, a line feed `\n`, a carriage return `\r`, another control character `\xNN`, and the line separators
+U+2028 and U+2029 are `\u2028` and `\u2029`. The text is Ghidra's value of the string, where an unpaired surrogate is
+U+FFFD, so the file is valid UTF-8; `length` counts the bytes in memory, whatever the text lost.
+
+**Read `<stem>.failures.tsv` before trusting the others.** Its columns are `kind`, `address`, `name` and
 `reason`, and a row is about one of these:
 
 | `kind`     | what failed                                                              | what it leaves                                 |
 | ---------- | ------------------------------------------------------------------------ | ---------------------------------------------- |
-| `function` | the decompiler refused it, or the sweep ended before it                  | no C for it in `<name>.c`                      |
-| `symbol`   | the server refused to give the references of an anchor, symbol or import | none of its call sites in `<name>.anchors.tsv` |
+| `function` | the decompiler refused it, or the sweep ended before it                  | no C for it in `<stem>.c`                      |
+| `symbol`   | the server refused to give the references of an anchor, symbol or import | none of its call sites in `<stem>.anchors.tsv` |
+| `listing`  | the server refused to give the function's instructions                   | no hash for it, and none of its listing rows   |
 | `binary`   | the whole binary, with no address or name                                | whatever was written before it failed          |
 
 - `symbol`: a row for an import names it as the import list does.

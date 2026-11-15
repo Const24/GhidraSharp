@@ -126,5 +126,13 @@ complete result (B5).
 A failed item, whether a binary, a function or a symbol, is a row in `<stem>.failures.tsv`. The decompile sweep is read
 against the function list, so a function it never answered for has a row just as one it refused does (B28).
 
+A binary's files are named by the SHA-256 of its bytes, which is also its key in a store and its program id in the MCP
+server, and `index.tsv` joins that to the paths it was given under (B47). `AnalysisStore` is that store: analyzed
+projects by content hash, with the lock that makes one import of a new binary and the repair after a killed one. The
+MCP server's `PersistStore` derives from it and the batch caches into it, so each opens what the other saved (B46).
+`CodeFingerprint` is shared the same way: the batch's `<stem>.functions.tsv` and the MCP server's `function_fingerprints`
+are one computation and one file format (B48). One run at a time writes into an output folder, and a second is
+refused (B51).
+
 `ProcessJob` attaches spawned JVMs to a Windows job object so they die with the parent instead of
 outliving a crashed run (D9 covers the same ground from the MCP side).

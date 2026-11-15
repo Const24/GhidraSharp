@@ -3548,6 +3548,44 @@ The sweep now takes the lock a function at a time ([B45](../bridge/decisions.md)
 - **The tool still drains the stream into memory before it writes,** so it is never the slow reader B45 waits for. Its
   memory is in this process and bounded by the C it writes.
 
+## D154 — the store's format is the client library's `AnalysisStore`, and `PersistStore` derives from it
+
+**Accepted.** The batch extractor keeps analyses now ([B46](../bridge/decisions.md)), and it had to keep them in this
+server's store or in a format of its own.
+
+- **One format, with one implementation.** The layout, the markers, the import lock, `Heal` and the
+  quarantine, the discard of an unfinished import and the list of finished keys moved to
+  `Const24.GhidraSharp.AnalysisStore`, as they were. `PersistStore` derives from it and keeps what only this server
+  has: the tag of an import after the first (D123), `ImportSpec`, the snapshots folder and `Entries`.
+- **The marker file is written by one method,** `AnalysisStore.SaveImportRecord`, which takes the stated placement as
+  names and values. `PersistStore.SaveImport` passes its `ImportSpec` through it, so the batch and this server write
+  the same lines.
+- **Source that names these members through `PersistStore` compiles as it did.** The nested types `ImportedPlacement`,
+  `ImportProvenance`, `QuarantinedEntry` and `PartlySetAsideException` are `AnalysisStore`'s now.
+- **What an entry a batch imported lacks:** a `.holder` file while the batch has it open, since the batch does not write
+  one, so this server's refusal of a project a batch holds names no holder; and a line for the import in the markup
+  journal, or for a damaged project the batch's `Heal` moved aside. This server reads both from the store instead
+  (D158).
+- **`AnalysisStore.IsHeldByAnother` reads Ghidra's refusal of a held project,** the text `ProjectHolder` already matched,
+  for both callers.
+- **What holds it:** the store's own tests, unchanged and green against the moved code, and
+  `BatchExtractorIntegrationTests`, where `SessionManager` opens by hash alone what a batch saved.
+
+## D155 — a function's fingerprint is computed in the client library
+
+**Accepted.** `function_fingerprint`, `function_fingerprints` and `transfer_markup` computed the code hash and the shape
+in this server, so the batch extractor, which writes the same rows for a corpus ([B48](../bridge/decisions.md)), would
+have computed them a second time.
+
+- **`Const24.GhidraSharp.CodeFingerprint` is the one place:** `Of(function, instructions)` gives the instruction count,
+  `code_hash`, the masked operands, the callee count and the named callees, and `MaskedText` the line the hash is of.
+  The version prefix `v2:` and the rule for a real name moved with it. Nothing about the hash changed, and a hash
+  recorded before this compares equal.
+- **`TsvHeader` and `TsvRow` are the row of `function_fingerprints`' file,** so that file and the batch's
+  `<stem>.functions.tsv` are one format.
+- **A server too old to mask is `GhidraServerTooOldException` from the library,** which the tools turn into the error
+  they gave before.
+
 ## D156 — a name another function of the target already holds is not carried, under either `onConflict`
 
 **Accepted.** D148 called a conflict what the matched function itself holds. A name can also be held by a different function of
@@ -3659,3 +3697,40 @@ measured, and a row that follows the decompiler there names the wrong instructio
 - **Rejected: any access of the same size on another register as a rival.** Without the second claim, the frame's locals
   and arguments beside pushes of a field's two halves made 4 of the 21 joins of the C runtime wider, 8 rows that had
   named each other rightly.
+
+## D158 — `prior_markup` reads the store's record of the import, and its quarantine, beside the journal
+
+**Accepted.** A batch run writes into the store and never into the journal ([B46](../bridge/decisions.md)). After it
+healed an entry, or imported a binary whose entry was moved out by hand or whose store was wiped, the last import line
+was still the one this server wrote for the project before, and `prior_markup` read an edit saved into that project as
+in the new one: a probe had one edit, `before_last_import` 0, no `freshly_imported`, nothing quarantined, and no word of
+`replay_markup`.
+
+- **An import that the entry's record has and no import line has starts a new project, at the time the record gives.**
+  The record is the entry's `.import`, with `imported_at` and `imported_by_client`, which every import writes since D124,
+  the batch's among them. Read as an import line placed among the lines by time, it makes what was journaled before it
+  `before_last_import`, and the note names who made the import and `replay_markup`. `prior_markup.unrecorded_import`
+  gives `at` and `by`.
+- **The import line carries `imported_at`, the record's time, so the server's own import is joined exactly.** The server
+  takes one instant for both before it writes either. A record whose time no line carries, later than the last import
+  line, is another process's.
+- **A line from before `imported_at` was written is its record's where the record is less than a minute after it.**
+  Those builds wrote the line, then the record, and none was published. A line that carries the field needs no window:
+  another import half a minute after it is another import.
+- **A record older than the last import line changes nothing.** The two then disagree, as after a store was switched
+  under a journal, and the lines are read as they were.
+- **The quarantine folders of the key are read from disk,** by `AnalysisStore.QuarantinedFolders`. Each that no
+  `quarantine` line names is in `quarantined`, with the reason that another process set it aside and told its own caller
+  why. A line names a folder by its name, as the store's base can be spelled otherwise than when the line was written.
+  The error of an open that fails lists them too. A heal whose move is refused removes the folder it made for the
+  project, which this listing otherwise read as one set aside, on every open.
+- **Not done: the batch leaving alone an entry that has a journal.** The journal is under this server's `--journal-dir`,
+  apart from the store, and a batch given the store cannot find it, so it cannot know which entries have one.
+- **Known limit: a store shared by two machines compares two clocks.** The lines carry this server's time and a record
+  the importer's, and a skew wider than the time between the last line and another machine's import reads that import
+  as older than the line.
+- **What holds it:** `MarkupSummaryTests` for the join, the window and the folders; `MarkupJournalTests` for the field
+  on the import line, written to the tick; `BatchListingRowsTests` for a batch that heals an entry, and that imports
+  into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine, a refused
+  move that leaves no folder, and a failed open whose error names a folder no line names;
+  `JournalImportLinesTests` for `open_program` on a real engine and the instant both records of its import share.

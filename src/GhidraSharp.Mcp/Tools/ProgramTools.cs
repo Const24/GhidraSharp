@@ -124,7 +124,7 @@ public sealed class ProgramTools
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
-        var prior = MarkupSummary.Of(await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false));
+        var prior = MarkupSummary.Of(await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), sessions.Store, s.StoreKey);
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
         // before the lease, which would refuse this call to say the same thing.
         var death = s.ClaimUntoldDeath();
@@ -205,6 +205,7 @@ public sealed class ProgramTools
                 freshly_imported = prior.FreshlyImported ? true : (bool?)null,
                 damaged_lines = NullIfZero(prior.DamagedLines),
                 quarantined = prior.Quarantined.Count == 0 ? null : prior.Quarantined.Select(q => new { path = q.Path, reason = q.Reason }).ToList(),
+                unrecorded_import = prior.UnrecordedImport is not { } other ? null : new { at = other.At, by = other.Client },
                 note = prior.Note,
             },
             jvm_death = death is null ? null : DeathRow(death, death.LastOutput),

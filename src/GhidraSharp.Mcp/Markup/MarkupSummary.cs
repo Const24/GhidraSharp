@@ -6,7 +6,8 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 
 /// <summary>
 /// What a program's journal says about the markup its project may hold. An import line starts a new
-/// project, so what came before it cannot be in this one. A writable open means a new JVM took the
+/// project, so what came before it cannot be in this one, and so does an import the store's entry records
+/// and no line does, at the time the record gives. A writable open means a new JVM took the
 /// project from disk, so a save vouches only for the edits between it and the writable open above it.
 /// A line another actor wrote records an old fact, and is none of these.
 /// </summary>
@@ -23,6 +24,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Quarantined">Projects set aside as damaged whose folders are still there, each of which may hold saved markup.</param>
 /// <param name="Note">The same, in words, for a reader that has not read this format.</param>
 /// <param name="Analyses">Runs of analyze on record, across every import, whose functions a replay does not make again.</param>
+/// <param name="UnrecordedImport">The import the store's entry is of, where no line here records it: another process made it, after the lines above it.</param>
 internal sealed record MarkupSummary(
     int Edits,
     int Scripts,
@@ -36,20 +38,46 @@ internal sealed record MarkupSummary(
     int DamagedLines,
     IReadOnlyList<PersistStore.QuarantinedEntry> Quarantined,
     string Note,
-    int Analyses = 0)
+    int Analyses = 0,
+    PersistStore.ImportProvenance? UnrecordedImport = null)
 {
     internal bool HasAnything => Edits > 0 || Scripts > 0 || Analyses > 0 || DamagedLines > 0 || Quarantined.Count > 0;
 
-    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
+    // Why a folder no line here names was set aside: the process that moved it wrote no line here.
+    internal const string SetAsideElsewhere = "set aside by another process, such as a batch run, which told its own caller why";
+
+    // A line from a build that wrote no imported_at, and the record its own import wrote just after it.
+    private static readonly TimeSpan SameImportSlack = TimeSpan.FromMinutes(1);
+
+    /// <summary>What the journal says, read beside the store's entry of the same key: its import and its set-aside folders.</summary>
+    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries, PersistStore store, string key) =>
+        Of(entries, store.ReadImportedBy(key), store.QuarantinedFolders(key));
+
+    /// <summary>What the journal alone says.</summary>
+    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries) => Of(entries, null, []);
+
+    /// <param name="entries">The journal's lines, in order.</param>
+    /// <param name="storeImport">Who made the import the store's entry is of, and when, or <c>null</c> where that is not recorded.</param>
+    /// <param name="setAside">The folders the store's quarantine holds for this key.</param>
+    internal static MarkupSummary Of(
+        IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside)
     {
         int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
         List<PersistStore.QuarantinedEntry> quarantined = [];
+        var unrecorded = UnrecordedImportOf(entries, storeImport);
+        var unrecordedAt = unrecorded?.At;
 
         foreach (var entry in entries)
         {
+            // A project made then holds nothing journaled before it, as a project an import line starts holds nothing above it.
+            if (unrecordedAt is { } at && TimeOf(entry.Timestamp) > at)
+            {
+                StartImport();
+                unrecordedAt = null;
+            }
             if (entry.Kind == MarkupEntry.DamagedKind)
             {
                 damaged++;
@@ -128,32 +156,83 @@ internal sealed record MarkupSummary(
             }
             else if (entry.Kind == MarkupEntry.ImportKind)
             {
-                imported = true;
-                beforeImport = edits;
-                replayCutOff = false;
-                replayed = 0;
-                sinceImport = 0;
-                unsaved = 0;
-                carriedByAttempt = 0;
-                lost = 0;
-                saveUnknown = 0;
+                StartImport();
             }
+        }
+        if (unrecordedAt is not null)
+        {
+            StartImport();
         }
         saveUnknown += carriedByAttempt;
         unsaved -= carriedByAttempt;
 
+        // Named by folder, as the store's base may be spelled otherwise than when the line was written.
+        var named = quarantined.Select(q => Path.GetFileName(q.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        quarantined.AddRange(setAside.Where(dir => !named.Contains(Path.GetFileName(dir))).Select(dir => new PersistStore.QuarantinedEntry(dir, SetAsideElsewhere)));
+
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count),
-            analyses);
+            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded),
+            analyses,
+            unrecorded);
+
+        void StartImport()
+        {
+            imported = true;
+            beforeImport = edits;
+            replayCutOff = false;
+            replayed = 0;
+            sinceImport = 0;
+            unsaved = 0;
+            carriedByAttempt = 0;
+            lost = 0;
+            saveUnknown = 0;
+        }
     }
+
+    // The store's import, where no import line here is it: a batch run's, or one into an entry another process healed, or
+    // an entry moved out or a store wiped by hand. Only one later than the last import line counts: an older one says the
+    // lines and the entry disagree, and the lines are read as they were.
+    private static PersistStore.ImportProvenance? UnrecordedImportOf(IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport)
+    {
+        if (storeImport?.At is not { } at)
+        {
+            return null;
+        }
+        MarkupEntry? lastImport = null;
+        foreach (var entry in entries.Where(e => e.Kind == MarkupEntry.ImportKind && e.Actor == MarkupEntry.Agent))
+        {
+            if (TimeOf(entry.Detail("imported_at")) == at)
+            {
+                return null;
+            }
+            lastImport = entry;
+        }
+        if (lastImport is not null && TimeOf(lastImport.Timestamp) is { } written
+            && (at <= written || (lastImport.Detail("imported_at") is null && at - written < SameImportSlack)))
+        {
+            return null;
+        }
+        return storeImport;
+    }
+
+    private static DateTime? TimeOf(string? text) =>
+        DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var when)
+            ? when
+            : null;
 
     private static string Describe(
         int edits, int format1Edits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
-        int damaged, int quarantined)
+        int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
+        if (unrecorded is not null)
+        {
+            note.Append(" This project was imported at ").Append(unrecorded.At?.ToString("o", CultureInfo.InvariantCulture))
+                .Append(" by ").Append(unrecorded.Client ?? "a client that gave no name")
+                .Append(", which wrote no line here: it was made without the markup on record from before then.");
+        }
         if (edits > format1Edits)
         {
             note.Append(format1Edits > 0 ? " Each v:2 edit says what it replaced" : " Each edit says what it replaced");

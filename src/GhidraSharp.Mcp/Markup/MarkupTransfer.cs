@@ -141,7 +141,7 @@ internal sealed class MarkupTransfer(
 
     public int Total(string bucket) => _counts[bucket].Values.Sum();
 
-    private sealed record Printed(GhidraFunction Function, GraphTools.FunctionPrint Print);
+    private sealed record Printed(GhidraFunction Function, CodeFingerprint Print);
 
     private sealed record Side(
         IReadOnlyList<Printed> Functions,
