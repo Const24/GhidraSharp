@@ -310,7 +310,7 @@ public sealed class JournalEditLinesTests
 
         // A failed run is exactly what the log is for: both lines, and why.
         const string Throwing = "throw new RuntimeException(\"deliberate failure\");";
-        await Assert.ThrowsAsync<GhidraScriptFailedException>(
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => ScriptTools.RunScript(sessions, journal, id, inlineText: Throwing, ct: ct));
         lines = await journal.ReadAsync(sha, ct);
         Assert.Equal("run_script", lines[^2].Kind);
@@ -334,7 +334,7 @@ public sealed class JournalEditLinesTests
 
         // A path that holds nothing is still an attempt worth recording, and the engine says why it failed.
         var missing = Path.Combine(root, "Missing.java");
-        await Assert.ThrowsAsync<GhidraScriptFailedException>(
+        await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => ScriptTools.RunScript(sessions, journal, id, scriptPath: missing, ct: ct));
         lines = await journal.ReadAsync(sha, ct);
         Assert.Null(lines[^2].Detail("source"));

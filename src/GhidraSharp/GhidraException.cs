@@ -17,13 +17,29 @@ public class GhidraException : Exception
 /// <summary>A script threw, or could not be started.</summary>
 public sealed class GhidraScriptFailedException : GhidraException
 {
-    internal GhidraScriptFailedException(string message, ScriptEffects? effects) : base(message)
+    internal GhidraScriptFailedException(string message, ScriptEffects? effects, string stdout = "", string stderr = "", string scriptStack = "")
+        : base(message)
     {
         Effects = effects;
+        Stdout = stdout;
+        Stderr = stderr;
+        ScriptStack = scriptStack;
     }
 
     /// <summary>What it did before it failed, which stands, as nothing around a script rolls it back. <c>null</c> if it never started.</summary>
     public ScriptEffects? Effects { get; }
+
+    /// <summary>What it wrote to standard out before it failed; empty if it never started.</summary>
+    public string Stdout { get; }
+
+    /// <summary>What it wrote to standard error before it failed; empty if it never started.</summary>
+    public string Stderr { get; }
+
+    /// <summary>
+    /// Where it threw, one <c>at</c> line per frame from the top down to the script's own deepest frame, a run of one frame
+    /// folded into a count, and each cause after; empty if it never started.
+    /// </summary>
+    public string ScriptStack { get; }
 }
 
 /// <summary>

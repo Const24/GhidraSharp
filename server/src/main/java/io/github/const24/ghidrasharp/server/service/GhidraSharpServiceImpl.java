@@ -747,7 +747,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setSuccess(r.success())
                 .setStdout(nullToEmpty(r.stdout()))
                 .setStderr(nullToEmpty(r.stderr()))
-                .setError(nullToEmpty(r.error()));
+                .setError(nullToEmpty(r.error()))
+                .setStack(nullToEmpty(r.stack()));
         if (r.effects() != null) {
             ScriptEffects.Builder effects = ScriptEffects.newBuilder()
                     .putAllCounts(r.effects().counts())

@@ -586,3 +586,27 @@ project and got in the way of the holder's own deletes.
   holder, for as long as a list reads (a list through the view took about 12 ms in the first run).
   `ProjectProgramsTests` lists a held project 20 times and finds each list refused and none of the project's files
   changed, by name, size and time written.
+
+## B37 — a Java script is compiled alone, leaves no bundle behind, and a failure carries what it printed and where
+
+**Accepted.** `RunScript` registered the script's folder as a source bundle, and Ghidra builds a source bundle's whole folder at
+once. So every file beside the script was compiled with it, and every diagnostic of the folder came back as the script's own.
+A file beside it declaring a class of the same name refused it as a duplicate, whichever of the two Ghidra met second. A file
+that does not compile did not refuse it, measured before the change: Ghidra drops the files that fail and builds again. And
+each run's bundle stayed: its classes under `osgi/compiled-bundles/<hash of the folder's path>` in Ghidra's user settings,
+which nothing deletes, came to 9,060 folders and 26 MB on one machine.
+
+- **A `.java` script is copied into a new temporary folder of its own,** and that folder is the bundle. A script in another
+  language runs where it is, as before.
+- **After the run, whatever its end, the bundle goes:** `GhidraSourceBundle.clean()` deletes its compiled folder, the bundle
+  host forgets it, and the temporary folder is deleted. That is best effort, since what stays behind costs disk and never a
+  wrong answer.
+- **A failure once the script has started carries what it printed and where it threw.** `stdout` and `stderr` are filled on a
+  failure too, and `stack` (field 6 of `RunScriptReply`) holds the script's frames, which D130 describes. The client's
+  `GhidraScriptFailedException` has `Stdout`, `Stderr` and `ScriptStack`. Fields are added and none removed: an older client
+  skips `stack`, and an older server leaves it empty.
+- **Rejected: keeping the folder and removing the bundle after the run.** The neighbor that refused the script would still be
+  compiled with it.
+- `ScriptRunTests` runs a script beside a file that declares its class, and one that does not compile beside a file that does
+  not either, and finds no compiled folder left for a run; `GhidraSharpServiceImplTest` finds the reply carries what a failure
+  printed and its frames.

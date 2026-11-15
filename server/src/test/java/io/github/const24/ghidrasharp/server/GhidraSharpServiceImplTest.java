@@ -443,6 +443,16 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void runScript_that_threw_carries_what_it_printed_and_where_it_threw() {
+        var reply = stub.runScript(RunScriptRequest.newBuilder().setScriptPath("throws.java").build());
+
+        assertEquals(false, reply.getSuccess());
+        assertEquals("printed before the throw", reply.getStdout());
+        assertEquals("warned before the throw", reply.getStderr());
+        assertTrue(reply.getStack().contains("Throws.helper(Throws.java:7)"), reply.getStack());
+    }
+
+    @Test
     void createProject_passes_the_plan_to_the_engine_and_the_report_back() {
         var reply = stub.createProject(CreateProjectRequest.newBuilder()
                 .setBinaryPath("image.bin")

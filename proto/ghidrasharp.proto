@@ -559,12 +559,15 @@ message RunScriptRequest {
 
 message RunScriptReply {
   bool success = 1;
-  string stdout = 2;
+  string stdout = 2;           // also on a failure: what the script printed before it threw
   string stderr = 3;
   string error = 4;
 
   // What the program's change events said while it ran, whether it finished or threw. Absent if it never started.
   ScriptEffects effects = 5;
+
+  // Where a script that started threw: its frames down to its own deepest one, a run of one frame folded. Empty otherwise.
+  string stack = 6;
 }
 
 message ScriptEffects {

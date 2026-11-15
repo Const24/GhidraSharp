@@ -373,11 +373,21 @@ says what a JVM that died took with it.
 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own
 content, a decompiled string or a symbol name, can steer an agent into invoking it. Enable it with
-`--dangerously-allow-scripts` only for binaries you trust. Every invocation is journaled with its source
+`--dangerously-allow-scripts` only for binaries you trust. Every invocation on a writable program is journaled with its source
 and how it ended for its caller. A caller leaving does not stop a script: `caller_left` means it may have run on, and
 until it ends other writes to that program wait behind it. `close_program` with force ends one that never does. On a program
 opened read-only a script runs as on any other, but nothing it changes is saved, and its reply says `writable` false with a
 `notice` saying so. A script that throws once it has started may have changed the program too, and its error carries the same notice.
+There, and on a snapshot, nothing is journaled: what a script changes cannot reach the project, and the host's transcript of
+the call is its record. What it changed does show in later reads of that open program, until it is closed.
+
+A script that throws is told where: its frames from the throw down to its own deepest one, a run of one frame folded to a
+count, and an inline snippet's own line numbers. Its error carries what it printed before it threw, as a reply carries what
+it printed in all. Output over 30,000 characters, the two streams together, goes whole to a file under the system temp
+folder, in `ghidrasharp-mcp/script-output`: `stdout_file` and `stdout_chars`, and the `stderr_` pair, say where and how long,
+`stdout` holds the head, and a failure names the file in its text. A file older than seven days is deleted when the next one
+is written. A Java script is compiled alone, from a copy in a folder of its own, so a file beside it neither refuses it by
+declaring the same class nor adds its compile errors to the script's.
 
 ## When a call gets no answer
 

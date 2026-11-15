@@ -23,7 +23,8 @@ public sealed partial class GhidraClient
         var reply = await _client.RunScriptAsync(request, cancellationToken: ct);
         if (!reply.Success)
         {
-            throw new GhidraScriptFailedException($"RunScript failed: {reply.Error}", ToScriptEffects(reply.Effects));
+            throw new GhidraScriptFailedException(
+                $"RunScript failed: {reply.Error}", ToScriptEffects(reply.Effects), reply.Stdout, reply.Stderr, reply.Stack);
         }
         return new ScriptOutput { Stdout = reply.Stdout, Stderr = reply.Stderr, Effects = ToScriptEffects(reply.Effects) };
     }

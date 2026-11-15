@@ -567,11 +567,14 @@ public interface GhidraEngine {
         }
     }
 
-    /** Result of running a GhidraScript. */
-    record ScriptResult(boolean success, String stdout, String stderr, String error, ScriptEffects effects) {
+    /**
+     * Result of running a GhidraScript. One that threw once started keeps what it printed, and {@code stack} says where
+     * it threw, down to its own deepest frame; empty when it never started.
+     */
+    record ScriptResult(boolean success, String stdout, String stderr, String error, String stack, ScriptEffects effects) {
 
         public static ScriptResult failure(String error) {
-            return new ScriptResult(false, "", "", error, null);
+            return new ScriptResult(false, "", "", error, "", null);
         }
     }
 

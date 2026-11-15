@@ -205,7 +205,12 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public ScriptResult runScript(String scriptPath, List<String> args, BooleanSupplier canceled) {
-        return new ScriptResult(true, "hello from script", "", "",
+        if (scriptPath.startsWith("throws")) {
+            return new ScriptResult(false, "printed before the throw", "warned before the throw", "IllegalStateException: thrown",
+                    "\tat Throws.helper(Throws.java:7)\n\tat Throws.run(Throws.java:3)",
+                    new ScriptEffects(java.util.Map.of(), List.of(), true, 0));
+        }
+        return new ScriptResult(true, "hello from script", "", "", "",
                 new ScriptEffects(java.util.Map.of("SYMBOL_RENAMED", 1),
                         List.of(new ScriptEffectRow("rename", "1000", "old", "new", "")), false, 2));
     }
