@@ -768,6 +768,39 @@ public sealed class Sh2ImageTests
         Assert.Equal(instructions, await bench.ScriptAsync("CountAfter", "println(\"\" + currentProgram.getListing().getNumInstructions());"));
     }
 
+    // Ghidra's PseudoDisassembler takes a flag for a delay slot and never reads it, so under the program's own language the
+    // slot read as a plain instruction, and in_listing said the listing held another one where it holds this one.
+    [Theory]
+    [MemberData(nameof(BranchesWithADelaySlot))]
+    public async Task Under_the_program_language_an_instruction_in_a_delay_slot_reads_as_the_listing_writes_it(
+        string language, byte[] image, string entry, string start, string[] expected)
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, entry, language, entry);
+
+        var own = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, start, count: expected.Length, ct: Ct);
+
+        Assert.Equal(language, ToolReply.Field(own, "language"));
+        Assert.Equal(
+            expected,
+            ((IEnumerable<object>)ToolReply.Field(own, "instructions")!).Select(r => $"{ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+    }
+
+    public static TheoryData<string, byte[], string, string, string[]> BranchesWithADelaySlot => new()
+    {
+        // LeafOne: mov #1,r0; rts; nop, reached from the entry.
+        { Sh2Image.Language, Sh2Image.Build(), Sh2Image.Base, "0x2020", ["mov #0x1,r0 same", "rts same", "_nop same"] },
+        {
+            "MIPS:LE:32:default",
+            [
+                0x08, 0x00, 0xE0, 0x03,     // jr ra
+                0x03, 0x00, 0x02, 0x24,     // li v0,3, in its delay slot
+                0x00, 0x00, 0x00, 0x00,     // nop
+            ],
+            "0x1000", "0x1000", ["jr ra same", "_li v0,0x3 same"]
+        },
+    };
+
     // Cortex, v8-m and v8T set Thumb only in their processor specifications, and a context with no value decoded them as ARM.
     [Fact]
     public async Task Thumb_code_imported_under_an_ARM_variant_is_decoded_by_the_variants_that_start_in_Thumb()
