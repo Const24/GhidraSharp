@@ -309,8 +309,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   refused. ([D103](docs/mcp/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
-  can sit in any block, a listed one or not, and that `find_bytes` with `text` reads the raw bytes of the loaded blocks. With no
-  defined string in the program, the scope says the search is no evidence either way. ([D102](docs/mcp/decisions.md))
+  can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
+  PE image `resources` gives the strings of its string tables by id. With no defined string in the program, the scope says the
+  search is no evidence either way. ([D102](docs/mcp/decisions.md))
 - **A reference names the function it sits in.** An `xrefs` row carries `from_function` and `from_function_entry`, and a row
   without them comes from outside every function. A `find_strings` row lists in `xref_functions` each function that references
   the string, once, with its entry, and counts in `xrefs_outside_functions` the references from outside every function.
