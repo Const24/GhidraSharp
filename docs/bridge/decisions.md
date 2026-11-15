@@ -913,7 +913,8 @@ stopped every other call on that server.
   in an interrupted thread, so the sweep stops, and it used to stop as a client's leaving does, with nothing sent: the
   stream then completed, and a reader saw a clean end with functions missing. Nothing shipped interrupts a handler: the
   server runs on grpc's shared executor, whose release never interrupts. The failure is sent without waiting for the
-  reader, one message more in the heap, and `DecompileStreamBackpressureTest` interrupts a handler both between two
-  functions and inside the wait.
+  reader, one message more in the heap, and `DecompileStreamBackpressureTest` interrupts a handler between two
+  functions, inside the wait, and inside the wait for the last row, which no check of the sweep's follows, so there the
+  sink alone says the row was not handed over.
 - **Narrows B38 in one remark.** Its reads stay unary and paged. That a stream "would have no backpressure either" is no
   longer among the reasons.
