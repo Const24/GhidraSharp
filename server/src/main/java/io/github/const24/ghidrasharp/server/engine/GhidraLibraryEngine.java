@@ -150,6 +150,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // A page of call sites stops starting decompiles after this long and returns what it has, at least one site, so
     // one call never holds the engine lock for a thousand callers' worth of decompiling.
     private static final long CALL_SITES_PAGE_NANOS = 120L * 1_000_000_000L;
+    private static final int MAX_FIELD_ACCESS_FUNCTIONS = 1000;
+    private static final int DEFAULT_FIELD_ACCESS_ROWS = 5000;
+    // A page of functions stops starting decompiles after this long, as a page of call sites does.
+    private static final long FIELD_ACCESS_PAGE_NANOS = CALL_SITES_PAGE_NANOS;
     private static final String DECOMPILER_UNAVAILABLE =
             "decompiler unavailable: its native process could not be respawned; close and reopen the program";
     private static final String PROGRAM_CONTENT_TYPE = "Program";
@@ -863,7 +867,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         if (decomp == null) {
                             break;
                         }
-                        last = decompileCaller(caller, timeoutSeconds);
+                        last = decompileFor(caller, timeoutSeconds, "the caller");
                         countAndMaybeRecycle();
                     }
                     read.add(callSiteOf(site, caller, last));
@@ -872,6 +876,73 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return CallArgumentsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public FieldAccessResult fieldAccess(
+            List<String> addresses, int offset, int limit, int timeoutSeconds, FieldAccessFilter filter, int maxRows) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FieldAccessResult.failure("no program open; call OpenProgram first");
+                }
+                if (decomp == null) {
+                    return FieldAccessResult.failure(DECOMPILER_UNAVAILABLE);
+                }
+                String refusal = DecompiledFieldAccess.refusalOf(filter);
+                if (refusal != null) {
+                    return FieldAccessResult.failure(refusal);
+                }
+                TreeMap<Address, Function> functions = new TreeMap<>();
+                if (addresses.isEmpty()) {
+                    for (Function fn : definedFunctions(program)) {
+                        functions.put(fn.getEntryPoint(), fn);
+                    }
+                } else {
+                    for (String address : addresses) {
+                        Function fn = resolveFunction(address, null);
+                        if (fn == null) {
+                            return FieldAccessResult.failure("no function found at address " + address);
+                        }
+                        functions.put(fn.getEntryPoint(), fn);
+                    }
+                }
+                int size = limit <= 0 ? MAX_FIELD_ACCESS_FUNCTIONS : Math.min(limit, MAX_FIELD_ACCESS_FUNCTIONS);
+                int rowsWanted = maxRows <= 0 ? DEFAULT_FIELD_ACCESS_ROWS : maxRows;
+                List<Function> page = functions.values().stream().skip(Math.max(offset, 0)).limit(size).toList();
+                long deadline = System.nanoTime() + FIELD_ACCESS_PAGE_NANOS;
+                List<FieldAccessRow> accesses = new ArrayList<>();
+                List<FieldAccessFailure> failures = new ArrayList<>();
+                int read = 0;
+                String stoppedBy = "";
+                for (Function fn : page) {
+                    // At least one function a page, so that a caller going on from where a page stopped always moves.
+                    if (read > 0 && System.nanoTime() > deadline) {
+                        stoppedBy = "time";
+                        break;
+                    }
+                    if (read > 0 && accesses.size() >= rowsWanted) {
+                        stoppedBy = "rows";
+                        break;
+                    }
+                    if (decomp == null) {
+                        stoppedBy = "decompiler";
+                        break;
+                    }
+                    DecompiledCaller decompiled = decompileFor(fn, timeoutSeconds, "the function");
+                    countAndMaybeRecycle();
+                    read++;
+                    if (decompiled.high() == null) {
+                        failures.add(new FieldAccessFailure(fn.getEntryPoint().toString(), fn.getName(true), decompiled.error()));
+                        continue;
+                    }
+                    accesses.addAll(DecompiledFieldAccess.accessesOf(decompiled.high(), program, fn, filter));
+                }
+                return new FieldAccessResult(true, "", functions.size(), read, stoppedBy, accesses, failures);
+            }
+        } catch (Exception e) {
+            return FieldAccessResult.failure(describe(e));
         }
     }
 
@@ -884,7 +955,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return holder != null && holder.isThunk() && targets.contains(holder.getEntryPoint());
     }
 
-    private DecompiledCaller decompileCaller(Function caller, int timeoutSeconds) {
+    private DecompiledCaller decompileFor(Function caller, int timeoutSeconds, String who) {
         try {
             DecompileResults results = decomp.decompileFunction(caller, clampedTimeout(timeoutSeconds), TaskMonitor.DUMMY);
             if (results != null && results.decompileCompleted() && results.getHighFunction() != null) {
@@ -893,9 +964,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             String error = results != null && results.getErrorMessage() != null && !results.getErrorMessage().isBlank()
                     ? results.getErrorMessage().trim()
                     : "decompilation did not complete";
-            return new DecompiledCaller(caller.getEntryPoint(), null, "the caller did not decompile: " + error);
+            return new DecompiledCaller(caller.getEntryPoint(), null, who + " did not decompile: " + error);
         } catch (Exception e) {
-            return new DecompiledCaller(caller.getEntryPoint(), null, "the caller did not decompile: " + describe(e));
+            return new DecompiledCaller(caller.getEntryPoint(), null, who + " did not decompile: " + describe(e));
         }
     }
 

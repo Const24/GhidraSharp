@@ -333,6 +333,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   argument as the decompiler passes it: its type, its name, and its value where it folds to a constant. **`Decompilation.Inputs`**
   names the registers and stack locations a function reads before it writes, leaving out the stack pointer, a register only
   saved and restored, and globals; empty from an older server. ([D137](docs/mcp/decisions.md), [B39](docs/bridge/decisions.md))
+- **`GetFieldAccessesAsync`** gives the memory each function reads and writes through an address it computes, as the
+  decompiler keeps it: each access by the value the address is made from, the offset from that value and its size, with the
+  address itself being passed on as a third kind. It reads the functions named or every one the program defines, a page of
+  functions at a time, and keeps the accesses on one base, at one offset, or both. An older server answers it as an unknown
+  call. ([D150, D151](docs/mcp/decisions.md), [B44](docs/bridge/decisions.md))
 - **`AnalyzeAsync`** runs auto-analysis again on the open program, over all of it or over one range, with analyzers switched on
   or off for that run alone and put back after it. `AnalysisRun` counts functions and instructions before and after; what the
   run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
@@ -501,6 +506,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
   at entry. ([D137](docs/mcp/decisions.md))
+- **`field_access`** gives the instructions that read and write a field: each access through an address a function computes,
+  as the value the address is made from and the offset from it, in the functions named or over every function the program
+  defines, a page of functions at a time. `fieldOffset`, `fieldSize` and `base` keep the accesses that match. A row says
+  where the address itself is passed on, where an index was added, and where the base came past a call or a store that may
+  have changed it. ([D150, D151, D152](docs/mcp/decisions.md))
 - **`analyze`** runs Ghidra's auto-analysis again on a writable program, as its import ran it, so that what code
   `define_function` or a script decoded calls is made functions. `start` and `end` bound it to one range, `analyzerOptions`
   switches analyzers for that run alone, and the reply counts functions and instructions before and after. It writes a

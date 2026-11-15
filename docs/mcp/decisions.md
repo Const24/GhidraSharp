@@ -3376,3 +3376,95 @@ lost with the project.
   stops a replay: the write it could not record is in the program, and going on would add more of them.
 - **The comments of both programs are read with `ListComments`** ([B43](../bridge/decisions.md)), a page at a time, and not
   with one `GetComments` per instruction.
+
+## D150 — `field_access` reads the decompiler's p-code, chosen by a measurement against symbolic propagation
+
+**Accepted.** "Which instructions read and write the field at this offset from this base" had two ways to an answer in Ghidra:
+the decompiler's p-code, where a `LOAD` or `STORE` address is followed back to the value it is made from, and
+`SymbolicPropogator` over the instructions, which reports each memory reference as a register plus a constant. Both were run
+on the same functions of four binaries, and compared on the accesses whose base is a register as the function has it at entry,
+the one kind of base both can name.
+
+| Program                        | Functions   | Decompiler, ms | Symbolic, ms | Both | Decompiler only | Symbolic only | Of those, a join |
+| ------------------------------ | ----------- | -------------- | ------------ | ---- | --------------- | ------------- | ---------------- |
+| x86, a C++ runtime library     | 500 of 1498 | 10874          | 724          | 1160 | 74              | 134           | 40               |
+| x86-64, a command-line tool    | 418 of 2087 | 4455           | 480          | 1758 | 51              | 213           | 150              |
+| AArch64, a native host library | 237 of 237  | 4702           | 413          | 683  | 74              | 1914          | 1863             |
+| ARM Thumb, a firmware image    | 70 of 70    | 1163           | 90           | 112  | 3               | 31            | 21               |
+
+- **Where both answer they agree:** no access was a read to one and a write to the other, in any of the four.
+- **What only the symbolic pass has is mostly wrong.** The last column counts its accesses at an address the decompiler makes
+  from a join of two values: a pointer that moves in a loop. One pass over the instructions has the pointer's first value
+  there, so `ldrsh w9,[x8,#0x2]!` in a loop is reported as the entry register plus 2 and plus 4, and `MOV RDX,[RDX+RAX*8]` as
+  a constant offset with the index gone. On AArch64 that is 1863 of 1914.
+- **The symbolic pass names few bases.** Past a register at entry it has a register "as set at an address", which says
+  nothing about what the value is: 20017, 4379, 2924 and 484 of its references in the four. The decompiler names a stack
+  argument, what a load returned and what a call returned: of its accesses on x86, 1252 are on an entry register, 1371 on
+  the stack at entry, 3407 on a loaded value and 391 on a call's result.
+- **The decompiler is the slower by an order,** 9 to 23 ms a function against 1 to 2, and is taken anyway: a wrong row costs
+  the reader more than the wait, and the call pages by function under a time budget (B44).
+- **Following a value back is memoized.** The first cut of the measurement followed each join's inputs anew and did not
+  finish in eleven minutes on the first binary; with one answer kept per value it is the times above.
+- **Rejected: the symbolic pass as a second source for what the decompiler leaves out.** What it adds is the rows above, and
+  a reply that mixes them cannot say which of its rows hold.
+- **Rejected: matching operands in the listing.** `[EDX+0x10]` says nothing of what `EDX` holds. Of the 15215 operands on
+  x86 that are a register other than the stack pointer plus a constant, the decompiler puts 1163 on a register as the
+  function has it at entry and 3307 on a value a load returned.
+
+## D151 — what a `field_access` row is: a base, an offset, and what was passed on the way
+
+**Accepted.** A row is one `LOAD` or `STORE` of the decompiled function, at the instruction it comes from, with the address
+followed back through copies, casts, added and subtracted constants and pointer arithmetic to a root.
+
+- **`base` prints the root:** a register or stack location as the function has it at entry (`ECX`, `Stack[0x4]`, the names
+  `decompile` gives in `inputs`, D137), what memory holds at another base or at a fixed address (`*(ECX+0x4)`,
+  `*(0x404300)`), to three loads deep, or a call's result by the calling instruction (`call(00401020)`). `variable` is the
+  decompiler's name for the root where it has one.
+- **A join has no base.** Where the inputs of a join do not agree on one root and one offset, the row has `variable` and no
+  `base`, so a search by base leaves it out. `FieldAccessIntegrationTests` has `ADD EAX,[ECX]` with `ECX` stepping in a loop
+  under no base and absent from a search on `ECX`. A join inside a join that would agree once resolved is left without a
+  base too: the miss is on the side of saying less.
+- **`indexed`** says a term that is no constant was added, as an array index is; the offset is then the constant part.
+- **`base_may_have_changed`.** The decompiler puts an `INDIRECT` on a value kept where a call or a store between could have
+  written. The value is followed through it and the row says so. Stopping there would lose a `this` kept across a call: the
+  measurement found 52 more accesses on an entry register this way on x86 and 9 on x86-64, 58 of the 61 also found by the
+  symbolic pass.
+- **`kind` is `read`, `write` or `address`.** An `address` row is the field's address going into a call, into memory or out
+  as the result, so the access is made elsewhere. It is given only where a constant was added, since the base alone is
+  passed wherever the whole object is. With neither a base nor an offset asked for it is given only where the decompiler
+  types the value a pointer: an integer plus one being stored is the same p-code, and was a row of the first cut.
+- **A filter keeps a row** whose base is the text asked for, ignoring case, whose `variable` is, or whose root is the
+  register asked for under any of its names, and whose bytes overlap `fieldSize` bytes at `fieldOffset`. An offset of zero
+  is a filter; an offset left out is none.
+- **The match is on text, not on the object.** `ECX` in two functions is one object only if their callers pass one, and the
+  tool's description says so. What follows a pointer across calls is `call_arguments` (D137).
+- **Memory at a fixed address has no row, and a base that is one is refused** with where to look: the program records each
+  read and write of a fixed address as a reference, which `xrefs` lists. The first cut gave them rows. The decompiler holds
+  such memory as a location and not as a `LOAD`, and names the operation that uses the value: a read was a row at the
+  instruction that consumed it, and a write at the function's return.
+- **A table at a fixed address under an index is that memory too, and has no row.** Where a constant is added to a product,
+  a shift or a value widened from one or two bytes, the constant is where the memory is and the other term a number that
+  points nowhere. Without the rule such an access was a row with no base, the table's address as its `offset` and `indexed`
+  unset: 46 of the 359 rows of the Thumb sample, a device's registers among them, and 3 of 14537 in the first 1000 functions
+  of the x86 one. `FieldAccessIntegrationTests` has `MOV [EDX*4+0x40006000],EAX` and a byte table under `MOVZX EAX,CL` with
+  no row, beside `MOV EAX,[EDX+ECX*4+8]` as `EDX`, `0x8`, `indexed`. Where the other term is not visibly a number, as a
+  displacement read from memory or an index neither scaled nor widened, the p-code does not say which term is the address,
+  and the row has that term as `base` and the address as `offset`: with an offset past `0x10000`, 4 of the 14534 rows left
+  on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table) and none of the 313 on Thumb. `xrefs` lists a table the
+  program has memory for at the instruction that names it. An address outside the program's memory has no reference, so a
+  device's registers the program has no memory for are in neither.
+- **Not rows:** a local on the stack, which `function` `full` lists, and an access the decompiler dropped as unused.
+
+## D152 — `field_access` pages by function, and an empty match says what it read
+
+**Accepted.** A search over every function decompiles each, at the 9 to 23 ms a function D150 measured and more for a large
+one, so a whole program does not fit one call.
+
+- **`offset` and `limit` count functions, in entry order;** 500 by default, 1000 at most. A page also ends after the function
+  that takes it to 500 accesses, or when the server's time for a page runs out (B44). It holds whole functions, one at
+  least, and `next_offset` is the first function it did not read, so the next page repeats and skips nothing.
+- **`stopped_by`** says which of the three ended the page early, and `notice` how many functions it read.
+- **A match that keeps nothing says how many functions it read,** so that no rows in one page of a larger program is not
+  read as no access in the program.
+- **A function that does not decompile is in `failures`** with the reason, and the page goes on.
+- **Rejected: a cursor by access.** A page would end inside a function and the next would decompile it again.

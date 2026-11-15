@@ -132,6 +132,95 @@ public sealed partial class GhidraClient
         };
     }
 
+    /// <summary>
+    /// The memory each function reads and writes through an address it computes, as the decompiler keeps it: each access by
+    /// the value the address is made from and the offset from that value. A page of functions at a time, in entry order; the
+    /// server decompiles each. Memory at an address fixed in the code is not here: <see cref="GetReferencesToAsync"/> has
+    /// its reads and writes.
+    /// </summary>
+    /// <param name="functions">Any address in each function to read (hex); null or empty reads every function the program defines.</param>
+    /// <param name="onBase">
+    /// Keep the accesses on this base alone: a base as <see cref="FieldAccess.Base"/> prints it, a register by any of its
+    /// names, or the decompiler's name for the value. Null keeps every base.
+    /// </param>
+    /// <param name="fieldOffset">
+    /// Keep the accesses that touch <paramref name="fieldSize"/> bytes at this offset from the base; null keeps every offset.
+    /// </param>
+    /// <param name="fieldSize">Bytes in the field; 0 asks for 1.</param>
+    /// <param name="offset">Functions to skip.</param>
+    /// <param name="limit">Functions to read; 0 asks for 1000, which is also the most the server reads.</param>
+    /// <param name="maxRows">The page ends after the function that takes it to this many accesses; 0 asks for 5000.</param>
+    /// <param name="timeoutSeconds">Each function's decompiler timeout; 0 uses the server default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, no function holds an address, or the base is a fixed address.</exception>
+    public async Task<FieldAccesses> GetFieldAccessesAsync(
+        IReadOnlyList<string>? functions = null,
+        string? onBase = null,
+        long? fieldOffset = null,
+        int fieldSize = 0,
+        int offset = 0,
+        int limit = 0,
+        int maxRows = 0,
+        int timeoutSeconds = 0,
+        CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(fieldSize);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxRows);
+        var request = new FieldAccessRequest
+        {
+            Offset = offset,
+            Limit = limit,
+            TimeoutSeconds = timeoutSeconds,
+            Base = onBase ?? "",
+            FieldSize = fieldSize,
+            MaxRows = maxRows,
+        };
+        request.Addresses.AddRange(functions ?? []);
+        // Unset, not zero, asks for every offset: offset 0 is a field like any other.
+        if (fieldOffset is { } wanted)
+        {
+            request.FieldOffset = wanted;
+        }
+        var reply = await _client.FieldAccessAsync(request, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"FieldAccess failed: {reply.Error}");
+        }
+        return new FieldAccesses
+        {
+            Total = reply.Total,
+            FunctionsRead = reply.FunctionsRead,
+            StoppedBy = NullIfEmpty(reply.StoppedBy),
+            Accesses = [.. reply.Accesses.Select(a => new FieldAccess
+            {
+                Address = a.Address,
+                FunctionEntry = a.FunctionEntry,
+                FunctionName = a.FunctionName,
+                Kind = a.Kind switch
+                {
+                    "read" => FieldAccessKind.Read,
+                    "write" => FieldAccessKind.Write,
+                    "address" => FieldAccessKind.Address,
+                    _ => throw new GhidraException($"FieldAccess returned an access of a kind this client does not know: '{a.Kind}'"),
+                },
+                Base = NullIfEmpty(a.Base),
+                Variable = NullIfEmpty(a.Variable),
+                Offset = a.Offset,
+                Size = a.Size,
+                IsIndexed = a.Indexed,
+                BaseMayHaveChanged = a.BaseMayHaveChanged,
+            })],
+            Failures = [.. reply.Failures.Select(f => new FieldAccessFailure
+            {
+                FunctionEntry = f.FunctionEntry,
+                FunctionName = f.FunctionName,
+                Error = f.Error,
+            })],
+        };
+    }
+
     private static CallSite ToCallSite(Protocol.CallSite s) => new()
     {
         Address = s.Address,

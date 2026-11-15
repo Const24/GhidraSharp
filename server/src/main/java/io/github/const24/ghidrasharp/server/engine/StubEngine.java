@@ -175,6 +175,12 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public FieldAccessResult fieldAccess(
+            java.util.List<String> addresses, int offset, int limit, int timeoutSeconds, FieldAccessFilter filter, int maxRows) {
+        return FieldAccessResult.failure("FieldAccess not implemented yet (StubEngine)");
+    }
+
+    @Override
     public SaveResult saveProgram() {
         return SaveResult.failure("SaveProgram not implemented yet (StubEngine)");
     }

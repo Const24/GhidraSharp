@@ -254,6 +254,39 @@ class GhidraSharpServiceImplTest {
         assertEquals("no function holds this call", r.getSites(1).getError());
     }
 
+    // Offset 0 is a field like any other, so only an unset field may ask for every offset.
+    @Test
+    void fieldAccess_passes_an_unset_offset_as_none_and_a_zero_as_zero_and_maps_each_row() {
+        FieldAccessReply every = stub.fieldAccess(FieldAccessRequest.newBuilder().addAddresses("1000").setMaxRows(7).build());
+        assertNull(engine.fieldAccessFilter.fieldOffset());
+        assertEquals(List.of("1000"), engine.fieldAccessAddresses);
+        assertEquals(7, engine.fieldAccessMaxRows);
+
+        stub.fieldAccess(FieldAccessRequest.newBuilder().setBase("ECX").setFieldOffset(0).setFieldSize(4).build());
+        assertEquals(0L, engine.fieldAccessFilter.fieldOffset());
+        assertEquals("ECX", engine.fieldAccessFilter.base());
+        assertEquals(4, engine.fieldAccessFilter.fieldSize());
+
+        assertTrue(every.getSuccess());
+        assertEquals(9, every.getTotal());
+        assertEquals(2, every.getFunctionsRead());
+        assertEquals("rows", every.getStoppedBy());
+        FieldAccessRow read = every.getAccesses(0);
+        assertEquals("00001004", read.getAddress());
+        assertEquals("reader", read.getFunctionName());
+        assertEquals("read", read.getKind());
+        assertEquals("ECX", read.getBase());
+        assertEquals("param_1", read.getVariable());
+        assertEquals(0x1c, read.getOffset());
+        assertEquals(4, read.getSize());
+        FieldAccessRow write = every.getAccesses(1);
+        assertEquals(-8, write.getOffset());
+        assertTrue(write.getIndexed());
+        assertTrue(write.getBaseMayHaveChanged());
+        assertEquals("the function did not decompile: timeout", every.getFailures(0).getError());
+        assertEquals("00002000", every.getFailures(0).getFunctionEntry());
+    }
+
     @Test
     void decompileFunction_as_an_entry_goes_to_its_own_call_and_says_no_function_holds_it() {
         DecompileReply plain = stub.decompileFunction(DecompileRequest.newBuilder().setAddress("0x1000").build());
