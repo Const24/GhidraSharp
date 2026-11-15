@@ -67,6 +67,13 @@ public sealed partial class GhidraClient
             UnresolvedComputedJumps = checked((int)reply.UnresolvedComputedJumps),
             UnresolvedCallSites = checked((int)reply.UnresolvedCallSites),
             UnattributedCallRefs = checked((int)reply.UnattributedCallRefs),
+            UndecodableFlowTargets = checked((int)reply.UndecodableFlowTargets),
+            UndecodableFlowSamples = [.. reply.UndecodableFlowSamples],
+            DecodedByVariants = [.. reply.DecodedByVariants.Select(v => new VariantDecodes
+            {
+                LanguageId = v.LanguageId,
+                FlowTargets = checked((int)v.FlowTargets),
+            })],
         };
     }
 }

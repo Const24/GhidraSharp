@@ -327,6 +327,13 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
                 {
                     Id = "SuperH:BE:32:SH-2A", Processor = "SuperH", Endian = "big",
                     Size = 32, Variant = "SH-2A", Description = "SuperH SH-2A",
+                    // Only when asked for, as the server compares only then.
+                    NotDecoded =
+                    {
+                        request.CompareVariants
+                            ? [new Protocol.VariantGap { LanguageId = "SuperH:BE:32:SH-2B", Encodings = 6436, Mnemonics = { "fabs", "fadd" } }]
+                            : Array.Empty<Protocol.VariantGap>(),
+                    },
                 },
             },
         });

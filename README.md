@@ -108,7 +108,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
   switches and code and function seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
-- `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from
+- `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from; asked to
+  compare, it says for each what the other languages of its processor decode that it does not
 - `ListMemoryBlocks` — the program's sections: name, range, size, permissions
 - `ListProjectPrograms` — every program a project holds, by its path in the project's folders, read under the
   project's lock; a project another process holds is refused, as an open of it is, with the holder its lock file
@@ -157,7 +158,8 @@ These need `writable: true`, stay in memory until saved, and each returns the va
 ### The escape hatch
 
 - `RunScript` — run any GhidraScript, capture its output and what the program's change events said it did
-- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites and calls from code in no function, over functions or the whole program
+- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites, calls from code in no function and places a flow
+  goes on to that do not decode, with the other languages of the processor that decode them, over functions or the whole program
 
 Architecture-agnostic by construction: it forwards a Ghidra language id, so the same code drives any
 processor Ghidra supports. Every result is a hand-written, documented record — the generated gRPC

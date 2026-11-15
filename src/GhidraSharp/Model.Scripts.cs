@@ -62,4 +62,26 @@ public sealed record FlowGaps
 
     /// <summary>Calls from code in no function, known and with no caller to attach to; over functions, those into them.</summary>
     public required int UnattributedCallRefs { get; init; }
+
+    /// <summary>
+    /// Places code flows on to that hold no instruction because their bytes decode to none under the program's
+    /// language and context. The code from each on is missing; a function ends short of one and reads as whole.
+    /// </summary>
+    public int UndecodableFlowTargets { get; init; }
+
+    /// <summary>The lowest of <see cref="UndecodableFlowTargets"/>, at most 10.</summary>
+    public IReadOnlyList<string> UndecodableFlowSamples { get; init; } = [];
+
+    /// <summary>Each other language of the processor, byte order and address size that decodes the bytes at any of them, most first.</summary>
+    public IReadOnlyList<VariantDecodes> DecodedByVariants { get; init; } = [];
+}
+
+/// <summary>How many of the places flow could not decode another variant of the program's processor decodes.</summary>
+public sealed record VariantDecodes
+{
+    /// <summary>The other variant's language id.</summary>
+    public required string LanguageId { get; init; }
+
+    /// <summary>How many of the places it decodes the bytes at.</summary>
+    public required int FlowTargets { get; init; }
 }

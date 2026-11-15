@@ -595,6 +595,20 @@ message FlowGapsReply {
 
   // Calls from code in no function, known and with no caller to attach to. Over functions, those into them.
   uint32 unattributed_call_refs = 5;
+
+  // Places code flows on to, by a fall-through, a jump or a call, that hold no instruction because their bytes decode to
+  // none under the program's language and context. The code from each of them on is missing, and nothing else says so:
+  // a function ends short of the place and reads as whole. Over functions, the places their own instructions flow to.
+  uint32 undecodable_flow_targets = 6;
+  repeated string undecodable_flow_samples = 7;  // the lowest of them, at most 10
+  // Each other language of this processor, byte order and address size that decodes the bytes at any of them, with how
+  // many. A language missing part of its processor's instructions shows here as the variant that has them.
+  repeated VariantDecodes decoded_by_variants = 8;
+}
+
+message VariantDecodes {
+  string language_id = 1;
+  uint32 flow_targets = 2;
 }
 
 message CreateProjectRequest {
@@ -777,6 +791,11 @@ message InstructionDetailReply {
 
 message ListLanguagesRequest {
   string name_contains = 1;  // optional case-insensitive filter over id/processor/description
+
+  // Compare each language listed with every other language of its processor, byte order and address size, by decoding
+  // the same 65,536 encodings under each: every value of the first two bytes once, each followed by six bytes of one
+  // fixed pseudo-random sequence. Each language compared is loaded, and an unfiltered list compares all of them.
+  bool compare_variants = 2;
 }
 
 message LanguageDescriptor {
@@ -786,6 +805,17 @@ message LanguageDescriptor {
   int32 size = 4;          // address size in bits, e.g. 16/32/64
   string variant = 5;      // e.g. "SH-2A"
   string description = 6;
+
+  // With compare_variants: each other variant that decodes encodings this one does not. Empty when none does, or
+  // without compare_variants.
+  repeated VariantGap not_decoded = 7;
+}
+
+message VariantGap {
+  string language_id = 1;         // the other variant
+  uint32 encodings = 2;           // of the encodings tried, how many it decodes and this one does not
+  // What it decodes them to that this one decodes none of the encodings tried to, the one most of them decode to first.
+  repeated string mnemonics = 3;
 }
 
 message ListLanguagesReply {

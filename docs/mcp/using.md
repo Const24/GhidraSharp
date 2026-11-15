@@ -158,6 +158,13 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
 the base unless `entryPoint` says otherwise, and a raw block is marked executable.
 
+The variant matters too. Under a language that lacks an instruction the image uses, decoding stops at the first one, and the
+code behind it is never reached. `list_languages` with a `filter` says, for each language it matches, what each other language
+of its processor decodes that it does not: `not_decoded` gives how many of 65,536 encodings tried, and the mnemonics they decode
+to that it has none of. `SuperH:BE:32:SH-2` lacks the FPU instructions `SuperH:BE:32:SH-2A` has, so `fmov.s` and `fadd` lead its
+row. The first call with a filter decodes those encodings under every language involved, about half a second for each SuperH
+language and seconds for ARM's.
+
 Three more things only you can know, all part of the import's identity, so a store is refused when one differs:
 
 - **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
@@ -188,6 +195,12 @@ journal kept it, states nothing. To give such a binary its placement back, appen
 calls with
 no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.
 `survey_program` answers `unresolved_computed_jumps`: each may hide code behind it, and on a raw image a writable block is the first suspect.
+
+The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
+jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
+decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`, how many of them each other language of the
+processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
+decode under some language too, so a count is a lead and not a verdict.
 
 The reply says what the import did — `functions`, and whether analysis is what found them. On a wrong
 base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how

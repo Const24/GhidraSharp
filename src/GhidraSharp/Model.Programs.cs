@@ -222,6 +222,26 @@ public sealed record GhidraLanguage
 
     /// <summary>Human-readable description.</summary>
     public required string Description { get; init; }
+
+    /// <summary>
+    /// Asked for with <c>compareVariants</c>: each other language of this processor, byte order and address size that
+    /// decodes encodings this one does not, over one fixed set of 65,536 tried under each. Empty when none does, and
+    /// when not asked for.
+    /// </summary>
+    public IReadOnlyList<VariantGap> NotDecoded { get; init; } = [];
+}
+
+/// <summary>What another variant of a language's processor decodes that the language does not, over the encodings tried.</summary>
+public sealed record VariantGap
+{
+    /// <summary>The other variant's language id.</summary>
+    public required string LanguageId { get; init; }
+
+    /// <summary>Of the encodings tried, how many it decodes and the language does not.</summary>
+    public required int Encodings { get; init; }
+
+    /// <summary>The mnemonics it decodes any of them to that the language decodes none of the encodings tried to.</summary>
+    public required IReadOnlyList<string> Mnemonics { get; init; }
 }
 
 /// <summary>

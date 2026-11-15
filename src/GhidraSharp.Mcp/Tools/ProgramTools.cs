@@ -26,7 +26,9 @@ public sealed class ProgramTools
         "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
         "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
         "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
-        "decodes nothing is refused. A project another process holds open is refused, naming that process; snapshot:true then " +
+        "decodes nothing is refused. An import counts in undecodable_flow_targets the places code flows on to whose bytes the " +
+        "language decodes to nothing, and names each other variant of the processor that decodes them: an image for a " +
+        "variant with instructions this language lacks loses its code there. A project another process holds open is refused, naming that process; snapshot:true then " +
         "opens a read-only copy of what it last saved.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
@@ -112,6 +114,8 @@ public sealed class ProgramTools
         var counted = !lease.Session.IsRunningAScript;
         var functions = counted ? await lease.Session.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false) : null;
         var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
+        // On the open that imported, where the language was just chosen and a wrong one shows as code that stops (D126).
+        var gaps = imported is not null && counted ? await lease.Session.Client.GetFlowGapsAsync(null, ct).ConfigureAwait(false) : null;
         return new
         {
             program_id = s.ProgramId,
@@ -143,6 +147,8 @@ public sealed class ProgramTools
                 functions_before_analysis = imported.FunctionsBeforeAnalysis,
                 functions_after_analysis = imported.FunctionsAfterAnalysis,
                 instructions = imported.Instructions,
+                undecodable_flow_targets = gaps?.UndecodableFlowTargets,
+                undecodable = gaps is null ? null : GraphTools.Undecodable(gaps),
                 placement_from_journal = imported.PlacementFromJournal ? true : (bool?)null,
                 warnings = imported.Report is { Warnings.Count: > 0 } ? imported.Report.Warnings : null,
                 analyzers = imported.Report is { Analyzers.Count: > 0 }
@@ -235,11 +241,19 @@ public sealed class ProgramTools
         last_output = lastOutput,
     };
 
+    // ARM spells the condition into the mnemonic, so one variant's gap to another runs past a thousand names.
+    private const int MnemonicsShown = 12;
+
     [McpServerTool(Name = "list_languages", ReadOnly = true)]
     [Description(
         "The processor languages this Ghidra install supports — how to spell the languageId that " +
         "open_program needs for a headerless binary. Filter case-insensitively by processor, id or " +
-        "description ('superh', 'arm', 'v850'). Needs no open program.")]
+        "description ('superh', 'arm', 'v850'). Needs no open program. With a filter, each language also says in " +
+        "not_decoded what each other variant of its processor, byte order and address size decodes that it does not: " +
+        "how many of 65,536 encodings tried under each, and the first mnemonics they decode to that this language has " +
+        "none of, in order, with mnemonics_total when there are more. " +
+        "Code for an instruction a language lacks stops at the first one, so pick the variant whose instructions the " +
+        "image uses; the first filtered call loads each language it compares, which takes seconds.")]
     public static async Task<object> ListLanguages(
         SessionManager sessions,
         [Description("Case-insensitive substring of the id, processor or description; omit for all.")] string? filter = null,
@@ -247,10 +261,10 @@ public sealed class ProgramTools
         [Description(Paginate.LimitDescription)] int limit = 50,
         CancellationToken ct = default)
     {
-        var all = await sessions.LanguagesAsync(ct).ConfigureAwait(false);
+        // A filter goes to the server, which matches id, processor and description ignoring case, and compares what it lists.
         var matches = string.IsNullOrWhiteSpace(filter)
-            ? all
-            : [.. all.Where(l => Matches(l, filter))];
+            ? await sessions.LanguagesAsync(ct).ConfigureAwait(false)
+            : await sessions.LanguagesAsync(filter, ct).ConfigureAwait(false);
         return Paginate.Of(
             [.. matches.Select(l => new
             {
@@ -260,15 +274,19 @@ public sealed class ProgramTools
                 size = l.Size,
                 variant = l.Variant,
                 description = l.Description,
+                not_decoded = l.NotDecoded.Count == 0
+                    ? null
+                    : l.NotDecoded.Select(g => new
+                    {
+                        language_id = g.LanguageId,
+                        encodings = g.Encodings,
+                        mnemonics = g.Mnemonics.Take(MnemonicsShown).ToList(),
+                        mnemonics_total = g.Mnemonics.Count > MnemonicsShown ? g.Mnemonics.Count : (int?)null,
+                    }).ToList(),
             })],
             offset,
             limit);
     }
-
-    private static bool Matches(GhidraLanguage language, string filter) =>
-        language.Id.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || language.Processor.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || language.Description.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     [McpServerTool(Name = "list_programs", ReadOnly = true)]
     [Description(

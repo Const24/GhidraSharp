@@ -607,6 +607,56 @@ public sealed class Sh2ImageTests
     private static string[] Rows(object rows, string field) =>
         [.. ((System.Collections.IEnumerable)rows).Cast<object>().Select(r => (string)ToolReply.Field(r, field)!)];
 
+    // An SH-2A image imported as SH-2 lost every floating-point instruction without a word from the import (D126).
+    [Fact]
+    public async Task Flow_that_stops_on_an_instruction_the_language_lacks_is_counted_and_the_variant_that_has_it_named()
+    {
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(Sh2Image.WithAnInstructionSh2Lacks(), Sh2Image.Base);
+
+        var import = ToolReply.Field(opened, "import")!;
+        Assert.Equal(1, ToolReply.Field(import, "undecodable_flow_targets"));
+        var undecodable = ToolReply.Field(import, "undecodable")!;
+        Assert.Equal([Sh2Image.FpuWord], (IEnumerable<string>)ToolReply.Field(undecodable, "samples")!);
+        Assert.Equal(
+            new Dictionary<string, int> { [Sh2Image.Sh2A] = 1 },
+            (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!);
+
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal(1, ToolReply.Field(survey, "undecodable_flow_targets"));
+    }
+
+    [Fact]
+    public async Task Under_the_variant_that_has_the_instruction_nothing_is_undecodable()
+    {
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(Sh2Image.WithAnInstructionSh2Lacks(), Sh2Image.Base, Sh2Image.Sh2A);
+
+        var import = ToolReply.Field(opened, "import")!;
+        Assert.Equal(0, ToolReply.Field(import, "undecodable_flow_targets"));
+        Assert.Null(ToolReply.Field(import, "undecodable"));
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal(0, ToolReply.Field(survey, "undecodable_flow_targets"));
+        Assert.Null(ToolReply.Field(survey, "undecodable"));
+    }
+
+    [Fact]
+    public async Task A_filtered_language_list_says_what_each_other_variant_decodes_that_a_language_does_not()
+    {
+        await using var bench = Bench.Create();
+
+        var page = await ProgramTools.ListLanguages(bench.Sessions, "superh", ct: Ct);
+
+        var rows = ((IEnumerable<object>)ToolReply.Field(page, "Items")!).ToDictionary(r => (string)ToolReply.Field(r, "id")!);
+        var gap = Assert.Single(
+            (IEnumerable<object>)ToolReply.Field(rows[Sh2Image.Language], "not_decoded")!,
+            g => (string)ToolReply.Field(g, "language_id")! == Sh2Image.Sh2A);
+        Assert.True((int)ToolReply.Field(gap, "encodings")! > 0);
+        Assert.Contains("fadd", (IEnumerable<string>)ToolReply.Field(gap, "mnemonics")!);
+        // SH-2A decodes everything SH-2 and SH-1 do.
+        Assert.Null(ToolReply.Field(rows[Sh2Image.Sh2A], "not_decoded"));
+    }
+
     private static object EntryReport(object opened) =>
         ToolReply.Field(ToolReply.Field(opened, "import")!, "entry")!;
 

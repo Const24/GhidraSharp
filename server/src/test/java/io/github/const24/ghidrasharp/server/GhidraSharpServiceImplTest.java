@@ -256,6 +256,17 @@ class GhidraSharpServiceImplTest {
         assertEquals("SuperH:BE:32:SH-2A", l.getId());
         assertEquals("SuperH", l.getProcessor());
         assertEquals(32, l.getSize());
+        assertEquals(0, l.getNotDecodedCount());
+    }
+
+    @Test
+    void listLanguages_asks_for_the_comparison_and_carries_each_gap() {
+        ListLanguagesReply r = stub.listLanguages(ListLanguagesRequest.newBuilder().setCompareVariants(true).build());
+
+        var gap = r.getLanguages(0).getNotDecoded(0);
+        assertEquals("SuperH:BE:32:SH-2B", gap.getLanguageId());
+        assertEquals(6436, gap.getEncodings());
+        assertEquals(List.of("fabs", "fadd"), gap.getMnemonicsList());
     }
 
     @Test
@@ -430,6 +441,10 @@ class GhidraSharpServiceImplTest {
         assertEquals(1, reply.getUnresolvedComputedJumps());
         assertEquals(2, reply.getUnresolvedCallSites());
         assertEquals(3, reply.getUnattributedCallRefs());
+        assertEquals(4, reply.getUndecodableFlowTargets());
+        assertEquals(List.of("00001000", "00001010"), reply.getUndecodableFlowSamplesList());
+        assertEquals("SuperH:BE:32:SH-2A", reply.getDecodedByVariants(0).getLanguageId());
+        assertEquals(3, reply.getDecodedByVariants(0).getFlowTargets());
     }
 
     @Test

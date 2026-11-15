@@ -201,7 +201,14 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
   take, with nothing written. ([B29](docs/bridge/decisions.md))
 - **`GetFlowGapsAsync`** counts unresolved computed jumps, unresolved call sites and calls from code in no function, over the
-  functions holding some addresses or over the whole program.
+  functions holding some addresses or over the whole program. `UndecodableFlowTargets` counts the places a decoded instruction's
+  flow goes on to whose bytes the program's language does not decode, `UndecodableFlowSamples` gives the lowest ten, and
+  `DecodedByVariants` how many of them each other language of the processor decodes. ([D126](docs/mcp/decisions.md),
+  [B36](docs/bridge/decisions.md))
+- **`ListLanguagesAsync(nameContains, compareVariants: true)`** fills `GhidraLanguage.NotDecoded`: for each other language of
+  the same processor, byte order and size, how many of 65,536 encodings tried it decodes and this one does not, and the
+  mnemonics they decode to that this one has none of, most encodings first. ([D126](docs/mcp/decisions.md),
+  [B36](docs/bridge/decisions.md))
 - **`GhidraServerOptions.CallLimit`** kills a server whose engine has answered nothing for that long while a call waits, off by
   default, and asks first whether a script holds the engine (`ServerInfo.ScriptRunning`). ([B22, B23, B27](docs/bridge/decisions.md))
 - **`BatchExtractor` writes `<name>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
@@ -284,6 +291,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   waiting means the write never happens. ([D42](docs/mcp/decisions.md))
 - **`function` and `call_graph` answer `unattributed_call_refs` and `unresolved_call_sites`, and `survey_program` answers
   `unresolved_computed_jumps`.** They count what is known to be missing, and zero does not mean complete.
+- **The import and `survey_program` answer `undecodable_flow_targets`,** the places a flow goes on to that the program's language
+  does not decode, and above zero `undecodable`, with the lowest ten and `decoded_by_variants`, the other languages of the
+  processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
+  other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
 - **`run_script` answers `effects`,** what the program's change events said, and the journal's `script_result` line keeps every row.
   It gives the compiler's diagnostic for a script that does not compile. ([D85](docs/mcp/decisions.md))
 - **`run_script` answers `writable`,** and on a program opened read-only a `notice` that what the script changed will not be

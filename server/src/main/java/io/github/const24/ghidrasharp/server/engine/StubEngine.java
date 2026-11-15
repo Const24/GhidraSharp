@@ -179,7 +179,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public LanguagesResult listLanguages(String nameContains) {
+    public LanguagesResult listLanguages(String nameContains, boolean compareVariants) {
         return LanguagesResult.failure("ListLanguages not implemented yet (StubEngine)");
     }
 

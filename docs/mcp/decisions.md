@@ -2618,3 +2618,50 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D126 — a flow that runs into bytes its language does not decode is counted, and `list_languages` says which variant decodes more
+
+**Accepted (adds to D85 on what a run cannot show, and to D19 on `list_languages`).** Imported under a variant that lacks an
+instruction the image uses, an image decodes up to the first such instruction and stops there, and the code behind it is never
+reached: SH-2 code built for an FPU core loses everything after its first floating-point instruction. The import succeeded, its
+counts read as a small program, and `list_languages` gave an id and a description, nothing a caller could choose a variant by.
+
+- **`undecodable_flow_targets` on the import and on `survey_program`,** from `GetFlowGaps`. A place counts when a decoded
+  instruction's flow goes on to it, by its fall-through, unless the instruction sits in a delay slot, or as a jump or call
+  target; when it lies in initialized memory and holds no instruction and no defined data; and when its bytes decode to nothing
+  under the program's language. Ghidra's `PseudoDisassembler`, which writes nothing, decides the last. A place counts once,
+  however many flows reach it. Like the other counts it says what is known to be missing, and zero does not mean complete.
+- **`undecodable` gives the lowest ten and `decoded_by_variants`:** how many of the places each other language of the program's
+  processor, byte order and address size decodes, reading 16 bytes at each with a default context. Only a language that decodes
+  at least one is named, most first. A count is a lead and not a verdict: bytes that are data decode under some language too.
+- **On the import, not only on `survey_program`,** since the import is where the language was just chosen and a wrong one
+  costs the most. A reopen does not count it again; `survey_program` does on any open. A whole-program walk of an 842 KB
+  x86-64 system DLL, 2,652 functions after 37 s of import and analysis, took 261-442 ms over four walks with the new count;
+  D85 measured 79-429 ms for the walk before it, on another program.
+- **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: each other variant of its processor,
+  byte order and address size that decodes encodings it decodes none of, with how many, and the mnemonics they decode to that it
+  has none of, most encodings first. The MCP reply gives the first 12 mnemonics and `mnemonics_total`: ARM's mnemonics carry
+  their condition, so v4 lacks 768 of Cortex's, led by `blx`. A variant with no such encodings is left out, and a language that
+  decodes everything its variants do has `not_decoded` null.
+- **The encodings are 65,536, the same under each language:** every value of the first two bytes once, each followed by six
+  bytes of one fixed pseudo-random sequence, decoded at 0x1000, or at 0 in a space too small, with a default context. For a
+  16-bit instruction set that is every first word exactly; for a wider one it is a sample, the same on every run, since
+  `java.util.Random`'s sequence is specified. A first scan with one fixed tail, the words `0009 0009`, said nothing on ARM
+  little-endian, where the first two bytes are the low half of the word: under v8 they decoded to 5 mnemonics, all of one
+  condition.
+- **Measured on Ghidra 12.2, JDK 25:** SH-2 against SH-2A, 6,288 encodings and 58 mnemonics, led by `fmov.s`, `jsr/n` and
+  `fadd`, in 612 ms for SH-2 with both its variants; SH-1 against SH-2, 1,584 encodings and 9 mnemonics, `bf/s`, `bt/s`,
+  `dmuls.l`, `dmulu.l`, `mac.l`, `mul.l`, `braf`, `bsrf` and `dt`; SH-2A decodes everything SH-1 and SH-2 do. ARM v8 against v4,
+  76 encodings and no mnemonic v8 lacks: v8 decodes those bytes to nothing, where v4 decodes them to instructions v8 has
+  elsewhere. ARM v4 took 9.9 s for its nine variants.
+- **Only with a filter.** That cost is per language compared, and a list with no filter names every language Ghidra has, 177
+  of them, so the unfiltered list keeps its reply. Each filter's list is fetched once per process, as the catalog is (D19); the
+  catalog is still fetched once.
+- **Rejected: comparing register sets.** SH-2A has 51 registers to SH-2's 23, but a register stops no flow; an instruction that
+  uses one is counted by its encodings.
+- **Rejected: a table of what each variant adds, written here.** The language specifications Ghidra loads are the source, and a
+  table would drift from the install it describes.
+
+`Sh2ImageTests` imports a hand-written SH-2 image holding `fadd fr2,fr1`, and finds it counted on the import and in
+`survey_program`, with SH-2A naming it, and nothing counted under SH-2A; it also reads the SH-2 row of a filtered list for SH-2A's
+`fadd`. `GraphToolsTests` and `LanguagesContractTests` hold the replies' shape.

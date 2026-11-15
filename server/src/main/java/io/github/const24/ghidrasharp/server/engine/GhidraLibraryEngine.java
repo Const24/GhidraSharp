@@ -2077,7 +2077,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public LanguagesResult listLanguages(String nameContains) {
+    public LanguagesResult listLanguages(String nameContains, boolean compareVariants) {
         try {
             synchronized (lock) {
                 ensureInitialized(); // language definitions come from the Ghidra app, not a program
@@ -2096,7 +2096,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             && !description.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
-                    out.add(new LanguageInfo(id, processor, endian, ld.getSize(), variant, description));
+                    out.add(new LanguageInfo(id, processor, endian, ld.getSize(), variant, description,
+                            compareVariants ? VariantDecoding.gaps(ld) : List.of()));
                 }
                 return new LanguagesResult(true, out, "");
             }

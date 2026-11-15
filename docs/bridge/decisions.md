@@ -586,3 +586,19 @@ project and got in the way of the holder's own deletes.
   holder, for as long as a list reads (a list through the view took about 12 ms in the first run).
   `ProjectProgramsTests` lists a held project 20 times and finds each list refused and none of the project's files
   changed, by name, size and time written.
+
+## B36 — the wire says what a language does not decode
+
+**Accepted (adds fields, and changes no meaning an older peer reads).** The fields behind D126:
+
+- **`FlowGapsReply` gains `undecodable_flow_targets`, `undecodable_flow_samples` and `decoded_by_variants`,** the last a
+  `VariantDecodes` per other language, `{language_id, flow_targets}`.
+- **`ListLanguagesRequest` gains `compare_variants`, and `LanguageDescriptor` gains `not_decoded`,** a `VariantGap` per other
+  variant, `{language_id, encodings, mnemonics}`. The comparison is asked for, not given: it decodes 65,536 encodings under
+  each language it names, and a list of every language would pay that for each. `ListLanguagesAsync(nameContains, ct)` keeps
+  its meaning and asks for none; `ListLanguagesAsync(nameContains, compareVariants, ct)` is the overload that asks.
+- **An older server answers none found.** It skips `compare_variants` and leaves the new fields zero and empty, and the client
+  cannot tell that from a server that looked. No check is added for it: a released server older than this client already
+  fails the start (B24), so only a build from between releases answers that way.
+- **`mnemonics` is the whole list, in order.** The client and the wire carry what the server found, most encodings first;
+  the MCP layer is where the reply is cut to fit a reader (D126).

@@ -81,6 +81,8 @@ import io.github.const24.ghidrasharp.proto.ProjectProgram;
 import io.github.const24.ghidrasharp.proto.ResourceString;
 import io.github.const24.ghidrasharp.proto.VersionResource;
 import io.github.const24.ghidrasharp.proto.VersionString;
+import io.github.const24.ghidrasharp.proto.VariantDecodes;
+import io.github.const24.ghidrasharp.proto.VariantGap;
 import io.github.const24.ghidrasharp.proto.MemoryBlockInfo;
 import io.github.const24.ghidrasharp.proto.FindStringsReply;
 import io.github.const24.ghidrasharp.proto.FindStringsRequest;
@@ -533,7 +535,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void listLanguages(ListLanguagesRequest request, StreamObserver<ListLanguagesReply> responseObserver) {
-        GhidraEngine.LanguagesResult r = engine.listLanguages(request.getNameContains());
+        GhidraEngine.LanguagesResult r = engine.listLanguages(request.getNameContains(), request.getCompareVariants());
         ListLanguagesReply.Builder reply = ListLanguagesReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()));
@@ -545,6 +547,13 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setSize(l.size())
                     .setVariant(nullToEmpty(l.variant()))
                     .setDescription(nullToEmpty(l.description()))
+                    .addAllNotDecoded(l.notDecoded().stream()
+                            .map(g -> VariantGap.newBuilder()
+                                    .setLanguageId(g.languageId())
+                                    .setEncodings(g.encodings())
+                                    .addAllMnemonics(g.mnemonics())
+                                    .build())
+                            .toList())
                     .build());
         }
         responseObserver.onNext(reply.build());
@@ -776,6 +785,14 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setUnresolvedComputedJumps(r.unresolvedComputedJumps())
                 .setUnresolvedCallSites(r.unresolvedCallSites())
                 .setUnattributedCallRefs(r.unattributedCallRefs())
+                .setUndecodableFlowTargets(r.undecodableFlowTargets())
+                .addAllUndecodableFlowSamples(r.undecodableFlowSamples())
+                .addAllDecodedByVariants(r.decodedByVariants().stream()
+                        .map(v -> VariantDecodes.newBuilder()
+                                .setLanguageId(v.languageId())
+                                .setFlowTargets(v.flowTargets())
+                                .build())
+                        .toList())
                 .build());
         responseObserver.onCompleted();
     }

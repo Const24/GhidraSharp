@@ -32,7 +32,8 @@ public sealed partial class SessionManager(
     private readonly Dictionary<string, SharedStart> _resuming = [];
     private readonly Lock _languagesGate = new();
     private readonly CancellationTokenSource _stopping = new();
-    private Task<IReadOnlyList<GhidraLanguage>>? _languages;
+    // By the filter the server compared over; "" is the whole catalog, uncompared.
+    private readonly Dictionary<string, Task<IReadOnlyList<GhidraLanguage>>> _languages = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     /// <summary>The persist store backing this manager.</summary>
@@ -164,14 +165,26 @@ public sealed partial class SessionManager(
     /// catalog cannot change while the install does not, so it is fetched once per process: the
     /// first call pays for a short-lived JVM, later calls are free.
     /// </summary>
-    public async Task<IReadOnlyList<GhidraLanguage>> LanguagesAsync(CancellationToken ct)
+    public Task<IReadOnlyList<GhidraLanguage>> LanguagesAsync(CancellationToken ct) => LanguagesAsync("", ct);
+
+    /// <summary>
+    /// The languages a filter matches, each with what the other variants of its processor decode that it does not
+    /// (<see cref="GhidraLanguage.NotDecoded"/>); an empty filter is the whole catalog, not compared. A comparison loads
+    /// every language it compares, so it is asked for a filter only, and kept per filter as the catalog is.
+    /// </summary>
+    public async Task<IReadOnlyList<GhidraLanguage>> LanguagesAsync(string comparedFilter, CancellationToken ct)
     {
+        var key = comparedFilter.Trim();
         // Once even under concurrent callers, so the fetch cannot run on any one caller's token: every
         // other caller waits on this same task. Only an answer is kept, or one failure lasts the process.
-        Task<IReadOnlyList<GhidraLanguage>> fetch;
+        Task<IReadOnlyList<GhidraLanguage>>? fetch;
         lock (_languagesGate)
         {
-            fetch = _languages ??= FetchLanguagesAsync(_stopping.Token);
+            if (!_languages.TryGetValue(key, out fetch))
+            {
+                fetch = FetchLanguagesAsync(key, _stopping.Token);
+                _languages[key] = fetch;
+            }
         }
         try
         {
@@ -181,16 +194,16 @@ public sealed partial class SessionManager(
         {
             lock (_languagesGate)
             {
-                if (ReferenceEquals(_languages, fetch))
+                if (_languages.TryGetValue(key, out var kept) && ReferenceEquals(kept, fetch))
                 {
-                    _languages = null;
+                    _languages.Remove(key);
                 }
             }
             throw;
         }
     }
 
-    private async Task<IReadOnlyList<GhidraLanguage>> FetchLanguagesAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<GhidraLanguage>> FetchLanguagesAsync(string comparedFilter, CancellationToken ct)
     {
         await Task.Yield();
         // A scratch server rather than a borrowed session's: it takes no slot from the pool, cannot
@@ -198,7 +211,9 @@ public sealed partial class SessionManager(
         var server = await StartServerAsync(ct).ConfigureAwait(false);
         try
         {
-            return await server.Client.ListLanguagesAsync(ct: ct).ConfigureAwait(false);
+            return comparedFilter.Length == 0
+                ? await server.Client.ListLanguagesAsync(ct: ct).ConfigureAwait(false)
+                : await server.Client.ListLanguagesAsync(comparedFilter, compareVariants: true, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -291,7 +306,7 @@ public sealed partial class SessionManager(
         }
         lock (_languagesGate)
         {
-            if (_languages is { } fetch)
+            foreach (var fetch in _languages.Values)
             {
                 starting.Add(Task.WhenAny(fetch));
             }

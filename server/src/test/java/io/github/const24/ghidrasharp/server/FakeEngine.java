@@ -57,7 +57,8 @@ final class FakeEngine implements GhidraEngine {
 
     @Override
     public FlowGapsResult flowGaps(List<String> addresses) {
-        return new FlowGapsResult(true, "", 1, addresses.size(), 3);
+        return new FlowGapsResult(true, "", 1, addresses.size(), 3, 4, List.of("00001000", "00001010"),
+                List.of(new VariantDecodes("SuperH:BE:32:SH-2A", 3)));
     }
 
     @Override
@@ -260,9 +261,12 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public LanguagesResult listLanguages(String nameContains) {
+    public LanguagesResult listLanguages(String nameContains, boolean compareVariants) {
+        List<VariantGap> gaps = compareVariants
+                ? List.of(new VariantGap("SuperH:BE:32:SH-2B", 6436, List.of("fabs", "fadd")))
+                : List.of();
         return new LanguagesResult(true,
-                List.of(new LanguageInfo("SuperH:BE:32:SH-2A", "SuperH", "big", 32, "SH-2A", "SuperH SH-2A")), "");
+                List.of(new LanguageInfo("SuperH:BE:32:SH-2A", "SuperH", "big", 32, "SH-2A", "SuperH SH-2A", gaps)), "");
     }
 
     @Override

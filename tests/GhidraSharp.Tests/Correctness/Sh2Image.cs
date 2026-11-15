@@ -56,6 +56,30 @@ internal static class Sh2Image
         return image;
     }
 
+    public const string Sh2A = "SuperH:BE:32:SH-2A";
+
+    // Where the entry's flow meets an instruction SH-2A has and SH-2 does not.
+    public const string FpuWord = "00002002";
+
+    /// <summary>A function whose second instruction is one of SH-2A's floating-point ones, which SH-2 decodes to nothing.</summary>
+    public static byte[] WithAnInstructionSh2Lacks()
+    {
+        var image = new byte[0x10];
+        ushort[] words =
+        [
+            0xE001,     // mov #1,r0
+            0xF120,     // fadd fr2,fr1
+            0x000B,     // rts
+            0x0009,     // nop
+        ];
+        for (var i = 0; i < words.Length; i++)
+        {
+            image[2 * i] = (byte)(words[i] >> 8);
+            image[(2 * i) + 1] = (byte)words[i];
+        }
+        return image;
+    }
+
     /// <summary>The same image, except that it opens with words that decode to nothing, as a vector table can.</summary>
     public static byte[] OpeningWithNoCode()
     {

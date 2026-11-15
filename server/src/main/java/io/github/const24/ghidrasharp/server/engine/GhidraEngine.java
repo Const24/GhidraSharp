@@ -136,8 +136,12 @@ public interface GhidraEngine {
     /** One instruction in full: structured operands and raw PCode. */
     InstructionDetailResult instructionDetail(String address);
 
-    /** Processor languages Ghidra supports (optionally filtered by name) — its language picker. */
-    LanguagesResult listLanguages(String nameContains);
+    /**
+     * Processor languages Ghidra supports (optionally filtered by name) — its language picker.
+     *
+     * @param compareVariants also say, for each language listed, what each other variant of its processor decodes that it does not.
+     */
+    LanguagesResult listLanguages(String nameContains, boolean compareVariants);
 
     /** The program's memory blocks / sections (name, range, size, permissions). */
     MemoryBlocksResult listMemoryBlocks();
@@ -512,7 +516,16 @@ public interface GhidraEngine {
     }
 
     /** One processor language Ghidra supports. */
-    record LanguageInfo(String id, String processor, String endian, int size, String variant, String description) {
+    record LanguageInfo(String id, String processor, String endian, int size, String variant, String description,
+                        List<VariantGap> notDecoded) {
+
+        public LanguageInfo(String id, String processor, String endian, int size, String variant, String description) {
+            this(id, processor, endian, size, variant, description, List.of());
+        }
+    }
+
+    /** What another variant of a language's processor decodes that it does not, over the encodings tried. */
+    record VariantGap(String languageId, int encodings, List<String> mnemonics) {
     }
 
     /** Result of a languages query. */
@@ -584,11 +597,16 @@ public interface GhidraEngine {
     }
 
     /** What the call and flow records of a program cannot show. */
-    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs) {
+    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs,
+                          int undecodableFlowTargets, List<String> undecodableFlowSamples, List<VariantDecodes> decodedByVariants) {
 
         public static FlowGapsResult failure(String error) {
-            return new FlowGapsResult(false, error, 0, 0, 0);
+            return new FlowGapsResult(false, error, 0, 0, 0, 0, List.of(), List.of());
         }
+    }
+
+    /** How many of the places flow went on to and could not decode another variant of the processor decodes. */
+    record VariantDecodes(String languageId, int flowTargets) {
     }
 
     /** Result of saving the current program. */
