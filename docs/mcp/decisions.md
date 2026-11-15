@@ -3544,12 +3544,19 @@ by name refuses to choose between.
   about the name and the hash is evidence about the code.
 - **The name the matched function already has is `existing`,** whoever else holds it: nothing would be written.
 - **Only the target's functions are looked at.** A label or a datum of that name is not, as the pass lists no symbols.
-- **The names are those the target holds when the pass ends,** kept up to date with each write, and in a dry run with each
+- **The names are those the target holds when a pass reaches its end,** kept up to date with each write, and in a dry run with each
   write a pass would make. Under `keep_source` a write takes a name off the function that held it, and the name is then
   free: the function matched to it gets it whichever of the two the pass reaches first, and through as many such writes as
   it takes, with its row where its function is in the source's order. Read once, the names left it uncarried at a holder
   that no longer had it, and a second pass carried it. Two functions of the target that hold each other's names keep them,
   since neither is ever free.
+- **A pass the journal stops gives every name still waiting reason `pass_stopped`,** in a `not_carried` row of kind `rename`
+  with no `name_held_by`. A refused line (D149) stops the pass before the writes it did not reach, any of which could have
+  freed the name, and after those it made, one of which may have: read at the stop, the holders gave a `name_taken` row that
+  named no function holding the name. A pass run again once the journal takes lines settles them.
+- **Rejected: settling them at the stop by the rule the end of a pass uses.** A name still held there would read as
+  `name_taken` though a write the pass never reached could have freed it, and a free one could not be written, since a pass
+  that stopped writes nothing more.
 - **Of two source functions that share a name, the first match takes it** and the second has a `name_taken` row at the first,
   so the pass itself never gives one name to two functions of the target.
 

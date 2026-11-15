@@ -71,6 +71,12 @@ internal static class TransferReason
     /// <summary>The function is matched, and another function of the target holds the name already (D156).</summary>
     public const string NameTaken = "name_taken";
 
+    /// <summary>
+    /// The function is matched, its name waited for the end of the pass to see whether a write would free it, and a journal
+    /// that refused a line stopped the pass first (D156).
+    /// </summary>
+    public const string PassStopped = "pass_stopped";
+
     /// <summary>The comment is in a matched function's body, at an address none of its instructions starts at.</summary>
     public const string NotAnInstruction = "not_an_instruction";
 }
@@ -176,10 +182,12 @@ internal sealed class MarkupTransfer(
             HoldersOf(held.Function.Name).Add(held.Function.EntryPoint);
         }
         Completed = await CarryAsync(ct).ConfigureAwait(false) && await CarryFreedNamesAsync().ConfigureAwait(false);
+        // A stopped pass did not reach writes that could free a name still waiting, and may have made the one that did,
+        // so the holders at the stop do not say whether the name is taken (D156).
         foreach (var (from, to, at) in _taken)
         {
             Count(NotCarried, RenameKind);
-            _rows[at] = TakenRow(from, to);
+            _rows[at] = Completed ? TakenRow(from, to) : TakenRow(from, to) with { Reason = TransferReason.PassStopped, NameHeldBy = null };
         }
         return Completed;
     }
@@ -537,6 +545,10 @@ internal sealed class MarkupTransfer(
         (dryRun
             ? "Nothing was written: applied counts what a pass with dryRun false would write. "
             : "applied is in the target program's JVM; save_program keeps it. ")
+        + (Completed ? ""
+            : "The pass stopped where notice says: what comes after that point in the source's order is not counted and has "
+              + "no row, and a name that waited for the end of the pass, to see whether a write would free it, has a "
+              + "not_carried row with reason pass_stopped. Run the pass again once the journal takes lines. ")
         + "A function is matched when exactly one function on each side has its code_hash, they call the same number of "
         + "functions, and it has at least min_instructions instructions. Equal code_hash is equal instruction text with what "
         + "moves masked, and where a masked operand points is not compared, so a match is strong evidence and not proof: read "
