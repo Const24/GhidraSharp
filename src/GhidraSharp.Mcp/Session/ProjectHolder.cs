@@ -23,13 +23,13 @@ namespace Const24.GhidraSharp.Mcp.Session;
 internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmPid, DateTime? JvmStarted, string Machine, DateTime Opened, bool Writable)
 {
     /// <summary>The marker's name, in the project's folder beside its <c>.gpr</c>.</summary>
-    internal const string FileName = ".holder";
+    internal const string FileName = AnalysisStore.HolderFileName;
 
     // Ghidra's words for a project another process has open, which name neither the holder nor a way on.
     internal const string GhidraLockRefusal = "Unable to lock project";
 
     // Linux derives a start time from boot time and clock ticks, so two reads of one process can differ a little.
-    internal static readonly TimeSpan StartTimeSlack = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan StartTimeSlack = AnalysisStore.ProcessStartSlack;
 
     /// <summary>
     /// Record that <paramref name="server"/> holds the project in <paramref name="projectDir"/>. Best effort: without the
