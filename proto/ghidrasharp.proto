@@ -30,6 +30,9 @@ service GhidraSharpService {
   // Batch decompile, streamed back one result at a time. One request decompiles
   // many functions inside the JVM, so the per-call gRPC round trip is paid once
   // instead of per function (the basis for competitive throughput vs pyghidra).
+  // The server decompiles the next function once the reader can take the last, and takes the engine's lock for one
+  // function at a time: other calls are answered between two functions, an edit shows in what is decompiled after
+  // it, and a close of the program ends the stream with a failure that names no function.
   rpc DecompileFunctions(DecompileFunctionsRequest) returns (stream DecompileReply);
 
   // List the functions in the current program. The returned set is meant to be

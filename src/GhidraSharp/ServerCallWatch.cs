@@ -141,7 +141,8 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
     private static bool IsCancel(Exception ex) =>
         ex is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled };
 
-    // Canceling ends the wait and not the work: the engine holds its lock until the call is through.
+    // Canceling ends the wait and not the work: the engine holds its lock until the call is through, and a sweep,
+    // which takes the lock a function at a time, until the function it is on is (B45).
     private void GaveUp(string method) => GivenUp = method;
 
     private static bool MayMeanItsGone(StatusCode status) =>
@@ -165,8 +166,9 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         }
     }
 
-    // Every engine call takes one lock, so a reply says the engine got as far as this call, and a call waiting
-    // behind it is waiting on that engine and not on a stuck one. Ping alone is answered off the lock.
+    // Every engine call takes one lock, a sweep once for each function it sends, so a reply says the engine got as
+    // far as this call, and a call waiting behind it is waiting on that engine and not on a stuck one. Ping alone is
+    // answered off the lock.
     private void Answered(string method)
     {
         if (method != "Ping")
@@ -186,7 +188,8 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         lock (_gate)
         {
             // Nobody asking is not silence. A long call first in line is rightly silent, and what is behind it only
-            // waits for it, but a long call behind anything else is waiting too, and stops no count.
+            // waits for it, or behind a sweep for the function it is on (B45), but a long call behind anything else is
+            // waiting too, and stops no count.
             if (_asking || _waiting.Count == 0 || NoLimit.Contains(_waiting[0].Method))
             {
                 return;

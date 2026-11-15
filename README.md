@@ -143,8 +143,6 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `ListSymbols` / `GetSymbolsAt` — symbols by name or address
 - `GetReferencesTo` / `GetReferencesFrom` — cross-references; a call made by a jump, as a tail call is, says so
 - `ListReferences` — every reference into an address range or made from one, a page at a time
-- `ListComments` — every address that holds a comment, with its comments of all five types, over the program or a range,
-  a page at a time
 - `GetFunctionReferences` — every reference out of a function's body, its table data-refs included
 - `ListImports` / `ListExports` — the import table grouped by library, and the exports; each import
   carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
@@ -172,6 +170,8 @@ These need `writable: true`, stay in memory until saved, and each returns the va
 - `Analyze` — run auto-analysis again over the program or one range, with analyzers switched for that run alone,
   counting functions and instructions before and after
 - `SetComment` / `GetComments` — comments, all five Ghidra types
+- `ListComments` — every address that holds a comment, with its comments of all five types, over the program or a range,
+  a page at a time
 - `SetBookmark` / `GetBookmarks` — bookmarks
 
 ### The escape hatch

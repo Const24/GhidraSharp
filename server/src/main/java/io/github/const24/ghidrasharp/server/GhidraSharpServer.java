@@ -50,7 +50,8 @@ public final class GhidraSharpServer {
      * Drain, then close the program. {@code shutdown()} alone only <em>initiates</em>: the JVM halts as
      * soon as the hooks return, killing in-flight calls mid-transaction and leaving the program's
      * on-disk lock to be reclaimed by the next opener rather than released now. Closing the engine also
-     * waits out an in-flight call, since it takes the same lock.
+     * waits out an in-flight call, since it takes the same lock; of a decompile sweep, which takes the lock
+     * a function at a time, it waits out the function being decompiled, and the sweep ends there (B45).
      */
     private static void shutdown(Server server, GhidraEngine engine) {
         server.shutdown();

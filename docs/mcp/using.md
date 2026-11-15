@@ -188,7 +188,8 @@ Three more things only you can know, all part of the import's identity, so one t
 - **`address<TAB>pointers<TAB>count`** in a seed file reads that many code pointers from the address, such as a vector table,
   and makes each a function, decoded before analysis and made after it; analysis alone finds no code that only such a table
   names. A pointer with bit 0 set is Thumb code on ARM and is decoded as Thumb even under a language that starts in ARM.
-  `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to.
+  `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to. A slot that holds 0, as an
+  unused one does, is a failed row with `reason` `null_pointer` and is not decoded as a pointer to address 0.
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
   `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
@@ -417,7 +418,8 @@ defaults to a dry run, like a replay, and counts each name and comment by kind:
 
 Labels, data, types, bookmarks and comments outside functions are not carried. Each write is a `rename` or `comment` line in the
 target's journal with `from_program` and `from_address`, so a replay puts it back after a rebuild (D149). On a pair of builds of
-1,642 and 1,767 functions, 1,116 were matched, 222 were ambiguous and 283 unmatched.
+1,642 and 1,767 functions, 1,116 hashes were held by one function on each side, 16 of them by a pair shorter than the default
+floor and 4 by a pair that calls a different number of functions; 222 functions were ambiguous and 283 unmatched.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM

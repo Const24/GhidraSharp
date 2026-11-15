@@ -3263,12 +3263,13 @@ two searches took the same parameter under two rules. `find_values` read an omit
 
 - **One rule:** 0, the default in both, is the natural alignment of what is searched for. For a value that is its size, as D134
   had it. For bytes it is 1, any address. A caller that states nothing gets what it got before in both tools.
-- **Below 0 is refused in both,** in words that say what 0 means. The client's `FindBytesAsync` defaults to 0 too and throws
-  `ArgumentOutOfRangeException` on a negative alignment only.
+- **Below 0 is refused in both.** `find_bytes` refuses it itself, in words that say what 0 means. `find_values` has no check
+  of its own and passes on the server's refusal, `alignment -1 is not a positive number of bytes`. The client's
+  `FindBytesAsync` defaults to 0 too and throws `ArgumentOutOfRangeException` on a negative alignment only.
 - **Rejected: keeping 0 an error in `find_bytes`, as D141 had it.** A caller that learned 0 from `find_values` would be
   refused for asking for the default.
 
-## D146 — the third wave's review in the tools: hints, a match's bytes, the callee list, a long stack, a retried copy
+## D146 — the second wave's review in the tools: hints, a match's bytes, the callee list, a long stack, a retried copy
 
 **Accepted.** Small corrections, each to an entry it names.
 
@@ -3453,7 +3454,10 @@ followed back through copies, casts, added and subtracted constants and pointer 
   on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table) and none of the 313 on Thumb. `xrefs` lists a table the
   program has memory for at the instruction that names it. An address outside the program's memory has no reference, so a
   device's registers the program has no memory for are in neither.
-- **Not rows:** a local on the stack, which `function` `full` lists, and an access the decompiler dropped as unused.
+- **Not rows:** a local the decompiler holds as a stack location, which is no `LOAD` or `STORE` and which `function` `full`
+  lists; the address of a local passed on, since the stack pointer is no base of an `address` row; and an access the
+  decompiler dropped as unused. A `LOAD` or `STORE` the decompiler leaves on the stack pointer is not dropped: the read or
+  write is a row, with that register as its `base` where the root is the register at entry.
 
 ## D152 — `field_access` pages by function, and an empty match says what it read
 
