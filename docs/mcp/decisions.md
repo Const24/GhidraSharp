@@ -3457,7 +3457,7 @@ followed back through copies, casts, added and subtracted constants and pointer 
 - **Not rows:** a local the decompiler holds as a stack location, which is no `LOAD` or `STORE` and which `function` `full`
   lists; the address of a local passed on, since the stack pointer is no base of an `address` row; and an access the
   decompiler dropped as unused. A `LOAD` or `STORE` the decompiler leaves on the stack pointer is not dropped: the read or
-  write is a row, with that register as its `base` where the root is the register at entry.
+  write is a row, with that register as its `base` where the root is the register at entry. Read from the code, not yet run.
 
 ## D152 — `field_access` pages by function, and an empty match says what it read
 

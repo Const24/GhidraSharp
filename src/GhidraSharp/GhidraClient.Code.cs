@@ -59,7 +59,7 @@ public sealed partial class GhidraClient
     /// <remarks>Results arrive in request order — for <paramref name="all"/>, in ascending entry
     /// address. A per-function failure carries the entry address it failed on, so a sweep can be
     /// retried on exactly the functions that failed. The server decompiles the next function once this
-    /// reader can take it, and holds the engine for one function at a time, so other calls on that server
+    /// reader can take the last, and holds the engine for one function at a time, so other calls on that server
     /// are answered between two functions and an edit made meanwhile shows in what is decompiled after it.
     /// A function removed meanwhile is a failure at its entry, and a sweep whose program was closed or
     /// reopened under it ends with a failure that has no <see cref="Decompilation.EntryPoint"/>.</remarks>
