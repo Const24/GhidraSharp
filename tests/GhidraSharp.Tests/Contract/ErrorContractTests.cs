@@ -50,6 +50,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "FindValues", c => c.FindValuesAsync(0, 0xFFFF) },
         { "Analyze", c => c.AnalyzeAsync() },
         { "CallArguments", c => c.GetCallArgumentsAsync("0x1000") },
+        { "FieldAccess", c => c.GetFieldAccessesAsync() },
     };
 
     [Theory]
