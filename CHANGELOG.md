@@ -562,7 +562,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   why it stayed, with the candidates on both sides. It defaults to a dry run, `onConflict` keeps the target's value unless told
   `keep_source`, and each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`.
   A name another function of the target holds when the pass ends is written under neither setting and has a `name_taken`
-  row, or a `pass_stopped` row where a journal that refused a line stopped the pass first. Two programs in any two languages
+  row, or a `pass_stopped` row where a journal that refused a line stopped the pass first and the name is free there or a
+  write the pass did not make could have freed it. Two programs in any two languages
   are compared, with `language` on `source` and `target`, and the tool needs `--max-open` 2 or more.
   ([D147, D148, D149, D156](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file

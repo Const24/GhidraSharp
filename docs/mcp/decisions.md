@@ -3610,13 +3610,26 @@ by name refuses to choose between.
   it takes, with its row where its function is in the source's order. Read once, the names left it uncarried at a holder
   that no longer had it, and a second pass carried it. Two functions of the target that hold each other's names keep them,
   since neither is ever free.
-- **A pass the journal stops gives every name still waiting reason `pass_stopped`,** in a `not_carried` row of kind `rename`
-  with no `name_held_by`. A refused line (D149) stops the pass before the writes it did not reach, any of which could have
-  freed the name, and after those it made, one of which may have: read at the stop, the holders gave a `name_taken` row that
-  named no function holding the name. A pass run again once the journal takes lines settles them.
-- **Rejected: settling them at the stop by the rule the end of a pass uses.** A name still held there would read as
-  `name_taken` though a write the pass never reached could have freed it, and a free one could not be written, since a pass
-  that stopped writes nothing more.
+- **A pass the journal stops gives a name still waiting reason `pass_stopped` where a write could still change it,** in a
+  `not_carried` row of kind `rename` with no `name_held_by`. A refused line (D149) stops the pass after the writes it made,
+  one of which may have freed the name, and before those it did not, some of which could have. So the reason is
+  `pass_stopped` where the name is free at the stop, and where a function holding it is one a write the pass did not make
+  would have renamed: the match of a source function after the stop, or of a name still waiting. Read at the stop, the
+  holders gave the first a `name_taken` row that named no function holding the name. A pass run again once the journal
+  takes lines settles them.
+- **Where no such write could free it, the name is `name_taken` at the stop, with `name_held_by`,** as at the end of a pass.
+  Under `keep_target` that is every name still held: a name a source function waits for is a real one, and a write over its
+  holder is a conflict the target keeps. Under `keep_source` it is a name none of whose holders a write the pass did not
+  make would have renamed, such as a holder no source function matches. Giving every waiting name `pass_stopped` withheld
+  a holder the pass knew to be final.
+- **Rejected: settling them at the stop by the rule the end of a pass uses.** A name held there by a function that a write
+  the pass never reached would have renamed would read as `name_taken`, though that write could have freed it, and a free
+  one could not be written, since a pass that stopped writes nothing more.
+- **The note says where such a pass stopped only as far as the counts show it.** A stop among the functions leaves what
+  follows it uncounted and without a row, so the match counts under `source_functions` add up to less than its `total`
+  where a function came after the stop; a stop among the names written at the end of the pass comes once every function
+  was read, and leaves every function counted. The write the journal refused has its row, and the reply does not say
+  which row it is.
 - **Of two source functions that share a name, the first match takes it** and the second has a `name_taken` row at the first,
   so the pass itself never gives one name to two functions of the target.
 
