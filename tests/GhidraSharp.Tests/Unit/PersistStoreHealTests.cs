@@ -90,18 +90,30 @@ public sealed class PersistStoreHealTests : IDisposable
         var store = NewStore();
         var healed = store.Heal(Sha)!.Path;
         var quarantine = Path.GetDirectoryName(healed)!;
-        var older = Directory.CreateDirectory(Path.Combine(quarantine, $"{Sha}.20200101T000000000Z")).FullName;
+        var older = Directory.CreateDirectory(Path.Combine(quarantine, $"{Sha}.20200101T000000000Z", "prog.rep")).Parent!.FullName;
         // A tagged import's key starts with the first import's, and a folder of another shape is no heal's.
         foreach (var name in new[] { $"{Sha}-0123abcd.20200101T000000000Z", $"{Sha}.notes", $"{Sha}.20200101T000000000Z.old" })
         {
-            Directory.CreateDirectory(Path.Combine(quarantine, name));
+            Directory.CreateDirectory(Path.Combine(quarantine, name, "prog.rep"));
         }
 
         Assert.Equal([older, healed], store.QuarantinedFolders(Sha));
     }
 
-    // A refused move left the folder made for it, and the listing read that empty folder as a project another process set
-    // aside, which may hold saved markup: every open said so of a project still in its entry, and each refusal added one.
+    // The folder is made before anything moves into it, so a process killed in between left an empty one, as did every
+    // refused move before the heal removed what it made: read as a project set aside, it sent each open to look for markup.
+    [Fact]
+    public void An_empty_folder_in_the_quarantine_is_not_listed_as_a_project_set_aside()
+    {
+        var store = NewStore();
+        var quarantine = Path.Combine(store.BaseDirectory, "quarantine");
+        Directory.CreateDirectory(Path.Combine(quarantine, $"{Sha}.20200101T000000000Z"));
+        var holding = Directory.CreateDirectory(Path.Combine(quarantine, $"{Sha}.20200102T000000000Z", "prog.rep")).Parent!.FullName;
+
+        Assert.Equal([holding], store.QuarantinedFolders(Sha));
+    }
+
+    // A refused move left the folder made for it in the quarantine, one more with each refusal.
     [Fact]
     public void A_heal_whose_move_is_refused_leaves_no_folder_in_the_quarantine()
     {
@@ -118,7 +130,9 @@ public sealed class PersistStoreHealTests : IDisposable
             Assert.Throws<IOException>(() => store.Heal(Sha));
         }
 
-        Assert.Empty(store.QuarantinedFolders(Sha));
+        // On disk, not through the listing, which passes an empty folder over.
+        var quarantine = Path.Combine(store.BaseDirectory, "quarantine");
+        Assert.Empty(Directory.Exists(quarantine) ? Directory.GetFileSystemEntries(quarantine) : []);
         Assert.Equal([1, 2, 3], File.ReadAllBytes(database));
     }
 
@@ -133,7 +147,7 @@ public sealed class PersistStoreHealTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(database)!);
         File.WriteAllBytes(database, [1, 2, 3]);
         var store = NewStore();
-        var setAside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{Sha}.20200101T000000000Z")).FullName;
+        var setAside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{Sha}.20200101T000000000Z", "prog.rep")).Parent!.FullName;
         using var journal = new MarkupJournal(Path.Combine(_root, "journal"));
         await using var sessions = new SessionManager(1, new GhidraServerOptions(), store, new DirectoryProgramResolver(_root), journal);
 

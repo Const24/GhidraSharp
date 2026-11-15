@@ -233,7 +233,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   absent at zero. ([D49](docs/mcp/decisions.md))
 - **`prior_markup` reads the store beside the journal.** An import the store's entry records and no line does, as a batch
   run makes into the same store, starts a new project as an import line does, and `unrecorded_import` says when and by
-  whom; `quarantined` lists the folders in the store's quarantine that no line names, with a reason saying so. The
+  whom; `quarantined` lists the folders in the store's quarantine that no line names and that hold anything, with a reason
+  saying so. The
   `import` line gained `imported_at` for it, the time the store's record of the same import gives, during this release:
   a line written before has none, and is still read. ([D158](docs/mcp/decisions.md))
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that

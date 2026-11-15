@@ -3735,8 +3735,10 @@ in the new one: a probe had one edit, `before_last_import` 0, no `freshly_import
 - **The quarantine folders of the key are read from disk,** by `AnalysisStore.QuarantinedFolders`. Each that no
   `quarantine` line names is in `quarantined`, with the reason that another process set it aside and told its own caller
   why. A line names a folder by its name, as the store's base can be spelled otherwise than when the line was written.
-  The error of an open that fails lists them too. A heal whose move is refused removes the folder it made for the
-  project, which this listing otherwise read as one set aside, on every open.
+  The error of an open that fails lists them too. A folder with nothing in it is not listed: the heal makes the folder
+  before it moves anything in, so a process killed in between leaves an empty one, as earlier builds of this release did
+  on every refused move, and the listing read each as a project set aside, on every open. A heal whose move is refused
+  removes the folder it made.
 - **Not done: the batch leaving alone an entry that has a journal.** The journal is under this server's `--journal-dir`,
   apart from the store, and a batch given the store cannot find it, so it cannot know which entries have one.
 - **Known limit: a store shared by two machines compares two clocks.** The lines carry this server's time and a record
@@ -3744,6 +3746,6 @@ in the new one: a probe had one edit, `before_last_import` 0, no `freshly_import
   as older than the line.
 - **What holds it:** `MarkupSummaryTests` for the join, the window and the folders; `MarkupJournalTests` for the field
   on the import line, written to the tick; `BatchListingRowsTests` for a batch that heals an entry, and that imports
-  into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine, a refused
-  move that leaves no folder, and a failed open whose error names a folder no line names;
+  into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine, an empty
+  folder it passes over, a refused move that leaves no folder, and a failed open whose error names a folder no line names;
   `JournalImportLinesTests` for `open_program` on a real engine and the instant both records of its import share.
