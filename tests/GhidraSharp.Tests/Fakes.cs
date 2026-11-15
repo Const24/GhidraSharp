@@ -463,6 +463,18 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             DecodingStopped = { new Protocol.DecodingStop { Address = "00002046", Reason = "Unable to resolve constructor at 00002046 (flow from 00002044)" } },
         });
 
+    public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
+        Task.FromResult(new AnalyzeReply
+        {
+            Success = true,
+            Analyzers = { request.AnalyzerOptions.Select(o => new Protocol.AnalyzerOutcome { Name = o.Key, Enabled = o.Value, Status = "set" }) },
+            FunctionsBefore = 3,
+            FunctionsAfter = 5,
+            InstructionsBefore = 40,
+            InstructionsAfter = 52,
+            ElapsedMs = 1234,
+        });
+
     public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
         Task.FromResult(new FindBytesReply
         {
@@ -823,6 +835,9 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new DefineFunctionReply { Success = false, Error = Boom });
+
+    public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
+        Task.FromResult(new AnalyzeReply { Success = false, Error = Boom });
 
     public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
         Task.FromResult(new FindBytesReply { Success = false, Error = Boom });

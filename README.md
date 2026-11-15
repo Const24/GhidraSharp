@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 42 tools, 43 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 43 tools, 44 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -162,6 +162,8 @@ These need `writable: true`, stay in memory until saved, and each returns the va
 - `RenameSymbol` — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on
 - `DefineFunction` — decode at an address and make a function there, with no re-analysis
+- `Analyze` — run auto-analysis again over the program or one range, with analyzers switched for that run alone,
+  counting functions and instructions before and after
 - `SetComment` / `GetComments` — comments, all five Ghidra types
 - `SetBookmark` / `GetBookmarks` — bookmarks
 
@@ -198,11 +200,11 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 42 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 43 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 40th tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 44th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh

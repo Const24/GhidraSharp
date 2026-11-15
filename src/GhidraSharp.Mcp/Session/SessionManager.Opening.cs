@@ -208,14 +208,15 @@ public sealed partial class SessionManager
     // was started for with a placement its caller did not state. Every caller waiting on it chooses again.
     private sealed class PlacementTakenException() : Exception("another process imported this placement's key first");
 
-    // Called under the gate, once the project at gprPath has opened on server.
+    // Called under the gate, once the project at gprPath has opened on server. A separate copy comes with an id of its own,
+    // and an open of the program by its content never finds it.
     private ProgramSession Register(
         string key, string sourcePath, string gprPath, string name, ProgramInfo opened, ImportOutcome? imported,
-        GhidraServer server, bool writable, ProjectSnapshot? snapshot)
+        GhidraServer server, bool writable, ProjectSnapshot? snapshot, string? copyId = null)
     {
         var session = new ProgramSession
         {
-            ProgramId = ProgramSession.IdFor(key),
+            ProgramId = copyId ?? ProgramSession.IdFor(key),
             Sha256 = PersistStore.Sha256OfKey(key),
             Variant = PersistStore.VariantOfKey(key),
             SourcePath = sourcePath,
@@ -238,7 +239,10 @@ public sealed partial class SessionManager
             LastUsedUtc = DateTime.UtcNow,
         };
         _byId[session.ProgramId] = session;
-        _keyToId[key] = session.ProgramId;
+        if (copyId is null)
+        {
+            _keyToId[key] = session.ProgramId;
+        }
         return session;
     }
 

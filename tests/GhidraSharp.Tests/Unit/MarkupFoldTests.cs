@@ -105,6 +105,17 @@ public sealed class MarkupFoldTests : IDisposable
     }
 
     [Fact]
+    public async Task A_run_of_analyze_is_counted_apart_and_holds_no_intent()
+    {
+        var fold = await FoldAsync(
+            Rename("10", null, "first"),
+            """{"v":2,"ts":"t","kind":"analyze","actor":"agent","start":null,"end":null,"functions_before":1,"functions_after":2}""");
+
+        Assert.Equal("first", Assert.Single(fold.Edits).Wanted);
+        Assert.Equal((1, 1), (fold.Records, fold.Analyses));
+    }
+
+    [Fact]
     public async Task Every_line_is_accounted_for()
     {
         var fold = await FoldAsync(

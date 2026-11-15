@@ -402,6 +402,25 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void analyze_maps_the_range_the_analyzers_and_the_counts_either_side() {
+        AnalyzeReply r = stub.analyze(AnalyzeRequest.newBuilder()
+                .putAnalyzerOptions("Aggressive Instruction Finder", true)
+                .setStart("0x2000")
+                .setEnd("0x20ff")
+                .build());
+        assertTrue(r.getSuccess());
+        assertEquals("0x2000..0x20ff", engine.lastAnalyzeRange);
+        assertEquals("Aggressive Instruction Finder", r.getAnalyzers(0).getName());
+        assertTrue(r.getAnalyzers(0).getEnabled());
+        assertEquals("set", r.getAnalyzers(0).getStatus());
+        assertEquals(3, r.getFunctionsBefore());
+        assertEquals(5, r.getFunctionsAfter());
+        assertEquals(40L, r.getInstructionsBefore());
+        assertEquals(52L, r.getInstructionsAfter());
+        assertEquals(1234L, r.getElapsedMs());
+    }
+
+    @Test
     void findBytes_maps_matches_and_what_was_searched() {
         FindBytesReply r = stub.findBytes(FindBytesRequest.newBuilder()
                 .setPattern(com.google.protobuf.ByteString.copyFrom(new byte[] {1, 2}))

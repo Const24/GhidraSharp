@@ -451,6 +451,23 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task Analyze_maps_the_analyzers_and_the_counts_either_side()
+    {
+        var run = await Client.AnalyzeAsync(
+            new Dictionary<string, bool> { ["Aggressive Instruction Finder"] = true }, "0x2000", "0x20ff", TestContext.Current.CancellationToken);
+
+        var analyzer = Assert.Single(run.Analyzers);
+        Assert.Equal("Aggressive Instruction Finder", analyzer.Name);
+        Assert.True(analyzer.Enabled);
+        Assert.Equal("set", analyzer.Status);
+        Assert.Equal(3, run.FunctionsBefore);
+        Assert.Equal(5, run.FunctionsAfter);
+        Assert.Equal(40, run.InstructionsBefore);
+        Assert.Equal(52, run.InstructionsAfter);
+        Assert.Equal(TimeSpan.FromMilliseconds(1234), run.Elapsed);
+    }
+
+    [Fact]
     public async Task FindBytes_maps_matches_and_what_was_searched()
     {
         var found = await Client.FindBytesAsync([1, 2], ct: TestContext.Current.CancellationToken);

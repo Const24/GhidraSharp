@@ -23,6 +23,7 @@ public sealed record MarkupEntry
     internal const string BookmarkKind = "bookmark";
     internal const string SetTypeKind = "set_type";
     internal const string DefineFunctionKind = "define_function";
+    internal const string AnalyzeKind = "analyze";
     internal const string ScriptResultKind = "script_result";
     internal const string ReplayKind = "replay";
     internal const string ImportKind = "import";
@@ -42,7 +43,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
@@ -191,6 +192,32 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             old,
             @new,
         });
+
+    /// <summary>
+    /// Record a run of analysis after it ended: where it was told to look, <c>null</c> for the whole program, what it ran
+    /// with, and what it came to. Not an edit at an address, so a replay does not fold it.
+    /// </summary>
+    public Task AppendAnalyzeAsync(string key, AnalysisRun run, string? start, string? end)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return AppendLineAsync(key, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.AnalyzeKind,
+            actor = MarkupEntry.Agent,
+            start = AddressForm.Normalize(start),
+            end = AddressForm.Normalize(end),
+            analyzers = run.Analyzers.Count == 0
+                ? null
+                : run.Analyzers.Select(a => new { name = a.Name, enabled = a.Enabled, status = a.Status }).ToList(),
+            functions_before = run.FunctionsBefore,
+            functions_after = run.FunctionsAfter,
+            instructions_before = run.InstructionsBefore,
+            instructions_after = run.InstructionsAfter,
+            elapsed_ms = (long)run.Elapsed.TotalMilliseconds,
+        });
+    }
 
     /// <summary>
     /// Record what a replay displaced: a value nothing else on record holds. <paramref name="edit"/> says where, and

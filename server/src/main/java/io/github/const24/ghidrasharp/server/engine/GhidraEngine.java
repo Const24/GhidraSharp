@@ -88,6 +88,12 @@ public interface GhidraEngine {
     /** Decode at {@code address} and make a function there, with no re-analysis; needs a writable program. */
     DefineFunctionResult defineFunction(String address, String name);
 
+    /**
+     * Run auto-analysis again over the program, or over {@code start..end} when both are given, with
+     * {@code analyzerOptions} in effect for this run and put back after it.
+     */
+    AnalyzeResult analyze(Map<String, Boolean> analyzerOptions, String start, String end);
+
     /** Search initialized, loaded memory for {@code pattern} under {@code mask}; {@code end} bounds where a match starts. */
     FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit);
 
@@ -272,6 +278,22 @@ public interface GhidraEngine {
 
     /** One analyzer the plan named. */
     record AnalyzerOutcome(String name, boolean enabled, String status) {
+    }
+
+    /** What a run of analysis after the import came to, counted before and after it. */
+    record AnalyzeResult(
+            boolean success,
+            String error,
+            List<AnalyzerOutcome> analyzers,
+            int functionsBefore,
+            int functionsAfter,
+            long instructionsBefore,
+            long instructionsAfter,
+            long elapsedMs) {
+
+        public static AnalyzeResult failure(String error) {
+            return new AnalyzeResult(false, error, List.of(), 0, 0, 0, 0, 0);
+        }
     }
 
     /** One seed's result: a failed seed is a row, and leaves the import standing. */

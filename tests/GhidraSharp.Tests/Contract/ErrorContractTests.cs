@@ -47,6 +47,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "ListReferences", c => c.ListReferencesAsync("0x1000", "0x1fff", ReferenceDirection.To) },
         { "ListDataItems", c => c.ListDataItemsAsync("0x1000", "0x1fff") },
         { "FindValues", c => c.FindValuesAsync(0, 0xFFFF) },
+        { "Analyze", c => c.AnalyzeAsync() },
     };
 
     [Theory]

@@ -34,6 +34,7 @@ public sealed partial class SessionManager(
     private readonly Dictionary<string, SharedStart> _resuming = [];
     private readonly Lock _languagesGate = new();
     private readonly CancellationTokenSource _stopping = new();
+    private int _separateCopies;
     // By the filter the server compared over; "" is the whole catalog, uncompared.
     private readonly Dictionary<string, Task<IReadOnlyList<GhidraLanguage>>> _languages = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
@@ -61,7 +62,8 @@ public sealed partial class SessionManager(
                     throw new McpException(
                         $"no program '{programId}' is open; call open_program with its path or sha256 first (list_store lists " +
                         "every binary this server has imported, and a program_id is prog_ and the first sixteen hex digits of its " +
-                        "sha256, then for a variant a dash and its tag, which the placement it was opened with reopens)");
+                        "sha256, then for a variant a dash and its tag, which the placement it was opened with reopens; a separate " +
+                        "copy's id goes with the copy)");
                 }
                 found.NoticeDeath();
                 // Take the lease under the same gate hold that saw it resident, or another call could

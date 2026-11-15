@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 42 tools over one binary at a time, 43 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 43 tools over one binary at a time, 44 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -51,8 +51,9 @@ durable handle onto a scarce process.
 - A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
   work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
 - A JVM that answers nothing for `--call-limit-seconds` while a call waits on it is killed, and the path above follows. Any
-  answer restarts the count and a cancel does not. A script first in line has no limit: nothing is counted while one is the oldest call waiting,
-  and it is sent only once an ordinary call has been answered (D47, D51). A read it overtook does not end it, because the limit asks first (B27).
+  answer restarts the count and a cancel does not. A script or a run of `analyze` first in line has no limit: nothing is counted while
+  one is the oldest call waiting, and it is sent only once an ordinary call has been answered (D47, D51, D138). A read a
+  script overtook does not end the script, because the limit asks first (B27).
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.
@@ -88,7 +89,8 @@ Nothing in the copy reaches the project, so `run_script` on it writes no journal
 would read as a script run on the project. `close_program` and shutdown delete the copy; one whose server is gone is
 deleted by the next snapshot taken. A session of the project itself whose JVM this server let go, suspended or dead, is
 resumed first; a resume refused as held ends that session as `close_program` would, and the copy takes its `program_id`
-with any death of its JVM nobody has been told of.
+with any death of its JVM nobody has been told of. `separateCopy` takes the same copy beside a session this server has of the
+program, under `prog_<16 hex digits>_copy<n>`, which an open by content never finds, and leaves that session as it is (D139).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for a variant, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
@@ -101,6 +103,7 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
 | `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`                                                |
 | `define_function` | `address`, `old` (the function it took its body from), `new`                                    |
+| `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
 | `script_result`   | `source`, `outcome`, `changed`, `effects_complete`, `effects`, `stdoutBytes`, `stderr`, `error` |
 | `import`          | the eleven fields below                                                                         |
@@ -123,6 +126,9 @@ What the lines say beyond their fields:
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
 - `replay`: a `replay_markup` that wrote to the program.
+- `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
+  `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
+  The fold keeps no intent from it, and a replay does not run it (D138).
 - `correction`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever
   learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot, named in the
   server's spelling whatever the case, and a `slot` that is no `CommentType` name settles nothing.
@@ -178,7 +184,7 @@ The tools, by group:
   `find_values`, `read_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`
 - **Read code**: `decompile`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `anchors`, `function_fingerprint`, `survey_program`
-- **Mark up**: `rename`, `define_function`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`
+- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`
 - **Gated**: `run_script`
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is

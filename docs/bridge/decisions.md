@@ -736,3 +736,22 @@ which no reply carried: the host would have parsed them out of C text. Decisions
 - **`inputs` is a field of `DecompileReply`,** filled wherever a decompile succeeds, so `DecompileFunctions` carries it too: the
   high function is in hand there, and the inputs cost a pass over its operations. A server older than the field leaves it
   empty, as it does on a failure.
+
+## B40 — `Analyze` runs auto-analysis again on the open program, and changes no setting past the call
+
+**Proposed.** The bridge analyzed a program only in its import, so a client that decoded code afterwards had no call that
+followed it but a script. The MCP tool built on this is D138 in [`../mcp/decisions.md`](../mcp/decisions.md).
+
+- **`Analyze(analyzer_options, start, end)`** runs Ghidra's analysis manager over the whole program, or over start..end with
+  both ends given, as `GhidraProject.analyze` does: options initialized, the set marked as changed, analysis started and waited
+  for. It runs in a transaction that ends committed, as every write does, so what it made is in memory until a save. The
+  engine runs it on any open program; refusing a read-only one is the caller's rule (D138), as for every other write.
+- **Queued work is dropped first.** The manager outlives the import and queues work for each change after it, so a run would
+  otherwise also do what earlier calls happened to queue, outside the range and with analyzers the call switched off.
+- **`analyzer_options` holds for the call alone.** It is checked as an import's is, and each option set is put back after the
+  run, to its old value or, where the program had none, its default. A later run by anyone sees what the program had.
+- **The reply counts functions and instructions before and after, and the milliseconds the run took.** Failures come back in
+  `error`, as for every RPC: no program, half a range, an address that does not parse, a start past the end, a range no
+  memory block holds, an unknown analyzer.
+- **No call limit while it runs.** It is in `ServerCallWatch`'s set with `CreateProject`, since a run can take as long as an
+  import's analysis (B23). A cancel ends the caller's wait and not the run, as for any call (B25, B30).

@@ -13,7 +13,10 @@ namespace Const24.GhidraSharp.Mcp.Session;
     "Its write turn and closing token hold no timer and no wait handle, and disposing them would race the end of a script its caller left, which can outlive the session.")]
 public sealed class ProgramSession
 {
-    /// <summary>The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that program or nothing.</summary>
+    /// <summary>
+    /// The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that
+    /// program or nothing; a separate copy's adds a number, and goes with the copy.
+    /// </summary>
     public required string ProgramId { get; init; }
 
     /// <summary>
@@ -22,6 +25,13 @@ public sealed class ProgramSession
     /// </summary>
     internal static string IdFor(string key) =>
         "prog_" + key[..16] + (PersistStore.VariantOfKey(key) is { } variant ? "-" + variant : "");
+
+    /// <summary>The id of the <paramref name="number"/>th separate copy this server took of the program a store key names.</summary>
+    internal static string CopyIdFor(string key, int number) =>
+        IdFor(key) + "_copy" + number.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Whether this session is a copy opened beside the program's own session, under an id of its own.</summary>
+    internal bool IsSeparateCopy => Snapshot is not null && ProgramId != IdFor(StoreKey);
 
     /// <summary>The language the program carries, whoever chose it. <see cref="Import"/> holds only what the caller named.</summary>
     public string? Language { get; init; }
@@ -50,7 +60,7 @@ public sealed class ProgramSession
     /// <summary>The persisted project this session opens.</summary>
     public required string GprPath { get; init; }
 
-    /// <summary>The copy <see cref="GprPath"/> is, when this session reads a copy of a project another process holds.</summary>
+    /// <summary>The copy <see cref="GprPath"/> is, when this session reads a copy of a project: one another process holds, or a separate copy.</summary>
     internal ProjectSnapshot? Snapshot { get; init; }
 
     /// <summary>The domain-file name inside the project — needed to reopen the program.</summary>

@@ -39,6 +39,8 @@ import io.github.const24.ghidrasharp.proto.CallArgumentsReply;
 import io.github.const24.ghidrasharp.proto.CallArgumentsRequest;
 import io.github.const24.ghidrasharp.proto.CallSite;
 import io.github.const24.ghidrasharp.proto.ImportReport;
+import io.github.const24.ghidrasharp.proto.AnalyzeReply;
+import io.github.const24.ghidrasharp.proto.AnalyzeRequest;
 import io.github.const24.ghidrasharp.proto.AnalyzerOutcome;
 import io.github.const24.ghidrasharp.proto.SeedOutcome;
 import io.github.const24.ghidrasharp.proto.OpenProgramRequest;
@@ -358,6 +360,27 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         }
         for (GhidraEngine.DecodingStop stop : r.decodingStopped()) {
             reply.addDecodingStopped(DecodingStop.newBuilder().setAddress(stop.address()).setReason(stop.reason()));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void analyze(AnalyzeRequest request, StreamObserver<AnalyzeReply> responseObserver) {
+        GhidraEngine.AnalyzeResult r = engine.analyze(request.getAnalyzerOptionsMap(), request.getStart(), request.getEnd());
+        AnalyzeReply.Builder reply = AnalyzeReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setFunctionsBefore(r.functionsBefore())
+                .setFunctionsAfter(r.functionsAfter())
+                .setInstructionsBefore(r.instructionsBefore())
+                .setInstructionsAfter(r.instructionsAfter())
+                .setElapsedMs(r.elapsedMs());
+        for (GhidraEngine.AnalyzerOutcome analyzer : r.analyzers()) {
+            reply.addAnalyzers(AnalyzerOutcome.newBuilder()
+                    .setName(analyzer.name())
+                    .setEnabled(analyzer.enabled())
+                    .setStatus(analyzer.status()));
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();

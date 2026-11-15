@@ -129,6 +129,17 @@ public sealed class MarkupSummaryTests
         Assert.True(summary.HasAnything);
     }
 
+    [Fact]
+    public void A_run_of_analyze_counts_apart_and_the_project_is_no_longer_fresh()
+    {
+        // What a run made sits in the program as an edit does, and no replay makes it again, so the opener hears of it.
+        var summary = Summary("import analyze");
+
+        Assert.Equal((0, 1, false), (summary.Edits, summary.Analyses, summary.FreshlyImported));
+        Assert.True(summary.HasAnything);
+        Assert.Contains("replay_markup does not run them again: 1.", summary.Note, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("edit edit save edit", "edits 3, unsaved 1")]
     // The edits died with their JVM, unseen by the log: a forced close, a kill, a dead process. The
