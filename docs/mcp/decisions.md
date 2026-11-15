@@ -2005,7 +2005,7 @@ carries the same notice after the error, and the tool's description says so.
 
 ## D97 — `server_info` reads the java a start would run, wherever it was found
 
-**Proposed (amends D54, whose "nothing runs a process" stands).** D54 read the JDK only through `JAVA_HOME`, so a java
+**Accepted (amends D54, whose "nothing runs a process" stands).** D54 read the JDK only through `JAVA_HOME`, so a java
 found on `PATH` was `unknown`, with the remedy "Set JAVA_HOME so this can be read." A client that starts a stdio server
 with only part of the user's environment, as one built on the reference TypeScript SDK does, gives the server no
 `JAVA_HOME`. The server then ran the first java on `PATH`, a 32-bit Java 8 an installer had put there, which refused the
@@ -2032,7 +2032,7 @@ with only part of the user's environment, as one built on the reference TypeScri
 
 ## D98 — an open refused for a held project names its holder
 
-**Proposed.** Ghidra's refusal was "LockException: Unable to lock project!", and its lock file names a user, a host and a time,
+**Accepted.** Ghidra's refusal was "LockException: Unable to lock project!", and its lock file names a user, a host and a time,
 no process. Two servers on one store, as two agents' on one machine, could not tell who held a project, whether that process
 was still there, or what to end.
 
@@ -2074,7 +2074,7 @@ was still there, or what to end.
 
 ## D100 — an open under a running script leaves the counts out
 
-**Proposed (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
+**Accepted (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
 the import (D33). A script holds the engine until it ends, so that open waited for the script.
 
 - **Left out, with `not_counted` saying why,** rather than the last count known: a count from before the script would read as
@@ -2083,7 +2083,7 @@ the import (D33). A script holds the engine until it ends, so that open waited f
 
 ## D101 — `xrefs` and `find_strings` name the function a reference sits in from one function list per reply
 
-**Proposed (as `anchors` names a reference's function, D62).** The next question about a reference's `from` is nearly
+**Accepted (as `anchors` names a reference's function, D62).** The next question about a reference's `from` is nearly
 always which function it is in, and the reply gave only the address, so a reader asked once per row. The MCP server now
 resolves each `from` against the bodies of one `ListFunctionsAsync` per reply, through `FunctionIndex`, as `anchors` does.
 
@@ -2109,7 +2109,7 @@ resolves each `from` against the bodies of one `ListFunctionsAsync` per reply, t
 
 ## D102 — `find_strings` says how many defined strings it read and which blocks hold none
 
-**Proposed (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in
+**Accepted (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in
 bytes Ghidra never made a string of. The search reads only defined strings, so its absence now says how many it read,
 which loaded blocks hold none, and that `find_bytes` with `text` reads the bytes.
 
@@ -2134,7 +2134,7 @@ which loaded blocks hold none, and that `find_bytes` with `text` reads the bytes
 
 ## D103 — `find_bytes` finds text, written in an encoding the caller names
 
-**Proposed (adds to D69).** Finding text outside the defined strings meant writing its hex by hand, and UTF-16 by hand
+**Accepted (adds to D69).** Finding text outside the defined strings meant writing its hex by hand, and UTF-16 by hand
 is where a byte goes missing. `find_bytes` takes `text` and `encoding` instead of `pattern`.
 
 - **No terminator and no byte order mark.** A string stored with a length prefix has no terminator, and a terminated
@@ -2148,7 +2148,7 @@ is where a byte goes missing. `find_bytes` takes `text` and `encoding` instead o
 
 ## D104 — an address no function holds is refused with what is there
 
-**Proposed (extends D60).** `function` at an address in code no function covers answered `GetFunction failed: no
+**Accepted (extends D60).** `function` at an address in code no function covers answered `GetFunction failed: no
 function found at address`, which reads as a dead end, where on a raw image it is the usual find and `define_function`
 is the next step. D60 made `DescribeAddress` the call that answers what `GetFunction` has to fail on, and these tools did
 not ask it.
@@ -2168,7 +2168,7 @@ argument shaped like an address, and refuse with what is there. Decisions inside
 
 ## D105 — a listing that starts past its address says how far
 
-**Proposed.** `listing` outside any function reads in address order from the next instruction at or after the address,
+**Accepted.** `listing` outside any function reads in address order from the next instruction at or after the address,
 however far on. Asked for an address in undefined bytes, it listed code hundreds of bytes on with nothing to say the
 first row was not the address asked for. Decisions inside it:
 
@@ -2184,7 +2184,7 @@ first row was not the address asked for. Decisions inside it:
 
 ## D106 — `data_at` reads bytes as a type without defining it
 
-**Proposed.** `data_at` on undefined bytes gave one byte of type `undefined`, so the value of a dword there took
+**Accepted.** `data_at` on undefined bytes gave one byte of type `undefined`, so the value of a dword there took
 `read_bytes` and arithmetic by hand, or `set_type`, which writes to the program and is markup the caller did not mean.
 Decisions inside it:
 
@@ -2207,7 +2207,7 @@ Decisions inside it:
 
 ## D107 — a listing row names the stack variables it refers to
 
-**Proposed.** `function` gives a local as `local_8` in `Stack[-0x8]:4`, and `listing` gives the instruction that reads
+**Accepted.** `function` gives a local as `local_8` in `Stack[-0x8]:4`, and `listing` gives the instruction that reads
 it as `MOV EAX,dword ptr [EBP + -0x4]`. The two offsets count from different places, the frame pointer and the stack
 pointer at entry, so tying a row to a local took the frame setup worked out by hand. Decisions inside it:
 
@@ -2224,7 +2224,7 @@ pointer at entry, so tying a row to a local took the frame setup worked out by h
 
 ## D108 — `function` with `detail` `calls` lists what a function calls, reads and compares against
 
-**Proposed.** Finding what a function does took `decompile`, whose text is long and costs the decompiler, or `xrefs`
+**Accepted.** Finding what a function does took `decompile`, whose text is long and costs the decompiler, or `xrefs`
 `function`, whose rows give addresses alone: no name for a call target, no text for a string, and no constants at all.
 `function` with `detail` `calls` gives the three without the decompile. Decisions inside it:
 
@@ -2270,7 +2270,7 @@ what it learned and still replay a guess.
 
 ## D110 — a save the journal cannot record is not sent, and one whose JVM died while it waited writes no line
 
-**Proposed (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
+**Accepted (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
 rather than lost. Two cases around that line were left open:
 
 - **The line costs the save when the journal refuses it.** On a read-only or full journal volume, or with another process holding
