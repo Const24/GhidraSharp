@@ -81,9 +81,10 @@ Each was invisible from the call site and expensive to find.
 - **`OpenProgram(projectPath:)` matches the program's name inside the project**, not the project's, and
   fails when none matches; a name that starts with `/` is a path in the project's folders, the form
   `ListProjectPrograms` gives. With `program_sha256` instead it takes the project's lock and only then reads
-  the project for the program that records that hash. Keep the list off the lock: it is how a caller learns
-  what a project another process holds contains, and a holder saving meanwhile was measured to lose nothing
-  to it (B33). Anything that reads a held project for longer takes the lock or reads a copy.
+  the project for the program that records that hash. `ListProjectPrograms` reads under that lock too and
+  refuses a project another process holds: Ghidra's lock-free view, read beside a holder that saves, made the
+  holder's deletes fail, once came back short, and writes a folder into a project that lacks one (B33). Do not
+  read a held project's files in place; read a copy, as the MCP layer's snapshot does (D99).
 - **`Ping` takes no engine lock.** A streaming sweep holds the lock for its whole length, so a liveness
   check that took it would block for hours; the Ghidra version is cached after the first init.
 - **Offsets from different address spaces do not compare.** On a Harvard target a data-space reference

@@ -241,11 +241,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   replies with count against 32 MB together; past that it fails and says to ask for one type, or one type and id.
   ([B31](docs/bridge/decisions.md))
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
-  SHA-256 of the file it was imported from. It reads the project as a view, without its lock, so a project another process holds
-  open is listed too, and that process's saves go on meanwhile ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a
-  path in the project**, one that starts with `/`, as `ListProjectProgramsAsync` gives it, and so opens a program in a folder,
-  which no bare name reached. A path that holds no program fails and says to ask `ListProjectPrograms`.
-  ([B32](docs/bridge/decisions.md))
+  SHA-256 of the file it was imported from. It reads the project under its lock, which it lets go before it returns; a project
+  another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names
+  ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as
+  `ListProjectProgramsAsync` gives it, and so opens a program in a folder, which no bare name reached. A path that holds no
+  program fails and says to ask `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
 - **`OpenProgramBySha256Async(projectPath, sha256)`** opens the program in a project that records that SHA-256 of the file it was
   imported from, in whichever folder it sits. It takes the project's lock before it reads any program, so a project another
   process holds fails as any open of it does. None or several programs recording the hash fail, naming each with the hash it

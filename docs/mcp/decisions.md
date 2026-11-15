@@ -2072,7 +2072,8 @@ was still there, or what to end.
   JVM nobody has been told of goes to the copy, so the open's `jvm_death` still says what it took. Rejected: a refusal that
   says to `close_program` first, which is one more round trip to the same place.
 
-**Narrowed by D116:** the reason given for rejecting Ghidra's view is measured against a list (B33); the copy stays.
+**Narrowed by D116:** Ghidra's view, measured beside a holder that saves (B33), failed no save but made the holder's deletes
+fail and wrote into the project, so it stays rejected on that reason, and the copy stays.
 
 ## D100 — an open under a running script leaves the counts out
 
@@ -2375,15 +2376,15 @@ another process holds.
   program that may not be the one, opens again when it is not, letting the lock go in between, and fails for a project
   whose root folder holds no program.
 
-## D116 — a held project is still read through a copy, on a reason the measurement leaves standing
+## D116 — a held project is still read through a copy: Ghidra's view fails no save, but it gets in the holder's way
 
 **Accepted (narrows D99's reason for rejecting Ghidra's view).** D99 rejected the view because a reader holding a file the
 holder's save replaces could fail that save on Windows. A save replaces no file: it writes the next version beside the last
-and deletes the older ones, ignoring a delete that fails, and over 1000 saves a JVM listing the project meanwhile cost its
-holder none (B33).
+and deletes the older ones, ignoring a delete that fails, and over 4500 saves with a JVM listing the project through the
+view meanwhile none failed (B33). What the view did instead: in one run of 1000 saves it made 9 of the holder's deletes of
+an old version fail and once came back without the program's hash, and it writes a `versioned` folder into a project that
+lacks one. The bridge's list no longer reads a held project for those reasons (B33), and they keep the view rejected here.
 
 - **The copy stays.** A session reads its program for hours, which nothing measured. A view would hold the version it read
   all that time, past every save the holder makes, and those saves could not delete it. A copy costs the project's size
-  once, and its reads touch nothing of the holder's.
-- **Unmeasured for a list too** (B33): the holder's own open rewriting the project's index while a reader has it open, and
-  a shared project's server being contacted.
+  once, and once it is taken nothing it reads is the holder's.

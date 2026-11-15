@@ -162,7 +162,10 @@ public interface GhidraEngine {
      */
     ResourcesResult listResources(String type, String id);
 
-    /** The programs a project on disk holds, read without opening the project or taking its lock. */
+    /**
+     * The programs a project on disk holds, read under the project's lock without opening it; one another process holds
+     * is refused, naming who Ghidra's lock file says holds it.
+     */
     ProjectProgramsResult listProjectPrograms(String projectPath);
 
     /** Result of opening a program. */

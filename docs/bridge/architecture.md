@@ -63,9 +63,10 @@ The practical consequences are worth stating, because they are not obvious from 
   hooks return and a program closed by process death leaves its on-disk lock for the next opener to
   reclaim.
 - `ListProjectPrograms` reads a project other than the open one as a view, the way Ghidra opens another
-  user's project: read-only and without its on-disk lock, so a project another JVM holds open is listed as
-  it stands on disk (B32), and a holder saving meanwhile loses no save (B33). `OpenProgram` with
-  `program_sha256` opens the project, taking that lock, before it reads any program in it (B33).
+  user's project, read-only (B32), but under the on-disk lock Ghidra's open takes, let go before the reply, so a
+  project another JVM holds is refused, naming the holder its lock file records, and nothing reads beside a
+  holder's saves (B33). `OpenProgram` with `program_sha256` opens the project, taking that lock, before it
+  reads any program in it (B33).
   Each program comes with its path in the project's folders, which `OpenProgram` takes, so a caller no
   longer has to carry a program's name to reopen it.
 

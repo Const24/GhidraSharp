@@ -520,15 +520,17 @@ open.
 - **`OpenProgram` takes that path.** A name that starts with `/` is a path, since no program name holds one, and it is the
   only way to a program in a folder. A bare name is matched as before.
 
-**Narrowed by B33:** a caller that goes on to open a program opens it by hash, which takes the lock before anything is
-read, and the list's view is measured against a holder that saves.
+**Superseded by B33 on the lock:** the list reads under the project's lock and refuses a project another process holds,
+and a caller that goes on to open a program opens it by hash. Every folder, by path, and `OpenProgram` taking that path
+stand.
 
-## B33 — a program is found by its hash under the project's lock, and the lock-free list is measured
+## B33 — a program is found by its hash under the project's lock, and the list reads under that lock too
 
-**Accepted (narrows B32).** The MCP layer found the program of an entry whose name marker went with B32's list, before its
-open took the lock, so a project another process held was read through Ghidra's lock-free view, and its entry written to,
-before the open learned the project was held (D115). A caller that knows the binary and not the program's name needed a way
-in that takes the lock first.
+**Accepted (supersedes B32 on the lock).** The MCP layer found the program of an entry whose name marker went with B32's
+list, before its open took the lock, so a project another process held was read through Ghidra's lock-free view, and its
+entry written to, before the open learned the project was held (D115). A caller that knows the binary and not the program's
+name needed a way in that takes the lock first. And the view itself, measured beside a holder that saves, wrote into the
+project and got in the way of the holder's own deletes.
 
 - **`program_sha256` on `OpenProgram`.** With a project and no program path, the server opens the project, which takes its
   lock or fails with Ghidra's refusal, and only then reads its programs, in every folder, for the one that records this
@@ -538,20 +540,31 @@ in that takes the lock first.
   another file, and a caller who asked by hash would be handed the wrong binary while every call after it succeeded.
 - **`path_in_project` on the reply,** the path `ListProjectPrograms` gives and `OpenProgram` takes, since an open by hash
   is how a caller learns where the program sits. Empty for a binary opened without a project.
-- **The list keeps its view, measured.** On Windows 11, Ghidra 12.2 and JDK 25, one JVM held a project writable and saved
-  1000 times while a second listed it 14,351 times, 14,211 of them while a save call was under way. No save failed, no
-  list failed or came back without the hash, the saves took what 1000 saves with no lister took (median 107.3 ms against
-  107.7 ms, p95 114.6 against 112.7), and a fresh open read the last one. 200 lists with no save between them changed
-  none of the project's 18 files and folders, by name, size and time written. `ProjectProgramsTests` repeats it small,
-  20 idle lists and 30 saves under a lister, on every integration run.
-- **Why a save is safe from it.** A save renames its pre-save file to the next `db.N.gbf` and then deletes the older
-  versions, and a delete that fails is ignored, so no save replaces a file a reader can hold. A reader could leave an old
-  version behind for the next save to delete, and only by holding it across a whole save; a list holds one for a metadata
-  read. The holder keeps two versions on disk with no reader at all, the one it has open and the one before.
-- **The view writes one thing:** a `versioned` folder in a project that has none, which Ghidra says a project that was
-  shared and is no longer can lack. With that folder deleted by hand, `ProjectProgramsTests` failed on the time written
-  of the folder that holds it, which only the lists could have changed.
-- **Not measured, from Ghidra's source:** the view contacts the server of a shared project; and the holder's own open
-  rewrites the project's index when an earlier session left index journal entries, by renaming `~index.dat`, which fails
-  while a list has that file open. A caller that must not touch a project another process holds reads a copy of it, as
-  the MCP layer's snapshot does.
+- **An open by hash with no path in its reply fails in the client.** A server older than the field skips it as unknown,
+  sees a project and no program path, and opens the first program in the root folder, as every release before this one
+  does; every server that reads the hash fills the path for a program in a project, so an empty one tells them apart.
+- **The list takes the project's lock while its view reads,** the lock Ghidra's own open takes, and lets it go before the
+  reply. A project another process holds is refused with the words Ghidra's open uses, `Unable to lock project`, and the
+  user, host and time its lock file names. The project this JVM has open is still read from that open.
+- **Why the view no longer reads beside a holder, measured.** On Windows 11, Ghidra 12.2 and JDK 25, one JVM held a project
+  writable and saved while a second listed it through the view; four runs, 4500 saves and 78,744 lists in all. No save
+  failed, and the saves took what as many saves with no lister took (first run: median 107.3 ms against 107.7, p95 114.6
+  against 112.7). But in one run of 1000 saves, 9 left a third version on disk, an older one whose delete failed, and one
+  list of 18,267 came back without the program or without its hash; the 4500 saves with no lister left no third version.
+  The other three runs showed neither.
+- **Why a save survives it, from Ghidra's source.** A save renames its pre-save file to the next `db.N.gbf` and then deletes
+  the older versions, ignoring a delete that fails, so no save replaces a file a reader can hold, and a later save deletes
+  a version left behind. A reader needs the file open only at the moment of the delete, not across a whole save.
+- **The view writes, too:** a `versioned` folder in a project that has none, which Ghidra says a project that was shared
+  and is no longer can lack. With that folder deleted by hand, a list of a held project changed the time written of the
+  folder that holds it.
+- **Rejected: keeping the view and refusing only a project with no `versioned` folder.** That removes the one write, but
+  not the failed deletes or the short list, which any project can meet; nor, from Ghidra's source and not measured, the
+  holder's own open failing to rename `~index.dat` when an earlier session left index journal entries and a list has that
+  file open, or the view contacting the server of a shared project.
+- **Rejected: listing a held project from a copy,** as the MCP layer's snapshot reads one (D99). It costs the project's size
+  to answer a list, and the caller that needed the list of a held project most, the MCP layer, now opens by hash.
+- **What the lock costs:** another process that opens the project while a list reads it is refused, as it would be by any
+  holder, for as long as a list reads (a list through the view took about 12 ms in the first run).
+  `ProjectProgramsTests` lists a held project 20 times and finds each list refused and none of the project's files
+  changed, by name, size and time written.

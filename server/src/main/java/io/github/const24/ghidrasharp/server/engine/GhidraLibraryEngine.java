@@ -2,6 +2,8 @@ package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.GhidraApplicationLayout;
 import generic.jar.ResourceFile;
+import generic.util.FileLocker;
+import generic.util.LockFactory;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
@@ -21,6 +23,7 @@ import ghidra.app.util.opinion.PeLoader;
 import ghidra.base.project.GhidraProject;
 import ghidra.framework.data.DefaultProjectData;
 import ghidra.framework.model.ProjectLocator;
+import ghidra.framework.store.LockException;
 import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.address.AddressOverflowException;
 import ghidra.program.model.address.AddressRange;
@@ -87,6 +90,8 @@ import ghidra.util.task.TaskMonitor;
 import ghidra.util.task.TaskMonitorAdapter;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -99,6 +104,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -2383,18 +2389,39 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (project != null && locator.equals(project.getProject().getProjectLocator())) {
                     return new ProjectProgramsResult(true, programsIn(project.getRootFolder()), "");
                 }
-                // A view, as Ghidra opens another user's project: read-only, so it takes no lock, and a project
-                // another process holds open is read as it stands on disk (B32).
-                DefaultProjectData data = new DefaultProjectData(locator, false, false);
+                // Ghidra's view takes no lock, and beside a holder that saved it wrote into the project and failed the
+                // holder's deletes, so it reads under the lock Ghidra's open takes, and a held project is refused (B33).
+                FileLocker projectLock = LockFactory.createFileLocker(locator.getProjectLockFile());
+                if (!projectLock.lock()) {
+                    throw new LockException("Unable to lock project! " + locator + ": another process holds it, and "
+                            + lockFileHolder(locator.getProjectLockFile()) + "; list it once that process lets it go");
+                }
                 try {
-                    return new ProjectProgramsResult(true, programsIn(data.getRootFolder()), "");
+                    DefaultProjectData data = new DefaultProjectData(locator, false, false);
+                    try {
+                        return new ProjectProgramsResult(true, programsIn(data.getRootFolder()), "");
+                    } finally {
+                        data.close();
+                    }
                 } finally {
-                    data.close();
+                    projectLock.release();
                 }
             }
         } catch (Exception e) {
             return ProjectProgramsResult.failure(describe(e));
         }
+    }
+
+    // Read through NIO, which shares delete on Windows, so the holder letting go meanwhile can still delete its lock file.
+    private static String lockFileHolder(File lockFile) {
+        Properties holder = new Properties();
+        try (InputStream in = Files.newInputStream(lockFile.toPath())) {
+            holder.load(in);
+        } catch (IOException e) {
+            return "its lock file " + lockFile + " could not be read (" + describe(e) + ")";
+        }
+        return "Ghidra's lock file " + lockFile + " names user '" + holder.getProperty("Username", "")
+                + "' on host '" + holder.getProperty("Hostname", "") + "', locked at '" + holder.getProperty("Timestamp", "") + "'";
     }
 
     private static List<ProjectProgram> programsIn(DomainFolder root) {

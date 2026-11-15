@@ -152,8 +152,9 @@ service GhidraSharpService {
   // pass 32 MB fails and says to ask for one type, or one type and id.
   rpc ListResources(ListResourcesRequest) returns (ListResourcesReply);
 
-  // The programs a project on disk holds, each with the path OpenProgram takes. The project is read, not opened:
-  // no lock is taken, a project another process holds is listed too, and the current program stays current.
+  // The programs a project on disk holds, each with the path OpenProgram takes. The project is read under its lock,
+  // not opened, so the current program stays current; a project another process holds is refused, as an open of it
+  // is, naming who Ghidra's lock file says holds it.
   rpc ListProjectPrograms(ListProjectProgramsRequest) returns (ListProjectProgramsReply);
 }
 

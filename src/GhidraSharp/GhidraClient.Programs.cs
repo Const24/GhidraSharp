@@ -261,13 +261,16 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
-    /// List the programs a project on disk holds, in every folder, ordered by path. The project is read, not
-    /// opened: no lock is taken, a project another process holds is listed as it stands on disk, and the current
-    /// program stays current.
+    /// List the programs a project on disk holds, in every folder, ordered by path. The project is read under its
+    /// lock, which is let go before the reply, and not opened, so the current program stays current. The project
+    /// this server has open is read from that open.
     /// </summary>
     /// <param name="projectPath">A Ghidra project: its <c>.gpr</c>, its <c>.rep</c> folder, or the folder holding them.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No project is at the path, or it could not be read.</exception>
+    /// <exception cref="GhidraException">
+    /// No project is at the path, or it could not be read, or another process holds it: that refusal says
+    /// <c>Unable to lock project</c>, as an open of it does, and names the user and host Ghidra's lock file names.
+    /// </exception>
     public async Task<IReadOnlyList<ProjectProgram>> ListProjectProgramsAsync(string projectPath, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
