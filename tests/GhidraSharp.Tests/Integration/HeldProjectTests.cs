@@ -121,6 +121,22 @@ public sealed class HeldProjectTests
     }
 
     [Fact]
+    public async Task An_entry_whose_name_marker_went_is_refused_while_another_server_holds_it_and_gains_no_marker()
+    {
+        // The open read the held project through Ghidra's lock-free view for the name, wrote the marker into the entry,
+        // and only then met the holder's refusal.
+        await using var two = await TwoServers.StartAsync("ghs_held_no_name_refused_");
+        var held = await two.OpenAsync(two.Holder, writable: true);
+        var marker = Path.Combine(two.Holder.Store.DirectoryFor(held.Sha256), ".program");
+        File.Delete(marker);
+
+        var refused = await Assert.ThrowsAsync<ProjectHeldException>(() => two.OpenAsync(two.Other, writable: false));
+
+        Assert.Contains(Invariant($"through JVM process {held.Server!.ProcessId}, and both are running"), refused.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
     public async Task A_snapshot_of_a_program_this_server_suspended_while_another_took_it_reads_a_copy_under_its_id()
     {
         // The server resumed its own suspended session on the project itself, the holder refused that, and the refusal

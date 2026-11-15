@@ -220,13 +220,22 @@ public sealed partial class SessionManager
     }
 
     // Every open of a project goes through here, the first and each resume, as another process can take it in between.
-    private static async Task<ProgramInfo> OpenProjectAsync(
-        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct)
+    private static Task<ProgramInfo> OpenProjectAsync(
+        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct) =>
+        TakeProjectAsync(server, gprPath, writable, () => server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct));
+
+    // For an entry whose name marker went: the server takes the project's lock and only then reads it for the program
+    // that records this binary's hash, so a project another process holds is refused unread (D115).
+    private static Task<ProgramInfo> OpenProjectBySha256Async(
+        GhidraServer server, string sha, string gprPath, bool writable, CancellationToken ct) =>
+        TakeProjectAsync(server, gprPath, writable, () => server.Client.OpenProgramBySha256Async(gprPath, sha, writable, ct));
+
+    private static async Task<ProgramInfo> TakeProjectAsync(GhidraServer server, string gprPath, bool writable, Func<Task<ProgramInfo>> open)
     {
         ProgramInfo opened;
         try
         {
-            opened = await server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct).ConfigureAwait(false);
+            opened = await open().ConfigureAwait(false);
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException && e.Message.Contains(ProjectHolder.GhidraLockRefusal, StringComparison.Ordinal))
         {

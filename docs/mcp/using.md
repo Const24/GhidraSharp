@@ -312,7 +312,8 @@ you move that folder out of the store as below. To re-import a binary with a dif
 the store yourself: the entry's folder may hold saved markup, so the server leaves that decision to you. An import that has
 not finished is different: cancel it and open again with the right values, and it leaves nothing to move or to report.
 An entry that lost only the file naming its program is whole: `list_store` shows it with no program name, and the next
-open reads the name from its project and writes the file again.
+open finds the program in its project by the binary's SHA-256 and writes the file again. While another server holds the
+project, that open is refused as below and writes nothing into the entry.
 
 ## A program another server holds
 

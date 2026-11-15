@@ -152,9 +152,10 @@ against an older server, so update the server with the client.
   `not_counted` saying why; a reader taking `functions` as always there reads it as optional. The next open after the script
   ends counts again. ([D100](docs/mcp/decisions.md))
 - **`PersistStore.StoreEntry.ProgramName` is `string?`, and `list_store` can give a null program name.** An entry whose
-  `.program` marker went is listed with no name instead of being left out, and the next open reads the name from its
-  project. The change is in nullability alone, so compiled code keeps running; code that reads the record gets a nullable
-  warning where it takes the name as given. ([D114](docs/mcp/decisions.md))
+  `.program` marker went is listed with no name instead of being left out, and the next open finds the program in its
+  project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
+  record gets a nullable warning where it takes the name as given. ([D114](docs/mcp/decisions.md),
+  [D115](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -423,8 +424,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `not_reached`. It answers `goal_status: "unknown"` with `stopped_by: "not_disassembled"`. ([D112](docs/mcp/decisions.md))
 - An MCP store entry that lost its `.program` marker was taken for an unfinished import: it went to `quarantine/`, and the next
   open re-imported and left the project's saved markup in that folder. With its `.import` record there the entry is whole, and
-  the next open reads the program's name from the project and writes the marker again; a snapshot reads it from its copy.
-  ([D114](docs/mcp/decisions.md))
+  the next open takes the project's lock, opens the program that records the binary's SHA-256 and then writes the marker again;
+  a snapshot opens its copy that way. While another process holds the project, that open is refused with the holder named and
+  writes nothing into the entry. A project with no program, or more than one, recording the SHA-256 fails the open, naming each
+  program and the hash it records. ([D114](docs/mcp/decisions.md), [D115](docs/mcp/decisions.md))
 
 ### Under the hood
 

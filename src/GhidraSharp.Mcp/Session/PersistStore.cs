@@ -384,7 +384,7 @@ public sealed class PersistStore(string baseDir)
 
     /// <summary>A binary in the cache, open or not: what <c>open_program(sha)</c> would open.</summary>
     /// <param name="Sha256">Its content address.</param>
-    /// <param name="ProgramName">Its name in the project, or <c>null</c> when its marker went; opening it reads the name from the project.</param>
+    /// <param name="ProgramName">Its name in the project, or <c>null</c> when its marker went; opening it finds the program by the binary's hash.</param>
     /// <param name="Import">How it was placed, every field null if its container said.</param>
     /// <param name="AnalyzedByServer">The GhidraSharp server version that imported it, or <c>null</c> if that was not recorded.</param>
     public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer);
