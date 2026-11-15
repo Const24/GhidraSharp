@@ -142,7 +142,7 @@ A raw image, a decrypted payload, a memory dump: Ghidra has no container to read
 you describe the image.
 
 ```
-open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0xFFFF3000")
+open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0xABCD0000")
 ```
 
 `list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not

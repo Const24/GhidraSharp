@@ -167,7 +167,7 @@ public sealed class MarkupJournalTests : IDisposable
             journal.PathFor(Sha),
             [
                 """{"v":2,"ts":"2026-01-01T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"x86:LE:32:default","base":"0x400000"}}""",
-                """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0xffff3000","entry":"0xffff3100"}}""",
+                """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0xabcd0000","entry":"0xabcd0100"}}""",
                 """{"v":2,"ts":"2026-01-03T00:00:00Z","kind":"import","actor":"migration","processor":"ARM:LE:32:v7","base":"8000"}""",
             ],
             TestContext.Current.CancellationToken);
@@ -175,7 +175,7 @@ public sealed class MarkupJournalTests : IDisposable
         var placement = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
 
         Assert.NotNull(placement);
-        Assert.Equal(("SuperH:BE:32:SH-2", "0xffff3000", "0xffff3100"), (placement.Language, placement.Base, placement.Entry));
+        Assert.Equal(("SuperH:BE:32:SH-2", "0xabcd0000", "0xabcd0100"), (placement.Language, placement.Base, placement.Entry));
     }
 
     [Fact]

@@ -113,7 +113,7 @@ public sealed class AnnotationTools
     }
 
     // Which symbol the caller meant, as an address — so the journal records where the edit landed and
-    // not whatever spelling reached the tool. "ffff3000" is both a valid address and a legal name, and
+    // not whatever spelling reached the tool. "abcd0000" is both a valid address and a legal name, and
     // every address this API hands out is bare hex, so a syntactic guess renames the wrong symbol on
     // real input. Both readings are resolved and a genuine collision is refused, not decided: this
     // tool writes, and a silently wrong write is the failure worth two read-only calls to avoid.
