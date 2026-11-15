@@ -92,6 +92,23 @@ final class FakeEngine implements GhidraEngine {
                 new CallSiteArguments("00002004", "", "", "no function holds this call", List.of())), 2);
     }
 
+    /** What the last field access was asked, so a service test can pin what reached the engine. */
+    FieldAccessFilter fieldAccessFilter;
+    List<String> fieldAccessAddresses;
+    int fieldAccessMaxRows;
+
+    @Override
+    public FieldAccessResult fieldAccess(
+            List<String> addresses, int offset, int limit, int timeoutSeconds, FieldAccessFilter filter, int maxRows) {
+        fieldAccessFilter = filter;
+        fieldAccessAddresses = List.copyOf(addresses);
+        fieldAccessMaxRows = maxRows;
+        return new FieldAccessResult(true, "", 9, 2, "rows", List.of(
+                new FieldAccessRow("00001004", "00001000", "reader", "read", "ECX", "param_1", 0x1c, 4, false, false),
+                new FieldAccessRow("00001010", "00001000", "reader", "write", "*(ECX+0x4)", "", -8, 2, true, true)),
+                List.of(new FieldAccessFailure("00002000", "broken", "the function did not decompile: timeout")));
+    }
+
     @Override
     public DecompileResult decompileAsEntry(String address, int timeoutSeconds) {
         return new DecompileResult(true, "int f(void) { return 1; }", "int f(void)", address, "").withoutFunction();

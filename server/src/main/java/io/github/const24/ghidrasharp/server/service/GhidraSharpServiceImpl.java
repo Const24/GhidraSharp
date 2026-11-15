@@ -37,6 +37,10 @@ import io.github.const24.ghidrasharp.proto.FlowGapsReply;
 import io.github.const24.ghidrasharp.proto.CallArgument;
 import io.github.const24.ghidrasharp.proto.CallArgumentsReply;
 import io.github.const24.ghidrasharp.proto.CallArgumentsRequest;
+import io.github.const24.ghidrasharp.proto.FieldAccessFailure;
+import io.github.const24.ghidrasharp.proto.FieldAccessReply;
+import io.github.const24.ghidrasharp.proto.FieldAccessRequest;
+import io.github.const24.ghidrasharp.proto.FieldAccessRow;
 import io.github.const24.ghidrasharp.proto.CallSite;
 import io.github.const24.ghidrasharp.proto.ImportReport;
 import io.github.const24.ghidrasharp.proto.AnalyzeReply;
@@ -932,6 +936,43 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                                 .build())
                         .toList())
                 .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void fieldAccess(FieldAccessRequest request, StreamObserver<FieldAccessReply> responseObserver) {
+        // Unset, not zero, is how a request says every offset: offset 0 is a field like any other.
+        GhidraEngine.FieldAccessFilter filter = new GhidraEngine.FieldAccessFilter(
+                request.getBase(), request.hasFieldOffset() ? request.getFieldOffset() : null, request.getFieldSize());
+        GhidraEngine.FieldAccessResult r = engine.fieldAccess(
+                request.getAddressesList(), request.getOffset(), request.getLimit(), request.getTimeoutSeconds(), filter,
+                request.getMaxRows());
+        FieldAccessReply.Builder reply = FieldAccessReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setTotal(r.total())
+                .setFunctionsRead(r.functionsRead())
+                .setStoppedBy(nullToEmpty(r.stoppedBy()));
+        for (GhidraEngine.FieldAccessRow row : r.accesses()) {
+            reply.addAccesses(FieldAccessRow.newBuilder()
+                    .setAddress(nullToEmpty(row.address()))
+                    .setFunctionEntry(nullToEmpty(row.functionEntry()))
+                    .setFunctionName(nullToEmpty(row.functionName()))
+                    .setKind(nullToEmpty(row.kind()))
+                    .setBase(nullToEmpty(row.base()))
+                    .setVariable(nullToEmpty(row.variable()))
+                    .setOffset(row.offset())
+                    .setSize(row.size())
+                    .setIndexed(row.indexed())
+                    .setBaseMayHaveChanged(row.baseMayHaveChanged()));
+        }
+        for (GhidraEngine.FieldAccessFailure failure : r.failures()) {
+            reply.addFailures(FieldAccessFailure.newBuilder()
+                    .setFunctionEntry(nullToEmpty(failure.functionEntry()))
+                    .setFunctionName(nullToEmpty(failure.functionName()))
+                    .setError(nullToEmpty(failure.error())));
+        }
+        responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
     }
 

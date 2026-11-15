@@ -777,3 +777,24 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   could pass the message limit, or the heap first.
 - **A match without its bytes is refused in the client.** A server older than the field sends none and skips `alignment` as
   unknown, so its matches would read as aligned ones that hold nothing. With no match, the alignment changed nothing.
+
+## B44 — `FieldAccess` decompiles a page of functions and returns the memory each reaches through a computed address
+
+**Accepted.** The measurement that chose the decompiler's p-code over symbolic propagation, and what a row means, are in
+[D150 and D151](../mcp/decisions.md).
+
+- **Unary and paged by function.** `addresses` names the functions, by an entry or any address in one; empty is every
+  function the program defines. `offset` and `limit` page over them in entry order, `limit` 1000 at most, and `total` is how
+  many there are. A stream was not taken: a caller pages to stop at the first match, and a page is bounded as below.
+- **A page ends at three more places,** after one function at least: `max_rows` accesses reached, 5000 where unset; the 120
+  seconds `CallArguments` gives a page; or the decompiler process gone. `stopped_by` names which, as `rows`, `time` or
+  `decompiler`, and `functions_read` is where the next page starts from. `timeout_seconds` bounds one function's decompile.
+- **`field_offset` is optional in the proto sense.** Zero is the first field of a structure, so an unset offset and a zero
+  one differ on the wire. `GhidraSharpServiceImplTest` holds the service to passing none for unset and zero for zero.
+- **`field_size` of zero is one byte,** and a row is kept where its bytes overlap the field's.
+- **The filter runs in the server,** so a page that reads 500 functions returns the rows asked for and not every access in
+  them.
+- **A function that does not decompile is a row of `failures`,** not a failed call. A base that is a fixed address fails the
+  call, with the RPC that has those reads and writes.
+- **`GetFieldAccessesAsync`** returns `FieldAccesses`: the rows with `Kind` as an enum, and `Base` and `Variable` null where
+  the server sent none. A `kind` the client does not know is refused, not read as one of the three.

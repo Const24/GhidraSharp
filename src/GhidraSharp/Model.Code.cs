@@ -239,6 +239,100 @@ public sealed record CallArgument
     public required string? TargetValue { get; init; }
 }
 
+/// <summary>A page of functions, and the memory accesses the decompiler keeps in them that the query asked for.</summary>
+public sealed record FieldAccesses
+{
+    /// <summary>The functions to read over all pages: those named, each once, or every function the program defines.</summary>
+    public required int Total { get; init; }
+
+    /// <summary>
+    /// The functions this page read, from its offset in entry order, so the next page starts at the offset plus this. Fewer
+    /// than asked when the server stopped the page early, which <see cref="StoppedBy"/> names.
+    /// </summary>
+    public required int FunctionsRead { get; init; }
+
+    /// <summary>
+    /// Why the page ended before its limit: <c>time</c>, <c>rows</c>, or <c>decompiler</c> when the server's decompiler could
+    /// not be brought back. <c>null</c> when it read what was asked.
+    /// </summary>
+    public required string? StoppedBy { get; init; }
+
+    /// <summary>The accesses kept, by function entry, then instruction, then offset.</summary>
+    public required IReadOnlyList<FieldAccess> Accesses { get; init; }
+
+    /// <summary>The functions read that did not decompile, so have no accesses here.</summary>
+    public required IReadOnlyList<FieldAccessFailure> Failures { get; init; }
+}
+
+/// <summary>What an instruction does with the memory at a base plus an offset.</summary>
+public enum FieldAccessKind
+{
+    /// <summary>It reads the memory.</summary>
+    Read,
+
+    /// <summary>It writes the memory.</summary>
+    Write,
+
+    /// <summary>
+    /// It passes the address itself to a call, stores it or returns it, so the access is made elsewhere. Only where a
+    /// constant was added to the base: the base alone is passed wherever the whole object is. A query that names neither a
+    /// base nor an offset gets these only where the decompiler types the value a pointer.
+    /// </summary>
+    Address,
+}
+
+/// <summary>One memory access the decompiler keeps: the instruction, what its address is made from, and how far from that.</summary>
+public sealed record FieldAccess
+{
+    /// <summary>The instruction.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The entry of the function holding it.</summary>
+    public required string FunctionEntry { get; init; }
+
+    /// <summary>That function's name, qualified.</summary>
+    public required string FunctionName { get; init; }
+
+    /// <summary>Whether it reads, writes, or hands the address on.</summary>
+    public required FieldAccessKind Kind { get; init; }
+
+    /// <summary>
+    /// What the address is made from: a register or stack location as the function has it at entry (<c>ECX</c>,
+    /// <c>Stack[0x4]</c>), what memory holds at another base or at a fixed address (<c>*(ECX+0x4)</c>,
+    /// <c>*(0x404300)</c>), or a call's result (<c>call(00401020)</c>). <c>null</c> where the decompiler makes the address
+    /// some other way, as a join of two values or arithmetic.
+    /// </summary>
+    public required string? Base { get; init; }
+
+    /// <summary>The decompiler's name for the base, such as <c>param_1</c>, or <c>null</c> where it has none.</summary>
+    public required string? Variable { get; init; }
+
+    /// <summary>The offset from the base, which can be negative.</summary>
+    public required long Offset { get; init; }
+
+    /// <summary>Bytes read or written; 0 for <see cref="FieldAccessKind.Address"/>.</summary>
+    public required int Size { get; init; }
+
+    /// <summary>A term that is no constant was added too, as an array index is: <see cref="Offset"/> is where element 0 is.</summary>
+    public required bool IsIndexed { get; init; }
+
+    /// <summary>The base is taken through a value the decompiler says a call or a store between may have changed.</summary>
+    public required bool BaseMayHaveChanged { get; init; }
+}
+
+/// <summary>A function a page of <see cref="FieldAccesses"/> read that did not decompile.</summary>
+public sealed record FieldAccessFailure
+{
+    /// <summary>The function's entry.</summary>
+    public required string FunctionEntry { get; init; }
+
+    /// <summary>Its name, qualified.</summary>
+    public required string FunctionName { get; init; }
+
+    /// <summary>Why it has no accesses.</summary>
+    public required string Error { get; init; }
+}
+
 /// <summary>What an address is. A null block or function is an answer here, not a failure.</summary>
 public sealed record AddressDescription
 {

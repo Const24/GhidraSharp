@@ -243,7 +243,8 @@ back reopens the program rather than importing a copy.
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `find_values` `read_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
-- **structure**: `survey_program` `call_graph` `call_arguments` `anchors` `function_fingerprint` `function_fingerprints`
+- **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
+  `function_fingerprints`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
 - **gated**: `run_script`
 
@@ -317,6 +318,12 @@ A few are worth knowing about before you need them:
   signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass
   fewer than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a
   local never is one. An import called through its pointer slot has no call on record to it: `anchors` gives those sites.
+- **`field_access`** — which instructions read and write a field. Each row is one access through an address the code
+  computes, as a `base` and an `offset` from it: a register or stack location as the function has it at entry, what memory
+  holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function
+  the program defines, a page at a time, decompiling each (D150, D151). A pointer that moves in a loop has no `base`, so a
+  search by base leaves it out: read that function with no base to see it under `variable`. A base matches by its text, and
+  `ECX` in two functions is one object only if their callers pass one. Memory at a fixed address is not here: `xrefs` has it.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

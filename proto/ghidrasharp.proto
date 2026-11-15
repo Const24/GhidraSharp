@@ -109,6 +109,11 @@ service GhidraSharpService {
   // value where it folds to a constant, decompiling each caller.
   rpc CallArguments(CallArgumentsRequest) returns (CallArgumentsReply);
 
+  // The memory each function reads and writes through an address it computes, as the decompiler keeps it: for each access,
+  // the value the address is made from and the offset from that value, a page of functions at a time, decompiling each.
+  // Memory at an address fixed in the code is not here: GetReferences has its reads and writes.
+  rpc FieldAccess(FieldAccessRequest) returns (FieldAccessReply);
+
   // Import a binary into a NEW persistent Ghidra project on disk (.gpr/.rep),
   // analyze it, save it, and make it current. Reopen later via OpenProgram.
   rpc CreateProject(CreateProjectRequest) returns (OpenProgramReply);
@@ -1302,6 +1307,60 @@ message CallArgument {
   string variable = 4;         // the decompiler's name for the value where it has one, such as param_2 or iVar1
   string target_name = 5;      // for a constant that is an address in memory: the primary symbol there
   string target_value = 6;     // ... and the defined data there, as the listing shows it, cut at 200 characters
+}
+
+message FieldAccessRequest {
+  // Any address in each function to read, hex; empty reads every function the program defines. Read in entry order, each once.
+  repeated string addresses = 1;
+  int32 offset = 2;            // functions to skip, in entry order
+  int32 limit = 3;             // functions to read; 0 => 1000, which is also the most the server reads
+  int32 timeout_seconds = 4;   // each function's decompile; 0 => server default
+  // Keep the accesses on this base alone: a base as a reply prints it, a register by any name of it, or the decompiler's
+  // name for the value. Empty keeps every base.
+  string base = 5;
+  // Keep the accesses that touch [field_offset, field_offset + field_size) from the base; unset keeps every offset.
+  optional sint64 field_offset = 6;
+  int32 field_size = 7;        // 0 => 1
+  int32 max_rows = 8;          // the page ends after the function that takes it to this many accesses; 0 => 5000
+}
+
+message FieldAccessReply {
+  bool success = 1;
+  string error = 2;
+  int32 total = 3;             // the functions to read, over all pages
+  // Functions read from offset, so the next page starts at offset + functions_read; fewer than asked when the page stopped
+  // early, which stopped_by names.
+  int32 functions_read = 4;
+  // Why the page ended before its limit: "time", "rows", or "decompiler" when the decompiler could not be brought back.
+  // Empty when it read what was asked.
+  string stopped_by = 5;
+  repeated FieldAccessRow accesses = 6;      // by function entry, then instruction, then offset
+  repeated FieldAccessFailure failures = 7;  // the functions read that did not decompile, so have no accesses here
+}
+
+message FieldAccessRow {
+  string address = 1;          // the instruction
+  string function_entry = 2;
+  string function_name = 3;
+  // "read", "write", or "address": the address base + offset itself goes into a call, into memory or out as the result, so
+  // the access is made elsewhere. With no base and no field_offset asked for, only where the decompiler types it a pointer.
+  string kind = 4;
+  // What the address is made from: a register or stack location as the function has it at entry ("ECX", "Stack[0x4]"),
+  // what memory holds at another base or at a fixed address ("*(ECX+0x4)", "*(0x404300)"), or a call's result
+  // ("call(00401020)"). Empty where the decompiler makes it some other way, as a join of two values or arithmetic.
+  string base = 5;
+  string variable = 6;         // the decompiler's name for the base where it has one, such as param_1
+  sint64 offset = 7;           // from the base
+  int32 size = 8;              // bytes read or written; 0 for "address"
+  bool indexed = 9;            // a term that is no constant was added too, as an array index is: offset is where element 0 is
+  // The base is taken through a value the decompiler says a call or a store between may have changed.
+  bool base_may_have_changed = 10;
+}
+
+message FieldAccessFailure {
+  string function_entry = 1;
+  string function_name = 2;
+  string error = 3;
 }
 
 message AnalyzeRequest {

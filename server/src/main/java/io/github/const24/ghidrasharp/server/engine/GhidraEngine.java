@@ -160,6 +160,16 @@ public interface GhidraEngine {
      */
     CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds);
 
+    /**
+     * The memory each function reads and writes that {@code filter} keeps, as the decompiler has it, from {@code offset}
+     * in entry order, decompiling each function of the page.
+     *
+     * @param addresses any address in each function to read; empty reads every function the program defines.
+     * @param maxRows the page ends after the function that takes it to this many accesses; 0 for the default.
+     */
+    FieldAccessResult fieldAccess(
+            List<String> addresses, int offset, int limit, int timeoutSeconds, FieldAccessFilter filter, int maxRows);
+
     /** Persist the current (writable, project-backed) program to disk. */
     SaveResult saveProgram();
 
@@ -794,6 +804,43 @@ public interface GhidraEngine {
 
     /** One argument; {@code constant} is null where the value is not one, and the targets empty where it names no place. */
     record CallArgumentValue(int index, String dataType, String constant, String variable, String targetName, String targetValue) {
+    }
+
+    /** Which accesses to keep: an empty base keeps every base, and a null offset every offset. */
+    record FieldAccessFilter(String base, Long fieldOffset, int fieldSize) {
+    }
+
+    /** A page of functions, and the accesses in them the filter kept. */
+    record FieldAccessResult(
+            boolean success,
+            String error,
+            int total,
+            int functionsRead,
+            String stoppedBy,
+            List<FieldAccessRow> accesses,
+            List<FieldAccessFailure> failures) {
+
+        public static FieldAccessResult failure(String error) {
+            return new FieldAccessResult(false, error, 0, 0, "", List.of(), List.of());
+        }
+    }
+
+    /** One access: the instruction, what its address is made from, and how far from that. */
+    record FieldAccessRow(
+            String address,
+            String functionEntry,
+            String functionName,
+            String kind,
+            String base,
+            String variable,
+            long offset,
+            int size,
+            boolean indexed,
+            boolean baseMayHaveChanged) {
+    }
+
+    /** A function of the page that did not decompile. */
+    record FieldAccessFailure(String functionEntry, String functionName, String error) {
     }
 
     /** Result of saving the current program. */
