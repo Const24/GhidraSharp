@@ -1,0 +1,13 @@
+// markdownlint's defaults, with lines of up to 140 characters: prose, headings, code blocks and tables alike.
+{
+  "gitignore": true,
+  "config": {
+    "default": true,
+    "MD013": {
+      "line_length": 140,
+      "heading_line_length": 140,
+      "code_block_line_length": 140
+    },
+    "MD060": { "style": "aligned" }
+  }
+}
