@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -56,6 +57,112 @@ public sealed partial class GraphTools
                 $"'{detail.Name}' at {detail.EntryPoint} has no instructions: nothing in its body is disassembled, so there is no code to fingerprint");
         }
 
+        var print = Fingerprint(self, instructions);
+        return new
+        {
+            name = detail.Name,
+            entry = detail.EntryPoint,
+            size = detail.Size,
+            instruction_count = print.InstructionCount,
+            code_hash = print.CodeHash,
+            masked_operands = print.MaskedOperands,
+            callee_count = print.CalleeCount,
+            named_callees = print.NamedCallees,
+            note = FingerprintNote,
+        };
+    }
+
+    [McpServerTool(Name = "function_fingerprints", ReadOnly = true)]
+    [Description(
+        "function_fingerprint for every function this program defines, in the order list_functions gives: a paged row " +
+        "each, or with toFile all of them in one tab-separated file, whose path the reply gives. For matching the " +
+        "functions of two releases, which is left to the caller: compare code_hash first, and the shape where it " +
+        "differs, as function_fingerprint says. A function with no instructions disassembled has no code_hash. One " +
+        "listing read per function, so a whole large program takes minutes.")]
+    public static async Task<object> FunctionFingerprints(
+        SessionManager sessions,
+        McpOptions options,
+        [Description("The program_id to query.")] string programId,
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description(Paginate.LimitDescription)] int limit = 100,
+        [Description("Write every function's row to a file under the server's export folder and reply with its path, instead of a page. The file is rewritten on each call.")] bool toFile = false,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var client = lease.Session.Client;
+        return toFile
+            ? await FingerprintsToFileAsync(client, ExportFiles.PathFor(options, programId, "fingerprints.tsv"), ct).ConfigureAwait(false)
+            : await FingerprintsOf(client, offset, limit, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> FingerprintsOf(GhidraClient client, int offset, int limit, CancellationToken ct)
+    {
+        var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+        var page = Paginate.Of(functions, offset, limit);
+        var rows = new List<object>(page.Items.Count);
+        foreach (var function in page.Items)
+        {
+            var print = Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
+            rows.Add(new
+            {
+                name = function.Name,
+                entry = function.EntryPoint,
+                size = function.Size,
+                instruction_count = print.InstructionCount,
+                code_hash = print.CodeHash,
+                masked_operands = print.MaskedOperands,
+                callee_count = print.CalleeCount,
+                named_callees = print.NamedCallees,
+            });
+        }
+        return new Page<object>(rows, page.Offset, page.Limit, page.Total, page.HasMore, page.NextOffset, FingerprintNote);
+    }
+
+    internal const string FingerprintsHeader =
+        "entry\tname\tsize\tinstruction_count\tcode_hash\tmasked_operands\tcallee_count\tnamed_callees";
+
+    internal static async Task<object> FingerprintsToFileAsync(GhidraClient client, string path, CancellationToken ct)
+    {
+        var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+        var text = new System.Text.StringBuilder(FingerprintsHeader).Append('\n');
+        var unhashed = 0;
+        foreach (var function in functions)
+        {
+            var print = Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
+            unhashed += print.CodeHash is null ? 1 : 0;
+            text.AppendJoin('\t',
+                    function.EntryPoint, ExportFiles.Field(function.Name), function.Size, print.InstructionCount, print.CodeHash ?? "",
+                    print.MaskedOperands, print.CalleeCount, string.Join(',', print.NamedCallees.Select(ExportFiles.Field)))
+                .Append('\n');
+        }
+        await ExportFiles.WriteAsync(path, text.ToString(), ct).ConfigureAwait(false);
+        return new
+        {
+            path,
+            functions = functions.Count,
+            without_code_hash = unhashed,
+            columns = FingerprintsHeader.Split('\t'),
+            note = FingerprintNote + " named_callees is one field, the names joined by commas, and empty for none.",
+        };
+    }
+
+    private const string FingerprintNote =
+        "equal code_hash = the same instruction text, after masking what moves with the code: branch "
+        + "and call targets, other operands printed as addresses, and values relative to the program "
+        + "counter. Where a masked operand points is not compared. UNEQUAL code_hash does not mean a "
+        + "different function: a compiler can fold an address into an immediate, and a relative value "
+        + "a processor prints as a plain number is not masked. Across releases compare "
+        + "instruction_count + callee_count + named_callees too. The hash's version prefix "
+        + "marks how it was computed — prefixes that differ were produced by different algorithms and "
+        + "are not comparable at all.";
+
+    internal sealed record FunctionPrint(
+        int InstructionCount, string? CodeHash, int MaskedOperands, int CalleeCount, IReadOnlyList<string> NamedCallees);
+
+    // One function's two signatures, from its row of the list with calls and its instructions. No instructions give no hash:
+    // a hash of no text looks like any other, and every such function would share it.
+    internal static FunctionPrint Fingerprint(GhidraFunction self, IReadOnlyList<GhidraInstruction> instructions)
+    {
         // An older server sends no masked text, and every function of one length would hash alike.
         if (instructions.Any(i => string.IsNullOrEmpty(i.MaskedRepresentation)))
         {
@@ -66,7 +173,7 @@ public sealed partial class GraphTools
         // (a key, an S-box pointer) hash the same. The engine masks what its operand pieces call an address
         // (D57), and this pattern the rest: LEA prints a bracketed plain number.
         var texts = instructions.Select(i => AbsoluteReferencePattern().Replace(i.MaskedRepresentation, "[ADDR]")).ToList();
-        var hash = CodeHashVersion + Convert.ToHexStringLower(
+        var hash = texts.Count == 0 ? null : CodeHashVersion + Convert.ToHexStringLower(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', texts))))[..16];
 
         // Only real names survive across versions: an auto-generated one embeds an address.
@@ -75,26 +182,7 @@ public sealed partial class GraphTools
             .Where(IsRealName)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
-
-        return new
-        {
-            name = detail.Name,
-            entry = detail.EntryPoint,
-            size = detail.Size,
-            instruction_count = instructions.Count,
-            code_hash = hash,
-            masked_operands = texts.Sum(t => AddressMaskPattern().Count(t)),
-            callee_count = callees.Count,
-            named_callees = namedCallees,
-            note = "equal code_hash = the same instruction text, after masking what moves with the code: branch "
-                 + "and call targets, other operands printed as addresses, and values relative to the program "
-                 + "counter. Where a masked operand points is not compared. UNEQUAL code_hash does not mean a "
-                 + "different function: a compiler can fold an address into an immediate, and a relative value "
-                 + "a processor prints as a plain number is not masked. Across releases compare "
-                 + "instruction_count + callee_count + named_callees too. The hash's version prefix "
-                 + "marks how it was computed — prefixes that differ were produced by different algorithms and "
-                 + "are not comparable at all.",
-        };
+        return new FunctionPrint(texts.Count, hash, texts.Sum(t => AddressMaskPattern().Count(t)), callees.Count, namedCallees);
     }
 
     [GeneratedRegex(@"\[\s*(?:0x)?[0-9a-fA-F]{5,}\s*\]")]

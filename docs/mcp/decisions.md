@@ -2635,3 +2635,31 @@ it:
 - **`decompile` false on `function`, not another `detail`.** The reply is `full`'s with one field left out, and a level of its own
   would repeat every other field under a name a reader has to tell apart from `full`. It applies to `full` alone, as `offset`
   does; `summary` and `calls` do not decompile, so with them it changes nothing.
+
+## D136 — a whole program's fingerprints and decompilation go to a file the server names
+
+**Accepted.** Matching the functions of two releases took a script, because `function_fingerprint` reads one function, and so
+did a whole program's decompiled C, which the client's `BatchExtractor` writes only from an import of its own, not from a
+program this server holds. Decisions inside it:
+
+- **`function_fingerprints` pages its rows, or writes them all.** A page is every other list's shape. Six pages of a
+  6,000-function program would fill a context that cannot compare them anyway, and a file takes them to the caller's own tools.
+  Matching stays with the caller: which shape counts as the same function is a judgment the rows feed, and D34 says why a hash
+  alone does not settle it.
+- **The server picks the path, under its own export folder:** `--export-dir`, by default `exports` under `--data-dir`, a folder
+  per program and a fixed name per kind. The caller names none. A tool that wrote where it was told is one a program's own
+  content could steer, through the agent reading it, into overwriting any file the user can write: the injection D1 measured
+  against these very tools. A file is rewritten on each call, as both are regenerable from the program.
+- **Written beside and moved into place**, as `BatchExtractor` writes, so a call cut off leaves the last whole file and not a
+  short one that reads as whole; each write has a name of its own, so two servers sharing the folder each leave a whole file.
+- **`decompile_all` names every function the C lacks** in a tab-separated file beside it, as `BatchExtractor`'s failures file
+  does. A sweep whose decompiler cannot be brought back ends early, with one failure and no address (`server/CLAUDE.md`), and
+  the functions after it would be missing with nothing said.
+- **Composed in the host** from `ListFunctions`, `GetInstructions` and `DecompileFunctions`, as `function_fingerprint` is,
+  rather than a new RPC: one listing read per function costs minutes on a large program, once, and a new RPC would repeat the
+  instruction reply for a hash the host computes.
+- **A function with no instructions is a row with no `code_hash`.** `function_fingerprint` refuses it, because a hash of no
+  text looks like any other; in a list of all of them, leaving it out would make the row count disagree with the function
+  count.
+- **Rejected: a directory the caller names**, behind a flag as `run_script` is. The flag would guard a capability that buys
+  nothing a copy of the file does not.

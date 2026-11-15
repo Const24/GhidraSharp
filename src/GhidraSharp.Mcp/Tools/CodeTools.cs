@@ -54,6 +54,88 @@ public sealed class CodeTools
         };
     }
 
+    [McpServerTool(Name = "decompile_all", ReadOnly = true)]
+    [Description(
+        "Decompile every function this program defines into one C file under the server's export folder, and reply with its " +
+        "path and counts rather than the text. Each function is headed by a line '// -- fn @<entry>  <signature> --'. Those " +
+        "the decompiler failed on are rows of a tab-separated file beside it, with the reason; the reply names the first " +
+        "few. The file is rewritten on each call. A large program takes minutes to hours, and other calls on it wait.")]
+    public static async Task<object> DecompileAll(
+        SessionManager sessions,
+        McpOptions options,
+        [Description("The program_id to query.")] string programId,
+        CancellationToken ct = default)
+    {
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var session = lease.Session;
+        return await DecompileAllOf(
+            session.Client,
+            new ProgramStamp(session.Language, session.CompilerSpec),
+            ExportFiles.PathFor(options, programId, "decompiled.c"),
+            ExportFiles.PathFor(options, programId, "decompiled.failures.tsv"),
+            ct).ConfigureAwait(false);
+    }
+
+    // The reply names this many failures; the file beside the C holds them all.
+    internal const int FailuresShown = 20;
+
+    internal static async Task<object> DecompileAllOf(
+        GhidraClient client, ProgramStamp stamp, string path, string failuresPath, CancellationToken ct)
+    {
+        var functions = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        var code = new System.Text.StringBuilder()
+            .Append("// ").Append(functions.Count).Append(" functions, decompiled under ")
+            .Append(stamp.Language).Append(' ').Append(stamp.CompilerSpec).Append('\n').Append('\n');
+        var decompiled = new HashSet<string>(StringComparer.Ordinal);
+        var refused = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unattributed = new List<string>();
+        await foreach (var d in client.DecompileManyAsync(all: true, ct: ct).ConfigureAwait(false))
+        {
+            if (d.IsSuccess)
+            {
+                code.Append("// -- fn @").Append(d.EntryPoint).Append("  ").Append(d.Signature).Append(" --\n")
+                    .Append(d.CCode.TrimEnd()).Append('\n').Append('\n');
+                decompiled.Add(d.EntryPoint);
+            }
+            else if (d.EntryPoint.Length > 0)
+            {
+                refused[d.EntryPoint] = d.Error;
+            }
+            else
+            {
+                unattributed.Add(d.Error);
+            }
+        }
+
+        // A sweep the server ends early, when its decompiler cannot be brought back, answers once with no address, so a
+        // function can be missing with nothing said about it: the list names every one it did not decompile.
+        var unanswered = unattributed.Count > 0
+            ? string.Join("; ", unattributed.Distinct(StringComparer.Ordinal))
+            : "the decompile stream ended without answering for this function";
+        var failures = functions
+            .Where(f => !decompiled.Contains(f.EntryPoint))
+            .Select(f => (Entry: f.EntryPoint, f.Name, Reason: refused.GetValueOrDefault(f.EntryPoint, unanswered)))
+            .ToList();
+        var rows = new System.Text.StringBuilder("entry\tname\treason\n");
+        foreach (var (entry, name, reason) in failures)
+        {
+            rows.AppendJoin('\t', entry, ExportFiles.Field(name), ExportFiles.Field(reason)).Append('\n');
+        }
+        await ExportFiles.WriteAsync(path, code.ToString(), ct).ConfigureAwait(false);
+        await ExportFiles.WriteAsync(failuresPath, rows.ToString(), ct).ConfigureAwait(false);
+        return new
+        {
+            path,
+            failures_path = failuresPath,
+            functions = functions.Count,
+            decompiled = decompiled.Count,
+            failed = failures.Count,
+            failures = failures.Take(FailuresShown).Select(f => new { entry = f.Entry, name = f.Name, reason = f.Reason }).ToList(),
+            language = stamp.Language,
+            compiler_spec = stamp.CompilerSpec,
+        };
+    }
+
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +

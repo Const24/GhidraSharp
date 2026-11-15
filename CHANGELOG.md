@@ -360,6 +360,13 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   past its end, is refused. `FunctionIndex.Holding` in the client answers the same question. ([D135](docs/mcp/decisions.md))
 - **`function` takes `decompile`:** with `detail` `full`, false gives parameters, locals and callers without running the
   decompiler. ([D135](docs/mcp/decisions.md))
+- **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
+  `toFile` all of them in one tab-separated file. A function with no instructions disassembled has a row and no `code_hash`.
+  ([D136](docs/mcp/decisions.md))
+- **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
+  beside it, and replies with their paths and counts. ([D136](docs/mcp/decisions.md))
+- **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
+  ([D136](docs/mcp/decisions.md))
 
 ### Fixed
 
