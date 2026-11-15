@@ -25,7 +25,9 @@ public sealed partial class AnnotationTools
         "target holds another real name or another comment, that is a conflict and onConflict says whose stands. Each " +
         "name and comment is counted under applied, existing, conflict, failed, unmapped or not_carried, and every one " +
         "but existing has a row. Labels, data, types, bookmarks and comments outside functions are not carried. " +
-        "Run it dry first and read the rows. Both programs are fingerprinted, one listing read per function, so large " +
+        "Run it dry first and read the rows, a page at a time: every page is a whole pass, and after a pass that wrote, a " +
+        "later page finds its writes as existing, which has no row, so the applied rows past the first page are read " +
+        "as the target's journal lines in markup_history. Both programs are fingerprinted, one listing read per function, so large " +
         "programs take minutes. Each write is journaled in the target as a rename or a comment that names the source " +
         "program and address, so replay_markup puts it back after a rebuild; writing needs the target writable, and " +
         "save_program keeps it. A journal that refuses a line stops the pass, with completed false and notice saying " +

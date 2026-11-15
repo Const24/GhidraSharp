@@ -56,6 +56,8 @@ public sealed class MarkupTransferTests : IDisposable
     private static int Functions(object report, string match) =>
         (int)ToolReply.Field(ToolReply.Field(report, "source_functions")!, match)!;
 
+    private static string Note(object report) => (string)ToolReply.Field(report, "note")!;
+
     [Fact]
     public async Task A_name_and_a_comment_go_to_the_one_function_with_the_same_code_at_its_new_address()
     {
@@ -188,6 +190,23 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(1, Count(report, MarkupTransfer.Conflict, "comment"));
         Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
         Assert.Equal(["crc_of_block", "from the target"], Rows(report).Select(r => r.TargetHolds));
+        Assert.Contains(keepSource ? "the source's went over it" : "the target's stayed", Note(report), StringComparison.Ordinal);
+    }
+
+    // The note of a dry run is read before the pass that writes, so it says nothing was replaced yet.
+    [Fact]
+    public async Task A_dry_run_that_would_keep_the_source_says_no_write_went_over_the_target()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum);
+        var target = new BuildFake().With("crc_of_block", "00005000", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(dryRun: true, keepSource: true);
+
+        Assert.Empty(target.Renames);
+        Assert.Equal(1, Count(report, MarkupTransfer.Conflict, "rename"));
+        Assert.DoesNotContain("went over", Note(report), StringComparison.Ordinal);
+        Assert.Contains("with dryRun false the source's goes over it", Note(report), StringComparison.Ordinal);
     }
 
     [Fact]

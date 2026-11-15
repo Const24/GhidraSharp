@@ -429,7 +429,9 @@ internal sealed class MarkupTransfer(
         + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
         + "the candidates where there are any: carry those by hand with rename and comment once you know which is which. "
         + "conflict means the target holds another real name or another comment there; "
-        + (keepSource ? "the source's went over it, and the journal line holds what it replaced. " : "the target's stayed. ")
+        + (!keepSource ? "the target's stayed. "
+            : dryRun ? "with dryRun false the source's goes over it. "
+            : "the source's went over it, and the journal line holds what it replaced. ")
         + "Only function names and the comments on a function's instructions are carried: labels, data, types, bookmarks and "
         + "comments outside functions are not.";
 }
