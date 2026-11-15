@@ -216,8 +216,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   running it. The launch runs what it finds. ([D97](docs/mcp/decisions.md))
 - **`FindStringsAsync` says what it read.** `StringSearch.SearchedStrings` counts the defined strings the search went through,
   matching or not, and `BlocksWithoutStrings` names the blocks `FindBytesAsync` walks (initialized, loaded, unmapped) that hold
-  none; it is empty when the search was cut short, because the search stopped before reading every block. A block left out can
-  still hold text no string was defined for. They are fields 5 and 6 of `FindStringsReply`. ([D102](docs/mcp/decisions.md))
+  none, and is empty when the search was cut short. A block left out can still hold text no string was defined for. They are
+  fields 5 and 6 of `FindStringsReply`. ([D102](docs/mcp/decisions.md))
 - **`DescribeAddressAsync` says what the listing holds at the address:** `CodeUnit` is `instruction`, `data` or `undefined`, and
   `CodeUnitStart` says where that unit starts when the address is inside it. Both are null from an older server.
   ([D104](docs/mcp/decisions.md))
@@ -382,9 +382,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `open_program` of a program already open waited behind any script running on it, for as long as the script ran. It answers
   without the counts (see What you have to change). ([D100](docs/mcp/decisions.md))
 - An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on
-  Windows, where a lock file being deleted refuses every open as access denied until its last handle closes. It waits that out,
-  five seconds at most for each release it races, however long it waited behind holders in between, after which a store this
-  process cannot write still fails the open.
+  Windows. It waits that out, five seconds at most for each release it races, however long it waited behind holders in between,
+  after which a store this process cannot write still fails the open. Why a release refuses an open: the comment in
+  [`PersistStore.AcquireImportLockAsync`](src/GhidraSharp.Mcp/Session/PersistStore.cs).
 - A `find_bytes` match outside every function came back with no `function` and no `function_entry`, since the transport leaves
   out a null, so it read like a match whose function was left out. Each match now says `in_function`.
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
@@ -411,8 +411,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
   address is put in the one spelling.
-- `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. Ghidra keeps
-  an image base in the default space only, so the two ask for the same program. An entry point still compares with its space.
+- `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. It opens that
+  store now, and an entry point still compares with its space. Why: the comment on `SameBase` in
+  [`SessionManager.Importing.cs`](src/GhidraSharp.Mcp/Session/SessionManager.Importing.cs).
 - `call_graph` refusing a target name several imports share listed each import twice: as itself and as the loader's placeholder.
 - A `call_graph` search that met a function with no code decoded read it as a function that calls nothing, and could answer
   `not_reached`. It answers `goal_status: "unknown"` with `stopped_by: "not_disassembled"`. ([D112](docs/mcp/decisions.md))
