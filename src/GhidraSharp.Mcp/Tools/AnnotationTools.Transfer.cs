@@ -12,8 +12,8 @@ public sealed partial class AnnotationTools
 {
     internal const int DefaultMinInstructions = 5;
 
-    // The processor is the first field of a language id; the rest, a variant among them, changes which words decode
-    // and not how a word both decode is printed (D147).
+    // The processor is the first field of a language id, and it is Ghidra's name for a language module, not an
+    // instruction family: SuperH and SuperH4 are two names and print the words they share alike (D147).
     internal static bool SameProcessor(string language, string other) =>
         string.Equals(language.Split(':')[0], other.Split(':')[0], StringComparison.OrdinalIgnoreCase);
 
@@ -28,12 +28,13 @@ public sealed partial class AnnotationTools
         "with the candidates on each side where there are any, to carry by hand with rename and comment. A comment goes " +
         "from the nth instruction of a function to the nth of its match. A name goes over a name analysis gave; where the " +
         "target holds another real name or another comment, that is a conflict and onConflict says whose stands. A name " +
-        "another function of the target already holds is never written, whatever onConflict says: it has a not_carried " +
-        "row with reason name_taken and name_held_by, the entries that hold it. Each " +
+        "another function of the target holds at the end of the pass is not written, whatever onConflict says: it has a " +
+        "not_carried row with reason name_taken and name_held_by, the entries that hold it. Each " +
         "name and comment is counted under applied, existing, conflict, failed, unmapped or not_carried, and every one " +
         "but existing has a row. Labels, data, types, bookmarks and comments outside functions are not carried. " +
-        "Both programs hold a program slot for the whole pass, so it needs --max-open 2 or more, and two languages of " +
-        "one processor are compared while two processors are refused. " +
+        "Both programs hold a program slot for the whole pass, so it needs --max-open 2 or more. Two programs in any two " +
+        "languages are compared, and functions match only where both print the same instructions the same way: source " +
+        "and target carry their language, and the note names the two where Ghidra calls them two processors. " +
         "Run it dry first and read the rows, a page at a time: every page is a whole pass, and after a pass that wrote, a " +
         "later page finds its writes as existing, which has no row, so the rows of what it wrote past the first page " +
         "(applied, and conflict under keep_source) are read as the target's journal lines in markup_history. Both programs are fingerprinted, one listing read per function, so large " +
@@ -80,14 +81,12 @@ public sealed partial class AnnotationTools
         }
         using var sourceLease = await sessions.LeaseAsync(sourceProgramId, ct).ConfigureAwait(false);
         var from = sourceLease.Session;
-        if (from.Language is { Length: > 0 } spoken && to.Language is { Length: > 0 } heard && !SameProcessor(spoken, heard))
-        {
-            // Finding out that nothing matches takes a listing read per function, and a hash that did come out equal
-            // across two processors' text would be a few shared mnemonics and not the same code.
-            throw new McpException(
-                $"'{sourceProgramId}' is {spoken} and '{targetProgramId}' is {heard}, two processors: code_hash compares instruction " +
-                "text, which they do not share, so a transfer goes between builds for one processor");
-        }
+        // Not refused: two processor names can be one instruction family, and a pass that matches nothing says the rest.
+        var twoProcessors = from.Language is { Length: > 0 } spoken && to.Language is { Length: > 0 } heard && !SameProcessor(spoken, heard)
+            ? $"The source is {spoken} and the target is {heard}, which Ghidra names two processors: code_hash compares " +
+              "instruction text, so functions match only where the two print the same instructions the same way, as two names " +
+              "for one instruction family do, and two unrelated processors match nothing. "
+            : null;
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await targetLease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var transfer = new MarkupTransfer(
@@ -101,12 +100,15 @@ public sealed partial class AnnotationTools
                 to.NoteEdit();
                 return RecordAsync(() => journal.AppendTransferredAsync(to.StoreKey, write, from.StoreKey), EditUnrecorded);
             },
-            turn?.Closing ?? ct);
+            turn?.Closing ?? ct)
+        {
+            TwoProcessors = twoProcessors,
+        };
         await transfer.RunAsync(ct).ConfigureAwait(false);
         // Answered as a failure, the writes would read as not made, and a caller would act on a program that holds them.
         return transfer.Report(
-            new { program_id = from.ProgramId, sha256 = from.Sha256 },
-            new { program_id = to.ProgramId, sha256 = to.Sha256 },
+            new { program_id = from.ProgramId, sha256 = from.Sha256, language = from.Language },
+            new { program_id = to.ProgramId, sha256 = to.Sha256, language = to.Language },
             onConflict,
             offset,
             limit,

@@ -60,6 +60,8 @@ public sealed class TransferRefusalTests : IDisposable
     [InlineData("x86:LE:32:default", "x86:LE:64:default", true)]
     [InlineData("x86:LE:32:default", "SuperH:BE:32:SH-2", false)]
     [InlineData("ARM:LE:32:v7", "AARCH64:LE:64:v8A", false)]
-    public void Two_languages_are_one_processor_when_the_first_field_of_their_ids_is(string one, string other, bool same) =>
+    // One instruction family under two of Ghidra's names: the answer is about the names, which is why it only words a note.
+    [InlineData("SuperH4:BE:32:default", "SuperH:BE:32:SH-2", false)]
+    public void Two_languages_are_one_processor_by_name_when_the_first_field_of_their_ids_is(string one, string other, bool same) =>
         Assert.Equal(same, AnnotationTools.SameProcessor(one, other));
 }

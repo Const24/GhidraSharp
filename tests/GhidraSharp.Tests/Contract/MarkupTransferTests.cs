@@ -283,6 +283,92 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(1, Count(report, MarkupTransfer.Existing, "rename"));
     }
 
+    // Under keep_source the pass takes a name off the function that held it, so the name is free by the end of the
+    // pass: read once and never brought up to date, the target's names left it uncarried, at a holder that had lost it.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_name_the_pass_takes_off_its_holder_is_carried_whichever_function_comes_first(bool holderFirst, bool dryRun)
+    {
+        // The target's 5000 holds "y" and matches the source's "x"; the source's "y" matches the target's 6000.
+        var source = new BuildFake();
+        _ = holderFirst
+            ? source.With("x", "00001000", Checksum).With("y", "00002000", Parser)
+            : source.With("y", "00002000", Parser).With("x", "00001000", Checksum);
+        var target = new BuildFake().With("y", "00005000", Checksum).With("FUN_00006000", "00006000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (transfer, report) = await pass.RunAsync(dryRun: dryRun, keepSource: true);
+
+        Assert.True(transfer.Completed);
+        Assert.Equal(dryRun ? [] : [("00005000", "x"), ("00006000", "y")], target.Renames.Order());
+        Assert.Equal(
+            [(MarkupTransfer.Conflict, "00005000", "x"), (MarkupTransfer.Applied, "00006000", "y")],
+            Rows(report).Select(r => (r.Outcome, r.Target!, r.Value!)).OrderBy(r => r.Item2));
+        // A row stays where its function is in the source's order, though the name was written after the others.
+        Assert.Equal(holderFirst ? ["x", "y"] : ["y", "x"], Rows(report).Select(r => r.Value));
+        Assert.Equal(0, Count(report, MarkupTransfer.NotCarried, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.Conflict, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "rename"));
+    }
+
+    // Each write frees one name for the next, so one look back at what was left is not enough.
+    [Fact]
+    public async Task A_name_freed_by_a_write_that_another_write_freed_is_carried_too()
+    {
+        var source = new BuildFake().With("c", "00003000", ParserRebuilt).With("b", "00002000", Parser).With("a", "00001000", Checksum);
+        var target = new BuildFake().With("b", "00005000", Checksum).With("c", "00006000", Parser).With("FUN_00007000", "00007000", ParserRebuilt);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(keepSource: true);
+
+        Assert.Equal([("00005000", "a"), ("00006000", "b"), ("00007000", "c")], target.Renames);
+        Assert.Equal(0, Count(report, MarkupTransfer.NotCarried, "rename"));
+        Assert.Equal(["c", "b", "a"], Rows(report).Select(r => r.Value));
+    }
+
+    // The control for the two above: under keep_target the holder keeps its name, so the name stays taken, and two
+    // functions that hold each other's names free neither under either setting.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_its_holder_keeps_through_the_pass_stays_uncarried(bool swapped)
+    {
+        var source = new BuildFake().With("x", "00001000", Checksum).With("y", "00002000", Parser);
+        var target = new BuildFake().With("y", "00005000", Checksum).With(swapped ? "x" : "FUN_00006000", "00006000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(keepSource: swapped);
+
+        Assert.Empty(target.Renames);
+        var taken = Rows(report).Where(r => r.Reason == TransferReason.NameTaken).Select(r => (r.Value!, r.Target!, r.NameHeldBy!.Single()));
+        Assert.Equal(swapped ? [("x", "00005000", "00006000"), ("y", "00006000", "00005000")] : [("y", "00006000", "00005000")], taken);
+        Assert.Equal(swapped ? 2 : 1, Count(report, MarkupTransfer.NotCarried, "rename"));
+    }
+
+    // Two functions of the source under one name are two matches, and the second finds the name where the first put it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_two_source_functions_share_goes_to_the_first_match_and_is_taken_for_the_second(bool dryRun)
+    {
+        var source = new BuildFake().With("dup", "00001000", Checksum).With("dup", "00002000", Parser);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("FUN_00006000", "00006000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(dryRun: dryRun);
+
+        Assert.Equal(dryRun ? [] : [("00005000", "dup")], target.Renames);
+        Assert.Equal(
+            [(MarkupTransfer.Applied, null, "00005000"), (MarkupTransfer.NotCarried, TransferReason.NameTaken, "00006000")],
+            Rows(report).Select(r => (r.Outcome, r.Reason, r.Target!)));
+        Assert.Equal(["00005000"], Rows(report)[1].NameHeldBy);
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.NotCarried, "rename"));
+    }
+
     // A server whose page names its own start as the next would be asked for that page without end.
     [Fact]
     public async Task A_page_of_comments_whose_next_start_is_its_own_is_refused_and_not_asked_for_again()

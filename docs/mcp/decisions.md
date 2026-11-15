@@ -3327,11 +3327,17 @@ script.
   wants found, and a guess at it is the one most likely to be wrong. Its row says its markup stayed behind.
 - **Every source function is counted under one of the six,** `matched` among them, and one that carries a real name or a comment
   and is not matched has a row. So what a pass left behind is a list and not a difference of two counts.
-- **Refused: two programs of different processors,** told apart by the first field of the language id. They do not share
-  instruction text, and saying so costs nothing where finding it out costs a listing read per function. Two languages of one
-  processor are compared: a variant changes which words decode, not how a word both decode is printed, and two builds written
-  for the test, one opened as `SuperH:BE:32:SH-1` and one as `SuperH:BE:32:SH-2`, matched as the same two under one language
-  did. A wrong-variant import is a case `survey_program` names, so a refusal on the whole id kept such a pair apart for nothing.
+- **Two programs in any two languages are compared, and no pair is refused.** A variant changes which words decode, not how a
+  word both decode is printed, and a wrong-variant import is a case `survey_program` names. The first field of a language id
+  does not tell two instruction sets apart either: it is Ghidra's name for a language module, and one instruction family can
+  have two. Two builds written for the test matched as the same two under one language did, both when one was opened as
+  `SuperH:BE:32:SH-1` and when it was opened as `SuperH4:BE:32:default`, against `SuperH:BE:32:SH-2`; the test image holds
+  `mov #imm`, `add`, `rts` and `nop` words only, and a larger body under two processor names was not measured. Two unrelated
+  processors match nothing, which the counts say, at the cost of a listing read per function. `source` and `target` carry
+  their `language`, and where the first fields differ the note names both and says what is compared.
+- **Rejected: refusing a pair by its language ids.** Refusing on the whole id kept a wrong-variant pair apart, and refusing on
+  the first field kept `SuperH4` from `SuperH`, in both cases with no way round it and on the false ground that the two share
+  no instruction text. A list of processor names that are one family would be ours to keep right against Ghidra's modules.
 - **Rejected: pairing the functions of an ambiguous group in address order.** A linker keeps the order often and not always,
   and the reply could not say which pairs it guessed.
 - **Rejected for now: matching the callees of a matched pair by the position of the call.** The nth call of two matched
@@ -3516,5 +3522,12 @@ by name refuses to choose between.
 - **The match stands for the rest.** The function is still counted `matched` and its comments go, since the name is evidence
   about the name and the hash is evidence about the code.
 - **The name the matched function already has is `existing`,** whoever else holds it: nothing would be written.
-- **Only the target's functions as the pass read them are looked at.** A label or a datum of that name is not, as the pass
-  lists no symbols; and two source functions that share a name both carry it, which copies what the source holds.
+- **Only the target's functions are looked at.** A label or a datum of that name is not, as the pass lists no symbols.
+- **The names are those the target holds when the pass ends,** kept up to date with each write, and in a dry run with each
+  write a pass would make. Under `keep_source` a write takes a name off the function that held it, and the name is then
+  free: the function matched to it gets it whichever of the two the pass reaches first, and through as many such writes as
+  it takes, with its row where its function is in the source's order. Read once, the names left it uncarried at a holder
+  that no longer had it, and a second pass carried it. Two functions of the target that hold each other's names keep them,
+  since neither is ever free.
+- **Of two source functions that share a name, the first match takes it** and the second has a `name_taken` row at the first,
+  so the pass itself never gives one name to two functions of the target.

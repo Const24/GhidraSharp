@@ -110,6 +110,12 @@ internal sealed class MarkupTransfer(
     private readonly Dictionary<string, Dictionary<string, int>> _counts = Buckets.ToDictionary(b => b, _ => new Dictionary<string, int>());
     private readonly Dictionary<string, int> _functions = Matches.ToDictionary(m => m, _ => 0);
     private readonly List<TransferRow> _rows = [];
+
+    // Which functions of the target hold each name, kept up to date with what the pass writes, or in a dry run would.
+    private readonly Dictionary<string, HashSet<string>> _holders = new(StringComparer.Ordinal);
+
+    // Names found taken, each with the row that holds its place: a later write of the pass can free one (D156).
+    private readonly List<(Printed From, Printed To, int Row)> _taken = [];
     private Side? _source;
     private Side? _target;
     private int _carrying;
@@ -120,6 +126,9 @@ internal sealed class MarkupTransfer(
 
     /// <summary>Whether the pass reached its end; a journal that refuses a line stops it.</summary>
     public bool Completed { get; private set; }
+
+    /// <summary>What the note says first of a pair whose languages Ghidra names two processors.</summary>
+    public string? TwoProcessors { get; init; }
 
     /// <summary>What the journal lacks, when it refused a line.</summary>
     public string? Unrecorded { get; private set; }
@@ -132,7 +141,6 @@ internal sealed class MarkupTransfer(
         IReadOnlyList<Printed> Functions,
         IReadOnlyDictionary<string, List<Printed>> ByHash,
         IReadOnlyDictionary<string, GhidraComments> Comments,
-        ILookup<string, string> EntriesByName,
         int WithoutCodeHash);
 
     private static async Task<Side> ReadAsync(GhidraClient client, CancellationToken ct)
@@ -155,8 +163,7 @@ internal sealed class MarkupTransfer(
             }
         }
         var comments = (await client.ListAllCommentsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Address, c => c.Comments, StringComparer.Ordinal);
-        var entriesByName = printed.ToLookup(p => p.Function.Name, p => p.Function.EntryPoint, StringComparer.Ordinal);
-        return new Side(printed, byHash, comments, entriesByName, printed.Count(p => p.Print.CodeHash is null));
+        return new Side(printed, byHash, comments, printed.Count(p => p.Print.CodeHash is null));
     }
 
     /// <summary>Compare, and unless this is a dry run, write. False when the journal refused a line and the pass stopped there.</summary>
@@ -164,9 +171,23 @@ internal sealed class MarkupTransfer(
     {
         _source = await ReadAsync(source, ct).ConfigureAwait(false);
         _target = await ReadAsync(target, ct).ConfigureAwait(false);
+        foreach (var held in _target.Functions)
+        {
+            HoldersOf(held.Function.Name).Add(held.Function.EntryPoint);
+        }
+        Completed = await CarryAsync(ct).ConfigureAwait(false) && await CarryFreedNamesAsync().ConfigureAwait(false);
+        foreach (var (from, to, at) in _taken)
+        {
+            Count(NotCarried, RenameKind);
+            _rows[at] = TakenRow(from, to);
+        }
+        return Completed;
+    }
 
+    private async Task<bool> CarryAsync(CancellationToken ct)
+    {
         // Which function holds each commented address of the source: only a function's own comments go with it.
-        var index = FunctionIndex.Of([.. _source.Functions.Select(p => p.Function)]);
+        var index = FunctionIndex.Of([.. _source!.Functions.Select(p => p.Function)]);
         var commentsOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var address in _source.Comments.Keys)
         {
@@ -208,9 +229,62 @@ internal sealed class MarkupTransfer(
                 return false;
             }
         }
-        Completed = true;
         return true;
     }
+
+    // A write frees the name it went over, and that can free the next, so the names left are gone through until a
+    // round carries none. Two functions holding each other's names stay as they are: neither is ever free.
+    private async Task<bool> CarryFreedNamesAsync()
+    {
+        for (var carried = true; carried;)
+        {
+            carried = false;
+            foreach (var left in _taken.ToList())
+            {
+                if (OthersHolding(left.From.Function.Name, left.To).Count > 0)
+                {
+                    continue;
+                }
+                _taken.Remove(left);
+                carried = true;
+                if (!await WriteNameAsync(left.From, left.To, left.Row).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private HashSet<string> HoldersOf(string name)
+    {
+        if (!_holders.TryGetValue(name, out var entries))
+        {
+            _holders[name] = entries = new HashSet<string>(StringComparer.Ordinal);
+        }
+        return entries;
+    }
+
+    private List<string> OthersHolding(string name, Printed to) =>
+        [.. HoldersOf(name).Where(entry => entry != to.Function.EntryPoint).Order(StringComparer.Ordinal)];
+
+    private static TransferRow NameRow(Printed from, Printed to) => new()
+    {
+        Kind = RenameKind,
+        Outcome = Applied,
+        Source = from.Function.EntryPoint,
+        Target = to.Function.EntryPoint,
+        Function = from.Function.Name,
+        Value = from.Function.Name,
+    };
+
+    private TransferRow TakenRow(Printed from, Printed to) => NameRow(from, to) with
+    {
+        Outcome = NotCarried,
+        Reason = TransferReason.NameTaken,
+        TargetHolds = GraphTools.IsRealName(to.Function.Name) ? to.Function.Name : null,
+        NameHeldBy = OthersHolding(from.Function.Name, to),
+    };
 
     // One function on each side holding the hash is the whole of a match (D147): a hash more than one function has
     // says nothing of which is which, and a short or differently shaped pair is too little to write on.
@@ -260,37 +334,28 @@ internal sealed class MarkupTransfer(
 
     private async Task<bool> CarryNameAsync(Printed from, Printed to)
     {
-        var name = from.Function.Name;
-        var holds = to.Function.Name;
-        var row = new TransferRow
-        {
-            Kind = RenameKind,
-            Outcome = Applied,
-            Source = from.Function.EntryPoint,
-            Target = to.Function.EntryPoint,
-            Function = name,
-            Value = name,
-        };
-        if (holds == name)
+        if (to.Function.Name == from.Function.Name)
         {
             Count(Existing, RenameKind);
             return true;
         }
         // Written, the name would stand for two functions of the target, and neither side winning a conflict settles
-        // which of the two is meant: the row names both places and the caller decides (D156).
-        var heldBy = _target!.EntriesByName[name].Where(entry => entry != to.Function.EntryPoint).ToList();
-        if (heldBy.Count > 0)
+        // which of the two is meant: the row names both places and the caller decides (D156). The row keeps its place
+        // and is settled at the end of the pass, once every write that could take the name off its holder is made.
+        if (OthersHolding(from.Function.Name, to).Count > 0)
         {
-            Count(NotCarried, RenameKind);
-            _rows.Add(row with
-            {
-                Outcome = NotCarried,
-                Reason = TransferReason.NameTaken,
-                TargetHolds = GraphTools.IsRealName(holds) ? holds : null,
-                NameHeldBy = heldBy,
-            });
+            _taken.Add((from, to, _rows.Count));
+            _rows.Add(TakenRow(from, to));
             return true;
         }
+        return await WriteNameAsync(from, to, null).ConfigureAwait(false);
+    }
+
+    private async Task<bool> WriteNameAsync(Printed from, Printed to, int? at)
+    {
+        var name = from.Function.Name;
+        var holds = to.Function.Name;
+        var row = NameRow(from, to);
         // A name analysis gave says nothing, so the source's goes over it; a name somebody gave is a second opinion.
         var conflict = GraphTools.IsRealName(holds);
         if (conflict)
@@ -301,7 +366,13 @@ internal sealed class MarkupTransfer(
             row,
             conflict,
             () => target.RenameSymbolAtAsync(to.Function.EntryPoint, name, writing),
-            replaced => new TransferWrite(RenameKind, to.Function.EntryPoint, null, replaced, name, from.Function.EntryPoint)).ConfigureAwait(false);
+            replaced => new TransferWrite(RenameKind, to.Function.EntryPoint, null, replaced, name, from.Function.EntryPoint),
+            at,
+            () =>
+            {
+                HoldersOf(holds).Remove(to.Function.EntryPoint);
+                HoldersOf(name).Add(to.Function.EntryPoint);
+            }).ConfigureAwait(false);
     }
 
     private async Task<bool> CarryCommentsAsync(Printed from, Printed to, List<string> commented, CancellationToken ct)
@@ -357,12 +428,32 @@ internal sealed class MarkupTransfer(
     }
 
     // False only when the journal refused the line of a write that landed: the pass stops there, as a replay does (D120).
-    private async Task<bool> WriteAsync(TransferRow row, bool conflict, Func<Task<string?>> write, Func<string?, TransferWrite> line)
+    // The row goes at the place kept for it, where one was; landed runs where the value is in the target, or in a dry
+    // run would be.
+    private async Task<bool> WriteAsync(
+        TransferRow row, bool conflict, Func<Task<string?>> write, Func<string?, TransferWrite> line, int? at = null, Action? landed = null)
     {
-        if (dryRun || (conflict && !keepSource))
+        void Put(TransferRow put)
+        {
+            if (at is { } place)
+            {
+                _rows[place] = put;
+            }
+            else
+            {
+                _rows.Add(put);
+            }
+        }
+
+        var kept = conflict && !keepSource;
+        if (dryRun || kept)
         {
             Count(row.Outcome, row.Kind);
-            _rows.Add(row);
+            Put(row);
+            if (!kept)
+            {
+                landed?.Invoke();
+            }
             return true;
         }
         string? replaced;
@@ -373,12 +464,13 @@ internal sealed class MarkupTransfer(
         catch (GhidraException refused) when (refused is not GhidraServerDiedException)
         {
             Count(Failed, row.Kind);
-            _rows.Add(row with { Outcome = Failed, Error = refused.Message });
+            Put(row with { Outcome = Failed, Error = refused.Message });
             return true;
         }
         Wrote = true;
+        landed?.Invoke();
         Count(row.Outcome, row.Kind);
-        _rows.Add(row);
+        Put(row);
         if (record is not null && await record(line(replaced)).ConfigureAwait(false) is { } unrecorded)
         {
             Unrecorded = unrecorded;
@@ -437,7 +529,7 @@ internal sealed class MarkupTransfer(
         unmapped = _counts[Unmapped],
         not_carried = _counts[NotCarried],
         rows = Paginate.Of(_rows, offset, limit),
-        note = Note(),
+        note = TwoProcessors + Note(),
         notice,
     };
 
@@ -452,8 +544,9 @@ internal sealed class MarkupTransfer(
         + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
         + "the candidates where there are any: carry those by hand with rename and comment once you know which is which. "
         + "A not_carried row of kind rename with reason name_taken is a matched function whose name another function of the "
-        + "target already holds, at name_held_by: it is not written under either on_conflict, since a name on two functions "
-        + "no longer says which, and either the match or the earlier name is wrong. "
+        + "target holds at the end of the pass, at name_held_by: it is not written under either on_conflict, since a name on "
+        + "two functions no longer says which, and either the match or the name there is wrong. A name the pass itself took "
+        + "off its holder, by writing the source's over it, is free and is carried. "
         + "conflict means the target holds another real name or another comment there; "
         + (!keepSource ? "the target's stayed. "
             : dryRun ? "with dryRun false the source's goes over it. "

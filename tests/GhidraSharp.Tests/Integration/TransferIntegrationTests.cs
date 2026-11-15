@@ -230,12 +230,15 @@ public sealed class TransferIntegrationTests
         Assert.Equal("sum_of_three", await bench.NameAsync(rebuilt, NewFormula));
     }
 
-    // The words SH-1 and SH-2 share print alike, so their functions hash alike: only another processor's text does not.
-    [Fact]
-    public async Task Two_variants_of_one_processor_are_matched_and_another_processor_is_refused()
+    // Ghidra's processor name is not the instruction family: the words SH-2 and SH-4 share print alike under either
+    // name, as those SH-1 and SH-2 share do, so a pair is compared whatever its two languages are called.
+    [Theory]
+    [InlineData("SuperH:BE:32:SH-1", false)]
+    [InlineData("SuperH4:BE:32:default", true)]
+    public async Task One_instruction_family_is_matched_under_two_variants_and_under_two_processor_names(string language, bool twoNames)
     {
         await using var bench = new Bench();
-        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true, language: "SuperH:BE:32:SH-1");
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true, language: language);
         var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: false);
         await bench.MarkUpAsync(old);
 
@@ -244,14 +247,30 @@ public sealed class TransferIntegrationTests
         Assert.Equal(1, Count(dry, MarkupTransfer.Applied, "rename"));
         Assert.Equal(2, Count(dry, MarkupTransfer.Applied, "comment"));
         Assert.Equal(NewSumThree, Assert.Single(Rows(dry), r => r.Kind == "rename").Target);
+        Assert.Equal(language, ToolReply.Field(ToolReply.Field(dry, "source")!, "language"));
+        Assert.Equal(Sh2Image.Language, ToolReply.Field(ToolReply.Field(dry, "target")!, "language"));
+        // Only the pair Ghidra names two processors is told that its names differ.
+        Assert.Equal(twoNames, ((string)ToolReply.Field(dry, "note")!).Contains("two processors", StringComparison.Ordinal));
+    }
 
-        // The same bytes read as another processor's: whatever they decode to, its text is not this one's.
-        var foreign = await bench.OpenAsync("foreign.bin", NewBuild(), writable: false, language: "x86:LE:32:default");
+    // The same bytes read as another processor's: the pass is run, matches nothing, and its note says what was compared.
+    [Fact]
+    public async Task Another_processor_matches_nothing_and_the_note_names_the_two_languages()
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var foreign = await bench.OpenAsync("foreign.bin", NewBuild(), writable: true, language: "x86:LE:32:default");
+        await bench.MarkUpAsync(old);
 
-        var refused = await Assert.ThrowsAsync<McpException>(() => AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, foreign, ct: Ct));
-        Assert.Contains("SuperH:BE:32:SH-1", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("x86:LE:32:default", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("two processors", refused.Message, StringComparison.Ordinal);
+        var report = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, foreign, dryRun: false, ct: Ct);
+
+        Assert.Equal(0, ToolReply.Field(ToolReply.Field(report, "source_functions")!, "matched"));
+        Assert.All(Rows(report), r => Assert.Equal(MarkupTransfer.NotCarried, r.Outcome));
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename") + Count(report, MarkupTransfer.Applied, "comment"));
+        var note = (string)ToolReply.Field(report, "note")!;
+        Assert.Contains(Sh2Image.Language, note, StringComparison.Ordinal);
+        Assert.Contains("x86:LE:32:default", note, StringComparison.Ordinal);
+        Assert.Contains("two processors", note, StringComparison.Ordinal);
     }
 
     [Fact]

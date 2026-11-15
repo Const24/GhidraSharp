@@ -412,17 +412,20 @@ defaults to a dry run, like a replay, and counts each name and comment by kind:
   `ambiguous` when more than one function has the hash on either side, `unmatched` when none has it in the target, which is
   what a function whose code changed looks like, `shape_differs`, `too_short` or `no_code_hash`. `source_candidates` and
   `target_candidates` name the entries where there are any, to settle by hand with `rename` and `comment`. A row of kind
-  `rename` with reason `name_taken` is a matched function whose name another function of the target already holds, at
-  `name_held_by`: it is written under neither `onConflict`, and its comments still go (D156).
+  `rename` with reason `name_taken` is a matched function whose name another function of the target holds when the pass
+  ends, at `name_held_by`: it is written under neither `onConflict`, and its comments still go. A name that `keep_source`
+  took off its holder in the same pass is free and is carried (D156).
 - **`conflict`** means the target holds another real name, or another comment in that slot. `onConflict` says whose stands:
   `keep_target`, the default, or `keep_source` (D148).
 - **`unmapped`** is a comment at an address no instruction of its function starts at.
 
 Labels, data, types, bookmarks and comments outside functions are not carried; `comments_outside_functions` counts those
 comments. Both programs hold a program slot for the whole pass, so the tool needs `--max-open` 2 or more and says so under 1.
-Two languages of one processor are compared, which is what a build imported under the wrong variant needs; two processors are
-refused. Each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`, so a
-replay puts it back after a rebuild (D149). On a pair of builds of
+Two programs in any two languages are compared, which is what a build imported under the wrong variant or under another of
+Ghidra's names for its processor needs: `source` and `target` carry their `language`, and where Ghidra calls the two
+languages two processors the note says so, since functions match only where both print the same instructions the same way.
+Each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`, so a replay puts
+it back after a rebuild (D149). On a pair of builds of
 1,642 and 1,767 functions, 1,116 hashes were held by one function on each side, 16 of them by a pair shorter than the default
 floor and 4 by a pair that calls a different number of functions; 222 functions were ambiguous and 283 unmatched.
 
