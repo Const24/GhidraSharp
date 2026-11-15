@@ -856,6 +856,10 @@ public sealed class Sh2ImageTests
         // An even address under a language that starts in ARM is ARM, as it is under the program's own.
         var evenV8 = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1000", count: 1, languageId: "ARM:LE:32:v8", ct: Ct);
         Assert.Equal(["ldrbmi r2,[r0,-r3]!"], Rows(ToolReply.Field(evenV8, "instructions")!, "text"));
+
+        // A language with no such bit keeps the odd address it was given: x86 has an instruction there.
+        var x86 = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1001", count: 1, languageId: "x86:LE:32:default", ct: Ct);
+        Assert.Equal(["00001001"], Rows(ToolReply.Field(x86, "instructions")!, "address"));
     }
 
     // Ghidra types a jump to a function as a call, and the flag says it does not come back. A jump inside a function is
