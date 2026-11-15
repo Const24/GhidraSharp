@@ -65,6 +65,12 @@ against an older server, so update the server with the client.
 - **`GetReferencesToAsync` on an import's `ExternalAddress` also returns the calls through each stub analysis made a thunk of
   it,** so an import and its stub return the same references. If you ask for each symbol, keep one per from and to, as
   `BatchExtractor` does, and `api_addr` in `.anchors.tsv` is the address the reference names. ([D39, D88](docs/mcp/decisions.md))
+- **`BatchExtractor` names a binary's files by the SHA-256 of its bytes,** where it used the input's file name:
+  `BinaryExtractSummary.OutputStem` is that hash, and `index.tsv` in the output folder has a row for each input path that
+  says which hash is its. Code that built a file name from the input's name reads `OutputStem` or the index. Two paths with
+  the same bytes are analyzed once and share their files, so `PoolProgress.Total` counts distinct binaries; a path that
+  cannot be read has a row of the index, an empty `OutputStem` and no failures file. The first line of a `.c` names the
+  hash. ([B47](docs/bridge/decisions.md))
 - **`ListImportsAsync` lists an import that sits in a namespace,** as demangled C++ imports do, with the namespaces in its name:
   `std::ostream::put`. ([D35](docs/mcp/decisions.md))
 - **`GetInstructionsAsync(address)` reads the whole function, whichever address names it,** and reads only in that address's own
@@ -182,6 +188,10 @@ against an older server, so update the server with the client.
   the script to end before answering, since counting needs the engine the script holds. It answers at once now, with
   `not_counted` saying why; a reader taking `functions` as always there reads it as optional. The next open after the script
   ends counts again. ([D100](docs/mcp/decisions.md))
+- **The store's layout, locks and repair are `AnalysisStore` in the client library, and `PersistStore` derives from it.**
+  Source that names them through `PersistStore` compiles as it did; `ImportedPlacement`, `ImportProvenance`,
+  `QuarantinedEntry` and `PartlySetAsideException` are nested in `AnalysisStore` now, so code that reflects on them or
+  was compiled against 0.7.0 needs the new name or a rebuild. ([D154](docs/mcp/decisions.md))
 - **`PersistStore.StoreEntry.ProgramName` is `string?`, and `list_store` can give a null program name.** An entry whose
   `.program` marker went is listed with no name instead of being left out, and the next open finds the program in its
   project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
@@ -264,9 +274,31 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `null_pointer`. ([D128](docs/mcp/decisions.md), [B36, B42](docs/bridge/decisions.md))
 - **`GhidraServerOptions.CallLimit`** kills a server whose engine has answered nothing for that long while a call waits, off by
   default, and asks first whether a script holds the engine (`ServerInfo.ScriptRunning`). ([B22, B23, B27](docs/bridge/decisions.md))
-- **`BatchExtractor` writes `<name>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
+- **`BatchExtractor` writes `<stem>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
   rows: a function the decompiler refused or the sweep did not reach, a symbol whose references the server refused, or the whole
   binary. Read it before trusting that binary's `.c` and `.anchors.tsv`. ([B28](docs/bridge/decisions.md))
+- **`BatchExtractor` keeps its analyses when given `BatchExtractorOptions.CacheDirectory`,** and a later run over the same
+  bytes opens the saved project: measured on a 2.6 MB binary of 6,395 functions, under 2 s where the analysis took 53 s.
+  The folder is an `AnalysisStore`, the format of the MCP server's store, so a batch pointed at that store reads what is
+  saved there, markup included, and the MCP server opens what a batch imported. `BinaryExtractSummary.FromCache` says
+  which happened, and `CacheNote` says when a project was held by another process, and so analyzed again, or was damaged
+  and moved aside. ([B46](docs/bridge/decisions.md))
+- **`BatchExtractor` writes three more files when asked,** each off by default: `<stem>.functions.tsv`
+  (`BatchExtractorOptions.Functions`), every function's fingerprint in the format of the MCP server's
+  `function_fingerprints` file; `<stem>.listing.tsv` (`Listing`), every instruction of every function with its bytes, its
+  text, the masked text the fingerprint hashes and what in each operand moves with the code; and `<stem>.strings.tsv` (`Strings`), every
+  defined string with its charset, its length in memory and the addresses that refer to it. A function whose
+  instructions the server refused has a failure of the new kind `ExtractFailureKind.Listing`.
+  ([B48, B49](docs/bridge/decisions.md))
+- **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
+  `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
+- **`GhidraInstruction.Operands`** says of each operand whether it prints an address, names the program counter, or is where
+  a jump or a call goes: what a reader that masks by a rule of its own asks of it. ([B48](docs/bridge/decisions.md))
+- **`FoundString.Charset` and `FoundString.Length`** are Ghidra's name for a found string's charset and the bytes it takes
+  in memory, terminator included. ([B49](docs/bridge/decisions.md))
+- **`AnalysisStore`** is the store of analyzed projects by content hash that the MCP server keeps, for a caller that wants
+  one of its own: where a binary's project is, the lock that makes one import of a new binary, and the repair after a
+  killed one. ([B46](docs/bridge/decisions.md), [D154](docs/mcp/decisions.md))
 - **A failed script throws `GhidraScriptFailedException`,** whose `Effects` says what it did before it failed, and `ScriptOutput`
   gains `Effects`. A script's `monitor` reports a client caller's cancel, so a script that checks it ends.
   ([B25](docs/bridge/decisions.md))

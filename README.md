@@ -131,6 +131,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `DescribeAddress` — what an address is: the block and the function holding it, and whether an instruction, defined data or
   undefined bytes are there, where none of them is an answer and not an error
 - `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked,
+  for each operand whether it prints an address, names the program counter or is a jump's or a call's target,
   the stack variables its operands refer to, and the constants in them;
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
@@ -148,7 +149,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
 - `ListResources` — a PE image's resources read from program memory: each string of a string table with
   the id a program loads it by, a version resource's fields, and the address and size of anything else
-- `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop; it says
+- `FindStrings` — defined strings whose decoded text matches, each with its charset, its length in memory and its
+  xrefs — the concept → code loop; it says
   how many defined strings it read and which loaded blocks hold none
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered; each
   match carries the bytes it matched, and `alignment` keeps the ones that start where a word does (0, the default, is any

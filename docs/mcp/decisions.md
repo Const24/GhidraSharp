@@ -3492,3 +3492,40 @@ The sweep now takes the lock a function at a time ([B45](../bridge/decisions.md)
   own reason.
 - **The tool still drains the stream into memory before it writes,** so it is never the slow reader B45 waits for. Its
   memory is in this process and bounded by the C it writes.
+
+## D154 — the store's format is the client library's `AnalysisStore`, and `PersistStore` derives from it
+
+**Accepted.** The batch extractor keeps analyses now ([B46](../bridge/decisions.md)), and it had to keep them in this
+server's store or in a format of its own.
+
+- **One format, with one implementation.** The layout, the markers, the import lock, `Heal` and the
+  quarantine, the discard of an unfinished import and the list of finished keys moved to
+  `Const24.GhidraSharp.AnalysisStore`, as they were. `PersistStore` derives from it and keeps what only this server
+  has: the tag of an import after the first (D123), `ImportSpec`, the snapshots folder and `Entries`.
+- **The marker file is written by one method,** `AnalysisStore.SaveImportRecord`, which takes the stated placement as
+  names and values. `PersistStore.SaveImport` passes its `ImportSpec` through it, so the batch and this server write
+  the same lines.
+- **Source that names these members through `PersistStore` compiles as it did.** The nested types `ImportedPlacement`,
+  `ImportProvenance`, `QuarantinedEntry` and `PartlySetAsideException` are `AnalysisStore`'s now.
+- **What an entry a batch imported lacks:** a `.holder` file while the batch has it open, since the batch does not write
+  one, so this server's refusal of a project a batch holds names no holder; and a line for the import in the markup
+  journal.
+- **`AnalysisStore.IsHeldByAnother` reads Ghidra's refusal of a held project,** the text `ProjectHolder` already matched,
+  for both callers.
+- **What holds it:** the store's own tests, unchanged and green against the moved code, and
+  `BatchExtractorIntegrationTests`, where `SessionManager` opens by hash alone what a batch saved.
+
+## D155 — a function's fingerprint is computed in the client library
+
+**Accepted.** `function_fingerprint`, `function_fingerprints` and `transfer_markup` computed the code hash and the shape
+in this server, so the batch extractor, which writes the same rows for a corpus ([B48](../bridge/decisions.md)), would
+have computed them a second time.
+
+- **`Const24.GhidraSharp.CodeFingerprint` is the one place:** `Of(function, instructions)` gives the instruction count,
+  `code_hash`, the masked operands, the callee count and the named callees, and `MaskedText` the line the hash is of.
+  The version prefix `v2:` and the rule for a real name moved with it. Nothing about the hash changed, and a hash
+  recorded before this compares equal.
+- **`TsvHeader` and `TsvRow` are the row of `function_fingerprints`' file,** so that file and the batch's
+  `<stem>.functions.tsv` are one format.
+- **A server too old to mask is `GhidraServerTooOldException` from the library,** which the tools turn into the error
+  they gave before.
