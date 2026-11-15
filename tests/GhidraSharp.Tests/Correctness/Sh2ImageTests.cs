@@ -711,6 +711,45 @@ public sealed class Sh2ImageTests
         Assert.Equal(instructions, await bench.ScriptAsync("CountAfter", "println(\"\" + currentProgram.getListing().getNumInstructions());"));
     }
 
+    // Cortex, v8-m and v8T set Thumb only in their processor specifications, and a context with no value decoded them as ARM.
+    [Fact]
+    public async Task Thumb_code_imported_under_an_ARM_variant_is_decoded_by_the_variants_that_start_in_Thumb()
+    {
+        byte[] image =
+        [
+            0x03, 0x20,     // movs r0,#3    ARM reads these four bytes as one ldrbmi, and flows on
+            0x70, 0x47,     // bx lr
+            0x70, 0x47,     // bx lr         ARM decodes these four bytes to nothing
+            0x70, 0x47,     // bx lr
+        ];
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(image, "0x1000", "ARM:LE:32:v7", "0x1000");
+
+        var undecodable = ToolReply.Field(ToolReply.Field(opened, "import")!, "undecodable")!;
+        Assert.Equal(["00001004"], (IEnumerable<string>)ToolReply.Field(undecodable, "samples")!);
+        Assert.Equal(
+            new Dictionary<string, int> { ["ARM:LE:32:Cortex"] = 1, ["ARM:LE:32:v8-m"] = 1, ["ARM:LE:32:v8T"] = 1 },
+            (Dictionary<string, int>?)ToolReply.Field(undecodable, "decoded_by_variants"));
+
+        var own = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1000", count: 1, ct: Ct);
+        var cortex = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1000", count: 2, languageId: "ARM:LE:32:Cortex", ct: Ct);
+
+        Assert.Equal(["ldrbmi r2,[r0,-r3]!"], Rows(ToolReply.Field(own, "instructions")!, "text"));
+        Assert.Equal(["movs r0,#0x3", "bx lr"], Rows(ToolReply.Field(cortex, "instructions")!, "text"));
+    }
+
+    [Fact]
+    public async Task A_filtered_language_list_compares_an_ARM_variant_with_the_ones_that_start_in_Thumb()
+    {
+        await using var bench = Bench.Create();
+
+        // The session's list, whose mnemonics the tool's reply cuts to the first 12.
+        var v7 = Assert.Single(await bench.Sessions.LanguagesAsync("ARM:LE:32:v7", Ct));
+
+        // cbz is Thumb's alone, so only a variant compared in Thumb can show it.
+        Assert.Contains("cbz", Assert.Single(v7.NotDecoded, g => g.LanguageId == "ARM:LE:32:Cortex").Mnemonics);
+    }
+
     private static object EntryReport(object opened) =>
         ToolReply.Field(ToolReply.Field(opened, "import")!, "entry")!;
 

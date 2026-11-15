@@ -17,7 +17,8 @@ public sealed partial class NavigationTools
         "undefined. Decoding goes on past a return or a jump, as bytes do, and stops after count instructions, at " +
         "bytes that encode no instruction (stop_reason undecodable), or where initialized memory or the bytes run " +
         "out (no_bytes); stopped_at is where. languageId decodes under another language, with the bytes at the same " +
-        "offsets and that language's default context; survey_program's decoded_by_variants names the ones to try.")]
+        "offsets and the context a program imported under that language starts with; survey_program's " +
+        "decoded_by_variants names the ones to try.")]
     public static async Task<object> Decode(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

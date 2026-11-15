@@ -2632,8 +2632,9 @@ counts read as a small program, and `list_languages` gave an id and a descriptio
   under the program's language. Ghidra's `PseudoDisassembler`, which writes nothing, decides the last. A place counts once,
   however many flows reach it. Like the other counts it says what is known to be missing, and zero does not mean complete.
 - **`undecodable` gives the lowest ten and `decoded_by_variants`:** how many of the places each other language of the program's
-  processor, byte order and address size decodes, reading 16 bytes at each with a default context. Only a language that decodes
-  at least one is named, most first. A count is a lead and not a verdict: bytes that are data decode under some language too.
+  processor, byte order and address size decodes, reading 16 bytes at each under that language's default context. Only a
+  language that decodes at least one is named, most first. A count is a lead and not a verdict: bytes that are data decode
+  under some language too.
 - **On the import, not only on `survey_program`,** since the import is where the language was just chosen and a wrong one
   costs the most. A reopen does not count it again; `survey_program` does on any open. A whole-program walk of an 842 KB
   x86-64 system DLL, 2,652 functions after 37 s of import and analysis, took 261-442 ms over four walks with the new count;
@@ -2641,10 +2642,10 @@ counts read as a small program, and `list_languages` gave an id and a descriptio
 - **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: each other variant of its processor,
   byte order and address size that decodes encodings it decodes none of, with how many, and the mnemonics they decode to that it
   has none of, most encodings first. The MCP reply gives the first 12 mnemonics and `mnemonics_total`: ARM's mnemonics carry
-  their condition, so v4 lacks 768 of Cortex's, led by `blx`. A variant with no such encodings is left out, and a language that
+  their condition, so v4 lacks 768 of v7's, led by `blx`. A variant with no such encodings is left out, and a language that
   decodes everything its variants do has `not_decoded` null.
 - **The encodings are 65,536, the same under each language:** every value of the first two bytes once, each followed by six
-  bytes of one fixed pseudo-random sequence, decoded at 0x1000, or at 0 in a space too small, with a default context. For a
+  bytes of one fixed pseudo-random sequence, decoded at 0x1000, or at 0 in a space too small, under the default context. For a
   16-bit instruction set that is every first word exactly; for a wider one it is a sample, the same on every run, since
   `java.util.Random`'s sequence is specified. A first scan with one fixed tail, the words `0009 0009`, said nothing on ARM
   little-endian, where the first two bytes are the low half of the word: under v8 they decoded to 5 mnemonics, all of one
@@ -2653,7 +2654,17 @@ counts read as a small program, and `list_languages` gave an id and a descriptio
   `fadd`, in 612 ms for SH-2 with both its variants; SH-1 against SH-2, 1,584 encodings and 9 mnemonics, `bf/s`, `bt/s`,
   `dmuls.l`, `dmulu.l`, `mac.l`, `mul.l`, `braf`, `bsrf` and `dt`; SH-2A decodes everything SH-1 and SH-2 do. ARM v8 against v4,
   76 encodings and no mnemonic v8 lacks: v8 decodes those bytes to nothing, where v4 decodes them to instructions v8 has
-  elsewhere. ARM v4 took 9.9 s for its nine variants.
+  elsewhere. ARM v4 took 7.0 s for its nine variants. ARM v7 against Cortex, 11,257 encodings and 110 mnemonics, led by
+  `asrs`, `lsrs`, `lsls` and `cbnz`: Cortex starts in Thumb.
+- **A language's default context is the one a program imported under it starts with:** the settings its processor
+  specification states, which Ghidra applies to a new program, held in a `ProgramContextImpl` and read at the address
+  decoded. The first build decoded under a `ProcessorContextImpl` with no value, which reads as if every context bit were
+  zero, and so took Cortex, v8-m and v8T as ARM, since only their specifications set Thumb. Under it, v4 against Cortex
+  read 3,546 encodings and 768 mnemonics, the same as v4 against v7, and the Cortex-M0 image D128 imports under
+  `ARM:LE:32:v7` counted 4 undecodable places with no variant named. Read the way a program is, the same 4 are named by
+  Cortex, v8-m and v8T, 4 each. 29 processor specifications Ghidra 12.2 ships set context, among them x86's operand and
+  address size: with no value, `x86:LE:32:default` read `B8 01 00 00 00` as `MOV AX,0x1`, and under its default reads
+  `MOV EAX,0x1`. MIPS's 16e mode and RISC-V's register width are others; no compiler specification it ships sets any.
 - **Only with a filter.** That cost is per language compared, and a list with no filter names every language Ghidra has, 177
   of them, so the unfiltered list keeps its reply. Each filter's list is fetched once per process, as the catalog is (D19); the
   catalog is still fetched once.
@@ -2664,7 +2675,8 @@ counts read as a small program, and `list_languages` gave an id and a descriptio
 
 `Sh2ImageTests` imports a hand-written SH-2 image holding `fadd fr2,fr1`, and finds it counted on the import and in
 `survey_program`, with SH-2A naming it, and nothing counted under SH-2A; it also reads the SH-2 row of a filtered list for SH-2A's
-`fadd`. `GraphToolsTests` and `LanguagesContractTests` hold the replies' shape.
+`fadd`. It imports hand-written Thumb under `ARM:LE:32:v7` and finds the undecodable place named by Cortex, v8-m and v8T, and
+reads Cortex's `cbz` in the v7 row. `GraphToolsTests` and `LanguagesContractTests` hold the replies' shape.
 
 ## D127 — bytes decode with nothing written, and code no function holds decompiles from its address
 
@@ -2684,7 +2696,9 @@ caller keeps a store from changing while it reads.
 - **Each row says what the listing holds there:** `same`, this instruction; `other_instruction`; `inside_instruction`;
   `data`; or `undefined`. A row tells code analysis missed from code it decoded otherwise.
 - **`languageId` decodes under another language,** with the bytes at the same offsets and that language's default context,
-  so a variant `decoded_by_variants` names (D126) can be read instruction by instruction without another import. On the
+  the one a program imported under it starts with (D126), so a variant `decoded_by_variants` names can be read instruction
+  by instruction without another import. Thumb bytes under `ARM:LE:32:Cortex` read `movs r0,#0x3`, where the first build,
+  with no context value, read `ldrbmi r2,[r0,-r3]!` as v7 does. On the
   image `Sh2ImageTests` uses, SH-2 decodes `mov #0x1,r0` and stops at the next word as `undecodable`; SH-2A decodes
   `fadd fr2,fr1`, `rts` and `nop` after it, which the listing does not hold.
 - **`decompile` takes `asEntry`.** At an address no function holds, the decompiler runs on Ghidra's `UndefinedFunction`
@@ -2703,7 +2717,8 @@ caller keeps a store from changing while it reads.
 
 `Sh2ImageTests` decompiles the island of its SH-2 image on a program opened read-only, refused without `asEntry`, to
 `return 3;` with it, and finds the functions and the modification number unchanged; it decodes the FPU image under both
-languages. `DecodeContractTests`, `ErrorContractTests` and `GhidraSharpServiceImplTest` hold the wire.
+languages, and the ARM v7 image of Thumb under Cortex. `DecodeContractTests`, `ErrorContractTests` and
+`GhidraSharpServiceImplTest` hold the wire.
 
 ## D128 — a pointer table seeds the code it leads to, in the instruction set its low bit names, and a memory plan stays import-time
 

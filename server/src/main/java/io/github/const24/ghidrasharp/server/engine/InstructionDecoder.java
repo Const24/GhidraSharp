@@ -153,16 +153,17 @@ final class InstructionDecoder {
         }
     }
 
-    // Another language has none of the program's context, and its own address space: the same offsets, its defaults.
+    // Another language has none of the program's context, and its own address space: the same offsets, and the context a
+    // program imported under it would start with.
     private static final class OtherLanguage implements Under {
         private final Program program;
         private final Language language;
-        private final ProcessorContextImpl context;
+        private final DefaultContext defaults;
 
         OtherLanguage(Program program, Language language) {
             this.program = program;
             this.language = language;
-            this.context = new ProcessorContextImpl(language);
+            this.defaults = new DefaultContext(language);
         }
 
         @Override
@@ -172,6 +173,7 @@ final class InstructionDecoder {
             int read = program.getMemory().getBytes(at, buffer);
             Address there = language.getDefaultSpace().getAddress(at.getOffset());
             ByteMemBufferImpl bytes = new ByteMemBufferImpl(there, Arrays.copyOf(buffer, Math.max(read, 0)), language.isBigEndian());
+            ProcessorContextImpl context = defaults.at(there);
             InstructionPrototype prototype = language.parse(bytes, context, inDelaySlot);
             return new PseudoInstruction(language.getAddressFactory(), there, prototype, bytes, context);
         }

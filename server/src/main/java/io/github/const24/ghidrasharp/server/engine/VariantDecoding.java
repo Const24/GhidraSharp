@@ -107,12 +107,12 @@ final class VariantDecoding {
         }
         for (Language other : variantsOf(program.getLanguage().getLanguageDescription())) {
             AddressSpace space = other.getDefaultSpace();
-            ProcessorContextImpl context = new ProcessorContextImpl(other);
+            DefaultContext defaults = new DefaultContext(other);
             int decoded = 0;
             for (int i = 0; i < bytes.size(); i++) {
                 try {
                     Address at = space.getAddress(offsets.get(i));
-                    other.parse(new ByteMemBufferImpl(at, bytes.get(i), other.isBigEndian()), context, false);
+                    other.parse(new ByteMemBufferImpl(at, bytes.get(i), other.isBigEndian()), defaults.at(at), false);
                     decoded++;
                 } catch (Exception undecodable) {
                     // the bytes are no instruction of this variant either, or the place is not in its space
@@ -134,7 +134,7 @@ final class VariantDecoding {
         AddressSpace space = language.getDefaultSpace();
         // Away from 0, where an operand relative to the program counter would run off the bottom of the space.
         Address at = space.getAddress(Long.compareUnsigned(space.getMaxAddress().getOffset(), 0x2000) > 0 ? 0x1000 : 0);
-        ProcessorContextImpl context = new ProcessorContextImpl(language);
+        ProcessorContextImpl context = new DefaultContext(language).at(at);
         Random tail = new Random(TAIL_SEED);
         BitSet decoded = new BitSet(ENCODINGS);
         int[] mnemonicOf = new int[ENCODINGS];
