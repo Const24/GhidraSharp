@@ -58,6 +58,13 @@ public sealed class MarkupTransferTests : IDisposable
 
     private static string Note(object report) => (string)ToolReply.Field(report, "note")!;
 
+    private static readonly string[] MatchCounts = ["matched", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
+
+    // What the six match counts under source_functions add up to: its total, once the pass has read every function.
+    private static int Counted(object report) => MatchCounts.Sum(match => Functions(report, match));
+
+    private const string EveryFunctionCounted = "Every source function is counted once under source_functions";
+
     [Fact]
     public async Task A_name_and_a_comment_go_to_the_one_function_with_the_same_code_at_its_new_address()
     {
@@ -328,6 +335,7 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(0, Count(report, MarkupTransfer.NotCarried, "rename"));
         Assert.Equal(["c", "b", "a"], Rows(report).Select(r => r.Value));
         Assert.DoesNotContain("pass_stopped", Note(report), StringComparison.Ordinal);
+        Assert.Contains(EveryFunctionCounted, Note(report), StringComparison.Ordinal);
     }
 
     // The control for the two above: under keep_target the holder keeps its name, so the name stays taken, and two
@@ -477,6 +485,51 @@ public sealed class MarkupTransferTests : IDisposable
         });
         Assert.Equal(waiting.Count, Count(report, MarkupTransfer.NotCarried, "rename"));
         Assert.Contains("reason pass_stopped", Note(report), StringComparison.Ordinal);
+        // a is the last function, and line 2 is a name written at the end of the pass: both stops come once every
+        // function was read, so every function is counted and has its row, and the note says how to tell.
+        Assert.Equal(3, Counted(report));
+        Assert.Equal(["c", "b", "a"], Rows(report).Select(r => r.Value));
+        Assert.DoesNotContain(EveryFunctionCounted, Note(report), StringComparison.Ordinal);
+        Assert.Contains("add up to less than its total", Note(report), StringComparison.Ordinal);
+    }
+
+    // A name no write the pass left undone could take off its holder is as taken at the stop as at the end, and the row
+    // names the holder: under keep_target a real name never leaves the function that holds it, and under keep_source only
+    // a write over that function can, which here is z's, the one function after the stop.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_name_no_write_left_undone_could_free_is_taken_at_the_stop_with_its_holder(bool holderMatchedLater, bool keepSource)
+    {
+        // x waits on 6000, and the journal stops the pass at y's write over 7000.
+        var source = new BuildFake().With("x", "00001000", Checksum).With("y", "00002000", Parser);
+        if (holderMatchedLater)
+        {
+            _ = source.With("z", "00003000", ParserRebuilt);
+        }
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("x", "00006000", ParserRebuilt).With("FUN_00007000", "00007000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (transfer, report) = await pass.RunAsync(keepSource: keepSource, record: _ => Task.FromResult<string?>("the journal is full"));
+
+        Assert.False(transfer.Completed);
+        Assert.Equal([("00007000", "y")], target.Renames);
+        var x = Assert.Single(Rows(report), r => r.Value == "x");
+        if (holderMatchedLater && keepSource)
+        {
+            Assert.Equal((TransferReason.PassStopped, null), (x.Reason, x.NameHeldBy));
+        }
+        else
+        {
+            Assert.Equal(TransferReason.NameTaken, x.Reason);
+            Assert.Equal(["00006000"], x.NameHeldBy);
+        }
+        Assert.Equal(1, Count(report, MarkupTransfer.NotCarried, "rename"));
+        // z comes after the stop, so it is not counted and has no row.
+        Assert.Equal((2, holderMatchedLater ? 3 : 2), (Counted(report), Functions(report, "total")));
+        Assert.Equal(["x", "y"], Rows(report).Select(r => r.Value));
     }
 
     // A count nobody can add up hides what a pass skipped: every name and comment of the source's functions is in one bucket.

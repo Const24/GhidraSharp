@@ -143,7 +143,7 @@ public sealed class JournalImportLinesTests
         Assert.Null(Field(Field(await ProgramTools.OpenProgram(sessions, journal, image, ct: ct), "prior_markup") ?? new { }, "unrecorded_import"));
 
         store.SaveImportRecord(sha, [], null, store.ReadImportedAs(sha), AnalysisStore.ImportProvenance.OfThisProcess("GhidraSharp BatchExtractor"));
-        var aside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{sha}.20200101T000000000Z")).FullName;
+        var aside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{sha}.20200101T000000000Z", "prog.rep")).Parent!.FullName;
         var prior = Field(await ProgramTools.OpenProgram(sessions, journal, image, ct: ct), "prior_markup")!;
 
         Assert.Equal("GhidraSharp BatchExtractor", Field(Field(prior, "unrecorded_import") ?? new { }, "by"));

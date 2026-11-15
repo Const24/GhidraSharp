@@ -125,6 +125,7 @@ internal sealed class MarkupTransfer(
     private Side? _source;
     private Side? _target;
     private int _carrying;
+    private int _reached;
     private int _commentsOutsideFunctions;
 
     /// <summary>Whether anything was written to the target.</summary>
@@ -182,14 +183,41 @@ internal sealed class MarkupTransfer(
             HoldersOf(held.Function.Name).Add(held.Function.EntryPoint);
         }
         Completed = await CarryAsync(ct).ConfigureAwait(false) && await CarryFreedNamesAsync().ConfigureAwait(false);
-        // A stopped pass did not reach writes that could free a name still waiting, and may have made the one that did,
-        // so the holders at the stop do not say whether the name is taken (D156).
+        var unwritten = Completed ? [] : Unwritten();
         foreach (var (from, to, at) in _taken)
         {
             Count(NotCarried, RenameKind);
-            _rows[at] = Completed ? TakenRow(from, to) : TakenRow(from, to) with { Reason = TransferReason.PassStopped, NameHeldBy = null };
+            var taken = TakenRow(from, to);
+            // A stopped pass may have made the write that freed the name, and did not make some that could have: the
+            // name is taken at the stop only where a function holds it that none of those would rename (D156).
+            _rows[at] = Completed || (taken.NameHeldBy is { Count: > 0 } holders && !holders.Any(unwritten.Contains))
+                ? taken
+                : taken with { Reason = TransferReason.PassStopped, NameHeldBy = null };
         }
         return Completed;
+    }
+
+    // The target functions a write the stopped pass did not make would have renamed. Under keep_target none would lose a
+    // name a source function is waiting for, since that is a real name, and a write over one is a conflict the target keeps.
+    private HashSet<string> Unwritten()
+    {
+        var entries = new HashSet<string>(StringComparer.Ordinal);
+        if (!keepSource)
+        {
+            return entries;
+        }
+        foreach (var from in _source!.Functions.Skip(_reached))
+        {
+            if (GraphTools.IsRealName(from.Function.Name) && MatchOf(from) is (Matched, { } to, _, _) && to.Function.Name != from.Function.Name)
+            {
+                entries.Add(to.Function.EntryPoint);
+            }
+        }
+        foreach (var (_, to, _) in _taken)
+        {
+            entries.Add(to.Function.EntryPoint);
+        }
+        return entries;
     }
 
     private async Task<bool> CarryAsync(CancellationToken ct)
@@ -214,6 +242,7 @@ internal sealed class MarkupTransfer(
         foreach (var from in _source.Functions)
         {
             ct.ThrowIfCancellationRequested();
+            _reached++;
             var (match, to, sourceSharing, targetHolding) = MatchOf(from);
             _functions[match]++;
             var named = GraphTools.IsRealName(from.Function.Name);
@@ -546,19 +575,26 @@ internal sealed class MarkupTransfer(
             ? "Nothing was written: applied counts what a pass with dryRun false would write. "
             : "applied is in the target program's JVM; save_program keeps it. ")
         + (Completed ? ""
-            : "The pass stopped where notice says: what comes after that point in the source's order is not counted and has "
-              + "no row, and a name that waited for the end of the pass, to see whether a write would free it, has a "
-              + "not_carried row with reason pass_stopped. Run the pass again once the journal takes lines. ")
+            : "The journal refused the line of a write that landed, as notice says, and the pass stopped there: that write is "
+              + "in the target and has its row. A stop among the functions leaves what follows it in the source's order "
+              + "uncounted and without a row: the functions after it, if any, are missing from source_functions, whose "
+              + "matched, ambiguous, unmatched, shape_differs, too_short and no_code_hash then add up to less than its total. "
+              + "A stop among the names written at the end of the pass, once every function was read, leaves every function "
+              + "counted. A name that waited for the end of the pass, to see whether a write would free it, has a not_carried "
+              + "row with reason pass_stopped where it is free at the stop or a write the pass did not make could have freed "
+              + "it, and reason name_taken where none could. Run the pass again once the journal takes lines. ")
         + "A function is matched when exactly one function on each side has its code_hash, they call the same number of "
         + "functions, and it has at least min_instructions instructions. Equal code_hash is equal instruction text with what "
         + "moves masked, and where a masked operand points is not compared, so a match is strong evidence and not proof: read "
-        + "the applied rows before relying on a name. Every source function is counted once under source_functions, and "
+        + "the applied rows before relying on a name. "
+        + (Completed ? "Every source function is counted once under source_functions, and "
+            : "Every source function the pass read is counted once under source_functions, and ")
         + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
         + "the candidates where there are any: carry those by hand with rename and comment once you know which is which. "
         + "A not_carried row of kind rename with reason name_taken is a matched function whose name another function of the "
-        + "target holds at the end of the pass, at name_held_by: it is not written under either on_conflict, since a name on "
-        + "two functions no longer says which, and either the match or the name there is wrong. A name the pass itself took "
-        + "off its holder, by writing the source's over it, is free and is carried. "
+        + "target holds at the end of the pass, or at the stop of a pass that stopped, at name_held_by: it is not written "
+        + "under either on_conflict, since a name on two functions no longer says which, and either the match or the name "
+        + "there is wrong. A name the pass itself took off its holder, by writing the source's over it, is free and is carried. "
         + "conflict means the target holds another real name or another comment there; "
         + (!keepSource ? "the target's stayed. "
             : dryRun ? "with dryRun false the source's goes over it. "

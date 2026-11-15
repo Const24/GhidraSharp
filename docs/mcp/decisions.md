@@ -3617,13 +3617,26 @@ by name refuses to choose between.
   it takes, with its row where its function is in the source's order. Read once, the names left it uncarried at a holder
   that no longer had it, and a second pass carried it. Two functions of the target that hold each other's names keep them,
   since neither is ever free.
-- **A pass the journal stops gives every name still waiting reason `pass_stopped`,** in a `not_carried` row of kind `rename`
-  with no `name_held_by`. A refused line (D149) stops the pass before the writes it did not reach, any of which could have
-  freed the name, and after those it made, one of which may have: read at the stop, the holders gave a `name_taken` row that
-  named no function holding the name. A pass run again once the journal takes lines settles them.
-- **Rejected: settling them at the stop by the rule the end of a pass uses.** A name still held there would read as
-  `name_taken` though a write the pass never reached could have freed it, and a free one could not be written, since a pass
-  that stopped writes nothing more.
+- **A pass the journal stops gives a name still waiting reason `pass_stopped` where a write could still change it,** in a
+  `not_carried` row of kind `rename` with no `name_held_by`. A refused line (D149) stops the pass after the writes it made,
+  one of which may have freed the name, and before those it did not, some of which could have. So the reason is
+  `pass_stopped` where the name is free at the stop, and where a function holding it is one a write the pass did not make
+  would have renamed: the match of a source function after the stop, or of a name still waiting. Read at the stop, the
+  holders gave the first a `name_taken` row that named no function holding the name. A pass run again once the journal
+  takes lines settles them.
+- **Where no such write could free it, the name is `name_taken` at the stop, with `name_held_by`,** as at the end of a pass.
+  Under `keep_target` that is every name still held: a name a source function waits for is a real one, and a write over its
+  holder is a conflict the target keeps. Under `keep_source` it is a name none of whose holders a write the pass did not
+  make would have renamed, such as a holder no source function matches. Giving every waiting name `pass_stopped` withheld
+  a holder the pass knew to be final.
+- **Rejected: settling them at the stop by the rule the end of a pass uses.** A name held there by a function that a write
+  the pass never reached would have renamed would read as `name_taken`, though that write could have freed it, and a free
+  one could not be written, since a pass that stopped writes nothing more.
+- **The note says where such a pass stopped only as far as the counts show it.** A stop among the functions leaves what
+  follows it uncounted and without a row, so the match counts under `source_functions` add up to less than its `total`
+  where a function came after the stop; a stop among the names written at the end of the pass comes once every function
+  was read, and leaves every function counted. The write the journal refused has its row, and the reply does not say
+  which row it is.
 - **Of two source functions that share a name, the first match takes it** and the second has a `name_taken` row at the first,
   so the pass itself never gives one name to two functions of the target.
 
@@ -3741,8 +3754,10 @@ in the new one: a probe had one edit, `before_last_import` 0, no `freshly_import
 - **The quarantine folders of the key are read from disk,** by `AnalysisStore.QuarantinedFolders`. Each that no
   `quarantine` line names is in `quarantined`, with the reason that another process set it aside and told its own caller
   why. A line names a folder by its name, as the store's base can be spelled otherwise than when the line was written.
-  The error of an open that fails lists them too. A heal whose move is refused removes the folder it made for the
-  project, which this listing otherwise read as one set aside, on every open.
+  The error of an open that fails lists them too. A folder with nothing in it is not listed: the heal makes the folder
+  before it moves anything in, so a process killed in between leaves an empty one, as earlier builds of this release did
+  on every refused move, and the listing read each as a project set aside, on every open. A heal whose move is refused
+  removes the folder it made.
 - **Not done: the batch leaving alone an entry that has a journal.** The journal is under this server's `--journal-dir`,
   apart from the store, and a batch given the store cannot find it, so it cannot know which entries have one.
 - **Known limit: a store shared by two machines compares two clocks.** The lines carry this server's time and a record
@@ -3750,6 +3765,6 @@ in the new one: a probe had one edit, `before_last_import` 0, no `freshly_import
   as older than the line.
 - **What holds it:** `MarkupSummaryTests` for the join, the window and the folders; `MarkupJournalTests` for the field
   on the import line, written to the tick; `BatchListingRowsTests` for a batch that heals an entry, and that imports
-  into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine, a refused
-  move that leaves no folder, and a failed open whose error names a folder no line names;
+  into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine, an empty
+  folder it passes over, a refused move that leaves no folder, and a failed open whose error names a folder no line names;
   `JournalImportLinesTests` for `open_program` on a real engine and the instant both records of its import share.

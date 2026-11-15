@@ -233,7 +233,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   absent at zero. ([D49](docs/mcp/decisions.md))
 - **`prior_markup` reads the store beside the journal.** An import the store's entry records and no line does, as a batch
   run makes into the same store, starts a new project as an import line does, and `unrecorded_import` says when and by
-  whom; `quarantined` lists the folders in the store's quarantine that no line names, with a reason saying so. The
+  whom; `quarantined` lists the folders in the store's quarantine that no line names and that hold anything, with a reason
+  saying so. The
   `import` line gained `imported_at` for it, the time the store's record of the same import gives, during this release:
   a line written before has none, and is still read. ([D158](docs/mcp/decisions.md))
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
@@ -564,7 +565,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   why it stayed, with the candidates on both sides. It defaults to a dry run, `onConflict` keeps the target's value unless told
   `keep_source`, and each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`.
   A name another function of the target holds when the pass ends is written under neither setting and has a `name_taken`
-  row, or a `pass_stopped` row where a journal that refused a line stopped the pass first. Two programs in any two languages
+  row, or a `pass_stopped` row where a journal that refused a line stopped the pass first and the name is free there or a
+  write the pass did not make could have freed it. Two programs in any two languages
   are compared, with `language` on `source` and `target`, and the tool needs `--max-open` 2 or more.
   ([D147, D148, D149, D156](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
@@ -612,6 +614,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `list_languages` kept a failed first fetch as its answer until the server restarted.
 - A journal read beside an edit refused the edit. ([D41](docs/mcp/decisions.md))
 - `run_script` on a read-only program marked it as holding unsaved changes that could never clear.
+- A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
+  items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.
   ([D48](docs/mcp/decisions.md))
 - `import` on `open_program` was repeated by a second open of the same program in one process.
