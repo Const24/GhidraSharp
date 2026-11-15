@@ -310,7 +310,10 @@ public sealed record FieldAccess
     /// <summary>The offset from the base, which can be negative.</summary>
     public required long Offset { get; init; }
 
-    /// <summary>Bytes read or written; 0 for <see cref="FieldAccessKind.Address"/>.</summary>
+    /// <summary>
+    /// Bytes the instruction at <see cref="Address"/> reads or writes there, by its own p-code; 0 for
+    /// <see cref="FieldAccessKind.Address"/>. Where the decompiler splits what an instruction reads, a row is one piece.
+    /// </summary>
     public required int Size { get; init; }
 
     /// <summary>A term that is no constant was added too, as an array index is: <see cref="Offset"/> is where element 0 is.</summary>
@@ -318,6 +321,18 @@ public sealed record FieldAccess
 
     /// <summary>The base is taken through a value the decompiler says a call or a store between may have changed.</summary>
     public required bool BaseMayHaveChanged { get; init; }
+
+    /// <summary>
+    /// The other instructions whose bytes the decompiler reads or writes with this one's as one value, as two halves of a
+    /// 64-bit field on a 32-bit target are; each is a row of its own. Empty where the access is this instruction's alone.
+    /// </summary>
+    public required IReadOnlyList<string> MergedWith { get; init; }
+
+    /// <summary>
+    /// The decompiler reads or writes more here than the instruction does, and which of those bytes are the instruction's
+    /// could not be told: <see cref="Offset"/> and <see cref="Size"/> are the decompiler's.
+    /// </summary>
+    public required bool IsWiderThanInstruction { get; init; }
 }
 
 /// <summary>A function a page of <see cref="FieldAccesses"/> read that did not decompile.</summary>

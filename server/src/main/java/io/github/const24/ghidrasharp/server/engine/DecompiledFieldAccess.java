@@ -21,6 +21,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /** The memory a decompiled function reads and writes, each access by the value its address is made from (D150, D151). */
 final class DecompiledFieldAccess {
@@ -51,6 +52,11 @@ final class DecompiledFieldAccess {
     private record Kept(Address at, FieldAccessRow row) {
     }
 
+    // A base as a row prints it, and whether a value on the way to it may have changed.
+    private record Base(String text, boolean mayHaveChanged) {
+        static final Base NONE = new Base("", false);
+    }
+
     private final Program program;
     private final Function function;
     private final FieldAccessFilter filter;
@@ -62,6 +68,7 @@ final class DecompiledFieldAccess {
     // Without it a function's joins are walked once per path to them, which on real code did not end (D150).
     private final IdentityHashMap<Varnode, Origin> known = new IdentityHashMap<>();
     private final Map<String, Kept> rows = new LinkedHashMap<>();
+    private final InstructionAccess instructions;
 
     private DecompiledFieldAccess(Program program, Function function, FieldAccessFilter filter) {
         this.program = program;
@@ -74,6 +81,7 @@ final class DecompiledFieldAccess {
         this.asked = !base.isEmpty() || filter.fieldOffset() != null;
         int pointerSize = program.getDefaultPointerSize();
         this.pointerMask = pointerSize >= 8 ? -1L : (1L << (8 * pointerSize)) - 1;
+        this.instructions = new InstructionAccess(program);
     }
 
     /** Why the filter cannot be answered here, or null. */
@@ -92,6 +100,14 @@ final class DecompiledFieldAccess {
     /** The function's accesses the filter keeps, by instruction, then offset. */
     static List<FieldAccessRow> accessesOf(HighFunction high, Program program, Function function, FieldAccessFilter filter) {
         DecompiledFieldAccess reader = new DecompiledFieldAccess(program, function, filter);
+        // Each join is followed from itself before any access is: followed from a value inside its loop it meets that
+        // value half followed and finds no agreement, so what a row's base was depended on which access was read first.
+        for (Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext(); ) {
+            PcodeOp op = ops.next();
+            if (op.getOpcode() == PcodeOp.MULTIEQUAL) {
+                reader.originOf(op.getOutput(), 0);
+            }
+        }
         for (Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext(); ) {
             reader.read(ops.next());
         }
@@ -106,9 +122,9 @@ final class DecompiledFieldAccess {
         Address at = op.getSeqnum().getTarget();
         int opcode = op.getOpcode();
         switch (opcode) {
-            case PcodeOp.LOAD -> through(at, READ, op.getInput(1), op.getOutput().getSize());
+            case PcodeOp.LOAD -> through(op, READ, op.getInput(1), op.getOutput().getSize());
             case PcodeOp.STORE -> {
-                through(at, WRITE, op.getInput(1), op.getInput(2).getSize());
+                through(op, WRITE, op.getInput(1), op.getInput(2).getSize());
                 addressOf(at, op.getInput(2));
             }
             case PcodeOp.CALL, PcodeOp.CALLIND, PcodeOp.RETURN -> {
@@ -124,12 +140,18 @@ final class DecompiledFieldAccess {
 
     // A LOAD or STORE: memory at an address the code computes. Memory at an address fixed in the code is not one: the
     // decompiler holds it as a location, and names the operation that uses the value, not the instruction that read it (D151).
-    private void through(Address at, String kind, Varnode address, int size) {
+    // The decompiler makes one access of two instructions' and reads more than an instruction does where a type says so,
+    // so a row is what the instruction at it reads or writes by its own p-code, a row for each instruction of a joined one.
+    private void through(PcodeOp op, String kind, Varnode address, int size) {
         Origin origin = originOf(address, 0);
         if (origin.root.isConstant() || origin.delta != 0 && isIndex(origin.root)) {
             return;
         }
-        add(at, kind, baseOf(origin.root, 0), nameOf(origin.root), origin.delta, size, origin);
+        Base base = baseOf(origin.root, 0);
+        String variable = nameOf(origin.root);
+        for (InstructionAccess.Piece piece : instructions.piecesOf(op, kind.equals(WRITE), size)) {
+            add(piece.at(), kind, base, variable, origin.delta + piece.shift(), piece.size(), origin, piece.mergedWith(), piece.wider());
+        }
     }
 
     // The address of a field going into a call, into memory or out: only where a constant was added to a base, as the base
@@ -144,24 +166,35 @@ final class DecompiledFieldAccess {
         if (origin.delta == 0 || origin.root.isConstant() || isStackPointer(origin.root)) {
             return;
         }
-        String base = baseOf(origin.root, 0);
-        if (base.isEmpty()) {
+        Base base = baseOf(origin.root, 0);
+        if (base.text.isEmpty()) {
             return;
         }
-        add(at, ADDRESS, base, nameOf(origin.root), origin.delta, 0, origin);
+        add(at, ADDRESS, base, nameOf(origin.root), origin.delta, 0, origin, List.of(), false);
     }
 
-    private void add(Address at, String kind, String base, String variable, long offset, int size, Origin origin) {
-        if (!keeps(base, variable, offset, size, origin.root)) {
+    private void add(
+            Address at, String kind, Base base, String variable, long offset, int size, Origin origin,
+            List<String> mergedWith, boolean wider) {
+        if (!keeps(base.text, variable, offset, size, origin.root)) {
             return;
         }
         boolean indexed = origin.indexed;
-        boolean changed = origin.mayHaveChanged;
-        String key = at + "|" + kind + "|" + base + "|" + variable + "|" + offset + "|" + size + "|" + indexed;
+        boolean changed = origin.mayHaveChanged || base.mayHaveChanged;
+        String key = at + "|" + kind + "|" + base.text + "|" + variable + "|" + offset + "|" + size + "|" + indexed;
         FieldAccessRow row = new FieldAccessRow(at.toString(), function.getEntryPoint().toString(), function.getName(true),
-                kind, base, variable, offset, size, indexed, changed);
-        // Two operations of one instruction can reach one place by two routes: the sure one is kept.
-        rows.merge(key, new Kept(at, row), (a, b) -> a.row().baseMayHaveChanged() ? b : a);
+                kind, base.text, variable, offset, size, indexed, changed, mergedWith, wider);
+        rows.merge(key, new Kept(at, row), DecompiledFieldAccess::together);
+    }
+
+    // Two operations can reach one place of one instruction, by two routes or as its own read and as half of a joined
+    // one: the sure one is kept, with every instruction either was joined with.
+    private static Kept together(Kept a, Kept b) {
+        FieldAccessRow kept = a.row().baseMayHaveChanged() ? b.row() : a.row();
+        List<String> with = Stream.concat(a.row().mergedWith().stream(), b.row().mergedWith().stream()).distinct().sorted().toList();
+        boolean wider = a.row().widerThanInstruction() && b.row().widerThanInstruction();
+        return new Kept(a.at(), new FieldAccessRow(kept.address(), kept.functionEntry(), kept.functionName(), kept.kind(),
+                kept.base(), kept.variable(), kept.offset(), kept.size(), kept.indexed(), kept.baseMayHaveChanged(), with, wider));
     }
 
     private boolean keeps(String base, String variable, long offset, int size, Varnode root) {
@@ -249,7 +282,9 @@ final class DecompiledFieldAccess {
                 boolean changed = false;
                 for (Varnode input : def.getInputs()) {
                     Origin one = originOf(input, depth + 1);
+                    // An input that comes back to the join is the join, and says what the way round passed.
                     if (one.root == value && one.delta == 0 && !one.indexed) {
+                        changed |= one.mayHaveChanged;
                         continue;
                     }
                     if (agreed != null && !agreed.sameValueAs(one)) {
@@ -297,46 +332,48 @@ final class DecompiledFieldAccess {
         };
     }
 
-    // Empty where the value is made in a way no base stands for.
-    private String baseOf(Varnode root, int depth) {
+    // No text where the value is made in a way no base stands for.
+    private Base baseOf(Varnode root, int depth) {
         if (root.isAddress() && root.getAddress().isMemoryAddress()) {
-            return "*(0x" + Long.toHexString(root.getOffset()) + ")";
+            return new Base("*(0x" + Long.toHexString(root.getOffset()) + ")", false);
         }
         if (root.isInput()) {
             Address at = root.getAddress();
             if (root.isRegister()) {
                 Register register = program.getRegister(root);
-                return register != null ? register.getName() : "register:" + Long.toHexString(at.getOffset());
+                return new Base(register != null ? register.getName() : "register:" + Long.toHexString(at.getOffset()), false);
             }
             if (at.isStackAddress()) {
                 long offset = at.getOffset();
-                return "Stack[" + (offset < 0 ? "-0x" + Long.toHexString(-offset) : "0x" + Long.toHexString(offset)) + "]";
+                return new Base(
+                        "Stack[" + (offset < 0 ? "-0x" + Long.toHexString(-offset) : "0x" + Long.toHexString(offset)) + "]", false);
             }
-            return "";
+            return Base.NONE;
         }
         PcodeOp def = root.getDef();
         if (def == null) {
-            return "";
+            return Base.NONE;
         }
         if (def.getOpcode() == PcodeOp.CALL || def.getOpcode() == PcodeOp.CALLIND) {
-            return "call(" + def.getSeqnum().getTarget() + ")";
+            return new Base("call(" + def.getSeqnum().getTarget() + ")", false);
         }
         if (def.getOpcode() != PcodeOp.LOAD || depth >= BASE_DEPTH) {
-            return "";
+            return Base.NONE;
         }
         Origin from = originOf(def.getInput(1), 0);
         if (from.indexed) {
-            return "";
+            return Base.NONE;
         }
         if (from.root.isConstant()) {
-            return "*(0x" + Long.toHexString((from.root.getOffset() + from.delta) & pointerMask) + ")";
+            return new Base("*(0x" + Long.toHexString((from.root.getOffset() + from.delta) & pointerMask) + ")", from.mayHaveChanged);
         }
-        String inner = baseOf(from.root, depth + 1);
-        if (inner.isEmpty()) {
-            return "";
+        Base inner = baseOf(from.root, depth + 1);
+        if (inner.text.isEmpty()) {
+            return Base.NONE;
         }
         String plus = from.delta == 0 ? "" : from.delta < 0 ? "-0x" + Long.toHexString(-from.delta) : "+0x" + Long.toHexString(from.delta);
-        return "*(" + inner + plus + ")";
+        // The pointer was read through a base a call or a store may have changed, so what it points at is as unsure.
+        return new Base("*(" + inner.text + plus + ")", inner.mayHaveChanged || from.mayHaveChanged);
     }
 
     private boolean isStackPointer(Varnode root) {

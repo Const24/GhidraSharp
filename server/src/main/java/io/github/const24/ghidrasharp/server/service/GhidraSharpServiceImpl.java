@@ -1000,7 +1000,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setOffset(row.offset())
                     .setSize(row.size())
                     .setIndexed(row.indexed())
-                    .setBaseMayHaveChanged(row.baseMayHaveChanged()));
+                    .setBaseMayHaveChanged(row.baseMayHaveChanged())
+                    .addAllMergedWith(row.mergedWith())
+                    .setWiderThanInstruction(row.widerThanInstruction()));
         }
         for (GhidraEngine.FieldAccessFailure failure : r.failures()) {
             reply.addFailures(FieldAccessFailure.newBuilder()

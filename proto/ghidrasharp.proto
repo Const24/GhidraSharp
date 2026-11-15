@@ -1382,10 +1382,17 @@ message FieldAccessRow {
   string base = 5;
   string variable = 6;         // the decompiler's name for the base where it has one, such as param_1
   sint64 offset = 7;           // from the base
-  int32 size = 8;              // bytes read or written; 0 for "address"
+  // Bytes the instruction at address reads or writes there, by its own p-code; 0 for "address". Where the decompiler splits
+  // what an instruction reads, a row is one piece of it.
+  int32 size = 8;
   bool indexed = 9;            // a term that is no constant was added too, as an array index is: offset is where element 0 is
   // The base is taken through a value the decompiler says a call or a store between may have changed.
   bool base_may_have_changed = 10;
+  // The other instructions whose bytes the decompiler reads or writes with this one's as one value, each a row of its own.
+  repeated string merged_with = 11;
+  // The decompiler reads or writes more here than the instruction does, and which of those bytes are the instruction's
+  // could not be told: offset and size are the decompiler's.
+  bool wider_than_instruction = 12;
 }
 
 message FieldAccessFailure {

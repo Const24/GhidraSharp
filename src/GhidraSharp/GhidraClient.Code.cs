@@ -215,6 +215,8 @@ public sealed partial class GhidraClient
                 Size = a.Size,
                 IsIndexed = a.Indexed,
                 BaseMayHaveChanged = a.BaseMayHaveChanged,
+                MergedWith = [.. a.MergedWith],
+                IsWiderThanInstruction = a.WiderThanInstruction,
             })],
             Failures = [.. reply.Failures.Select(f => new FieldAccessFailure
             {
