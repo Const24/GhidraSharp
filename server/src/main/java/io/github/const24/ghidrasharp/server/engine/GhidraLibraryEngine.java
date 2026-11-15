@@ -9,6 +9,7 @@ import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.cmd.function.CreateFunctionCmd;
+import ghidra.app.plugin.core.analysis.AutoAnalysisManager;
 import ghidra.program.disassemble.Disassembler;
 import ghidra.program.disassemble.DisassemblerMessageListener;
 import ghidra.app.script.GhidraScript;
@@ -22,6 +23,7 @@ import ghidra.app.util.opinion.LoadResults;
 import ghidra.app.util.opinion.PeLoader;
 import ghidra.base.project.GhidraProject;
 import ghidra.framework.data.DefaultProjectData;
+import ghidra.framework.options.Options;
 import ghidra.framework.model.ProjectLocator;
 import ghidra.framework.store.LockException;
 import ghidra.program.model.address.AddressIterator;
@@ -712,6 +714,84 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (Exception e) {
             return DefineFunctionResult.failure(describe(e));
         }
+    }
+
+    @Override
+    public AnalyzeResult analyze(Map<String, Boolean> analyzerOptions, String start, String end) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return AnalyzeResult.failure("no program open; call OpenProgram first");
+                }
+                boolean hasStart = start != null && !start.isBlank();
+                boolean hasEnd = end != null && !end.isBlank();
+                if (hasStart != hasEnd) {
+                    return AnalyzeResult.failure("a range needs both start and end, or neither for the whole program");
+                }
+                AddressSet range = null;
+                if (hasStart) {
+                    Address from = parseAddress(start);
+                    Address to = parseAddress(end);
+                    if (from == null || to == null) {
+                        return AnalyzeResult.failure("bad address: " + (from == null ? start : end));
+                    }
+                    if (from.compareTo(to) > 0) {
+                        return AnalyzeResult.failure("start " + from + " is past end " + to);
+                    }
+                    if (!program.getMemory().intersects(from, to)) {
+                        return AnalyzeResult.failure("no memory block holds any of " + from + ".." + to);
+                    }
+                    range = new AddressSet(from, to);
+                }
+                AddressSet set = range;
+                return mutate("GhidraSharp analysis", () -> analyzeAgain(program, analyzerOptions, set));
+            }
+        } catch (Exception e) {
+            return AnalyzeResult.failure(describe(e));
+        }
+    }
+
+    // In the caller's transaction, which ends committed whatever happens here (mutate).
+    private static AnalyzeResult analyzeAgain(Program p, Map<String, Boolean> analyzerOptions, AddressSet range) {
+        Options options = p.getOptions(Program.ANALYSIS_PROPERTIES);
+        // What each named analyzer ran with before, so that a switch lasts for this run alone and the next run, by
+        // whoever asks, is not told something nobody stated to it.
+        Map<String, Boolean> before = new TreeMap<>();
+        for (String name : analyzerOptions.keySet()) {
+            if (options.contains(name)) {
+                before.put(name, options.getBoolean(name, false));
+            }
+        }
+        int functionsBefore = definedFunctionCount(p);
+        long instructionsBefore = p.getListing().getNumInstructions();
+        long started = System.nanoTime();
+        List<AnalyzerOutcome> analyzers = ImportPlanSteps.setAnalyzerOptions(p, analyzerOptions);
+        try {
+            AutoAnalysisManager manager = AutoAnalysisManager.getAnalysisManager(p);
+            // A manager outlives a run and queues work for every later change, as a define_function makes. Dropped,
+            // so that what runs is what this call names and not what this JVM happened to see since its last run.
+            manager.cancelQueuedTasks();
+            manager.initializeOptions();
+            manager.reAnalyzeAll(range);
+            manager.startAnalysis(TaskMonitor.DUMMY);
+            ImportPlanSteps.requireInEffect(p, analyzers);
+        } finally {
+            for (AnalyzerOutcome outcome : analyzers) {
+                if (!ImportPlanSteps.ANALYZER_SET.equals(outcome.status())) {
+                    continue;
+                }
+                Boolean was = before.get(outcome.name());
+                if (was == null) {
+                    options.restoreDefaultValue(outcome.name());
+                } else {
+                    options.setBoolean(outcome.name(), was);
+                }
+            }
+        }
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+        return new AnalyzeResult(
+                true, "", analyzers, functionsBefore, definedFunctionCount(p),
+                instructionsBefore, p.getListing().getNumInstructions(), elapsedMs);
     }
 
     // In the caller's transaction, after refusalAt has said yes.

@@ -79,6 +79,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public AnalyzeResult analyze(java.util.Map<String, Boolean> analyzerOptions, String start, String end) {
+        return AnalyzeResult.failure("Analyze not implemented yet (StubEngine)");
+    }
+
+    @Override
     public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
         return FindBytesResult.failure("FindBytes not implemented yet (StubEngine)");
     }

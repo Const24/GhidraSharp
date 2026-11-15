@@ -64,7 +64,7 @@ public sealed class AnnotationTools
     [Description(
         "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
         "the flow from that address and nothing is re-analyzed, so what the new function calls is decoded but not " +
-        "made a function: define those too. Decoding also stops where the flow meets a word that does not decode, " +
+        "made a function: define those too, or run analyze. Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
         "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
@@ -91,6 +91,59 @@ public sealed class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
         return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
+    }
+
+    [McpServerTool(Name = "analyze", Destructive = true)]
+    [Description(
+        "Run Ghidra's auto-analysis again, as the import ran it, for code it did not reach then: after define_function or a " +
+        "script decoded code, what that code calls and refers to is followed, and the code it calls is made functions. Over " +
+        "the whole program, or over start..end, which analysis looks at again and may follow code out of. analyzerOptions " +
+        "switches analyzers on or off for this run alone, as open_program's do for an import, and each is put back as it was " +
+        "afterwards; an unknown name is refused with the registered ones, and one that declines this program is not_applicable. " +
+        "The reply counts functions and instructions before and after. It can take as long as the import's analysis did, and " +
+        "every other call on this program waits for it. What it made is an unsaved change like any edit, and save_program " +
+        "keeps it. Journaled, and replay_markup does not run it again, so call analyze after a replay that put code back. " +
+        "Needs a writable program.")]
+    public static async Task<object> Analyze(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to analyze.")] string programId,
+        [Description(
+            "Analyzer name to true or false, for this run alone. Omitted, analysis runs with what the program has, which is " +
+            "what its import was told.")]
+        IReadOnlyDictionary<string, bool>? analyzerOptions = null,
+        [Description("Where the range starts, hex; give end too, or neither for the whole program.")] string? start = null,
+        [Description("Where the range ends, hex, included.")] string? end = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(start) != string.IsNullOrWhiteSpace(end))
+        {
+            throw new McpException("a range needs both start and end; give neither to analyze the whole program");
+        }
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        RequireWritable(s);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        // Nothing is counted against the limit while a run of analysis is first in line, so an ordinary call first shows
+        // the engine answers, as run_script's does (D51).
+        using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, turn.Closing))
+        {
+            await s.Client.ListMemoryBlocksAsync(either.Token).ConfigureAwait(false);
+        }
+        var run = await s.Client.AnalyzeAsync(analyzerOptions, start, end, turn.Closing).ConfigureAwait(false);
+        s.NoteEdit();
+        var notice = await RecordAsync(() => journal.AppendAnalyzeAsync(s.Sha256, run, start, end), AnalysisUnrecorded).ConfigureAwait(false);
+        return new
+        {
+            range = string.IsNullOrWhiteSpace(start) ? null : new { start = AddressForm.Normalize(start), end = AddressForm.Normalize(end) },
+            analyzers = run.Analyzers.Count == 0
+                ? null
+                : run.Analyzers.Select(a => new { name = a.Name, enabled = a.Enabled, status = a.Status }).ToList(),
+            functions = new { before = run.FunctionsBefore, after = run.FunctionsAfter },
+            instructions = new { before = run.InstructionsBefore, after = run.InstructionsAfter },
+            elapsed_ms = (long)run.Elapsed.TotalMilliseconds,
+            notice,
+        };
     }
 
     /// <summary>Whether a refusal came after decoding, whose code stays in the program (D113).</summary>
@@ -424,6 +477,10 @@ public sealed class AnnotationTools
     // What a landed edit or save is answered with when the journal refused its line. Answered as a failure, it would
     // be made again, and a missing line only omits, which the reply says (D22).
     private const string EditUnrecorded = "The edit is in the program, but markup_history will not list it and replay_markup will not put it back.";
+
+    private const string AnalysisUnrecorded =
+        "What analysis made is in the program, and save_program keeps it, but markup_history will not list the run and open_program " +
+        "will not count it.";
 
     private const string SaveUnrecorded = "The save reached the project, but the journal will count the edits it covered as save_unknown, not as saved.";
 

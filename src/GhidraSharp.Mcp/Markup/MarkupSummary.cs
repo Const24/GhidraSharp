@@ -22,6 +22,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
 /// <param name="Quarantined">Projects set aside as damaged whose folders are still there, each of which may hold saved markup.</param>
 /// <param name="Note">The same, in words, for a reader that has not read this format.</param>
+/// <param name="Analyses">Runs of analyze on record, across every import, whose functions a replay does not make again.</param>
 internal sealed record MarkupSummary(
     int Edits,
     int Scripts,
@@ -34,13 +35,14 @@ internal sealed record MarkupSummary(
     bool FreshlyImported,
     int DamagedLines,
     IReadOnlyList<PersistStore.QuarantinedEntry> Quarantined,
-    string Note)
+    string Note,
+    int Analyses = 0)
 {
-    internal bool HasAnything => Edits > 0 || Scripts > 0 || DamagedLines > 0 || Quarantined.Count > 0;
+    internal bool HasAnything => Edits > 0 || Scripts > 0 || Analyses > 0 || DamagedLines > 0 || Quarantined.Count > 0;
 
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries)
     {
-        int edits = 0, scripts = 0, damaged = 0, format1Edits = 0;
+        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
@@ -75,6 +77,12 @@ internal sealed record MarkupSummary(
             else if (entry.Kind == MarkupEntry.RunScriptKind)
             {
                 scripts++;
+                sinceImport++;
+                last = entry.Timestamp;
+            }
+            else if (entry.Kind == MarkupEntry.AnalyzeKind)
+            {
+                analyses++;
                 sinceImport++;
                 last = entry.Timestamp;
             }
@@ -137,11 +145,13 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count));
+            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count),
+            analyses);
     }
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh, int damaged, int quarantined)
+        int edits, int format1Edits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
+        int damaged, int quarantined)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (edits > format1Edits)
@@ -185,6 +195,10 @@ internal sealed record MarkupSummary(
         if (scripts > 0)
         {
             note.Append(" A script's effects are not recorded, only its source and outcome.");
+        }
+        if (analyses > 0)
+        {
+            Count(note, "Runs of analyze, each recording what it ran with and the functions and instructions either side; a save keeps what they made, as it keeps an edit, and replay_markup does not run them again", analyses);
         }
         if (damaged > 0)
         {

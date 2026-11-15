@@ -3,6 +3,7 @@ package io.github.const24.ghidrasharp.server;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -16,6 +17,9 @@ final class FakeEngine implements GhidraEngine {
 
     /** The hash the last open picked its program by, so a service test can pin that it reached the engine. */
     String openProgramSha256;
+
+    /** The range the last analysis was asked for, as start..end, so a service test can pin what reached the engine. */
+    String lastAnalyzeRange;
 
     @Override
     public String name() {
@@ -116,6 +120,15 @@ final class FakeEngine implements GhidraEngine {
     private static SymbolsResult symbols() {
         return new SymbolsResult(true,
                 List.of(new SymbolSummary("main", "00001000", "Function", "USER_DEFINED", true, true)), "");
+    }
+
+    @Override
+    public AnalyzeResult analyze(Map<String, Boolean> analyzerOptions, String start, String end) {
+        lastAnalyzeRange = start + ".." + end;
+        List<AnalyzerOutcome> analyzers = analyzerOptions.entrySet().stream()
+                .map(option -> new AnalyzerOutcome(option.getKey(), option.getValue(), "set"))
+                .toList();
+        return new AnalyzeResult(true, "", analyzers, 3, 5, 40, 52, 1234);
     }
 
     @Override

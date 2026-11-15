@@ -212,7 +212,7 @@ ignored.
   `read_bytes` `read_string` `data_at` `data_type` `instruction_detail`
 - **read code**: `decompile` `function` `listing`
 - **structure**: `survey_program` `call_graph` `anchors` `function_fingerprint`
-- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -278,12 +278,16 @@ A few are worth knowing about before you need them:
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
   left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
   and no journal line holds it, so `replay_markup` does not put it back (D119).
+- **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
+  calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
+  alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
+  line it writes is not replayed: after `replay_markup` put code back, call `analyze` (D138).
 
 ## Your markup is kept outside the cache
 
 Every rename, comment, type and bookmark is appended to a journal in its own directory, separate from
 the regenerable project cache, with the value it replaced. So is each script run and how it ended for its
-caller, each import with where the image was placed, each writable JVM taking the project from disk, and each save,
+caller, each run of `analyze`, each import with where the image was placed, each writable JVM taking the project from disk, and each save,
 which speaks for the edits since that last line. Together they separate edits that reached the project from edits
 that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds
 a script's text. No tool rewrites it;
@@ -368,6 +372,11 @@ open again once the holder has let go. The copy needs the program in the store a
 open is returned as it is. One this server had suspended, or whose JVM died, is opened again if it can be; if another
 process took the project meanwhile, the copy takes its place under the same `program_id`, and the reply's `jvm_death`
 says what a JVM that died took with it.
+
+The same copy can be had beside a program this server has open: `separateCopy: true` opens what the project last saved,
+read-only and on a JVM of its own, under the program's `program_id` with `_copy` and a number after it. The session the
+server has open keeps its unsaved work, a script's decoding for one, and other agents keep using it, so this is how to see
+the program as saved without `close_program` with `force`. Close the copy when done; each call takes another (D139).
 
 ## run_script is off by default and not even listed
 

@@ -186,14 +186,15 @@ public sealed partial class SessionManager
         }
     }
 
-    // Called under the gate, once the project at gprPath has opened on server.
+    // Called under the gate, once the project at gprPath has opened on server. A separate copy comes with an id of its own,
+    // and an open of the program by its content never finds it.
     private ProgramSession Register(
         string sha, string sourcePath, string gprPath, string name, ProgramInfo opened, ImportOutcome? imported,
-        GhidraServer server, bool writable, ProjectSnapshot? snapshot)
+        GhidraServer server, bool writable, ProjectSnapshot? snapshot, string? copyId = null)
     {
         var session = new ProgramSession
         {
-            ProgramId = ProgramSession.IdFor(sha),
+            ProgramId = copyId ?? ProgramSession.IdFor(sha),
             Sha256 = sha,
             SourcePath = sourcePath,
             GprPath = gprPath,
@@ -215,7 +216,10 @@ public sealed partial class SessionManager
             LastUsedUtc = DateTime.UtcNow,
         };
         _byId[session.ProgramId] = session;
-        _shaToId[sha] = session.ProgramId;
+        if (copyId is null)
+        {
+            _shaToId[sha] = session.ProgramId;
+        }
         return session;
     }
 

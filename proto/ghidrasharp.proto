@@ -156,6 +156,10 @@ service GhidraSharpService {
   // not opened, so the current program stays current; a project another process holds is refused, as an open of it
   // is, naming who Ghidra's lock file says holds it.
   rpc ListProjectPrograms(ListProjectProgramsRequest) returns (ListProjectProgramsReply);
+
+  // Run auto-analysis again on the open program, over all of it or over one range, with analyzers switched on or
+  // off for this run alone. What it makes is an edit like any other: in memory until a save.
+  rpc Analyze(AnalyzeRequest) returns (AnalyzeReply);
 }
 
 message PingRequest {
@@ -1075,4 +1079,26 @@ message ProjectProgram {
   string path = 2;
   string language_id = 3;  // as the program records it; empty if it does not say
   string sha256 = 4;       // of the file it was imported from, as the program records it; empty if it does not say
+}
+
+message AnalyzeRequest {
+  // Analyzer name to on or off for this run; each is put back as it was once the run ends. A name no analyzer is
+  // registered under fails the call, naming those that are.
+  map<string, bool> analyzer_options = 1;
+
+  // Both or neither: the range analysis is told to look at again, both ends included. Neither is the whole program.
+  // Analysis follows code out of the range, so what it makes can lie outside it.
+  string start = 2;
+  string end = 3;
+}
+
+message AnalyzeReply {
+  bool success = 1;
+  string error = 2;
+  repeated AnalyzerOutcome analyzers = 3;  // as the import reports them, and checked still in effect after the run
+  uint32 functions_before = 4;             // the functions the program defines, as ListFunctions counts them
+  uint32 functions_after = 5;
+  uint64 instructions_before = 6;
+  uint64 instructions_after = 7;
+  uint64 elapsed_ms = 8;
 }

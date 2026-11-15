@@ -103,6 +103,54 @@ public sealed partial class SessionManager
         }
     }
 
+    /// <summary>
+    /// Open a read-only copy of the project of <paramref name="shaOrPath"/> as it was last saved, under a program_id of its
+    /// own, whoever holds the project: this server, another process, or nobody. A session this server has of the program
+    /// stays as it is for whoever uses it, and none of what it holds unsaved is in the copy. Each call takes another copy,
+    /// on a JVM of its own, and closing it deletes it.
+    /// </summary>
+    /// <param name="shaOrPath">A content sha256 already in the store, or a path to a binary that is.</param>
+    /// <param name="import">Checked against how the binary was imported, as for <see cref="OpenAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<ProgramSession> OpenSeparateCopyAsync(
+        string shaOrPath, PersistStore.ImportSpec? import = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
+        var (sha, sourcePath) = ResolveInput(shaOrPath);
+        RefuseImportChange(sha, import ?? new PersistStore.ImportSpec(null, null, null));
+
+        SharedStart start;
+        List<GhidraServer> toDispose = [];
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (ResidentCount + _opening.Count + _resuming.Count >= maxOpen)
+            {
+                var victim = PickEvictable() ?? throw NoSlot();
+                if (Suspend(victim) is { } spent)
+                {
+                    toDispose.Add(spent);
+                }
+            }
+            // Keyed by its id, which no content hash equals, so an open of the program never joins it and the slot is counted.
+            var copyId = ProgramSession.CopyIdFor(sha, ++_separateCopies);
+            start = new SharedStart(stop => SnapshotAndRegisterAsync(sha, sourcePath, stop, copyId), _stopping.Token);
+            _opening[copyId] = start;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        foreach (var dead in toDispose)
+        {
+            await SafeDisposeAsync(dead).ConfigureAwait(false);
+        }
+        return await start.WaitAsync(ct).ConfigureAwait(false)
+            ?? throw new McpException("the server is shutting down; the copy was not opened");
+    }
+
     // Ends a session of the project itself that has no JVM, as close_program would, for a copy to take its place. Returns
     // its death nobody has been told of. Nothing is ended when it is gone or back already, and the caller looks again.
     private async Task<JvmDeath?> GiveWayToCopyAsync(ProgramSession session)
@@ -135,7 +183,7 @@ public sealed partial class SessionManager
         return session.ClaimUntoldDeath();
     }
 
-    private async Task<ProgramSession> SnapshotAndRegisterAsync(string sha, string sourcePath, CancellationToken ct)
+    private async Task<ProgramSession> SnapshotAndRegisterAsync(string sha, string sourcePath, CancellationToken ct, string? copyId = null)
     {
         await Task.Yield(); // release the caller's gate hold before doing any work
         try
@@ -174,7 +222,7 @@ public sealed partial class SessionManager
                 try
                 {
                     ObjectDisposedException.ThrowIf(_disposed, this);
-                    return Register(sha, sourcePath, copy.GprPath, name, opened, imported: null, server, writable: false, copy);
+                    return Register(sha, sourcePath, copy.GprPath, name, opened, imported: null, server, writable: false, copy, copyId);
                 }
                 finally
                 {
@@ -191,7 +239,7 @@ public sealed partial class SessionManager
         finally
         {
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try { _opening.Remove(sha); }
+            try { _opening.Remove(copyId ?? sha); }
             finally { _gate.Release(); }
         }
     }

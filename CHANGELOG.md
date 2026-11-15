@@ -183,6 +183,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
   still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
   ([D109](docs/mcp/decisions.md))
+- **A line of kind `analyze` records a run of `analyze`:** `start` and `end`, null for the whole program, `analyzers`,
+  `functions_before`, `functions_after`, `instructions_before`, `instructions_after` and `elapsed_ms`. It is no edit to fold or
+  replay. ([D138](docs/mcp/decisions.md))
 
 ### What is new
 
@@ -256,6 +259,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   records. Against a server older than this client, which skips the hash and opens the first program in the root folder, it
   fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
+- **`AnalyzeAsync`** runs auto-analysis again on the open program, over all of it or over one range, with analyzers switched on
+  or off for that run alone and put back after it. `AnalysisRun` counts functions and instructions before and after; what the
+  run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
 
 #### New in the MCP server
 
@@ -355,6 +361,15 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
+- **`analyze`** runs Ghidra's auto-analysis again on a writable program, as its import ran it, so that what code
+  `define_function` or a script decoded calls is made functions. `start` and `end` bound it to one range, `analyzerOptions`
+  switches analyzers for that run alone, and the reply counts functions and instructions before and after. It writes a
+  journal line of kind `analyze`, which `replay_markup` does not run again and `prior_markup` counts as `analyses`.
+  ([D138](docs/mcp/decisions.md))
+- **`open_program` takes `separateCopy`,** a read-only copy of what the program's project last saved, on a JVM of its own and
+  under a `program_id` ending in `_copy` and a number, beside the session this server has of the program. That session keeps
+  its unsaved work, so the program as saved can be read without `close_program` with `force`. `list_programs` marks the copy
+  with `separate_copy`. ([D139](docs/mcp/decisions.md))
 
 ### Fixed
 

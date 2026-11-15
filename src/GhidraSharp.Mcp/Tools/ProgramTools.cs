@@ -27,7 +27,8 @@ public sealed class ProgramTools
         "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
         "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
         "decodes nothing is refused. A project another process holds open is refused, naming that process; snapshot:true then " +
-        "opens a read-only copy of what it last saved.")]
+        "opens a read-only copy of what it last saved. separateCopy:true opens such a copy under a program_id of its own even " +
+        "while this server has the program open, for a program as it was saved, without what others did to it in memory since.")]
     public static async Task<object> OpenProgram(
         SessionManager sessions,
         MarkupJournal journal,
@@ -76,13 +77,23 @@ public sealed class ProgramTools
             "copy, nothing done on the copy reaches the project or the journal, and close_program deletes it. Needs the " +
             "program in the store already. A program this server has open is returned as it is; one it had suspended, or " +
             "whose JVM died, is opened again, and if another process took the project meanwhile the copy takes its place " +
-            "under the same program_id.")]
+            "under the same program_id. For a copy beside the program this server has open, separateCopy.")]
         bool snapshot = false,
+        [Description(
+            "Open a read-only copy of what the program's project last saved under a program_id of its own, whoever holds the " +
+            "project, this server included. The program this server has open stays as it is for whoever uses it, and nothing it " +
+            "holds unsaved, such as code a script or define_function decoded, is in the copy: a way to see the program as saved " +
+            "without close_program force, which would discard that work. Nothing done on the copy reaches the project or the " +
+            "journal, and close_program deletes it. Each call takes another copy, on a JVM of its own, so close it when done. " +
+            "Needs the program in the store already.")]
+        bool separateCopy = false,
         CancellationToken ct = default)
     {
-        if (snapshot && writable)
+        if ((snapshot || separateCopy) && writable)
         {
-            throw new McpException("a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
+            throw new McpException(separateCopy
+                ? "a separate copy is one that nothing saves, so it opens read-only; drop writable or separateCopy"
+                : "a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
         }
         // All of these are import-time: they are baked into the cached project, so a reopen ignores them,
         // and naming a different one than the binary was imported with is refused rather than ignored.
@@ -92,9 +103,11 @@ public sealed class ProgramTools
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
         };
-        var s = snapshot
-            ? await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false)
-            : await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+        var s = separateCopy
+            ? await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false)
+            : snapshot
+                ? await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false)
+                : await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
         var imported = s.ClaimImport();
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
@@ -131,7 +144,8 @@ public sealed class ProgramTools
             {
                 of_project = copy.OfProject,
                 taken_at = copy.TakenUtc,
-                note = SnapshotNote,
+                separate_copy = s.IsSeparateCopy ? true : (bool?)null,
+                note = s.IsSeparateCopy ? SeparateCopyNote : SnapshotNote,
             },
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
@@ -165,6 +179,7 @@ public sealed class ProgramTools
             {
                 edits = prior.Edits,
                 scripts = NullIfZero(prior.Scripts),
+                analyses = NullIfZero(prior.Analyses),
                 last = prior.Last,
                 unsaved = NullIfZero(prior.Unsaved),
                 lost = NullIfZero(prior.Lost),
@@ -188,6 +203,11 @@ public sealed class ProgramTools
         "A read-only copy of the project as its holder last saved it, taken at taken_at: what the holder has not saved is not " +
         "in it, nothing done on it reaches the project or the journal, and close_program deletes it. Once the holder has " +
         "closed the project, close_program this and open it again without snapshot for the project itself.";
+
+    private const string SeparateCopyNote =
+        "A read-only copy of the project as it was last saved, taken at taken_at, under a program_id of its own: what any session " +
+        "holds unsaved, this server's own of the program among them, is not in it, nothing done on it reaches the project or " +
+        "the journal, and close_program deletes it.";
 
     // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
     private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
@@ -278,7 +298,7 @@ public sealed class ProgramTools
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
         "canceled it with nothing answered since: canceling ends the wait and not the work, so the JVM may " +
         "still be on it, with later calls queued behind it. A script keeps running after its caller leaves. snapshot marks a " +
-        "read-only copy of a project another process holds, which open_program made when asked for one.")]
+        "read-only copy of a project, which open_program made when asked for one, and separate_copy one under an id of its own.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -287,7 +307,9 @@ public sealed class ProgramTools
             program = s.ProgramName,
             source = s.SourcePath,
             writable = s.Writable,
-            snapshot = s.Snapshot is { } copy ? new { of_project = copy.OfProject, taken_at = copy.TakenUtc } : null,
+            snapshot = s.Snapshot is { } copy
+                ? new { of_project = copy.OfProject, taken_at = copy.TakenUtc, separate_copy = s.IsSeparateCopy ? true : (bool?)null }
+                : null,
             unsaved_changes = s.IsDirty,
             language = s.Language,
             base_address = s.ImageBase,

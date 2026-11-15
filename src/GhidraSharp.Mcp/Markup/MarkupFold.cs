@@ -42,13 +42,15 @@ internal sealed record RecordedScript(string? Timestamp, string? Source, string?
 /// <param name="Records">Lines that are not intent: imports, saves, script results, corrections, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
 /// <param name="Superseded">Edits a later line at the same place replaced.</param>
+/// <param name="Analyses">Runs of analysis among the records, which a replay does not run again.</param>
 internal sealed record JournalFold(
     IReadOnlyList<FoldedEdit> Edits,
     IReadOnlyList<RecordedScript> Scripts,
     int Entries,
     int Records,
     int Damaged,
-    int Superseded);
+    int Superseded,
+    int Analyses = 0);
 
 /// <summary>The journal as intent. A function of its lines alone, so it holds without Ghidra.</summary>
 internal static partial class MarkupFold
@@ -62,7 +64,7 @@ internal static partial class MarkupFold
         // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         var scripts = new List<RecordedScript>();
-        int records = 0, damaged = 0, superseded = 0;
+        int records = 0, damaged = 0, superseded = 0, analyses = 0;
         string? importBase = null;
 
         foreach (var entry in entries)
@@ -146,6 +148,10 @@ internal static partial class MarkupFold
                 {
                     importBase = entry.Detail("base");
                 }
+                else if (entry.Kind == MarkupEntry.AnalyzeKind)
+                {
+                    analyses++;
+                }
                 else if (entry.Kind == MarkupEntry.ScriptResultKind)
                 {
                     var run = scripts.FindLastIndex(s => s.Outcome is null && s.Source == entry.Detail("source"));
@@ -164,7 +170,7 @@ internal static partial class MarkupFold
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ToList();
-        return new JournalFold(edits, scripts, entries.Count, records, damaged, superseded);
+        return new JournalFold(edits, scripts, entries.Count, records, damaged, superseded, analyses);
 
         // The format 1 comment standing at the address goes to the slot the line names, where a replay takes it as stated.
         // A comment already in that slot is the earlier or the later of the two, and the earlier is the later one's past.

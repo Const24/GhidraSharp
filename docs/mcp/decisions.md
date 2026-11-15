@@ -2618,3 +2618,59 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D138 — analysis runs again on a writable program as an edit, and the import still makes the cached project
+
+**Proposed (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb" on its analyze half, which D68 left
+standing as "analysis still belongs to the import").** D20's reason was that a verb re-analyzing a cached project makes the
+artifact depend on call history rather than on the binary. Keeping the verb out did not keep re-analysis out. Code that
+`define_function` or a script decoded after the import has its calls and references followed by nothing, so what it calls stays
+undecoded or not a function. Callers ran `analyzeAll` through `run_script` instead, which D27 found routine, and the journal
+holds such a run only as a block of source.
+
+- **`analyze` on a writable program, over all of it or over `start`..`end`.** It is an edit like a rename: in memory until
+  `save_program`, counted as unsaved, and refused on a read-only program and on any copy (D99, D139). D20's concern holds for the
+  import, and the import is unchanged: a wiped store is imported and analyzed again from the binary and what its import was told,
+  and no run of `analyze` is part of that.
+- **Journaled as kind `analyze`, after the run (D22),** with the range, the analyzers it was told, and the functions and
+  instructions before and after. `prior_markup` counts these lines as `analyses`. A run is not an edit the fold keeps, and
+  `replay_markup` does not run it again. A replay writes the journal's last word at each place, and a run has no place. Its
+  outcome depends on what the program held when it ran, so a run on a fresh import with the replayed edits could make
+  functions the first one did not, and nothing would say so. The replay's note counts the runs on record, and the tool says to
+  call `analyze` after a replay that put code back.
+- **Work queued before the call is dropped.** Ghidra's analysis manager outlives a run and queues work for each later change,
+  `define_function`'s decoding among them. Without the drop, a run over `0x2000..0x201f` made a function at the target of a
+  call that `define_function` had decoded at `0x2070`, and a run with `Subroutine References` off still made it
+  (`AnalyzeIntegrationTests`, seen red against the drop removed). With it, what runs is what the call names, and two servers
+  that reached the same program by different calls run the same analysis.
+- **Analyzer switches last for one run.** `analyzerOptions` takes the names an import takes (D85): an unknown one is refused
+  with the registered names, and one that declines the program is `not_applicable`. Each switched option is set back after
+  the run, to its old value or its default. Rejected: keeping the switch, which would hand the next caller, who did not state
+  it, a setting it cannot see.
+- **The reply counts functions and instructions before and after, and the milliseconds the run took,** so a caller sees what
+  the run did without listing the program again.
+- **No call limit.** A run can take as long as the import's analysis did. It is not counted against the limit, and an ordinary
+  call before it shows the engine answers, as `run_script`'s does (D51, B40).
+
+## D139 — a separate copy of a program as saved, beside the session this server has open
+
+**Proposed (narrows D99's "A program this server has open is returned as it is", by a new option; D3 and `snapshot`
+stand).** Agents on one server share its one session of a program, and its one JVM (D3). One agent's unsaved work, such as code
+a script decoded, is in the view of every other agent. The only way back to the program as saved was `close_program` with
+`force`, which discards that work for all of them. A field report: an agent could not see what the analysis had found before
+another agent's script ran, because the shared program already held what the script decoded.
+
+- **`separateCopy: true` on `open_program`** opens D99's copy of the project as last saved, read-only, on a JVM of its own,
+  under `prog_<16 hex digits>_copy<n>`, where n counts the copies this server took. Each call takes another copy. It needs the
+  program in the store, and takes the copy whoever holds the project: this server, another process, or nobody.
+- **The session this server has of the program stays as it is.** Its unsaved work stays in it and is not in the copy. An open
+  of the program by its content never returns a copy, since a copy is not recorded under the content's id, and `list_programs`
+  marks a copy with `separate_copy`.
+- **As D99's copy, it reaches nothing:** no journal line, nothing saved, and `close_program` and shutdown delete its files.
+  Its id does not outlive the server, and the refusal of an unknown id says so.
+- **`snapshot` is unchanged.** It reads a project another process holds, under the program's own id, and a caller asking for
+  it gets the one program, the session this server has included. Rejected: widening `snapshot` to copy past that session. An
+  existing call would then return a different program.
+- **Rejected: a copy of what the session holds in memory.** The report asked for the program without that work. Rejected too: a
+  second writable session of the program, which Ghidra's one-holder lock refuses, and whose writes would need merging.
+- **The cost is a JVM slot and a copy of the project per call.** A copy is evicted and resumed like any read-only session.

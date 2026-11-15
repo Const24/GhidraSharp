@@ -11,12 +11,12 @@ namespace Const24.GhidraSharp;
 /// </summary>
 internal sealed class ServerCallWatch : Interceptor, IDisposable
 {
-    // How long these run says nothing about their health: a script is arbitrary code, an import is a whole analysis,
-    // and the sweep is a stream over a whole program. An open and a language list come before there is anything to lose,
-    // and the first Ping carries Ghidra's own start-up, under the start's own deadline.
+    // How long these run says nothing about their health: a script is arbitrary code, an import and an analysis run are a
+    // whole analysis, and the sweep is a stream over a whole program. An open and a language list come before there is
+    // anything to lose, and the first Ping carries Ghidra's own start-up, under the start's own deadline.
     private static readonly HashSet<string> NoLimit = new(StringComparer.Ordinal)
     {
-        "RunScript", "CreateProject", "DecompileFunctions", "OpenProgram", "ListLanguages", "Ping",
+        "RunScript", "CreateProject", "Analyze", "DecompileFunctions", "OpenProgram", "ListLanguages", "Ping",
     };
 
     private static readonly long ShortestTick = TimeSpan.FromMilliseconds(100).Ticks;

@@ -209,6 +209,11 @@ internal sealed class MarkupReplay(
             note.Append(FormattableString.Invariant(
                 $" {fold.Scripts.Count} script runs are on record and none was run, so what they did is not replayed; {_scriptsMentioningChange} name a call that changes a program, which is a hint from their text and not proof either way."));
         }
+        if (fold.Analyses > 0)
+        {
+            note.Append(FormattableString.Invariant(
+                $" {fold.Analyses} runs of analyze are on record and none was run again, so the functions they made are back only where an edit names them; analyze after this replay follows the code it put back."));
+        }
         return note.ToString();
     }
 
