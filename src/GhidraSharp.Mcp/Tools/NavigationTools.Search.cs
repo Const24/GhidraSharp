@@ -14,11 +14,14 @@ public sealed partial class NavigationTools
         "defined as one was not searched, in any block: blocks_without_strings names the loaded blocks holding no defined " +
         "string at all, and a block it leaves out can still hold such text beside its strings. find_bytes with text " +
         "searches the raw bytes of the loaded blocks. A block that is not loaded is not listed, because find_bytes " +
-        "skips it.";
+        "skips it. " + ResourcesWayOn;
 
     private const string NoStringsScope =
         "nothing: Ghidra defined no string in this program, so this says nothing about the text. find_bytes with text " +
-        "searches the raw bytes of the loaded blocks.";
+        "searches the raw bytes of the loaded blocks. " + ResourcesWayOn;
+
+    private const string ResourcesWayOn =
+        "On a PE image, resources gives the strings of its string tables by id, read from the resource directory.";
 
     private const string BytesScope =
         "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
@@ -32,6 +35,7 @@ public sealed partial class NavigationTools
         "knows there is more. Only what Ghidra defined as a string is searched, so finding nothing does not " +
         "mean the text is not in the program: text no loader or analysis defined as a string is not searched, in any " +
         "block, including one that holds defined strings, and find_bytes with text reaches it in the loaded blocks. " +
+        "On a PE image, resources gives the strings of its string tables by id. " +
         "An empty reply's absence says how many defined strings were read and which loaded blocks hold none.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,
@@ -118,8 +122,10 @@ public sealed partial class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string? pattern = null,
         [Description("Text to find as the bytes encoding writes for it, instead of pattern.")] string? text = null,
-        [Description("How text is written; ascii when omitted. ascii refuses a character outside it."),
-            AllowedValues("ascii", "utf-8", "utf-16le", "utf-16be")] string? encoding = null,
+        [Description("How text is written, named as read_string takes it: " + TextEncodings.Spellings + "; ascii when " +
+            "omitted. ascii refuses a character outside it."),
+            AllowedValues(TextEncodings.Ascii, TextEncodings.Utf8, TextEncodings.Utf16Le, TextEncodings.Utf16Be)]
+        string? encoding = null,
         [Description("Match the ASCII letters of text in either case; other characters match exactly.")] bool ignoreCase = false,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
@@ -181,6 +187,6 @@ public sealed partial class NavigationTools
         {
             throw new McpException("give pattern or text, not both");
         }
-        return BytePattern.FromText(text, encoding ?? "ascii", ignoreCase);
+        return BytePattern.FromText(text, encoding ?? TextEncodings.Ascii, ignoreCase);
     }
 }

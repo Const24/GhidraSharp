@@ -109,6 +109,20 @@ public sealed class NavigationToolsTests
         Assert.Equal(stoppedBy is null, ToolReply.Field(reply, "notice") is null);
     }
 
+    // Named as the tools take it, so a name read off this reply can go to find_bytes (D118).
+    [Theory]
+    [InlineData("ascii", "ascii")]
+    [InlineData("utf16", "utf-16le")]
+    [InlineData("UTF16BE", "utf-16be")]
+    public async Task A_string_read_names_its_encoding_as_the_tools_take_it(string asked, string named)
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadStringOf(server.Client, TextMemoryFake.Terminated, asked, 64, Ct);
+
+        Assert.Equal(named, ToolReply.Field(reply, "encoding"));
+    }
+
     [Fact]
     public async Task A_scan_that_ran_out_says_how_to_read_on()
     {

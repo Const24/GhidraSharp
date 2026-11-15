@@ -416,11 +416,11 @@ class GhidraSharpServiceImplTest {
                 .setProjectLocation("/tmp")
                 .setProjectName("prog")
                 .setLanguageId("SuperH:BE:32:SH-2")
-                .setBaseAddress("0xFFFF3000")
-                .setEntryPoint("0xFFFF3100")
+                .setBaseAddress("0xABCD0000")
+                .setEntryPoint("0xABCD0100")
                 .build());
-        assertEquals("0xFFFF3000", engine.createProjectPlan.baseAddress());
-        assertEquals("0xFFFF3100", engine.createProjectPlan.entryPoint());
+        assertEquals("0xABCD0000", engine.createProjectPlan.baseAddress());
+        assertEquals("0xABCD0100", engine.createProjectPlan.entryPoint());
     }
 
     @Test

@@ -22,7 +22,9 @@ public sealed class ToolsListTests
         Assert.Equal(["summary", "full", "calls"], Values(tools, "function", "detail"));
         Assert.Equal(["up", "down", "path"], Values(tools, "call_graph", "direction"));
         Assert.Equal(["to", "from", "function"], Values(tools, "xrefs", "direction"));
-        Assert.Equal(["ascii", "utf8", "utf16", "utf16le", "utf16be"], Values(tools, "read_string", "encoding"));
+        // One set of names for both, so a name carried from one to the other is not refused (D118).
+        Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "read_string", "encoding"));
+        Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "find_bytes", "encoding"));
         Assert.Equal(["Eol", "Pre", "Post", "Plate", "Repeatable"], Values(tools, "comment", "commentType"));
     }
 

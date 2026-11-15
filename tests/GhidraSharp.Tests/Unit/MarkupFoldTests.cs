@@ -218,6 +218,20 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(1, fold.Superseded);
     }
 
+    // using.md tells whoever appends a correction to give the format 1 line's address: another spelling of the number
+    // meets it, and an address with a space meets only one written with that space, settling nothing and saying nothing.
+    [Fact]
+    public async Task A_correction_meets_a_format_1_comment_by_the_number_and_not_across_a_space()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("0010", "old words"),
+            Correction("0x10", "Post"),
+            FormatOneComment("20", "other words"),
+            Correction("ram:20", "Post"));
+
+        Assert.Equal([("10", "Post"), ("20", null)], fold.Edits.Select(e => (e.Address, e.Slot)));
+    }
+
     [Fact]
     public async Task A_correction_names_a_slot_as_the_comment_tool_reads_one()
     {

@@ -6,8 +6,8 @@ namespace Const24.GhidraSharp.Tests.Unit;
 public sealed class AddressFormTests
 {
     [Theory]
-    [InlineData("ffff3000", "ffff3000")]
-    [InlineData("0xFFFF3000", "ffff3000")]
+    [InlineData("abcd0000", "abcd0000")]
+    [InlineData("0xABCD0000", "abcd0000")]
     [InlineData("0X00001000", "1000")]
     [InlineData("00401000", "401000")]
     [InlineData(" 1000 ", "1000")]

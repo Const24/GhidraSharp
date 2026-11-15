@@ -189,7 +189,7 @@ public sealed class McpSessionTests
     public async Task Rename_takes_an_address_in_the_form_every_other_tool_returns_it()
     {
         // The regression: rename decided address-versus-name on a "0x" prefix, and no tool here emits
-        // one — list_functions returns "ffff3000", a space-qualified entry returns "ram:00401000".
+        // one — list_functions returns "abcd0000", a space-qualified entry returns "ram:00401000".
         // Both went to the name lookup and came back "no symbol named ...", so the natural sequence of
         // reading an address from one tool and passing it to this one could not work at all.
         var (ok, reason, argFile, binary) = Gate();
@@ -345,14 +345,14 @@ public sealed class McpSessionTests
         // With processor AND placement: the image lands where it runs, and gets disassembled from
         // there. A correct language at the loader's base 0 leaves every internal pointer resolving to
         // nothing and auto-analysis with no entry point to follow — the reported "0 functions".
-        const string Base = "0xFFFF3000";
+        const string Base = "0xABCD0000";
         var session = await sessions.OpenAsync(
             raw, writable: false, new PersistStore.ImportSpec(sh2.Id, Base, null), ct);
         Assert.Equal(sh2.Id, session.Import?.LanguageId);
         Assert.Equal(Base, session.Import?.BaseAddress);
 
         var block = Assert.Single(await session.Client.ListMemoryBlocksAsync(ct));
-        Assert.Equal("ffff3000", block.Start);
+        Assert.Equal("abcd0000", block.Start);
         Assert.True(block.Execute, "a raw image's block must be executable or nothing looks for code in it");
         // Dense instruction words with an entry point produce functions; at base 0 with no entry, none.
         var functions = await session.Client.ListFunctionsAsync(ct: ct);
@@ -380,11 +380,11 @@ public sealed class McpSessionTests
 
         // The same placement spelled differently is the same request, not a conflict.
         var again = await sessions.OpenAsync(
-            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ffff3000", null), ct);
+            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "abcd0000", null), ct);
         Assert.Equal(session.ProgramId, again.ProgramId);
         // A base is always in the default space, so naming that space changes nothing.
         var spaced = await sessions.OpenAsync(
-            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ram:ffff3000", null), ct);
+            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ram:abcd0000", null), ct);
         Assert.Equal(session.ProgramId, spaced.ProgramId);
 
         // A misspelled id fails on the spelling, before paying for an import.

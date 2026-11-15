@@ -156,13 +156,17 @@ against an older server, so update the server with the client.
   project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
   record gets a nullable warning where it takes the name as given. ([D114](docs/mcp/decisions.md),
   [D115](docs/mcp/decisions.md))
+- **`read_string` names encodings as `find_bytes` does.** Its schema advertises `ascii`, `utf-8`, `utf-16le` and `utf-16be`, and
+  both tools take each in any case and with or without the hyphen, and `utf-16` alone as `utf-16le`, so `utf8`, `utf16`,
+  `utf16le` and `utf16be` still work. The reply's `encoding` is the advertised name: `ascii`, not `us-ascii`; `utf-16le`, not
+  `utf-16`; `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
 Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs/mcp/decisions.md))
 
 - **New lines go to `<journal-dir>/<sha>.jsonl`,** with no `<aa>/` folder and no byte order mark. A file under the old folder is
-  still read, before the flat one.
+  still read, its lines among the flat file's lines by `ts`. ([D117](docs/mcp/decisions.md))
 - **Every new line opens with `v`, `ts`, `kind` and `actor`.** `tool`, `action` and the `sha256` on each edit are gone: read
   `kind ?? tool`. A line with no `v` is format 1, where `old: null` means not captured. `comment` records its `slot`, `bookmark`
   its `type` and `category`, and addresses have one spelling.
@@ -217,8 +221,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   running it. The launch runs what it finds. ([D97](docs/mcp/decisions.md))
 - **`FindStringsAsync` says what it read.** `StringSearch.SearchedStrings` counts the defined strings the search went through,
   matching or not, and `BlocksWithoutStrings` names the blocks `FindBytesAsync` walks (initialized, loaded, unmapped) that hold
-  none; it is empty when the search was cut short, because the search stopped before reading every block. A block left out can
-  still hold text no string was defined for. They are fields 5 and 6 of `FindStringsReply`. ([D102](docs/mcp/decisions.md))
+  none, and is empty when the search was cut short. A block left out can still hold text no string was defined for. They are
+  fields 5 and 6 of `FindStringsReply`. ([D102](docs/mcp/decisions.md))
 - **`DescribeAddressAsync` says what the listing holds at the address:** `CodeUnit` is `instruction`, `data` or `undefined`, and
   `CodeUnitStart` says where that unit starts when the address is inside it. Both are null from an older server.
   ([D104](docs/mcp/decisions.md))
@@ -311,14 +315,15 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   the project meanwhile the copy takes its place under the same `program_id`, with `jvm_death` saying what a dead JVM took with
   it. ([D99](docs/mcp/decisions.md))
 - **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it: `ascii` when
-  omitted, `utf-8`, `utf-16le` or `utf-16be`, with no terminator and no byte order mark. `ignoreCase` matches its ASCII letters in
-  either case and every other character exactly. It finds the text whether or not Ghidra defined it as a string, in the loaded
-  blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding` or `ignoreCase` beside a hex `pattern` is
-  refused. ([D103](docs/mcp/decisions.md))
+  omitted, `utf-8`, `utf-16le` or `utf-16be`, named as `read_string` takes them, with no terminator and no byte order mark.
+  `ignoreCase` matches its ASCII letters in either case and every other character exactly. It finds the text whether or not
+  Ghidra defined it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding`
+  or `ignoreCase` beside a hex `pattern` is refused. ([D103, D118](docs/mcp/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
-  can sit in any block, a listed one or not, and that `find_bytes` with `text` reads the raw bytes of the loaded blocks. With no
-  defined string in the program, the scope says the search is no evidence either way. ([D102](docs/mcp/decisions.md))
+  can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
+  PE image `resources` gives the strings of its string tables by id. With no defined string in the program, the scope says the
+  search is no evidence either way. ([D102](docs/mcp/decisions.md))
 - **A reference names the function it sits in.** An `xrefs` row carries `from_function` and `from_function_entry`, and a row
   without them comes from outside every function. A `find_strings` row lists in `xref_functions` each function that references
   the string, once, with its entry, and counts in `xrefs_outside_functions` the references from outside every function.
@@ -389,9 +394,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `open_program` of a program already open waited behind any script running on it, for as long as the script ran. It answers
   without the counts (see What you have to change). ([D100](docs/mcp/decisions.md))
 - An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on
-  Windows, where a lock file being deleted refuses every open as access denied until its last handle closes. It waits that out,
-  five seconds at most for each release it races, however long it waited behind holders in between, after which a store this
-  process cannot write still fails the open.
+  Windows. It waits that out, five seconds at most for each release it races, however long it waited behind holders in between,
+  after which a store this process cannot write still fails the open. Why a release refuses an open: the comment in
+  [`PersistStore.AcquireImportLockAsync`](src/GhidraSharp.Mcp/Session/PersistStore.cs).
 - A `find_bytes` match outside every function came back with no `function` and no `function_entry`, since the transport leaves
   out a null, so it read like a match whose function was left out. Each match now says `in_function`.
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
@@ -415,11 +420,12 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - An open of a cached project whose structure is whole and whose database Ghidra cannot read failed with Ghidra's words alone, such
   as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out.
 - Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
-  and the counts took them out of order. They are read among the flat file's by `ts`.
+  and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
   address is put in the one spelling.
-- `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. Ghidra keeps
-  an image base in the default space only, so the two ask for the same program. An entry point still compares with its space.
+- `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. It opens that
+  store now, and an entry point still compares with its space. Why: the comment on `SameBase` in
+  [`SessionManager.Importing.cs`](src/GhidraSharp.Mcp/Session/SessionManager.Importing.cs).
 - `call_graph` refusing a target name several imports share listed each import twice: as itself and as the loader's placeholder.
 - A `call_graph` search that met a function with no code decoded read it as a function that calls nothing, and could answer
   `not_reached`. It answers `goal_status: "unknown"` with `stopped_by: "not_disassembled"`. ([D112](docs/mcp/decisions.md))

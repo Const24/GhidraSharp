@@ -243,7 +243,7 @@ public sealed partial class SessionManager
     private static bool SameLiteral(string? imported, string wanted) =>
         string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase);
 
-    // Addresses compare by the number they denote, so "0xFFFF3000" and "ffff3000" are the same request. An entry
+    // Addresses compare by the number they denote, so "0xABCD0000" and "abcd0000" are the same request. An entry
     // can be in any space, and only the program knows which one a bare address means, so the spaces compare too.
     private static bool SameAddress(string? imported, string wanted) =>
         string.Equals(AddressForm.Normalize(imported), AddressForm.Normalize(wanted), StringComparison.Ordinal);

@@ -313,7 +313,7 @@ Both install paths are now verified: the dotnet tool against an unzipped Release
 
 ## D19 — a headerless binary can be told its processor, and can find out how to spell it
 
-**Accepted.** Reported from real use: a raw 8 KB SH-2 ECU kernel could not be opened at all. `GhidraClient`
+**Accepted.** Reported from real use: a raw 8 KB SH-2 firmware kernel could not be opened at all. `GhidraClient`
 had carried `languageId` on both entry points from the start; the MCP layer simply never passed it, so
 every input with no container — raw firmware, a decrypted payload, a ROM dump, the class this server is
 most useful for — died on Ghidra's `LoadException: No load spec found`. The second half of the gap made
@@ -2005,7 +2005,7 @@ carries the same notice after the error, and the tool's description says so.
 
 ## D97 — `server_info` reads the java a start would run, wherever it was found
 
-**Proposed (amends D54, whose "nothing runs a process" stands).** D54 read the JDK only through `JAVA_HOME`, so a java
+**Accepted (amends D54, whose "nothing runs a process" stands).** D54 read the JDK only through `JAVA_HOME`, so a java
 found on `PATH` was `unknown`, with the remedy "Set JAVA_HOME so this can be read." A client that starts a stdio server
 with only part of the user's environment, as one built on the reference TypeScript SDK does, gives the server no
 `JAVA_HOME`. The server then ran the first java on `PATH`, a 32-bit Java 8 an installer had put there, which refused the
@@ -2032,7 +2032,7 @@ with only part of the user's environment, as one built on the reference TypeScri
 
 ## D98 — an open refused for a held project names its holder
 
-**Proposed.** Ghidra's refusal was "LockException: Unable to lock project!", and its lock file names a user, a host and a time,
+**Accepted.** Ghidra's refusal was "LockException: Unable to lock project!", and its lock file names a user, a host and a time,
 no process. Two servers on one store, as two agents' on one machine, could not tell who held a project, whether that process
 was still there, or what to end.
 
@@ -2077,7 +2077,7 @@ fail and wrote into the project, so it stays rejected on that reason, and the co
 
 ## D100 — an open under a running script leaves the counts out
 
-**Proposed (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
+**Accepted (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
 the import (D33). A script holds the engine until it ends, so that open waited for the script.
 
 - **Left out, with `not_counted` saying why,** rather than the last count known: a count from before the script would read as
@@ -2086,7 +2086,7 @@ the import (D33). A script holds the engine until it ends, so that open waited f
 
 ## D101 — `xrefs` and `find_strings` name the function a reference sits in from one function list per reply
 
-**Proposed (as `anchors` names a reference's function, D62).** The next question about a reference's `from` is nearly
+**Accepted (as `anchors` names a reference's function, D62).** The next question about a reference's `from` is nearly
 always which function it is in, and the reply gave only the address, so a reader asked once per row. The MCP server now
 resolves each `from` against the bodies of one `ListFunctionsAsync` per reply, through `FunctionIndex`, as `anchors` does.
 
@@ -2112,7 +2112,7 @@ resolves each `from` against the bodies of one `ListFunctionsAsync` per reply, t
 
 ## D102 — `find_strings` says how many defined strings it read and which blocks hold none
 
-**Proposed (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in
+**Accepted (adds to D61).** An empty `find_strings` was read as "the text is not in the program" where the text sat in
 bytes Ghidra never made a string of. The search reads only defined strings, so its absence now says how many it read,
 which loaded blocks hold none, and that `find_bytes` with `text` reads the bytes.
 
@@ -2137,7 +2137,7 @@ which loaded blocks hold none, and that `find_bytes` with `text` reads the bytes
 
 ## D103 — `find_bytes` finds text, written in an encoding the caller names
 
-**Proposed (adds to D69).** Finding text outside the defined strings meant writing its hex by hand, and UTF-16 by hand
+**Accepted (adds to D69).** Finding text outside the defined strings meant writing its hex by hand, and UTF-16 by hand
 is where a byte goes missing. `find_bytes` takes `text` and `encoding` instead of `pattern`.
 
 - **No terminator and no byte order mark.** A string stored with a length prefix has no terminator, and a terminated
@@ -2151,7 +2151,7 @@ is where a byte goes missing. `find_bytes` takes `text` and `encoding` instead o
 
 ## D104 — an address no function holds is refused with what is there
 
-**Proposed (extends D60).** `function` at an address in code no function covers answered `GetFunction failed: no
+**Accepted (extends D60).** `function` at an address in code no function covers answered `GetFunction failed: no
 function found at address`, which reads as a dead end, where on a raw image it is the usual find and `define_function`
 is the next step. D60 made `DescribeAddress` the call that answers what `GetFunction` has to fail on, and these tools did
 not ask it.
@@ -2171,7 +2171,7 @@ argument shaped like an address, and refuse with what is there. Decisions inside
 
 ## D105 — a listing that starts past its address says how far
 
-**Proposed.** `listing` outside any function reads in address order from the next instruction at or after the address,
+**Accepted.** `listing` outside any function reads in address order from the next instruction at or after the address,
 however far on. Asked for an address in undefined bytes, it listed code hundreds of bytes on with nothing to say the
 first row was not the address asked for. Decisions inside it:
 
@@ -2187,7 +2187,7 @@ first row was not the address asked for. Decisions inside it:
 
 ## D106 — `data_at` reads bytes as a type without defining it
 
-**Proposed.** `data_at` on undefined bytes gave one byte of type `undefined`, so the value of a dword there took
+**Accepted.** `data_at` on undefined bytes gave one byte of type `undefined`, so the value of a dword there took
 `read_bytes` and arithmetic by hand, or `set_type`, which writes to the program and is markup the caller did not mean.
 Decisions inside it:
 
@@ -2210,7 +2210,7 @@ Decisions inside it:
 
 ## D107 — a listing row names the stack variables it refers to
 
-**Proposed.** `function` gives a local as `local_8` in `Stack[-0x8]:4`, and `listing` gives the instruction that reads
+**Accepted.** `function` gives a local as `local_8` in `Stack[-0x8]:4`, and `listing` gives the instruction that reads
 it as `MOV EAX,dword ptr [EBP + -0x4]`. The two offsets count from different places, the frame pointer and the stack
 pointer at entry, so tying a row to a local took the frame setup worked out by hand. Decisions inside it:
 
@@ -2227,7 +2227,7 @@ pointer at entry, so tying a row to a local took the frame setup worked out by h
 
 ## D108 — `function` with `detail` `calls` lists what a function calls, reads and compares against
 
-**Proposed.** Finding what a function does took `decompile`, whose text is long and costs the decompiler, or `xrefs`
+**Accepted.** Finding what a function does took `decompile`, whose text is long and costs the decompiler, or `xrefs`
 `function`, whose rows give addresses alone: no name for a call target, no text for a string, and no constants at all.
 `function` with `detail` `calls` gives the three without the decompile. Decisions inside it:
 
@@ -2273,7 +2273,7 @@ what it learned and still replay a guess.
 
 ## D110 — a save the journal cannot record is not sent, and one whose JVM died while it waited writes no line
 
-**Proposed (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
+**Accepted (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
 rather than lost. Two cases around that line were left open:
 
 - **The line costs the save when the journal refuses it.** On a read-only or full journal volume, or with another process holding
@@ -2388,3 +2388,43 @@ that lacks one. The bridge's list no longer reads a held project for those reaso
 - **The copy stays.** A session reads its program for hours, which nothing measured. A view would hold the version it read
   all that time, past every save the holder makes, and those saves could not delete it. A copy costs the project's size
   once, and once it is taken nothing it reads is the holder's.
+
+## D117 — a file under the old `<aa>/` folder is read among the flat file's lines, by time
+
+**Accepted (narrows D40's "still read, before the flat one": the file is still read and never written, and its lines no
+longer all come first).** This version writes only the flat file, and a session of an earlier version on the same journal
+directory still writes the fanned-out one. Read whole and first, that file's later lines came before this version's
+`import`, `writable_open` and `save`, so an edit made there after this version's import read as made before it, and an open
+counted a saved edit as not in the project.
+
+- **A merge by `ts`, not a sort.** Each file keeps its own order, so no line moves past another line of its own file, and
+  the two are taken in turn by time.
+- **The earlier layout's line first where the two times are equal,** which is the order D40 gave them.
+- **A line with no time it can be placed by, a damaged one among them, stays after the line above it in its own file.**
+
+`MarkupJournal.ReadAsync` reads the two files this way, and
+`MarkupJournalTests.Lines_an_earlier_version_still_writes_under_the_old_fan_out_read_in_time_among_the_flat_ones` holds
+it: the old file's comment, a torn line and a rename interleaved by time with the flat file's import, `writable_open`
+and save, the torn line kept after the comment.
+
+## D118 — `read_string` and `find_bytes` name encodings one way
+
+**Accepted (amends D103 on the names `find_bytes` takes, and D32 on `read_string`'s `enum`).** `find_bytes` took `ascii`,
+`utf-8`, `utf-16le` and `utf-16be`; `read_string` took `ascii`, `utf8`, `utf16`, `utf16le` and `utf16be`. Neither took the
+other's spelling, so a name carried from one tool to the other was refused, and `read_string`'s reply named the encoding a
+third way, .NET's `us-ascii`, `utf-16` and `utf-16BE`, of which `find_bytes` refused `us-ascii`.
+
+- **One set, with the hyphen.** Both schemas advertise `ascii`, `utf-8`, `utf-16le` and `utf-16be`, the three UTF names as
+  the IANA charset registry spells them. `find_bytes` takes `text` from this version on, and already used them.
+- **The other spelling is taken too, as case already is.** D32 keeps matching case-insensitive and gives the `enum` one
+  spelling; each tool now also takes a name with the hyphen or without. `read_string` in 0.7.0 had no `enum` and documented
+  `utf8`, `utf16le` (or `utf16`) and `utf16be`, and those calls still work.
+- **`utf-16` alone is little-endian in both tools,** as `read_string`'s `utf16` was in 0.7.0, so a name means the same bytes
+  in either.
+- **The reply's `encoding` is the advertised name,** so a name read off a reply goes to the other tool as it is.
+- **Not every spelling in the `enum`.** Two spellings of each would read as eight encodings.
+
+`TextEncodings.Canonical` is the one place either tool reads a name, through `NavigationTools.ResolveEncoding` and
+`BytePattern.FromText`. `EncodingNamesTests` holds that every spelling reads as the same bytes in both,
+`NavigationToolsTests.A_string_read_names_its_encoding_as_the_tools_take_it` the reply's name, and
+`ToolsListTests.Each_option_advertises_the_values_it_takes` the two schemas, read from a real server process.

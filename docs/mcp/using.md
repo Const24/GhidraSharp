@@ -142,7 +142,7 @@ A raw image, a decrypted payload, a memory dump: Ghidra has no container to read
 you describe the image.
 
 ```
-open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0xFFFF3000")
+open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0xABCD0000")
 ```
 
 `list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not
@@ -209,21 +209,27 @@ A few are worth knowing about before you need them:
   code no function covers. A row found under targets of two replies comes in both, so a sum over replies counts it twice.
 - **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
   and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no",
-  and when a function the search reached has no code decoded, `functions_not_disassembled` names it. Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target` named as a stub of
-  an import means the import, and given by address it means that function.
+  and when a search that ran out of edges reached a function other than an import with no call out of it and no code at its
+  entry, or started at one, `functions_not_disassembled` names it. A search the depth stopped does not look, so it names
+  none it passed. Neither an empty reply nor `not_reached` rules out an indirect call analysis did not resolve. A `target`
+  named as a stub of an import means the import, and given by address it means that function.
 - **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
-- **`read_string`** — decoded, so text is never transcribed from a hexdump by eye.
+- **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
+  `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, in any case and with or without the hyphen, with `utf-16`
+  alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
   find it. A row without one comes from outside every function, as a pointer in data does.
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
   still hold text no string was defined for: a PE's resources hold strings its loader defined and text it did not.
-  `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or
-  not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings` always does.
+  On a PE image, `resources` gives the strings of its string tables by id, read from the resource directory whatever
+  the loader defined. `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it
+  was defined or not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings`
+  always does.
   `find_bytes` skips a block that is not loaded, so there only a defined string is found.
 - **`resources`** — a PE image's string tables and version resource, read from program memory. A string's `id` is the
   number a program loads it by, and `id` with type `STRINGTABLE` finds that one string, though the directory files it under
@@ -287,9 +293,11 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
   comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with `slot_ambiguous` when
   no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a slot settles it.
   So does a line appended by whoever learned the slot, from a store that still showed it, say:
-  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"ram:1000","slot":"Pre"}`. The server writes no
-  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `slot` takes a
-  name as `comment` takes its `commentType`, in any case; a slot that is no such name settles nothing.
+  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
+  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `address` is the
+  format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
+  that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes a name as `comment`
+  takes its `commentType`, in any case; a slot that is no such name settles nothing.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
