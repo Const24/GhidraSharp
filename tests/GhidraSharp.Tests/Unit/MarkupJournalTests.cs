@@ -142,11 +142,13 @@ public sealed class MarkupJournalTests : IDisposable
     public async Task An_import_records_the_placement_a_wiped_store_would_otherwise_take_with_it()
     {
         using var journal = NewJournal();
-        await journal.AppendImportAsync(Sha, Imported);
+        await journal.AppendImportAsync(Sha, Imported with { ImportedAt = new DateTime(2026, 11, 15, 17, 23, 46, 186, DateTimeKind.Utc) });
 
         var line = OnlyLine();
         // No engine key: one directory per engine is set from outside, and the path says it already.
-        AssertFields(line, "v", "ts", "kind", "actor", "engineVersion", "sha256", "program", "processor", "compiler", "base", "entry", "functions", "instructions", "function_entries", "placement");
+        AssertFields(line, "v", "ts", "kind", "actor", "engineVersion", "sha256", "program", "processor", "compiler", "base", "entry", "functions", "instructions", "function_entries", "placement", "imported_at");
+        // The instant the store's record of the import gives, to the tick, which is what joins the two (D158).
+        Assert.Equal("2026-11-15T17:23:46.1860000Z", line.GetProperty("imported_at").GetString());
         Assert.Equal("import", line.GetProperty("kind").GetString());
         Assert.Equal("12.2", line.GetProperty("engineVersion").GetString());
         Assert.Equal(Sha, line.GetProperty("sha256").GetString());
