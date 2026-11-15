@@ -306,6 +306,27 @@ public sealed class ReplayIntegrationTests
         Assert.Equal("carved", await bench.PrimaryNameAsync("00002022"));
     }
 
+    // Where a function already stands, the line only renames it, and the notice said code was carved out of "the function
+    // at" the name it had, which no address is.
+    [Fact]
+    public async Task A_function_line_that_renames_the_function_standing_there_says_it_replaced_its_name_when_the_journal_refuses_the_line()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "00002022", "carved", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.DefineFunctionAsync("00002022", "from_elsewhere", Ct));
+
+        var stopped = await ReplayOnReadOnlyJournalAsync(bench);
+
+        Assert.Equal(1, Count(stopped, "conflict", "define_function"));
+        var notice = (string?)ToolReply.Field(stopped, "notice");
+        Assert.NotNull(notice);
+        Assert.Contains("the define_function at 2022 replaced from_elsewhere,", notice, StringComparison.Ordinal);
+        Assert.Equal("carved", await bench.PrimaryNameAsync("00002022"));
+    }
+
     [Fact]
     public async Task A_rename_to_the_name_a_symbol_already_has_makes_it_the_callers()
     {

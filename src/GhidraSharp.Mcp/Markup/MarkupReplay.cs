@@ -289,7 +289,7 @@ internal sealed class MarkupReplay(
             NoteWrite();
             if (outcome.CarvedFrom is { } holder)
             {
-                await RecordDisplacedAsync(edit, holder, outcome.Name).ConfigureAwait(false);
+                await RecordDisplacedAsync(edit, holder, outcome.Name, carved: true).ConfigureAwait(false);
             }
             Count(Applied, edit);
             return;
@@ -624,7 +624,7 @@ internal sealed class MarkupReplay(
 
     // The line is the only record of what the write displaced, so a pass that goes on past a refused one displaces more
     // values with no record either, as a save the journal cannot record is not sent (D110, D119).
-    private async Task RecordDisplacedAsync(FoldedEdit edit, string? old, string? @new)
+    private async Task RecordDisplacedAsync(FoldedEdit edit, string? old, string? @new, bool carved = false)
     {
         try
         {
@@ -632,8 +632,9 @@ internal sealed class MarkupReplay(
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // A function made inside another leaves that one standing, with less code.
-            var displaced = edit.Kind == MarkupEntry.DefineFunctionKind
+            // A function made inside another leaves that one standing, with less code, and old is its entry. The caller
+            // says which: a define_function line can also just rename the function standing at its place.
+            var displaced = carved
                 ? $"took its code out of the function at {old}"
                 : $"replaced {old ?? "nothing"}";
             Unrecorded =
