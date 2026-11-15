@@ -313,7 +313,7 @@ Both install paths are now verified: the dotnet tool against an unzipped Release
 
 ## D19 — a headerless binary can be told its processor, and can find out how to spell it
 
-**Accepted.** Reported from real use: a raw 8 KB SH-2 ECU kernel could not be opened at all. `GhidraClient`
+**Accepted.** Reported from real use: a raw 8 KB SH-2 firmware kernel could not be opened at all. `GhidraClient`
 had carried `languageId` on both entry points from the start; the MCP layer simply never passed it, so
 every input with no container — raw firmware, a decrypted payload, a ROM dump, the class this server is
 most useful for — died on Ghidra's `LoadException: No load spec found`. The second half of the gap made
