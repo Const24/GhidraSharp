@@ -72,4 +72,22 @@ public sealed class ProjectHolderTests
 
         Assert.Contains(Invariant($"has exited, but its JVM, process {Self}, still runs and holds the project"), told, StringComparison.Ordinal);
     }
+
+    // A project on a share can be held from another machine, where a pid says nothing: this one's running process with
+    // that number is not the holder, and one that is not running does not mean the holder has gone.
+    [Fact]
+    public void A_holder_on_another_machine_is_named_with_its_machine_and_its_processes_are_not_looked_for_here()
+    {
+        var gpr = ProjectWith(new ProjectHolder(
+            Self, SelfStarted(), Self, SelfStarted(), "other-" + Environment.MachineName, DateTime.UtcNow, Writable: true));
+
+        var told = ProjectHolder.Refusal(gpr);
+
+        Assert.Contains(
+            Invariant($"GhidraSharp server process {Self} on machine other-{Environment.MachineName} opened it writable"),
+            told,
+            StringComparison.Ordinal);
+        Assert.Contains("this server cannot see that machine's processes", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("both are running", told, StringComparison.Ordinal);
+    }
 }
