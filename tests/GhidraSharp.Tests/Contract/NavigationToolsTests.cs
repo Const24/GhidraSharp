@@ -30,6 +30,37 @@ public sealed class NavigationToolsTests
         Assert.True(notice is null || notice.Contains("imports", StringComparison.Ordinal), notice);
     }
 
+    // A range keeps every function holding code in it: the one whose entry lies below the range and whose body
+    // runs into it as well, the one split across it, and not the one in another space at the same numbers.
+    [Theory]
+    [InlineData("0x1800", "0x2fff", "below,inside")]
+    [InlineData("0x3000", null, "split")]
+    [InlineData(null, "0x1000", "below")]
+    [InlineData("data:0x1000", "data:0x1fff", "other_space")]
+    [InlineData("0x9000", "0x9fff", "")]
+    public async Task A_range_lists_the_functions_whose_body_holds_an_address_in_it(string? start, string? end, string expected)
+    {
+        await using var server = await FakeServer.StartAsync<RangedFunctionsFake>();
+
+        var page = await NavigationTools.ListFunctionsOf(server.Client, null, start, end, 0, 100, Ct);
+
+        var names = ((System.Collections.IEnumerable)ToolReply.Field(page, nameof(Page<>.Items))!)
+            .Cast<object>().Select(row => (string)ToolReply.Field(row, "name")!);
+        Assert.Equal(expected, string.Join(',', names));
+        Assert.Equal(expected.Length == 0, ToolReply.Field(page, nameof(Page<>.Notice)) is string notice && notice.Contains("holds an address", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("0x2000", "0x1000")]
+    [InlineData("0x1000", "data:0x2000")]
+    [InlineData("nowhere", null)]
+    public async Task A_range_that_names_no_run_of_addresses_is_refused(string? start, string? end)
+    {
+        await using var server = await FakeServer.StartAsync<RangedFunctionsFake>();
+
+        await Assert.ThrowsAsync<McpException>(() => NavigationTools.ListFunctionsOf(server.Client, null, start, end, 0, 100, Ct));
+    }
+
     // Hex is the one unbroken form, for copying bytes exactly, so a read small enough to afford it keeps it.
     [Fact]
     public async Task A_read_up_to_4096_bytes_comes_with_hex()
@@ -314,5 +345,27 @@ internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
                 NextAddress = (Convert.ToInt64(request.Address, 16) + count).ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
                 Data = ByteString.CopyFrom(bytes, 0, count),
             });
+    }
+}
+
+// Four functions around 0x1000-0x5fff: one below the ranges the tests ask for, one inside, one split across two runs,
+// and one at the same numbers in another address space.
+internal sealed class RangedFunctionsFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
+    {
+        var reply = new ListFunctionsReply { Success = true };
+        reply.Functions.Add(Function("below", ("00001000", "00001fff")));
+        reply.Functions.Add(Function("inside", ("00002000", "000020ff")));
+        reply.Functions.Add(Function("split", ("00005000", "000050ff"), ("00003000", "000030ff")));
+        reply.Functions.Add(Function("other_space", ("data:00001000", "data:00001fff")));
+        return Task.FromResult(reply);
+    }
+
+    private static FunctionInfo Function(string name, params (string Start, string End)[] runs)
+    {
+        var info = new FunctionInfo { Name = name, EntryAddress = runs[0].Start, Size = 1 };
+        info.Body.AddRange(runs.Select(r => new Protocol.AddressRange { Start = r.Start, End = r.End }));
+        return info;
     }
 }

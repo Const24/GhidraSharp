@@ -2618,3 +2618,20 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D135 — `list_functions` takes a range of addresses, and `function` reads `full` without decompiling
+
+**Accepted.** Two asks from the field: the functions in one region of an image took the whole list and a filter by hand, and
+`function` `full`, asked for parameters, locals and callers, sent with them a decompiled C of 50,000 characters. Decisions inside
+it:
+
+- **A function is in a range when its body holds an address there**, not only when its entry does, so one that starts below the
+  range and runs into it is listed, and a split body is listed when either run is. That answers "what code lies here", which an
+  entry alone answers short. Ghidra's own `FunctionManager.getFunctions(AddressSetView, boolean)` goes by entry.
+- **Filtered in the host from the bodies `ListFunctions` already gives**, through a new `FunctionIndex.Holding`, rather than a
+  field on the request: the list is one call either way, and the client orders addresses as the server prints them, word
+  addresses included (B16). A range across two address spaces, one whose start lies past its end, and a bound that is not an
+  address are refused; a bound left out is the lowest or highest address of the other bound's space.
+- **`decompile` false on `function`, not another `detail`.** The reply is `full`'s with one field left out, and a level of its own
+  would repeat every other field under a name a reader has to tell apart from `full`. It applies to `full` alone, as `offset`
+  does; `summary` and `calls` do not decompile, so with them it changes nothing.

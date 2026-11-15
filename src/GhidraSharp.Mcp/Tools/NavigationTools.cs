@@ -166,34 +166,67 @@ public sealed partial class NavigationTools
         "List the functions this program defines, optionally filtered by a case-insensitive name substring; " +
         "paginated. With no filter, total is the count open_program calls functions and survey_program calls " +
         "function_count. An imported function is defined elsewhere, and imports lists those; a stub with code " +
-        "here that jumps to one, such as a PLT entry, is listed, with thunk true.")]
+        "here that jumps to one, such as a PLT entry, is listed, with thunk true. start and end keep the functions " +
+        "whose body holds an address between them, both included, so one that starts below start and runs into the " +
+        "range is listed too; an address space named in one applies to both.")]
     public static async Task<object> ListFunctions(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Case-insensitive substring the function name must contain; null lists all.")] string? nameFilter = null,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
+        [Description("The lowest address a listed body may hold, hex; omit for no lower bound.")] string? start = null,
+        [Description("The highest address a listed body may hold, hex; omit for no upper bound.")] string? end = null,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await ListFunctionsOf(lease.Session.Client, nameFilter, offset, limit, ct).ConfigureAwait(false);
+        return await ListFunctionsOf(lease.Session.Client, nameFilter, start, end, offset, limit, ct).ConfigureAwait(false);
     }
 
+    internal static Task<object> ListFunctionsOf(GhidraClient client, string? nameFilter, int offset, int limit, CancellationToken ct) =>
+        ListFunctionsOf(client, nameFilter, null, null, offset, limit, ct);
+
     internal static async Task<object> ListFunctionsOf(
-        GhidraClient client, string? nameFilter, int offset, int limit, CancellationToken ct)
+        GhidraClient client, string? nameFilter, string? start, string? end, int offset, int limit, CancellationToken ct)
     {
         var all = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
+        var ranged = string.IsNullOrWhiteSpace(start) && string.IsNullOrWhiteSpace(end) ? null : InRange(all, start, end);
         var rows = all
+            .Where(f => ranged is null || ranged.Contains(f))
             .Where(f => string.IsNullOrEmpty(nameFilter) || f.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase))
             .Select(f => new { name = f.Name, entry = f.EntryPoint, size = f.Size, @params = f.ParameterCount, thunk = f.IsThunk })
             .ToList();
         var page = Paginate.Of(rows, offset, limit);
+        if (page.Total > 0)
+        {
+            return page;
+        }
         // Only on an empty reply, where it prevents the wrong conclusion (D31): an import called from
         // everywhere, looked for here by name, otherwise reads as absent.
-        return page.Total == 0
-            ? page with { Notice = "no function matched. Only functions this program defines are listed, and an imported one is not: imports lists those." }
-            : page;
+        const string Imports = "Only functions this program defines are listed, and an imported one is not: imports lists those.";
+        return page with
+        {
+            Notice = ranged is { Count: 0 }
+                ? $"no function this program defines holds an address from {start ?? "the lowest"} to {end ?? "the highest"}. {Imports}"
+                : $"no function matched. {Imports}",
+        };
     }
+
+    // In the order of the list, which is by entry, rather than by the lowest address each holds in the range.
+    private static HashSet<GhidraFunction> InRange(IReadOnlyList<GhidraFunction> all, string? start, string? end)
+    {
+        try
+        {
+            return new HashSet<GhidraFunction>(
+                FunctionIndex.Of(all).Holding(NullIfBlank(start), NullIfBlank(end)), ReferenceEqualityComparer.Instance);
+        }
+        catch (ArgumentException e)
+        {
+            throw new McpException($"the range is refused: {e.Message}");
+        }
+    }
+
+    private static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     [McpServerTool(Name = "list_symbols", ReadOnly = true)]
     [Description("List named (non-dynamic) symbols, optionally filtered by a case-insensitive name substring; paginated.")]

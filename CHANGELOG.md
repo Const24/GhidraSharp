@@ -355,6 +355,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
+- **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
+  one that starts below `start` and runs into the range among them. A range across two address spaces, or one whose start lies
+  past its end, is refused. `FunctionIndex.Holding` in the client answers the same question. ([D135](docs/mcp/decisions.md))
+- **`function` takes `decompile`:** with `detail` `full`, false gives parameters, locals and callers without running the
+  decompiler. ([D135](docs/mcp/decisions.md))
 
 ### Fixed
 

@@ -57,7 +57,8 @@ public sealed class CodeTools
     [McpServerTool(Name = "function", ReadOnly = true)]
     [Description(
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
-        "locals, callers and decompiled C, 'calls' for what its code calls, the data it refers to, with names, types " +
+        "locals, callers and decompiled C (decompile false leaves the C out, and the decompiler is not run), 'calls' " +
+        "for what its code calls, the data it refers to, with names, types " +
         "and values, and the constants in its operands, without decompiling. size counts the addresses its body " +
         "holds, which can lie in several runs. " +
         "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
@@ -71,6 +72,7 @@ public sealed class CodeTools
         [Description("A function name or an address in it. A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
         [Description("'summary' (default), 'full' or 'calls'."), AllowedValues("summary", "full", "calls")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
+        [Description("With detail 'full', false gives parameters, locals and callers without the decompiled C, whose text can run to tens of thousands of characters.")] bool decompile = true,
         CancellationToken ct = default)
     {
         var level = ParseDetail(detail);
@@ -78,7 +80,7 @@ public sealed class CodeTools
         var client = lease.Session.Client;
         return level == Detail.Calls
             ? await CallsOf(client, nameOrAddress, ct).ConfigureAwait(false)
-            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, ct).ConfigureAwait(false);
+            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, decompile, ct).ConfigureAwait(false);
     }
 
     internal enum Detail { Summary, Full, Calls }
@@ -200,8 +202,12 @@ public sealed class CodeTools
     private static string? Cut(string value) =>
         value.Length == 0 ? null : value.Length <= ValueAtMost ? value : value[..ValueAtMost] + "...";
 
+    internal static Task<object> FunctionOf(
+        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct) =>
+        FunctionOf(client, stamp, nameOrAddress, full, offset, decompile: true, ct);
+
     internal static async Task<object> FunctionOf(
-        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct)
+        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, bool decompile, CancellationToken ct)
     {
         var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
@@ -222,7 +228,7 @@ public sealed class CodeTools
         }
 
         // By entry, so nothing can put one function's code beside another's signature.
-        var dc = await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false);
+        var dc = decompile ? await client.DecompileAtAsync(fd.EntryPoint, ct: ct).ConfigureAwait(false) : null;
         return new
         {
             language = stamp.Language,
@@ -239,8 +245,8 @@ public sealed class CodeTools
             callers_scope = fd.Callers is { Count: 0 } ? CallersScope : null,
             unattributed_call_refs = gaps.UnattributedCallRefs,
             unresolved_call_sites = gaps.UnresolvedCallSites,
-            decompilation = dc.IsSuccess ? Truncate.Text(dc.CCode, offset) : null,
-            decompile_error = dc.IsSuccess ? null : dc.Error,
+            decompilation = dc is { IsSuccess: true } ? Truncate.Text(dc.CCode, offset) : null,
+            decompile_error = dc is { IsSuccess: false } ? dc.Error : null,
         };
     }
 
