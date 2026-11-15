@@ -453,6 +453,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients. ([D90](docs/mcp/decisions.md))
 - grpc-java 1.85 with Netty 4.2, protobuf 4.36 / 3.36, Grpc.* 2.85, Gradle 9.8.2.
+- `bench/GhidraSharp.HeldProjectView` reruns the measurement of a held project listed beside its holder, against this
+  server or the one before the list took the lock; `bench/README.md` says how. ([B33](docs/bridge/decisions.md),
+  [D121](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 

@@ -2630,3 +2630,21 @@ only for a pass that reached the end: the lines after the stop are in none, and 
 - **The description counts every line for a pass with `completed` true,** and says a pass that stops counts no line after it.
   `ReplayIntegrationTests` checks `completed` wherever it checks that every line is accounted for, and reads it false on the
   pass the journal stops.
+
+## D121 — the measurement behind B33 and D116 is a bench program, run against the server it measured
+
+**Accepted (adds to B33 in `docs/bridge/decisions.md` and to D116, on how their figures are reproduced).** The probe that
+measured Ghidra's view beside a holder lived outside the repository, so the figures both entries rest on could not be rerun
+from it. It is `bench/GhidraSharp.HeldProjectView`, and `bench/README.md` says how to run it.
+
+- **A console program in `bench/`, not a test.** It asserts nothing and runs for minutes at the counts B33 used. As a test it
+  would run in every integration pass, or skip on a switch of its own, which `PrerequisiteTests` refuses. `bench/` is where a
+  measurement anyone can repeat lives, as the parity harness does.
+- **It writes out the x86 image the tests import** rather than reference the test project: a dozen lines, against a bench that
+  would build and carry xUnit to run a loop.
+- **The viewer's server is an argument, `--viewer-args`.** The server of this tree refuses every list of a held project
+  (B33), so with it the program shows that refusal and that no file changes. B33's figures need the server before the commit
+  that made the list take the lock, which the README builds from git by that commit's message, since a rewrite of history
+  changes its hash and not its message.
+- Rejected: keeping a switch in the server that lists through the view again. It would put back, for a measurement, the
+  writes into a held project that B33 removed.
