@@ -98,6 +98,45 @@ public sealed class ServerPoolTests
         Assert.All(results, r => Assert.True(r.IsSuccess)); // item 1 succeeds after restart
     }
 
+    // The worker that meets the third failed restart rethrows it, so the batch's wait faulted with that exception rather
+    // than a cancellation, and the count of finished items, which says whether to re-run or look at the host, was lost.
+    [Fact]
+    public async Task A_batch_ended_by_failed_restarts_says_how_many_items_had_completed()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Directory.CreateTempSubdirectory("ghidrasharp-pool-").FullName;
+        try
+        {
+            // A copy the pool starts from and cannot restart from once it is gone: an install unmounted under a batch.
+            var copy = Path.Combine(folder, "ghidrasharp-java.args");
+            File.Copy(argFile, copy);
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = copy }, ct);
+            File.Delete(copy);
+            var killed = false;
+
+            // Item 0 finishes; items 1 and 2 fail on the first two failed restarts, and item 3 meets the third.
+            var ended = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => pool.ForEachAsync(Enumerable.Range(0, 5), async (client, i, token) =>
+            {
+                if (i == 1 && !killed)
+                {
+                    killed = true;
+                    pool.Servers[0].Kill();
+                }
+                await client.PingAsync(token);
+            }, ct: ct));
+
+            Assert.Contains("3 times in a row", ended.Message, StringComparison.Ordinal);
+            Assert.EndsWith("3 of 5 items had completed.", ended.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Canceling_a_batch_stops_it_instead_of_failing_every_remaining_item()
     {

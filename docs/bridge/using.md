@@ -66,9 +66,10 @@ swap the program under the first batch's item, and its artifacts would be writte
 binary with no error anywhere.
 
 **An environment failure ends the batch.** A failed slot *restart* is not a failed item: three
-consecutive ones stop the run and say the environment is the problem, and the remaining workers stop
-where they are rather than grinding through the queue and discarding a nearly complete result. The
-counter resets on any success, so one transient failure does not throw away twelve hours of work.
+consecutive ones stop the run with an `InvalidOperationException` that says the environment is the
+problem and how many items had completed, and the remaining workers stop where they are rather than
+grinding through the queue and discarding a nearly complete result. The counter resets on any success,
+so one transient failure does not throw away twelve hours of work.
 
 ## Decompiling a corpus to files
 

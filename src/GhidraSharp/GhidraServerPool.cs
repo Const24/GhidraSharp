@@ -175,9 +175,10 @@ public sealed class GhidraServerPool : IAsyncDisposable
         {
             await Task.WhenAll(workers).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (environmentFailure is not null)
+        catch when (environmentFailure is not null)
         {
-            // The other workers stopped because of the environment, not because the caller asked.
+            // The worker that met it rethrew it, so the wait faults with that failure, not with the cancellation the
+            // others stopped on: either way the wrapper below is what the caller gets.
         }
         if (environmentFailure is not null)
         {

@@ -612,6 +612,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `list_languages` kept a failed first fetch as its answer until the server restarted.
 - A journal read beside an edit refused the edit. ([D41](docs/mcp/decisions.md))
 - `run_script` on a read-only program marked it as holding unsaved changes that could never clear.
+- A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
+  items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.
   ([D48](docs/mcp/decisions.md))
 - `import` on `open_program` was repeated by a second open of the same program in one process.
