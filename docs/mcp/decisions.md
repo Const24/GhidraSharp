@@ -3247,8 +3247,8 @@ things.
 - **The second meaning is spelled "import".** The field is `import_tag` in the three replies, null for the first import. Prose
   says "another import" or "an import after the first". The seeds file of such an import is `<sha>-<import_tag>.seeds.tsv`.
   What the tag is made of, where the project lies and what the program id looks like are as D123 left them.
-- **The code follows:** `PersistStore.ImportTagFor`, `ImportTagOfKey` and `OtherImportKeys`, `ProgramSession.ImportTag`, and the
-  test class `SecondImportTests`.
+- **The code follows:** `PersistStore.ImportTagFor`, `ImportTagOfKey` and `OtherImportKeys`, the last two `AnalysisStore`'s
+  since D154, `ProgramSession.ImportTag`, and the test class `SecondImportTests`.
 - **0.8.0 was not published with the old field,** so the entries of its change log are written with the new one and no reader
   has anything to change.
 - **Rejected: "placement".** A placement is what the caller states, a base, an entry and a language, and the first import has
