@@ -250,7 +250,8 @@ class FakeEngine implements GhidraEngine {
     public InstructionsResult instructionsAt(String address, int maxInstructions) {
         // A read with a count goes in address order, and this one starts two bytes short of its first instruction.
         return new InstructionsResult(true,
-                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR", List.of("local_8"), List.of("0x10"))),
+                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR", List.of("local_8"), List.of("0x10"),
+                        List.of(new ListingOperand("r1", false, false, false), new ListingOperand("0x1028", true, true, true)))),
                 maxInstructions > 0 ? 2 : -1, "");
     }
 
@@ -380,7 +381,7 @@ class FakeEngine implements GhidraEngine {
     @Override
     public FindStringsResult findStrings(String substring, int limit) {
         return new FindStringsResult(true,
-                List.of(new FoundStringInfo("00002000", "config.ini", false, List.of("00001500"))), "", true,
+                List.of(new FoundStringInfo("00002000", "config.ini", false, List.of("00001500"), "US-ASCII", 11)), "", true,
                 7L, List.of(new BlockExtent(".rsrc", "00005000", 512L)));
     }
 

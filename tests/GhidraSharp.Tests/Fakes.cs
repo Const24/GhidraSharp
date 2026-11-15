@@ -359,6 +359,11 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Length = 2,
             StackVariables = { "local_8" },
             Constants = { "0x10" },
+            Operands =
+            {
+                new ListingOperand { Text = "r1" },
+                new ListingOperand { Text = "0x1028", IsAddress = true, PcRelative = true, FlowTarget = true },
+            },
         });
         // A read with a count goes in address order, and this one starts two bytes short of its instruction.
         if (request.MaxInstructions > 0)
@@ -552,6 +557,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Text = "config.ini",
             IsUnicode = false,
             XrefFrom = { "00001500" },
+            Charset = "US-ASCII",
+            Length = 11,
         });
         return Task.FromResult(reply);
     }

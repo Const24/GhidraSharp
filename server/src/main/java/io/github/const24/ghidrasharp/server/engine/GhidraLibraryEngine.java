@@ -1722,7 +1722,27 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ins.getLength(),
                 maskedRepresentation(ins),
                 stackVariables,
-                constants(ins));
+                constants(ins),
+                listingOperands(ins));
+    }
+
+    // What maskedOperand decides, said of each operand, so a reader that masks the text itself can (B48). A flow
+    // reference is what analysis recorded, so a computed jump has no target here.
+    private static List<ListingOperand> listingOperands(Instruction ins) {
+        List<ListingOperand> operands = new ArrayList<>();
+        for (int operand = 0; operand < ins.getNumOperands(); operand++) {
+            List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
+            boolean address = pieces != null && pieces.stream().anyMatch(p -> p instanceof Address);
+            boolean relativeToPc = pieces != null
+                    && pieces.stream().anyMatch(p -> p instanceof Register r && r.isProgramCounter());
+            boolean flowTarget = false;
+            for (Reference ref : ins.getOperandReferences(operand)) {
+                flowTarget |= ref.getReferenceType().isFlow();
+            }
+            operands.add(new ListingOperand(
+                    ins.getDefaultOperandRepresentation(operand), address, relativeToPc, flowTarget));
+        }
+        return operands;
     }
 
     // A scalar is a constant where nothing makes it an address or an offset: no reference analysis made from its
@@ -2914,7 +2934,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     for (Reference ref : refMgr.getReferencesTo(data.getAddress())) {
                         xrefs.add(ref.getFromAddress().toString());
                     }
-                    out.add(new FoundStringInfo(data.getAddress().toString(), text, unicode, new ArrayList<>(xrefs)));
+                    out.add(new FoundStringInfo(
+                            data.getAddress().toString(), text, unicode, new ArrayList<>(xrefs),
+                            sdi.getCharsetName(), data.getLength()));
                 }
                 // Only the blocks findBytes walks, since the list points there: the defined strings were read in a
                 // block that is not loaded too, but its raw bytes are searched by neither. Unknown past a stop, so a

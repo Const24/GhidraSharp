@@ -401,7 +401,20 @@ public sealed record GhidraInstruction
     /// analysis made a reference from is an address, so neither is here. Empty from an older server.
     /// </summary>
     public IReadOnlyList<string> Constants { get; init; } = [];
+
+    /// <summary>
+    /// Its operands, in operand order, each with what <see cref="MaskedRepresentation"/> masks it for, so a reader
+    /// that masks the text itself can. Empty from an older server, and for an instruction with no operands.
+    /// </summary>
+    public IReadOnlyList<ListedOperand> Operands { get; init; } = [];
 }
+
+/// <summary>One operand of a listed instruction, and what moves with the code in it.</summary>
+/// <param name="Text">The operand as the listing prints it.</param>
+/// <param name="IsAddress">It prints an address, which <see cref="GhidraInstruction.MaskedRepresentation"/> replaces with <c>ADDR</c>: a jump or call target among them.</param>
+/// <param name="IsPcRelative">It names the program counter, so its number is masked too: the address it resolves to.</param>
+/// <param name="IsFlowTarget">Analysis recorded a jump or a call from this operand; a computed jump has none.</param>
+public sealed record ListedOperand(string Text, bool IsAddress, bool IsPcRelative, bool IsFlowTarget);
 
 /// <summary>Instructions read from the listing, and how far the read went before the first of them.</summary>
 public sealed record ListingRead

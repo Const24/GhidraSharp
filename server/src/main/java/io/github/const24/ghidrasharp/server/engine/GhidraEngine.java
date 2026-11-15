@@ -583,7 +583,15 @@ public interface GhidraEngine {
             int length,
             String maskedRepresentation,
             List<String> stackVariables,
-            List<String> constants) {
+            List<String> constants,
+            List<ListingOperand> operands) {
+    }
+
+    /**
+     * One operand of a listed instruction: its text, and what masks it. address says it prints an address,
+     * pcRelative that it names the program counter, flowTarget that analysis recorded a jump or a call from it.
+     */
+    record ListingOperand(String text, boolean address, boolean pcRelative, boolean flowTarget) {
     }
 
     /**
@@ -742,7 +750,8 @@ public interface GhidraEngine {
     }
 
     /** One defined string and the addresses that reference it. */
-    record FoundStringInfo(String address, String text, boolean unicode, List<String> xrefFrom) {
+    record FoundStringInfo(
+            String address, String text, boolean unicode, List<String> xrefFrom, String charset, int length) {
     }
 
     /**

@@ -512,6 +512,19 @@ message Instruction {
   // The constants in its operands, as the text prints them: a scalar with no register beside it, which would make it
   // a displacement, and no reference made from its operand, which makes it an address. In operand order.
   repeated string constants = 8;
+  // One entry for each operand, in operand order: what a reader that masks the text itself has to know of each.
+  // Empty from a server older than the field, and for an instruction with no operands.
+  repeated ListingOperand operands = 9;
+}
+
+message ListingOperand {
+  string text = 1;       // the operand as the listing prints it
+  // It prints an address, which masked_representation replaces with ADDR: a jump or call target among them.
+  bool is_address = 2;
+  // It names the program counter, so masked_representation replaces its number too: the address it resolves to.
+  bool pc_relative = 3;
+  // Analysis recorded a jump or a call from this operand: it is where the instruction's flow goes.
+  bool flow_target = 4;
 }
 
 message InstructionsReply {
@@ -1012,6 +1025,10 @@ message FoundStringInfo {
   string text = 2;
   bool is_unicode = 3;
   repeated string xref_from = 4;  // addresses that reference the string
+  // The charset its bytes are read in, as Ghidra names it: "US-ASCII", "UTF-16". Empty from a server older than the field.
+  string charset = 5;
+  // The bytes the defined string takes in memory, with any terminator. 0 from a server older than the field.
+  uint32 length = 6;
 }
 
 message FindStringsReply {

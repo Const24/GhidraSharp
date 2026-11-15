@@ -417,6 +417,7 @@ public sealed partial class GhidraClient
                 MaskedRepresentation = i.MaskedRepresentation,
                 StackVariables = [.. i.StackVariables],
                 Constants = [.. i.Constants],
+                Operands = [.. i.Operands.Select(o => new ListedOperand(o.Text, o.IsAddress, o.PcRelative, o.FlowTarget))],
             })],
             SkippedBytes = reply.HasSkippedBytes ? reply.SkippedBytes : null,
         };
