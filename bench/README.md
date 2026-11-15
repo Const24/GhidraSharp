@@ -59,6 +59,43 @@ nondeterministic, so running pyghidra twice on the same program disagrees with i
 
 - [`GhidraSharp.Parity`](GhidraSharp.Parity/) — extract canonical dumps via the **bridge**
 - [`pyghidra_extract.py`](pyghidra_extract.py) — the same dumps via **pyghidra**
-- [`compare.py`](compare.py) — diff one target's two dumps, and print each side's timings. Only the
+- [`compare.py`](compare.py) — diff one target's two dumps, which `verify.py` leaves in `out/<target>`, and write
+  each side's timings to a `REPORT.md` beside them. Only the
   single-call operations (functions, symbols, the batched decompile) compare speed like for like: the
   per-function loops make one call per function, to prove parity rather than to be called that way
+
+## The held-project probe
+
+[`GhidraSharp.HeldProjectView`](GhidraSharp.HeldProjectView/) is the measurement behind B33 in
+[`../docs/bridge/decisions.md`](../docs/bridge/decisions.md) and D116 in [`../docs/mcp/decisions.md`](../docs/mcp/decisions.md):
+one server holds a project of the x86 image the tests use, writable, and saves in a loop while a second lists the project's
+programs. It asserts nothing and prints what it saw. From the repository root, after `cd server && ./gradlew writeServerArgs`:
+
+```sh
+dotnet run --project bench/GhidraSharp.HeldProjectView -- --saves 1000 --idle-lists 200 --out held-view.txt
+```
+
+`--saves` is how many saves each phase makes (200 by default), `--idle-lists` how many lists the first phase makes (100),
+and `--out` writes the lines to a file as well, as they come. `GHIDRASHARP_ARGFILE` names the holder's server, as for
+`GhidraSharp.Parity`. The output reads in phases:
+
+- **A:** the holder idle and the viewer listing, so any entry the diff names was written by a list.
+- **C:** the holder saving with no lister, the control for B. Two database files after a save is the holder's steady state.
+- **B:** the holder saving while the viewer lists without a pause. A `third version` line is an old version whose delete
+  failed, and a `short list` line a list without the program or its hash.
+- **After close:** what a fresh open reads, which is what the holder saved last.
+
+Against this repository's server every list of the held project is refused, as B33 decided, so A and B count each list as a
+failure and no entry changes but the holder's own. B33's figures came from a viewer that read through Ghidra's view, which takes
+no lock, as the server did before the commit that made the list take the lock. To run that viewer, build the server of the commit
+before it outside this tree and pass its argfile:
+
+```sh
+lock=$(git log -1 --format=%h --grep="ListProjectPrograms reads under the project's lock")
+view=$(mktemp -d)
+git archive "$lock^" server proto | tar -x -C "$view"
+(cd "$view/server" && ./gradlew writeServerArgs)
+dotnet run --project bench/GhidraSharp.HeldProjectView -- --saves 1000 --viewer-args "$view/server/build/ghidrasharp-java.args"
+```
+
+What B33 saw is rare: one run of four, at 1000 saves, showed a third version and a short list, and the other three neither.

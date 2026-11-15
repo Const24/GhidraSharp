@@ -2229,9 +2229,6 @@ was still there, or what to end.
   JVM nobody has been told of goes to the copy, so the open's `jvm_death` still says what it took. Rejected: a refusal that
   says to `close_program` first, which is one more round trip to the same place.
 
-**Narrowed by D116:** Ghidra's view, measured beside a holder that saves (B33), failed no save but made the holder's deletes
-fail and wrote into the project, so it stays rejected on that reason, and the copy stays.
-
 ## D100 — an open under a running script leaves the counts out
 
 **Accepted (adds to D33).** `open_program` asks the program for its counts, since a script may have defined functions since
@@ -2428,6 +2425,10 @@ rewritten.
 Rejected: reading the slot only from a live store (`slot_recovered`) and keeping such lines as notes. Then a journal can carry
 what it learned and still replay a guess.
 
+Left **Proposed** on two counts. No test has both lines state a time with the format 1 one the later, so the branch where it
+wins is unrun. And which of two corrections naming one address wins is not decided: the fold takes the first, which moves the
+comment, and the second finds no format 1 comment there to move.
+
 ## D110 — a save the journal cannot record is not sent, and one whose JVM died while it waited writes no line
 
 **Accepted (adds to D49).** D49 has a save write `save_attempt` under the turn before the RPC, so a save cut off reads as unknown
@@ -2509,9 +2510,6 @@ of a changed placement (D19) is keyed on the import having finished rather than 
 - **A snapshot (D99) asks its copy for the name**, which holds what the cached project does, and writes no marker into an
   entry another process holds.
 
-**Narrowed by D115:** the open finds the program by its hash once it holds the project, and writes the marker after; the
-only program is no longer taken when none records the hash.
-
 ## D115 — an open whose name marker went takes the project before it reads it, and writes the marker after
 
 **Accepted (narrows D114).** D114 read a lost name with `ListProjectPrograms` before the open, through Ghidra's lock-free
@@ -2588,7 +2586,7 @@ third way, .NET's `us-ascii`, `utf-16` and `utf-16BE`, of which `find_bytes` ref
 
 ## D119 — a replay the journal stops recording stops writing, and what `not_a_function` decoded is not replayed
 
-**Proposed (adds to D22 for a replay's lines, and to D113).** A replay writes first and journals after, as an edit does: a line
+**Accepted (adds to D22 for a replay's lines, and to D113).** A replay writes first and journals after, as an edit does: a line
 of actor `replay` holding what a write displaced, and the pass's own `replay` line. When the journal refused either one, the I/O
 error was the reply, so a pass that had written read as one that had not, and its caller acted on a program that held the writes.
 
@@ -2618,3 +2616,35 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D120 — a replay's reply says whether the pass went to the end
+
+**Accepted (adds to D119 on the reply of a pass that stopped).** A pass the journal stopped left `completed` false on its
+`replay` line, and its reply had no such field. The tool's description said every line is counted under a bucket, which holds
+only for a pass that reached the end: the lines after the stop are in none, and the reply alone did not say so.
+
+- **The reply carries `completed`,** true for a pass, dry or not, that went through every line. False only where a refused line
+  stopped it, since a caller who leaves gets no reply.
+- **It stands beside `report_sha256`, outside what that digest covers,** as `notice` and `baseline` do. The `replay` line
+  records `completed` beside the digest already, and a pass that went to the end keeps the digest it had.
+- **The description counts every line for a pass with `completed` true,** and says a pass that stops counts no line after it.
+  `ReplayIntegrationTests` checks `completed` wherever it checks that every line is accounted for, and reads it false on the
+  pass the journal stops.
+
+## D121 — the measurement behind B33 and D116 is a bench program, run against the server it measured
+
+**Accepted (adds to B33 in `docs/bridge/decisions.md` and to D116, on how their figures are reproduced).** The probe that
+measured Ghidra's view beside a holder lived outside the repository, so the figures both entries rest on could not be rerun
+from it. It is `bench/GhidraSharp.HeldProjectView`, and `bench/README.md` says how to run it.
+
+- **A console program in `bench/`, not a test.** It asserts nothing and runs for minutes at the counts B33 used. As a test it
+  would run in every integration pass, or skip on a switch of its own, which `PrerequisiteTests` refuses. `bench/` is where a
+  measurement anyone can repeat lives, as the parity harness does.
+- **It writes out the x86 image the tests import** rather than reference the test project: a dozen lines, against a bench that
+  would build and carry xUnit to run a loop.
+- **The viewer's server is an argument, `--viewer-args`.** The server of this tree refuses every list of a held project
+  (B33), so with it the program shows that refusal and that no file changes. B33's figures need the server before the commit
+  that made the list take the lock, which the README builds from git by that commit's message, since a rewrite of history
+  changes its hash and not its message.
+- Rejected: keeping a switch in the server that lists through the view again. It would put back, for a measurement, the
+  writes into a held project that B33 removed.

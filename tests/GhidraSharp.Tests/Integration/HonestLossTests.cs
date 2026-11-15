@@ -556,10 +556,10 @@ public sealed class HonestLossTests
     }
 
     [Fact]
-    public async Task An_entry_whose_name_marker_went_opens_by_the_name_its_project_holds()
+    public async Task An_entry_whose_name_marker_went_opens_by_the_binarys_hash_and_gets_its_marker_back()
     {
-        // The project holds the name too. Taken for damage, a lost marker set the whole analysis aside, and what
-        // was saved in it with it, while every open said quarantined.
+        // The program in the project records the binary's hash (D115). Taken for damage, a lost marker set the whole
+        // analysis aside, and what was saved in it with it, while every open said quarantined.
         var ct = TestContext.Current.CancellationToken;
         const string Saved = "saved before the marker went";
         await using var run = await Run.OpenAsync("ghs_loss_no_name_", writable: true);

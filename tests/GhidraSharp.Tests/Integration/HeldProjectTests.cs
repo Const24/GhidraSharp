@@ -104,10 +104,10 @@ public sealed class HeldProjectTests
     }
 
     [Fact]
-    public async Task A_snapshot_of_an_entry_whose_name_marker_went_opens_by_the_name_its_project_holds()
+    public async Task A_snapshot_of_an_entry_whose_name_marker_went_opens_its_copy_by_the_binarys_hash()
     {
-        // Either marker says an import finished, and an open reads a lost name back from the project. The copy read
-        // the name marker alone, and said there was no project in the store to copy.
+        // Either marker says an import finished. The copy read the name marker alone, and said there was no project in
+        // the store to copy; it opens the program in the copy that records the binary's hash (D115).
         await using var two = await TwoServers.StartAsync("ghs_held_no_name_");
         var held = await two.OpenAsync(two.Holder, writable: false);
         File.Delete(Path.Combine(two.Holder.Store.DirectoryFor(held.Sha256), ".program"));
@@ -123,8 +123,8 @@ public sealed class HeldProjectTests
     [Fact]
     public async Task An_entry_whose_name_marker_went_is_refused_while_another_server_holds_it_and_gains_no_marker()
     {
-        // The open read the held project through Ghidra's lock-free view for the name, wrote the marker into the entry,
-        // and only then met the holder's refusal.
+        // D114's open listed the held project through Ghidra's lock-free view for the name, wrote the marker into the
+        // entry, and only then met the holder's refusal. Opened by hash, the lock comes before any read (D115).
         await using var two = await TwoServers.StartAsync("ghs_held_no_name_refused_");
         var held = await two.OpenAsync(two.Holder, writable: true);
         var marker = Path.Combine(two.Holder.Store.DirectoryFor(held.Sha256), ".program");

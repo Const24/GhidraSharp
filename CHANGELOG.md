@@ -45,6 +45,11 @@ against an older server, so update the server with the client.
 - **A server a `GhidraServer` started that dies under a call throws `GhidraServerDiedException`,** a `GhidraException` with
   `ExitCode`, `LastOutput`, `Server` and `KilledFor`. One still running that does not answer says that. Code reading the old
   message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
+- **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
+  one: an RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no
+  body, a read that does not say where it goes on, and a `ReadDataAsAsync` answered with what the program holds. A catch of
+  `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to change.
+  ([B34](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
   `GhidraFunction.CallEntries`, `ThunkTargetName`, `ThunkTargetEntry` and `Body`; `FunctionDetail.ThunkTargetEntry`;
@@ -93,10 +98,11 @@ against an older server, so update the server with the client.
   [B27](docs/bridge/decisions.md))
 - **Every reply is snake_case.** `has_more`, `next_offset`, `returned_chars` and `total_chars` replace `hasMore`, `nextOffset`,
   `returnedChars` and `totalChars`. ([D55](docs/mcp/decisions.md))
-- **Every tool refuses an option under a name it does not have,** and says which names it has. `detail`, `direction`, `encoding`
-  and `commentType` refuse a value outside their `enum`, and a missing `direction` or `encoding` is refused by name. Every
-  schema in `tools/list` has `additionalProperties: false`, each `limit` states its ceiling of 1000, and no order of tools is
-  promised. ([D32, D38](docs/mcp/decisions.md))
+- **Every tool refuses an option under a name it does not have,** and says which names it has. `detail`, `direction` and
+  `commentType` refuse a value outside their `enum`, matched in any case. `encoding` also takes each `enum` name without its
+  hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other. A missing `direction` or `encoding` is refused by
+  name. Every schema in `tools/list` has `additionalProperties: false`, each `limit` states its ceiling of 1000, and no order of
+  tools is promised. ([D32, D38, D118](docs/mcp/decisions.md))
 - **`call_graph` returns paged edge rows, not a tree.** `root` is `{name, entry}`, and `items` holds
   `{from, from_entry, to, to_entry, level}`, from caller to callee in either direction, paged by `offset` and `limit`. There is no
   node cap, and functions are told apart by entry. `stopped_by` says why a walk ended, and a row with `edges_past_depth` says how
@@ -232,7 +238,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`ReadDataAsAsync`** reads the bytes at an address as a type, value and pointer target included, with nothing written;
   `DataAtRequest.data_type` carries the type, and the item's `Defined` is false. A type whose bytes run past memory or into
   uninitialized memory is refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses
-  that answer rather than pass it off as the reading. ([D106](docs/mcp/decisions.md))
+  that answer with `GhidraServerTooOldException` rather than pass it off as the reading. ([D106](docs/mcp/decisions.md),
+  [B34](docs/bridge/decisions.md))
 - **`GhidraInstruction.StackVariables`** names the stack variables a row's operands refer to, as `function` names its locals and
   parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`; **`GhidraInstruction.Constants`** gives the
   constants in a row's operands as its text prints them: a scalar with no register beside it and no reference made from its
@@ -246,10 +253,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([B31](docs/bridge/decisions.md))
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
   SHA-256 of the file it was imported from. It reads the project under its lock, which it lets go before it returns; a project
-  another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names
-  ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as
-  `ListProjectProgramsAsync` gives it, and so opens a program in a folder, which no bare name reached. A path that holds no
-  program fails and says to ask `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
+  another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names.
+  The project the server has open it reads from that open, under any spelling of its path that names the same folder, in
+  another case on Windows or by a short name ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a path in the
+  project**, one that starts with `/`, as `ListProjectProgramsAsync` gives it, and so opens a program in a folder, which no bare
+  name reached. A path that holds no program fails and says to ask `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
 - **`OpenProgramBySha256Async(projectPath, sha256)`** opens the program in a project that records that SHA-256 of the file it was
   imported from, in whichever folder it sits. It takes the project's lock before it reads any program, so a project another
   process holds fails as any open of it does. None or several programs recording the hash fail, naming each with the hash it
@@ -263,8 +271,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   difference. It defaults to a dry run, reports every line under a count, leaves script runs unexecuted, and answers `baseline`,
   comparing the functions and instructions of the last two imports. A dry run on a program carrying its journal is the check to run
   before deleting a store. A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal
-  lacks, and a refused line holding a displaced value stops the pass. After a pass cut off, `prior_markup` keeps
-  `before_last_import`, and `unsaved` and `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119](docs/mcp/decisions.md))
+  lacks, and a refused line holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped,
+  which counts no line after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
+  `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119, D120](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D86](docs/mcp/decisions.md))
@@ -422,7 +431,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - A project moved to `quarantine/` whose other files could not follow left no `quarantine` line, so later opens did not name the
   folder that may hold its saved markup. The line is written before the error.
 - An open of a cached project whose structure is whole and whose database Ghidra cannot read failed with Ghidra's words alone, such
-  as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out.
+  as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out. A server
+  older than the MCP server's client, or one that died, is not taken for such a project, and its words come alone.
+  ([B34](docs/bridge/decisions.md))
 - Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
   and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
@@ -444,6 +455,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients. ([D90](docs/mcp/decisions.md))
 - grpc-java 1.85 with Netty 4.2, protobuf 4.36 / 3.36, Grpc.* 2.85, Gradle 9.8.2.
+- `bench/GhidraSharp.HeldProjectView` reruns the measurement of a held project listed beside its holder, against this
+  server or the one before the list took the lock; `bench/README.md` says how. ([B33](docs/bridge/decisions.md),
+  [D121](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Grpc.Net.Client;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -113,6 +114,56 @@ public sealed class ProjectProgramsTests
             Assert.Contains($"names user '{Environment.UserName}' on host '", refused.Message, StringComparison.Ordinal);
         }
         Assert.Equal(before, ProjectFiles(gpr));
+    }
+
+    // A hash picks a program inside a project. Beside a program path the open went by the hash and dropped the path,
+    // and with no project it imported the file, so the server refuses both before it opens anything. The client's
+    // method cannot send either, so this goes through the wire.
+    [Fact]
+    public async Task A_hash_beside_a_program_path_or_with_no_project_is_refused()
+    {
+        var image = X86Image.FiveFunctions();
+        var sha = Convert.ToHexStringLower(SHA256.HashData(image));
+        string gpr;
+        await using (var bench = await ToolBench.OpenAsync(image, writable: false))
+        {
+            using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+            gpr = lease.Session.GprPath;
+        }
+        var file = Path.Combine(Directory.CreateTempSubdirectory("ghs_hash_alone_").FullName, "image.bin");
+        await File.WriteAllBytesAsync(file, image, Ct);
+        await using var server = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+        using var channel = GrpcChannel.ForAddress($"http://127.0.0.1:{server.Port}");
+        var wire = new Protocol.GhidraSharpService.GhidraSharpServiceClient(channel);
+
+        var besideAPath = await wire.OpenProgramAsync(
+            new Protocol.OpenProgramRequest { ProjectPath = gpr, ProgramPath = "/image.bin", ProgramSha256 = sha }, cancellationToken: Ct);
+        var withNoProject = await wire.OpenProgramAsync(
+            new Protocol.OpenProgramRequest { ProgramPath = file, ProgramSha256 = sha }, cancellationToken: Ct);
+
+        Assert.All([besideAPath, withNoProject], reply => Assert.Equal(
+            (false, "program_sha256 picks a program in a project: give project_path, and no program_path"),
+            (reply.Success, reply.Error)));
+    }
+
+    // The project this server has open is read from that open, and the lock the list takes otherwise is held in this
+    // same JVM, so a path spelled another way than the open's was refused as held by another process.
+    [Fact]
+    public async Task A_project_this_server_has_open_lists_under_a_path_spelled_in_another_case()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows paths ignore case");
+        await using var bench = await ToolBench.OpenAsync(X86Image.FiveFunctions(), writable: true);
+        string gpr;
+        using (var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct))
+        {
+            gpr = lease.Session.GprPath;
+        }
+        var otherCase = Path.Combine(Path.GetDirectoryName(gpr)!.ToUpperInvariant(), Path.GetFileName(gpr));
+        Assert.NotEqual(gpr, otherCase);
+
+        var programs = await bench.ClientCallAsync(c => c.ListProjectProgramsAsync(otherCase, Ct));
+
+        Assert.Equal(["/image.bin"], programs.Select(p => p.Path));
     }
 
     // Every file and folder of the project, with its size and when it was written.

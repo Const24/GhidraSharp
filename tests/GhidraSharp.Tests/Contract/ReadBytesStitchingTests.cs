@@ -49,7 +49,7 @@ public sealed class ReadBytesStitchingTests
     {
         await using var fake = await FakeServer.StartAsync<NoNextAddressFake>();
 
-        await Assert.ThrowsAsync<GhidraException>(
+        await Assert.ThrowsAsync<GhidraServerTooOldException>(
             () => fake.Client.ReadBytesAsync("0x1000", 8, TestContext.Current.CancellationToken));
     }
 }

@@ -95,6 +95,7 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -1567,8 +1568,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 : openProgramRecording(project, sha256, writable);
     }
 
-    // Read only after openProject has taken the lock, so a project another process holds is refused before a byte
-    // of it is read (B33).
+    // Read only after openProject has taken the lock, so a project another process holds is refused before any program
+    // in it is read (B33).
     private Program openProgramRecording(GhidraProject project, String sha256, boolean writable) throws Exception {
         List<ProjectProgram> programs = programsIn(project.getRootFolder());
         List<ProjectProgram> recording = programs.stream().filter(p -> p.sha256().equalsIgnoreCase(sha256)).toList();
@@ -2386,7 +2387,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             synchronized (lock) {
                 ProjectPlace place = locateProject(projectPath);
                 ProjectLocator locator = new ProjectLocator(place.directory(), place.name());
-                if (project != null && locator.equals(project.getProject().getProjectLocator())) {
+                if (project != null && sameProject(locator, project.getProject().getProjectLocator())) {
                     return new ProjectProgramsResult(true, programsIn(project.getRootFolder()), "");
                 }
                 // Ghidra's view takes no lock, and beside a holder that saved it wrote into the project and failed the
@@ -2409,6 +2410,19 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return ProjectProgramsResult.failure(describe(e));
+        }
+    }
+
+    // ProjectLocator.equals compares the paths as spelled. Another case on Windows, or an 8.3 name, is the same project,
+    // and the lock taken otherwise is this JVM's own, which Ghidra refuses as if another process held it.
+    private static boolean sameProject(ProjectLocator asked, ProjectLocator open) {
+        if (asked.equals(open)) {
+            return true;
+        }
+        try {
+            return asked.getMarkerFile().toPath().toRealPath().equals(open.getMarkerFile().toPath().toRealPath());
+        } catch (IOException | InvalidPathException e) {
+            return false;
         }
     }
 

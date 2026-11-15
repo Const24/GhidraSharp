@@ -538,10 +538,6 @@ open.
 - **`OpenProgram` takes that path.** A name that starts with `/` is a path, since no program name holds one, and it is the
   only way to a program in a folder. A bare name is matched as before.
 
-**Superseded by B33 on the lock:** the list reads under the project's lock and refuses a project another process holds,
-and a caller that goes on to open a program opens it by hash. Every folder, by path, and `OpenProgram` taking that path
-stand.
-
 ## B33 — a program is found by its hash under the project's lock, and the list reads under that lock too
 
 **Accepted (supersedes B32 on the lock).** The MCP layer found the program of an entry whose name marker went with B32's
@@ -586,3 +582,24 @@ project and got in the way of the holder's own deletes.
   holder, for as long as a list reads (a list through the view took about 12 ms in the first run).
   `ProjectProgramsTests` lists a held project 20 times and finds each list refused and none of the project's files
   changed, by name, size and time written.
+
+## B34 — a server older than the client throws `GhidraServerTooOldException`
+
+**Accepted (adds to B2 on what `Unimplemented` becomes, and to B33 on the open by hash).** The client finds a server older than itself in
+six places: an RPC it lacks, an open by hash it answered without reading the hash (B33), callees named without their entries,
+a function with no body, a read that does not say where it goes on, and a read as a type answered with what the program holds
+(D106 in [`../mcp/decisions.md`](../mcp/decisions.md)). Each threw a plain `GhidraException` whose words said
+to update the server, so a caller that adds its own advice to a failure could not tell this one from the program or the
+project being wrong. The MCP layer's open of a cached entry did that: it said every open fails until the entry's folder
+leaves the store, and to move it out. Moved out, the folder costs a re-import, and the older server fails that open the
+same way.
+
+- **One type for all six,** derived from `GhidraException`, so a catch of that still takes it. Its constructors are the
+  client's own, as `GhidraServerDiedException`'s are: only the client knows what it read.
+- **The MCP layer lays a cached open's failure on the folder only when it is neither this nor a dead server.**
+  `SessionManager.CouldBeTheCachedProject` says which, and `CachedOpenRefusalTests` holds it with the exception the client
+  throws against a fake server that skips the hash.
+- **The port check at start (B24) stays an `InvalidOperationException`.** `GhidraServer.StartAsync` fails there before any call,
+  as every other start failure does, and "most likely older" is a guess the port alone cannot settle.
+- **Rejected: matching "older than this client" in the MCP layer's catch.** The words are the client's, in another
+  assembly, and a reworded message would bring the folder advice back without a test noticing.

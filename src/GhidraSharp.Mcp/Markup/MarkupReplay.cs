@@ -139,8 +139,12 @@ internal sealed class MarkupReplay(
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
+        Completed = true;
         return true;
     }
+
+    /// <summary>Whether the pass reached the end of the fold, so that every line of the journal is counted somewhere.</summary>
+    public bool Completed { get; private set; }
 
     /// <summary>Whether this pass wrote to the program, so that a pass cut off still has a line to leave.</summary>
     public bool Wrote { get; private set; }
@@ -183,6 +187,8 @@ internal sealed class MarkupReplay(
             body.sha256,
             body.image_base,
             body.dry_run,
+            // Beside the digest, as on the pass's replay line: a pass that stopped counts no line after the stop (D120).
+            completed = Completed,
             body.on_conflict,
             body.journal,
             body.applied,
@@ -283,7 +289,7 @@ internal sealed class MarkupReplay(
             NoteWrite();
             if (outcome.CarvedFrom is { } holder)
             {
-                await RecordDisplacedAsync(edit, holder, outcome.Name).ConfigureAwait(false);
+                await RecordDisplacedAsync(edit, holder, outcome.Name, carved: true).ConfigureAwait(false);
             }
             Count(Applied, edit);
             return;
@@ -618,7 +624,7 @@ internal sealed class MarkupReplay(
 
     // The line is the only record of what the write displaced, so a pass that goes on past a refused one displaces more
     // values with no record either, as a save the journal cannot record is not sent (D110, D119).
-    private async Task RecordDisplacedAsync(FoldedEdit edit, string? old, string? @new)
+    private async Task RecordDisplacedAsync(FoldedEdit edit, string? old, string? @new, bool carved = false)
     {
         try
         {
@@ -626,9 +632,14 @@ internal sealed class MarkupReplay(
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            // A function made inside another leaves that one standing, with less code, and old is its entry. The caller
+            // says which: a define_function line can also just rename the function standing at its place.
+            var displaced = carved
+                ? $"took its code out of the function at {old}"
+                : $"replaced {old ?? "nothing"}";
             Unrecorded =
                 $"The journal did not take the line holding what this pass displaced ({e.Message}): the {edit.Kind} at {edit.Address} " +
-                $"replaced {old ?? "nothing"}, and this reply is the only record of that. The pass stopped there, so nothing after it " +
+                $"{displaced}, and this reply is the only record of that. The pass stopped there, so nothing after it " +
                 "was written; what was is counted above, is in this JVM, and save_program keeps it. A replay_markup once the journal " +
                 "takes lines finds that existing and goes on from there.";
         }

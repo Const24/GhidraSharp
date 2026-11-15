@@ -388,6 +388,28 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal(["comment", MarkupEntry.DamagedKind, "import", "writable_open", "rename", "save"], entries.Select(e => e.Kind));
     }
 
+    // The order D40 gave the two files, kept where time cannot tell them apart; the flat file's times are spelled
+    // otherwise, so only the instant can make them equal.
+    [Fact]
+    public async Task Lines_of_the_two_layouts_at_one_time_read_the_earlier_layouts_first()
+    {
+        var legacy = Path.Combine(_root, Sha[..2], Sha + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        await File.WriteAllLinesAsync(legacy, [Format1Comment, Format1Rename], TestContext.Current.CancellationToken);
+        await File.WriteAllLinesAsync(
+            FlatFile,
+            [
+                """{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"import","actor":"agent","base":"1000"}""",
+                """{"v":2,"ts":"2026-01-02T03:04:06+00:00","kind":"save","actor":"agent"}""",
+            ],
+            TestContext.Current.CancellationToken);
+
+        using var journal = NewJournal();
+        var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["comment", "import", "rename", "save"], entries.Select(e => e.Kind));
+    }
+
     [Fact]
     public async Task A_line_written_by_a_later_format_keeps_the_fields_this_build_does_not_know()
     {

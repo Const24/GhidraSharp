@@ -111,7 +111,9 @@ public sealed class CallLimitContractTests
         using var leaves = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
         var script = run.Client.RunScriptAsync("endless.java", ct: leaves.Token);
-        await Task.Delay(100, Ct);
+        // A cancel before the call reaches the engine leaves no script to end, and a loaded machine can take longer
+        // than any fixed wait to deliver it.
+        await run.Engine.ScriptStarted.WaitAsync(LongerThanTheKillTakes, Ct);
         await leaves.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
         var read = run.Client.ListMemoryBlocksAsync(Ct);
@@ -214,7 +216,11 @@ public sealed class CallLimitContractTests
     {
         private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly TaskCompletionSource _unstuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _scriptStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _scriptRunning;
+
+        /// <summary>Done once a script holds the lock.</summary>
+        public Task ScriptStarted => _scriptStarted.Task;
 
         public void Dispose() => _lock.Dispose();
 
@@ -264,6 +270,7 @@ public sealed class CallLimitContractTests
         {
             await _lock.WaitAsync(CancellationToken.None);
             _scriptRunning = true;
+            _scriptStarted.TrySetResult();
             try
             {
                 await (ScriptNeverEnds ? _unstuck.Task : Task.Delay(ScriptTakes, CancellationToken.None));

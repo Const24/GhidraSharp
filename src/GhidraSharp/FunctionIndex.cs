@@ -19,7 +19,8 @@ public sealed class FunctionIndex
 
     /// <summary>Index <paramref name="functions"/> by the addresses of their bodies.</summary>
     /// <param name="functions">The list <see cref="GhidraClient.ListFunctionsAsync"/> returned.</param>
-    /// <exception cref="GhidraException">The list came from a server older than this client, which gives no bodies, or holds an address this client cannot read.</exception>
+    /// <exception cref="GhidraServerTooOldException">The list came from a server older than this client, which gives no bodies.</exception>
+    /// <exception cref="GhidraException">The list holds an address this client cannot read.</exception>
     public static FunctionIndex Of(IReadOnlyList<GhidraFunction> functions)
     {
         ArgumentNullException.ThrowIfNull(functions);
@@ -30,7 +31,7 @@ public sealed class FunctionIndex
             // Every function holds at least its entry. Indexing none would answer "in no function" for every address.
             if (function.Body.Count == 0)
             {
-                throw new GhidraException(
+                throw new GhidraServerTooOldException(
                     $"the server gave '{function.Name}' no body: it is older than this client; update your server");
             }
             foreach (var range in function.Body)
