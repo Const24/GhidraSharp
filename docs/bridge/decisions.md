@@ -548,8 +548,10 @@ in that takes the lock first.
   versions, and a delete that fails is ignored, so no save replaces a file a reader can hold. A reader could leave an old
   version behind for the next save to delete, and only by holding it across a whole save; a list holds one for a metadata
   read. The holder keeps two versions on disk with no reader at all, the one it has open and the one before.
-- **Not measured, from Ghidra's source:** the view creates a `versioned` folder in a project that has none, which Ghidra
-  says a project that was shared and is no longer can lack; it contacts the server of a shared project; and the holder's
-  own open rewrites the project's index when an earlier session left index journal entries, by renaming `~index.dat`,
-  which fails while a list has that file open. A caller that must not touch a project another process holds reads a copy
-  of it, as the MCP layer's snapshot does.
+- **The view writes one thing:** a `versioned` folder in a project that has none, which Ghidra says a project that was
+  shared and is no longer can lack. With that folder deleted by hand, `ProjectProgramsTests` failed on the time written
+  of the folder that holds it, which only the lists could have changed.
+- **Not measured, from Ghidra's source:** the view contacts the server of a shared project; and the holder's own open
+  rewrites the project's index when an earlier session left index journal entries, by renaming `~index.dat`, which fails
+  while a list has that file open. A caller that must not touch a project another process holds reads a copy of it, as
+  the MCP layer's snapshot does.
