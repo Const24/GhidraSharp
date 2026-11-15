@@ -20,11 +20,14 @@ public sealed partial class SessionManager
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
-        RefuseImportChange(sha, import ?? new PersistStore.ImportSpec(null, null, null));
+        var spec = import ?? new PersistStore.ImportSpec(null, null, null);
 
         JvmDeath? carried = null;
         while (true)
         {
+            // On every pass, as for OpenAsync: an open this call joined can have taken the placement chosen.
+            var key = KeyFor(sha, spec);
+            RefuseImportChange(key, spec);
             Task<ProgramSession?> pending;
             var joined = false;
             List<GhidraServer> toDispose = [];
@@ -33,13 +36,13 @@ public sealed partial class SessionManager
             try
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
+                if (_keyToId.TryGetValue(key, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
                     open.NoticeDeath();
                     open.LastUsedUtc = DateTime.UtcNow;
                     pending = Task.FromResult<ProgramSession?>(open);
                 }
-                else if (_opening.TryGetValue(sha, out var inFlight))
+                else if (_opening.TryGetValue(key, out var inFlight))
                 {
                     pending = inFlight.WaitAsync(ct);
                     joined = true;
@@ -54,8 +57,8 @@ public sealed partial class SessionManager
                             toDispose.Add(spent);
                         }
                     }
-                    var start = new SharedStart(stop => SnapshotAndRegisterAsync(sha, sourcePath, stop), _stopping.Token);
-                    _opening[sha] = start;
+                    var start = new SharedStart(stop => SnapshotAndRegisterAsync(key, sourcePath, spec, stop), _stopping.Token);
+                    _opening[key] = start;
                     pending = start.WaitAsync(ct);
                 }
             }
@@ -74,13 +77,13 @@ public sealed partial class SessionManager
             {
                 session = await pending.ConfigureAwait(false);
             }
-            catch (Exception) when (joined && !ct.IsCancellationRequested)
+            catch (Exception e) when (e is PlacementTakenException || (joined && !ct.IsCancellationRequested))
             {
                 // The open joined was this server's own of the project itself, refused as another process holds it,
-                // which is what a copy is for.
+                // which is what a copy is for; or the placement chosen went to another key meanwhile (D123).
                 continue;
             }
-            if (session is null)
+            if (session is null || (joined && KeyFor(sha, spec) != key))
             {
                 continue;
             }
@@ -135,29 +138,33 @@ public sealed partial class SessionManager
         return session.ClaimUntoldDeath();
     }
 
-    private async Task<ProgramSession> SnapshotAndRegisterAsync(string sha, string sourcePath, CancellationToken ct)
+    private async Task<ProgramSession> SnapshotAndRegisterAsync(string key, string sourcePath, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         await Task.Yield(); // release the caller's gate hold before doing any work
         try
         {
             // Before the import lock, whose taking makes the entry's folder.
             var notInStore = new McpException(
-                $"{Short(sha)} has no project in the store to copy; open_program it without snapshot, which imports it");
-            if (!store.IsAnalyzed(sha))
+                $"{Short(key)} has no project in the store to copy; open_program it without snapshot, which imports it");
+            if (!store.IsAnalyzed(key))
             {
                 throw notInStore;
             }
             ProjectSnapshot copy;
             string? markedName;
             // Not while another opener imports it, or heals it, so that what is copied is a project and not one being made.
-            using (await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false))
+            using (await store.AcquireImportLockAsync(key, ct).ConfigureAwait(false))
             {
-                if (!store.IsAnalyzed(sha) || !store.IsImportFinished(sha))
+                if (!store.IsAnalyzed(key) || !store.IsImportFinished(key))
                 {
                     throw notInStore;
                 }
-                markedName = store.ReadProgramName(sha);
-                copy = ProjectSnapshot.Take(store.SnapshotsDirectory, store.DirectoryFor(sha), sha, ct);
+                if (KeyFor(PersistStore.Sha256OfKey(key), spec) != key)
+                {
+                    throw new PlacementTakenException();
+                }
+                markedName = store.ReadProgramName(key);
+                copy = ProjectSnapshot.Take(store.SnapshotsDirectory, store.DirectoryFor(key), PersistStore.Sha256OfKey(key), ct);
             }
 
             GhidraServer? server = null;
@@ -167,14 +174,14 @@ public sealed partial class SessionManager
                 // With the marker gone the copy is opened by the hash its program records, and no marker is written into an
                 // entry another process holds.
                 var opened = markedName is null
-                    ? await OpenProjectBySha256Async(server, sha, copy.GprPath, writable: false, ct).ConfigureAwait(false)
+                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), copy.GprPath, writable: false, ct).ConfigureAwait(false)
                     : await OpenProjectAsync(server, markedName, copy.GprPath, writable: false, ct).ConfigureAwait(false);
                 var name = markedName ?? NameInProject(opened);
                 await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                 try
                 {
                     ObjectDisposedException.ThrowIf(_disposed, this);
-                    return Register(sha, sourcePath, copy.GprPath, name, opened, imported: null, server, writable: false, copy);
+                    return Register(key, sourcePath, copy.GprPath, name, opened, imported: null, server, writable: false, copy);
                 }
                 finally
                 {
@@ -191,7 +198,7 @@ public sealed partial class SessionManager
         finally
         {
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try { _opening.Remove(sha); }
+            try { _opening.Remove(key); }
             finally { _gate.Release(); }
         }
     }

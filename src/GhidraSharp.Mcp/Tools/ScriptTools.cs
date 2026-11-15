@@ -85,7 +85,7 @@ public sealed partial class ScriptTools
             // The source and the attempt before running — forensics survive whatever the script does.
             if (journaled)
             {
-                await journal.AppendRunScriptAsync(session.Sha256, source, tempDir is null ? path : null, args).ConfigureAwait(false);
+                await journal.AppendRunScriptAsync(session.StoreKey, source, tempDir is null ? path : null, args).ConfigureAwait(false);
             }
         }
         catch
@@ -226,7 +226,7 @@ public sealed partial class ScriptTools
         }
         try
         {
-            await journal.AppendScriptResultAsync(session.Sha256, source, outcome, stdoutBytes, stderr, error, effects).ConfigureAwait(false);
+            await journal.AppendScriptResultAsync(session.StoreKey, source, outcome, stdoutBytes, stderr, error, effects).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

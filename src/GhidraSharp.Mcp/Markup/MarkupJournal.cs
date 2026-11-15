@@ -92,6 +92,8 @@ public sealed record MarkupEntry
 /// Append-only log of what happened to one program through this server: every edit, every script run
 /// and how it ended, each import, each writable open, each save and each project set aside. Kept apart from the persist store,
 /// so wiping the project cache does not touch it. No tool writes to it except by doing the thing it records.
+/// A program is named by its store key (<see cref="PersistStore.KeyFor"/>): its binary's sha256, and for a variant the
+/// sha256 and its tag, so each placement of one binary has a journal of its own.
 /// </summary>
 public sealed partial class MarkupJournal(string baseDir) : IDisposable
 {
@@ -109,19 +111,19 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <inheritdoc/>
     public void Dispose() => _writeLock.Dispose();
 
-    /// <summary>The journal file for a program (<c>&lt;base&gt;/&lt;sha&gt;.jsonl</c>).</summary>
-    public string PathFor(string sha256) => Path.Combine(baseDir, sha256 + ".jsonl");
+    /// <summary>The journal file for a program (<c>&lt;base&gt;/&lt;key&gt;.jsonl</c>).</summary>
+    public string PathFor(string key) => Path.Combine(baseDir, key + ".jsonl");
 
-    /// <summary>Where an import looks for this binary's seeds when the caller names no file.</summary>
-    public string SeedFilePathFor(string sha256) => Path.Combine(baseDir, sha256 + ".seeds.tsv");
+    /// <summary>Where an import of this program looks for its seeds when the caller names no file.</summary>
+    public string SeedFilePathFor(string key) => Path.Combine(baseDir, key + ".seeds.tsv");
 
     // An earlier layout, which this version reads and never writes, though a session of an earlier version still
     // can: nothing moves a consumer's files, and not finding them would read as a program nobody ever marked up.
-    private string FannedOutPathFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256 + ".jsonl");
+    private string FannedOutPathFor(string key) => Path.Combine(baseDir, key[..2], key + ".jsonl");
 
     /// <summary>Record a rename, after it landed.</summary>
-    public Task AppendRenameAsync(string sha256, string address, string? old, string @new) =>
-        AppendLineAsync(sha256, new
+    public Task AppendRenameAsync(string key, string address, string? old, string @new) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -133,8 +135,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record a comment, after it landed; <paramref name="slot"/> is its comment type.</summary>
-    public Task AppendCommentAsync(string sha256, string address, string slot, string? old, string @new) =>
-        AppendLineAsync(sha256, new
+    public Task AppendCommentAsync(string key, string address, string slot, string? old, string @new) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -147,8 +149,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record a bookmark, after it landed; the engine finds one by its type and category.</summary>
-    public Task AppendBookmarkAsync(string sha256, string address, string type, string category, string? old, string? @new) =>
-        AppendLineAsync(sha256, new
+    public Task AppendBookmarkAsync(string key, string address, string type, string category, string? old, string? @new) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -163,8 +165,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
 
     /// <summary>Record a type applied, after it landed: <paramref name="resolved"/> is its full path,
     /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.</summary>
-    public Task AppendSetTypeAsync(string sha256, string address, string resolved, string displaced, string? old, string @new) =>
-        AppendLineAsync(sha256, new
+    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -178,8 +180,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.</summary>
-    public Task AppendDefineFunctionAsync(string sha256, string address, string? old, string @new) =>
-        AppendLineAsync(sha256, new
+    public Task AppendDefineFunctionAsync(string key, string address, string? old, string @new) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -194,8 +196,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record what a replay displaced: a value nothing else on record holds. <paramref name="edit"/> says where, and
     /// the actor keeps this line out of the next fold, which it would otherwise read as intent.
     /// </summary>
-    internal Task AppendReplayEditAsync(string sha256, FoldedEdit edit, string? old, string? @new) =>
-        AppendLineAsync(sha256, new
+    internal Task AppendReplayEditAsync(string key, FoldedEdit edit, string? old, string? @new) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -213,8 +215,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a replay that wrote to the program: the journal it folded, the report it gave, and what it applied, which
     /// reached this JVM and no further until a save. <paramref name="completed"/> is false when it stopped part way.
     /// </summary>
-    public Task AppendReplayAsync(string sha256, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts) =>
-        AppendLineAsync(sha256, new
+    public Task AppendReplayAsync(string key, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -229,13 +231,13 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>The hash of a program's journal as it stands, earlier-layout lines first.</summary>
-    public async Task<string> DigestAsync(string sha256, CancellationToken ct)
+    public async Task<string> DigestAsync(string key, CancellationToken ct)
     {
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             using var all = new MemoryStream();
-            foreach (var path in new[] { FannedOutPathFor(sha256), PathFor(sha256) })
+            foreach (var path in new[] { FannedOutPathFor(key), PathFor(key) })
             {
                 if (File.Exists(path))
                 {
@@ -258,8 +260,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a save about to be sent, because how one ended cannot always be known afterwards. The edits above
     /// this line, back to the last writable open, are unknown until a <c>save</c> line follows it.
     /// </summary>
-    public Task AppendSaveAttemptAsync(string sha256) =>
-        AppendLineAsync(sha256, new
+    public Task AppendSaveAttemptAsync(string key) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -268,8 +270,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record a save: the edits between it and the writable open above it reached the project.</summary>
-    public Task AppendSaveAsync(string sha256, string engineVersion) =>
-        AppendLineAsync(sha256, new
+    public Task AppendSaveAsync(string key, string engineVersion) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -282,8 +284,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record that a writable JVM took the project from disk, whether a first open or a resume. Whatever
     /// an earlier JVM held and did not save is gone from here on, and a later save says nothing about it.
     /// </summary>
-    public Task AppendWritableOpenAsync(string sha256) =>
-        AppendLineAsync(sha256, new
+    public Task AppendWritableOpenAsync(string key) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -294,8 +296,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <summary>
     /// Record a writable JVM found dead, why, and how much had reached it with no save after it.
     /// </summary>
-    public Task AppendJvmDeathAsync(string sha256, int? exitCode, string? killedFor, int edits, int scripts) =>
-        AppendLineAsync(sha256, new
+    public Task AppendJvmDeathAsync(string key, int? exitCode, string? killedFor, int edits, int scripts) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -311,8 +313,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a damaged project moved out of the cache, with whatever had been saved in it. The import that
     /// follows starts a new project, and this line is what says the old one still exists and where.
     /// </summary>
-    public Task AppendQuarantineAsync(string sha256, string path, string reason) =>
-        AppendLineAsync(sha256, new
+    public Task AppendQuarantineAsync(string key, string path, string reason) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -323,17 +325,17 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record an import. It starts a new project, and its placement outlives a wiped store here and nowhere else.</summary>
-    public Task AppendImportAsync(string sha256, ImportOutcome imported)
+    public Task AppendImportAsync(string key, ImportOutcome imported)
     {
         ArgumentNullException.ThrowIfNull(imported);
-        return AppendLineAsync(sha256, new
+        return AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
             kind = MarkupEntry.ImportKind,
             actor = MarkupEntry.Agent,
             engineVersion = NullIfEmpty(imported.EngineVersion),
-            sha256,
+            sha256 = PersistStore.Sha256OfKey(key),
             program = imported.Program,
             processor = imported.Processor,
             compiler = imported.Compiler,
@@ -351,8 +353,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <see cref="StoreScriptSourceAsync"/>, or null when it could not be read; <paramref name="scriptPath"/>
     /// is where it came from, for one that was not inline.
     /// </summary>
-    public Task AppendRunScriptAsync(string sha256, string? source, string? scriptPath, IReadOnlyList<string>? args) =>
-        AppendLineAsync(sha256, new
+    public Task AppendRunScriptAsync(string key, string? source, string? scriptPath, IReadOnlyList<string>? args) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -370,8 +372,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// program's change events said, null where no reply came. A replay does not read them as intent (D85).
     /// </summary>
     public Task AppendScriptResultAsync(
-        string sha256, string? source, string outcome, int? stdoutBytes, string? stderr, string? error, ScriptEffects? effects = null) =>
-        AppendLineAsync(sha256, new
+        string key, string? source, string outcome, int? stdoutBytes, string? stderr, string? error, ScriptEffects? effects = null) =>
+        AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
@@ -462,10 +464,10 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
 
     // Takes no cancellation: a line records what has already happened, so a caller going away must not
     // cost the record of it.
-    private async Task AppendLineAsync<T>(string sha256, T line)
+    private async Task AppendLineAsync<T>(string key, T line)
     {
         var bytes = Utf8NoBom.GetBytes(JsonSerializer.Serialize(line, Json) + "\n");
-        var path = PathFor(sha256);
+        var path = PathFor(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         await _writeLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -504,7 +506,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Read a program's journal in the order it was written: each file in its own order, and the earlier layout's
     /// lines among the flat file's by their <c>ts</c>, the earlier layout's first where the two are equal.
     /// </summary>
-    public async Task<IReadOnlyList<MarkupEntry>> ReadAsync(string sha256, CancellationToken ct)
+    public async Task<IReadOnlyList<MarkupEntry>> ReadAsync(string key, CancellationToken ct)
     {
         // The lock keeps half of this process's own line out of what is read. Sharing the file keeps the
         // read from refusing an append by anyone, and an append is what cannot be retried by its caller.
@@ -513,13 +515,13 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         {
             var earlier = new List<MarkupEntry>();
             var flat = new List<MarkupEntry>();
-            if (File.Exists(FannedOutPathFor(sha256)))
+            if (File.Exists(FannedOutPathFor(key)))
             {
-                await ReadLinesAsync(FannedOutPathFor(sha256), earlier, ct).ConfigureAwait(false);
+                await ReadLinesAsync(FannedOutPathFor(key), earlier, ct).ConfigureAwait(false);
             }
-            if (File.Exists(PathFor(sha256)))
+            if (File.Exists(PathFor(key)))
             {
-                await ReadLinesAsync(PathFor(sha256), flat, ct).ConfigureAwait(false);
+                await ReadLinesAsync(PathFor(key), flat, ct).ConfigureAwait(false);
             }
             return earlier.Count == 0 ? flat : Interleave(earlier, flat);
         }

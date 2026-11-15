@@ -16,6 +16,9 @@ internal static class ToolReply
 
     public static List<object> Items(object reply) => [.. (IEnumerable<object>)ToolReply.Field(reply, "items")!];
 
+    /// <summary>The rows of a paged reply, whose record names its list <c>Items</c> and serializes it as <c>items</c>.</summary>
+    public static List<object> Rows(object page) => [.. (IEnumerable<object>)ToolReply.Field(page, "Items")!];
+
     public static IEnumerable<string> Entries(object reply) =>
         ((System.Collections.IEnumerable)ToolReply.Field(reply, "path")!).Cast<object>().Select(step => (string)ToolReply.Field(step, "entry")!);
 

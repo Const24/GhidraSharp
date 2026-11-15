@@ -29,7 +29,7 @@ internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmP
     internal const string GhidraLockRefusal = "Unable to lock project";
 
     // Linux derives a start time from boot time and clock ticks, so two reads of one process can differ a little.
-    private static readonly TimeSpan StartTimeSlack = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan StartTimeSlack = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Record that <paramref name="server"/> holds the project in <paramref name="projectDir"/>. Best effort: without the

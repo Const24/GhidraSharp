@@ -56,7 +56,7 @@ public sealed class AnnotationTools
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.Sha256, address, replaced, name), EditUnrecorded).ConfigureAwait(false);
+        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.StoreKey, address, replaced, name), EditUnrecorded).ConfigureAwait(false);
         return WithNotice($"renamed (was {replaced ?? "unnamed"})", unrecorded);
     }
 
@@ -103,7 +103,7 @@ public sealed class AnnotationTools
         {
             s.NoteEdit();
             notice = await RecordAsync(
-                () => journal.AppendDefineFunctionAsync(s.Sha256, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
+                () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
         }
         else if (DecodedBeforeRefusing(outcome))
         {
@@ -201,7 +201,7 @@ public sealed class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client.SetCommentAsync(address, type, text, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.Sha256, address, type.ToString(), replaced, text), EditUnrecorded)
+        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.StoreKey, address, type.ToString(), replaced, text), EditUnrecorded)
             .ConfigureAwait(false);
         return WithNotice(replaced is null ? "comment set" : "comment replaced", unrecorded);
     }
@@ -225,7 +225,7 @@ public sealed class AnnotationTools
             .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
         var unrecorded = await RecordAsync(
-            () => journal.AppendBookmarkAsync(s.Sha256, address, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
+            () => journal.AppendBookmarkAsync(s.StoreKey, address, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
             .ConfigureAwait(false);
         return WithNotice(replaced is null ? "bookmarked" : "bookmark replaced", unrecorded);
     }
@@ -247,7 +247,7 @@ public sealed class AnnotationTools
         var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
         var unrecorded = await RecordAsync(
-            () => journal.AppendSetTypeAsync(s.Sha256, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type), EditUnrecorded)
+            () => journal.AppendSetTypeAsync(s.StoreKey, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type), EditUnrecorded)
             .ConfigureAwait(false);
         // Replaced names data only, and the clear that took it can have taken code too.
         return WithNotice(
@@ -289,7 +289,7 @@ public sealed class AnnotationTools
         {
             try
             {
-                await journal.AppendSaveAttemptAsync(s.Sha256).ConfigureAwait(false);
+                await journal.AppendSaveAttemptAsync(s.StoreKey).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -311,7 +311,7 @@ public sealed class AnnotationTools
             throw;
         }
         s.NoteSaved();
-        return WithNotice("saved", await RecordAsync(() => journal.AppendSaveAsync(s.Sha256, engine.GhidraVersion), SaveUnrecorded).ConfigureAwait(false));
+        return WithNotice("saved", await RecordAsync(() => journal.AppendSaveAsync(s.StoreKey, engine.GhidraVersion), SaveUnrecorded).ConfigureAwait(false));
     }
 
     [McpServerTool(Name = "replay_markup", Destructive = true)]
@@ -350,10 +350,10 @@ public sealed class AnnotationTools
         }
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
-        var history = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
+        var history = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
         var fold = MarkupFold.Of(history);
         var baseline = ImportLines.Compare(history);
-        var journalSha = await journal.DigestAsync(s.Sha256, ct).ConfigureAwait(false);
+        var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
         var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);
         var completed = false;
         string? lineRefused = null;
@@ -368,7 +368,7 @@ public sealed class AnnotationTools
             {
                 lineRefused = await RecordAsync(
                     () => journal.AppendReplayAsync(
-                        s.Sha256,
+                        s.StoreKey,
                         journalSha,
                         replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Digest,
                         onConflict,
@@ -404,7 +404,7 @@ public sealed class AnnotationTools
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
-        var all = await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false);
+        var all = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
         var page = Paginate.Of(all, offset, limit);
         if (!includeScriptSource)
         {

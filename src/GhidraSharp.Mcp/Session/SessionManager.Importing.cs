@@ -8,23 +8,23 @@ namespace Const24.GhidraSharp.Mcp.Session;
 public sealed partial class SessionManager
 {
     private async Task<(GhidraServer Server, string ProgramName, ProgramInfo Opened, ImportOutcome? Imported)> OpenOrCreateAsync(
-        string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
+        string key, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
         // killed import left half-written, so a previous crash can't make this open fail forever.
         PersistStore.QuarantinedEntry? quarantined;
         try
         {
-            quarantined = store.Heal(sha);
+            quarantined = store.Heal(key);
         }
         catch (PersistStore.PartlySetAsideException partly)
         {
-            await journal.AppendQuarantineAsync(sha, partly.Entry.Path, partly.Entry.Reason).ConfigureAwait(false);
+            await journal.AppendQuarantineAsync(key, partly.Entry.Path, partly.Entry.Reason).ConfigureAwait(false);
             throw;
         }
         if (quarantined is not null)
         {
-            await journal.AppendQuarantineAsync(sha, quarantined.Path, quarantined.Reason).ConfigureAwait(false);
+            await journal.AppendQuarantineAsync(key, quarantined.Path, quarantined.Reason).ConfigureAwait(false);
         }
 
         var server = await StartServerAsync(ct).ConfigureAwait(false);
@@ -32,24 +32,24 @@ public sealed partial class SessionManager
         try
         {
             ImportOutcome? imported = null;
-            if (!store.IsAnalyzed(sha))
+            if (!store.IsAnalyzed(key))
             {
                 if (string.IsNullOrEmpty(sourcePath))
                 {
                     throw new McpException(
-                        $"{Short(sha)} is not cached and its source binary could not be located; open_program with a path");
+                        $"{Short(key)} is not cached and its source binary could not be located; open_program with a path");
                 }
                 // A store wiped by hand leaves its placement on the journal's import line and nowhere else.
                 var placementFromJournal = false;
                 string? seedsLastTime = null;
-                if (spec.IsEmpty && ImportLines.LastPlacement(await journal.ReadAsync(sha, ct).ConfigureAwait(false)) is { } placement)
+                if (spec.IsEmpty && ImportLines.LastPlacement(await journal.ReadAsync(key, ct).ConfigureAwait(false)) is { } placement)
                 {
                     RequireSeedFileUnchanged(placement);
                     spec = placement.ToSpec();
                     placementFromJournal = true;
                     seedsLastTime = placement.Seeds;
                 }
-                var defaultSeeds = journal.SeedFilePathFor(sha);
+                var defaultSeeds = journal.SeedFilePathFor(key);
                 var seedPath = spec.SeedFile ?? (File.Exists(defaultSeeds) ? defaultSeeds : null);
                 var seeds = seedPath is null ? null : SeedList.Read(seedPath);
                 spec = spec with { SeedsSha256 = seeds?.Sha256 };
@@ -61,7 +61,7 @@ public sealed partial class SessionManager
                     await RequireKnownLanguageAsync(server.Client, language, ct).ConfigureAwait(false);
                 }
                 importUnfinished = true;
-                var created = await ImportAsync(server, sourcePath, store.DirectoryFor(sha), spec, seeds, ct)
+                var created = await ImportAsync(server, sourcePath, store.DirectoryFor(key), spec, seeds, ct)
                     .ConfigureAwait(false);
                 var functions = await server.Client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
                 imported = new ImportOutcome(
@@ -88,32 +88,37 @@ public sealed partial class SessionManager
                 // Before the marker, which is what makes the project count: later opens are cached and
                 // write nothing, so a project with no line would read as if old edits could be in it. A
                 // kill in between leaves a spare line, beside the re-import Heal then forces.
-                await journal.AppendImportAsync(sha, imported).ConfigureAwait(false);
-                store.SaveProgramName(sha, created.Name);
-                store.SaveImport(sha, spec with { CompilerSpec = created.CompilerSpec }, server.Info.ServerVersion);
+                await journal.AppendImportAsync(key, imported).ConfigureAwait(false);
+                store.SaveProgramName(key, created.Name);
+                store.SaveImport(
+                    key,
+                    spec with { CompilerSpec = created.CompilerSpec },
+                    server.Info.ServerVersion,
+                    new PersistStore.ImportedPlacement(created.LanguageId, created.ImageBase, created.Entry?.Address),
+                    PersistStore.ImportProvenance.OfThisProcess(client?.Invoke()));
                 importUnfinished = false;
             }
 
-            var marked = store.ReadProgramName(sha);
+            var marked = store.ReadProgramName(key);
             ProgramInfo opened;
             try
             {
                 opened = marked is null
-                    ? await OpenProjectBySha256Async(server, sha, store.GprPathFor(sha), writable, ct).ConfigureAwait(false)
-                    : await OpenProjectAsync(server, marked, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
+                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), store.GprPathFor(key), writable, ct).ConfigureAwait(false)
+                    : await OpenProjectAsync(server, marked, store.GprPathFor(key), writable, ct).ConfigureAwait(false);
             }
             catch (GhidraException ex) when (imported is null && ex is not GhidraServerDiedException)
             {
-                throw CachedOpenFailed(sha, ex);
+                throw CachedOpenFailed(key, ex);
             }
             var name = marked ?? NameInProject(opened);
             if (marked is null)
             {
                 // Once this server holds the project, as nothing goes into an entry another process holds. It is written
                 // back for a server that reads only the marker (D114).
-                store.SaveProgramName(sha, name);
+                store.SaveProgramName(key, name);
             }
-            await RecordOpenAsync(sha, writable).ConfigureAwait(false);
+            await RecordOpenAsync(key, writable).ConfigureAwait(false);
             return (server, name, opened, imported);
         }
         catch
@@ -122,7 +127,7 @@ public sealed partial class SessionManager
             // After the JVM, which holds the project. Left there, the next open could not tell it from a project whose marker went (D81).
             if (importUnfinished)
             {
-                store.DiscardUnfinishedImport(sha);
+                store.DiscardUnfinishedImport(key);
             }
             throw;
         }
@@ -130,8 +135,8 @@ public sealed partial class SessionManager
 
     // Heal moves a project aside only when its structure is broken. One whose structure is whole and whose
     // database Ghidra cannot read stays, so every open fails alike, and Ghidra's words name neither the folder nor the way out.
-    private McpException CachedOpenFailed(string sha, GhidraException ex) =>
-        new($"{ex.Message.TrimEnd('.')}. This binary's project is cached in {store.DirectoryFor(sha)}: unless another " +
+    private McpException CachedOpenFailed(string key, GhidraException ex) =>
+        new($"{ex.Message.TrimEnd('.')}. This binary's project is cached in {store.DirectoryFor(key)}: unless another " +
             "process has it open, every open fails this way until that folder leaves the store. Move it out rather " +
             "than delete it, since it may hold saved markup: the next open imports the binary again, and " +
             "replay_markup puts the journal's edits back.",
@@ -198,39 +203,96 @@ public sealed partial class SessionManager
                 : "Use list_languages with a processor name (e.g. 'superh') to find the right spelling."));
     }
 
-    // The language is chosen once, at import, and baked into the project. A caller who names a
-    // different one for a cached binary is asking for something that will not happen — and would go on
-    // believing it had, since everything afterwards succeeds. Naming the SAME id is the ordinary case
-    // (an agent replaying its own recorded call after a restart) and passes silently.
-    private void RefuseImportChange(string sha, PersistStore.ImportSpec wanted)
+    // Which program of this binary an open stating `wanted` is about (D123). The placement is chosen once, at import, and
+    // baked into the project, so a caller naming another one for a cached binary asks for another program: answered with
+    // the first, it would go on believing it had what it named, since everything afterwards succeeds. What a caller leaves
+    // unstated is "don't care", so the first import answers every open it agrees with, as it always has, and an agent
+    // replaying its own recorded call after a restart reaches the program it had. A placement the first import does not
+    // agree with is a variant beside it, found again by the same rule, and made when no variant agrees.
+    private string KeyFor(string sha, PersistStore.ImportSpec wanted)
     {
-        // Keyed on the import's markers, not on the .gpr: a FAILED import leaves the project
-        // behind, so the .gpr exists and IsAnalyzed says yes until Heal runs under the import lock.
-        // Refusing on that would mean the first blind attempt at a headerless binary permanently
-        // blocked the corrected one — which is exactly the sequence a caller walks.
-        if (wanted.IsEmpty || !store.IsImportFinished(sha))
+        if (wanted.IsEmpty)
+        {
+            return sha;
+        }
+        // Only a file the caller named: the default one grows as a caller learns, and must not move an old store's opens.
+        var seeds = new Lazy<string?>(() => wanted.SeedFile is null ? null : SeedList.Read(wanted.SeedFile).Sha256);
+        // Keyed on the import's markers, not on the .gpr: a FAILED import leaves the project behind, so the .gpr exists
+        // and IsAnalyzed says yes until Heal runs under the import lock. Counting that as taken would put the corrected
+        // import of a headerless binary beside its first blind attempt, under an id the caller never sees again.
+        var firstTaken = store.IsImportFinished(sha);
+        if (firstTaken && Disagreement(sha, wanted, seeds.Value) is null)
+        {
+            return sha;
+        }
+        var agreeing = store.VariantKeys(sha)
+            .Where(key => store.IsImportFinished(key) && Disagreement(key, wanted, seeds.Value) is null)
+            .ToList();
+        if (agreeing.Count == 1)
+        {
+            return agreeing[0];
+        }
+        var own = new Lazy<string>(() => PersistStore.KeyFor(sha, PersistStore.NameVariant(wanted, seeds.Value)));
+        if (agreeing.Count > 1)
+        {
+            // The one made with exactly this, of several that leave something unstated.
+            return agreeing.Contains(own.Value)
+                ? own.Value
+                : throw new McpException(
+                    $"{agreeing.Count} variants of {Short(sha)} agree with what this open states: " +
+                    string.Join("; ", agreeing.Select(key => $"{ProgramSession.IdFor(key)} ({Placement(store.ReadImport(key))})")) +
+                    ". State what tells the one you mean apart; list_store lists how each was placed.");
+        }
+        // A store wiped by hand keeps a variant only in its journal (D86), and the placement stated again reaches that
+        // variant's id and edits rather than the first import's.
+        return firstTaken || File.Exists(journal.PathFor(own.Value)) ? own.Value : sha;
+    }
+
+    // KeyFor chose this key for what the caller stated, so a disagreement here is two placements whose tags are the same,
+    // or a record edited by hand. Either way the program is not the one the caller named, and answering with it would be a lie.
+    private void RefuseImportChange(string key, PersistStore.ImportSpec wanted)
+    {
+        if (wanted.IsEmpty || !store.IsImportFinished(key))
         {
             return;
         }
-        var imported = store.ReadImport(sha);
-        var differs =
-            Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", SameLiteral)
-            ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", SameBase)
-            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", SameAddress)
-            ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
-            ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
-            // Only a file the caller named: the default one grows as a caller learns, and must not lock an old store.
-            ?? Conflict("seedFile", wanted.SeedFile is null ? null : SeedList.Read(wanted.SeedFile).Sha256, imported.SeedsSha256, "absent", SameLiteral);
+        var differs = Disagreement(key, wanted, wanted.SeedFile is null ? null : SeedList.Read(wanted.SeedFile).Sha256);
         if (differs is null)
         {
             return;
         }
         throw new McpException(
-            $"{Short(sha)} is already imported {differs}. The processor, the base address, the entry point, the memory " +
-            "plan, the analyzer options and the seeds are all fixed by the import — analysis follows from them, so " +
-            "reopening cannot change any of them. Drop the " +
-            "argument to open what is cached. Another placement is another project, and whether this one may go is for " +
-            "whoever owns this store to decide: it may hold saved markup.");
+            $"{ProgramSession.IdFor(key)} is already imported {differs}, and it is where this placement's variant goes, as the " +
+            $"two placements' tags are the same. The processor, the base address, the entry point, the memory plan, the " +
+            $"analyzer options and the seeds are all fixed by the import, so reopening cannot change any of them. Whether the " +
+            $"program in {store.DirectoryFor(key)} may leave the store is for whoever owns it to decide: it may hold saved markup.");
+    }
+
+    // The first field the caller stated that the import at key was not placed with, or null when it agrees with them all.
+    private string? Disagreement(string key, PersistStore.ImportSpec wanted, string? wantedSeeds)
+    {
+        var imported = store.ReadImport(key);
+        return Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", SameLiteral)
+            ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", SameBase)
+            ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", SameAddress)
+            ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
+            ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
+            ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral);
+    }
+
+    // How an import was placed, in the names open_program takes, for a caller choosing between variants.
+    private static string Placement(PersistStore.ImportSpec imported)
+    {
+        var fields = new (string Name, string? Value)[]
+        {
+            ("languageId", imported.LanguageId),
+            ("baseAddress", imported.BaseAddress),
+            ("entryPoint", imported.EntryPoint),
+            ("memoryPlan", MemoryPlanEntry.Canonical(imported.MemoryPlan)),
+            ("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions)),
+            ("seeds", imported.SeedsSha256),
+        };
+        return string.Join(", ", fields.Where(f => f.Value is not null).Select(f => $"{f.Name} '{f.Value}'"));
     }
 
     // A value the caller did not supply is "don't care", not a conflict.

@@ -14,13 +14,16 @@ public sealed class ProgramTools
     [McpServerTool(Name = "open_program", ReadOnly = false)]
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
-        "valid until you close it — keep it. Opening the same binary again returns the same id. The first " +
+        "valid until you close it — keep it. Opening the same binary again returns the same id. A placement " +
+        "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile) that the binary's first " +
+        "import was not made with opens a variant beside it, a program of its own with its own id, markup and " +
+        "journal, and variant says its tag; stating it again reopens it, and stating nothing opens the first import. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
         "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
         "The reply says how many functions the program has, on a first import whether analysis is what " +
         "found them — for a headerless image that is how a wrong base shows itself — whether " +
         "earlier sessions left markup on record, and what became of it, which Ghidra analyzed this " +
-        "program and which runs it now. The id comes from the binary's content, so it means the same program " +
+        "program and which runs it now. The id comes from the binary's content and placement, so it means the same program " +
         "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
         "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
@@ -68,7 +71,7 @@ public sealed class ProgramTools
             "line. code decodes there before analysis, for code nothing reaches yet. function makes one after " +
             "analysis, highest first, for code it decoded and no function covers, and its name also goes on a function " +
             "analysis found there. A seed that fails is a row in the reply. Omitted, <journal root>/<sha>.seeds.tsv is " +
-            "used at an import if it exists.")]
+            "used at an import if it exists, and <sha>-<variant>.seeds.tsv at a variant's.")]
         string? seedFile = null,
         [Description(
             "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
@@ -84,8 +87,8 @@ public sealed class ProgramTools
         {
             throw new McpException("a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
         }
-        // All of these are import-time: they are baked into the cached project, so a reopen ignores them,
-        // and naming a different one than the binary was imported with is refused rather than ignored.
+        // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
+        // it, and one naming a different one opens the variant made with what it names (D123).
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint)
         {
             MemoryPlan = memoryPlan,
@@ -100,7 +103,7 @@ public sealed class ProgramTools
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
-        var prior = MarkupSummary.Of(await journal.ReadAsync(s.Sha256, ct).ConfigureAwait(false));
+        var prior = MarkupSummary.Of(await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false));
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
         // before the lease, which would refuse this call to say the same thing.
         var death = s.ClaimUntoldDeath();
@@ -116,6 +119,7 @@ public sealed class ProgramTools
         {
             program_id = s.ProgramId,
             sha = s.Sha256,
+            variant = s.Variant,
             writable = s.Writable,
             language = s.Language,
             base_address = s.ImageBase,
@@ -272,7 +276,7 @@ public sealed class ProgramTools
 
     [McpServerTool(Name = "list_programs", ReadOnly = true)]
     [Description(
-        "Every program this server knows: program_id, sha, writability, whether it has unsaved markup, " +
+        "Every program this server knows: program_id, sha, variant, writability, whether it has unsaved markup, " +
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
@@ -284,6 +288,7 @@ public sealed class ProgramTools
         {
             program_id = s.ProgramId,
             sha = s.Sha256,
+            variant = s.Variant,
             program = s.ProgramName,
             source = s.SourcePath,
             writable = s.Writable,
@@ -306,10 +311,13 @@ public sealed class ProgramTools
 
     [McpServerTool(Name = "list_store", ReadOnly = true)]
     [Description(
-        "Every binary already imported into the store, open or not: the sha open_program takes, its program " +
-        "name (null when its marker went: the next open reads it from the project), how it was placed, and the " +
-        "server version that imported it. list_programs knows only what this " +
-        "process opened. Starts no JVM.")]
+        "Every placement of every binary already imported into the store, open or not, a binary's first import " +
+        "before its variants: the program_id it opens as, the sha open_program takes, variant (null for the first " +
+        "import), its program name (null when its marker went: the next open reads it from the project), what it " +
+        "was imported as (language, base_address and entry_point as the import placed them, and what the caller " +
+        "stated of the rest), when and by whom (the MCP client, server process and machine; this_process when that " +
+        "process is this one), and the server version that imported it. A field an older import did not record is " +
+        "null. list_programs knows only what this process opened. Starts no JVM.")]
     public static object ListStore(
         SessionManager sessions,
         [Description("Row offset to start the page at.")] int offset = 0,
@@ -317,11 +325,26 @@ public sealed class ProgramTools
         Paginate.Of(
             [.. sessions.Store.Entries().Select(e => new
             {
+                program_id = ProgramSession.IdFor(e.Key),
                 sha = e.Sha256,
+                variant = e.Variant,
                 program = e.ProgramName,
-                language = e.Import.LanguageId,
-                base_address = e.Import.BaseAddress,
-                entry_point = e.Import.EntryPoint,
+                // What the import came to where it recorded that, and before that only what its caller stated.
+                language = e.ImportedAs?.LanguageId ?? e.Import.LanguageId,
+                compiler_spec = e.Import.CompilerSpec,
+                base_address = e.ImportedAs?.ImageBase ?? e.Import.BaseAddress,
+                entry_point = e.ImportedAs?.EntryPoint ?? e.Import.EntryPoint,
+                memory_plan = e.Import.MemoryPlan,
+                analyzer_options = e.Import.AnalyzerOptions,
+                seeds_sha256 = e.Import.SeedsSha256,
+                imported_at = e.ImportedBy?.At,
+                imported_by = e.ImportedBy is not { } by ? null : new
+                {
+                    client = by.Client,
+                    process = by.Process,
+                    machine = by.Machine,
+                    this_process = by.IsThisProcess(),
+                },
                 analyzed_by_server = e.AnalyzedByServer,
             })],
             offset,

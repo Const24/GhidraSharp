@@ -18,8 +18,9 @@ public sealed partial class SessionManager
     /// <param name="writable">Open for modification.</param>
     /// <param name="import">
     /// How to place a headerless binary: its processor, where it runs, where its code starts. Used only
-    /// on the import — all three are baked into the project, so a cached open ignores them, and a cached
-    /// open naming a DIFFERENT one is refused rather than silently answered with the original.
+    /// on the import, as all three are baked into the project. A cached open stating what its binary's first
+    /// import agrees with gets that program, and one stating something it does not agree with gets a variant
+    /// beside it, under an id of its own (D123).
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<ProgramSession> OpenAsync(
@@ -28,10 +29,12 @@ public sealed partial class SessionManager
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
         var spec = import ?? new PersistStore.ImportSpec(null, null, null);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
-        RefuseImportChange(sha, spec);
 
         while (true)
         {
+            // On every pass: an import this call joined, or one another process made, can have taken the placement chosen.
+            var key = KeyFor(sha, spec);
+            RefuseImportChange(key, spec);
             Task<ProgramSession?> pending;
             ProgramSession? known = null;
             var joined = false;
@@ -42,7 +45,7 @@ public sealed partial class SessionManager
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
 
-                if (_shaToId.TryGetValue(sha, out var openId) && _byId.TryGetValue(openId, out var open))
+                if (_keyToId.TryGetValue(key, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
                     if (open.Snapshot is not null)
                     {
@@ -81,8 +84,8 @@ public sealed partial class SessionManager
                     known = open;
                 }
 
-                // An import already running for this sha: wait for it rather than starting a second.
-                if (known is null && _opening.TryGetValue(sha, out var inFlight))
+                // An import already running for this key: wait for it rather than starting a second.
+                if (known is null && _opening.TryGetValue(key, out var inFlight))
                 {
                     pending = inFlight.WaitAsync(ct);
                     joined = true;
@@ -99,8 +102,8 @@ public sealed partial class SessionManager
                             toDispose.Add(spent);
                         }
                     }
-                    var start = new SharedStart(stop => OpenAndRegisterAsync(sha, sourcePath, writable, spec, stop), _stopping.Token);
-                    _opening[sha] = start;
+                    var start = new SharedStart(stop => OpenAndRegisterAsync(key, sourcePath, writable, spec, stop), _stopping.Token);
+                    _opening[key] = start;
                     pending = start.WaitAsync(ct);
                 }
                 else
@@ -120,12 +123,23 @@ public sealed partial class SessionManager
                 await SafeDisposeAsync(dead).ConfigureAwait(false);
             }
 
-            var session = await pending.ConfigureAwait(false);
+            ProgramSession? session;
+            try
+            {
+                session = await pending.ConfigureAwait(false);
+            }
+            catch (PlacementTakenException)
+            {
+                continue;
+            }
             // The import joined placed the binary as its own caller said, and nothing had recorded that when this call
-            // checked: a second caller naming another base got the first one's program, and no word of it.
+            // chose: a second caller naming another base got the first one's program, and no word of it. Now it is a variant.
             if (joined && session is not null)
             {
-                RefuseImportChange(sha, spec);
+                if (KeyFor(sha, spec) != key)
+                {
+                    continue;
+                }
                 if (session.Snapshot is not null)
                 {
                     throw CopyInTheWay(session.ProgramId);
@@ -145,15 +159,19 @@ public sealed partial class SessionManager
     // The long part of an open: runs OUTSIDE the gate so an import (minutes) never blocks reads on
     // other programs. Registration at the end retakes the gate briefly.
     private async Task<ProgramSession> OpenAndRegisterAsync(
-        string sha, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
+        string key, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         await Task.Yield(); // release the caller's gate hold before doing any work
         try
         {
-            using var importLock = await store.AcquireImportLockAsync(sha, ct).ConfigureAwait(false);
-            // Another opener may have imported it while we waited for the lock, with its own placement.
-            RefuseImportChange(sha, spec);
-            var (server, name, opened, imported) = await OpenOrCreateAsync(sha, sourcePath, writable, spec, ct).ConfigureAwait(false);
+            using var importLock = await store.AcquireImportLockAsync(key, ct).ConfigureAwait(false);
+            // Another process may have imported it while we waited for the lock, with its own placement.
+            if (KeyFor(PersistStore.Sha256OfKey(key), spec) != key)
+            {
+                throw new PlacementTakenException();
+            }
+            RefuseImportChange(key, spec);
+            var (server, name, opened, imported) = await OpenOrCreateAsync(key, sourcePath, writable, spec, ct).ConfigureAwait(false);
 
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
@@ -163,16 +181,16 @@ public sealed partial class SessionManager
                     await SafeDisposeAsync(server).ConfigureAwait(false);
                     throw new ObjectDisposedException(nameof(SessionManager));
                 }
-                return Register(sha, sourcePath, store.GprPathFor(sha), name, opened, imported, server, writable, snapshot: null);
+                return Register(key, sourcePath, store.GprPathFor(key), name, opened, imported, server, writable, snapshot: null);
             }
             finally
             {
                 _gate.Release();
             }
         }
-        catch (Exception failed) when (failed is not (OperationCanceledException or ObjectDisposedException))
+        catch (Exception failed) when (failed is not (OperationCanceledException or ObjectDisposedException or PlacementTakenException))
         {
-            if (await WhatIsSetAsideAsync(sha).ConfigureAwait(false) is { } aside)
+            if (await WhatIsSetAsideAsync(key).ConfigureAwait(false) is { } aside)
             {
                 throw new McpException($"{failed.Message} {aside}", failed);
             }
@@ -181,41 +199,46 @@ public sealed partial class SessionManager
         finally
         {
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try { _opening.Remove(sha); }
+            try { _opening.Remove(key); }
             finally { _gate.Release(); }
         }
     }
 
+    // What an open's start throws when, by the time it held the import lock, another process had imported the key it
+    // was started for with a placement its caller did not state. Every caller waiting on it chooses again.
+    private sealed class PlacementTakenException() : Exception("another process imported this placement's key first");
+
     // Called under the gate, once the project at gprPath has opened on server.
     private ProgramSession Register(
-        string sha, string sourcePath, string gprPath, string name, ProgramInfo opened, ImportOutcome? imported,
+        string key, string sourcePath, string gprPath, string name, ProgramInfo opened, ImportOutcome? imported,
         GhidraServer server, bool writable, ProjectSnapshot? snapshot)
     {
         var session = new ProgramSession
         {
-            ProgramId = ProgramSession.IdFor(sha),
-            Sha256 = sha,
+            ProgramId = ProgramSession.IdFor(key),
+            Sha256 = PersistStore.Sha256OfKey(key),
+            Variant = PersistStore.VariantOfKey(key),
             SourcePath = sourcePath,
             GprPath = gprPath,
             Snapshot = snapshot,
             ProgramName = name,
             // Read back from the store, not from the argument: for a cached open the argument
             // is empty and the store holds what the binary was actually imported as.
-            Import = store.ReadImport(sha),
+            Import = store.ReadImport(key),
             ImageBase = opened.ImageBase,
             Functions = opened.FunctionCount,
             RawImage = opened.RawImage,
             Language = opened.LanguageId,
             CompilerSpec = opened.CompilerSpec,
             CreatedWith = opened.CreatedWith,
-            AnalyzedByServer = store.ReadAnalyzedByServer(sha),
+            AnalyzedByServer = store.ReadAnalyzedByServer(key),
             Imported = imported,
             Server = server,
             Writable = writable,
             LastUsedUtc = DateTime.UtcNow,
         };
         _byId[session.ProgramId] = session;
-        _shaToId[sha] = session.ProgramId;
+        _keyToId[key] = session.ProgramId;
         return session;
     }
 
@@ -247,11 +270,11 @@ public sealed partial class SessionManager
 
     // An open that succeeds says this in prior_markup. One that fails gives its caller no program_id, and so
     // no way to ask, and its own words can read as if nothing was ever saved.
-    private async Task<string?> WhatIsSetAsideAsync(string sha)
+    private async Task<string?> WhatIsSetAsideAsync(string key)
     {
         try
         {
-            var aside = MarkupSummary.Of(await journal.ReadAsync(sha, CancellationToken.None).ConfigureAwait(false)).Quarantined;
+            var aside = MarkupSummary.Of(await journal.ReadAsync(key, CancellationToken.None).ConfigureAwait(false)).Quarantined;
             return aside.Count == 0
                 ? null
                 : "A damaged project of this binary is set aside, and may hold saved markup: " +

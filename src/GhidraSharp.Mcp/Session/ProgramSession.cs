@@ -16,8 +16,12 @@ public sealed class ProgramSession
     /// <summary>The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that program or nothing.</summary>
     public required string ProgramId { get; init; }
 
-    /// <summary>The id of the program with this content. Sixteen hex digits: an agent carries it on every call, and a collision needs some four billion binaries.</summary>
-    internal static string IdFor(string sha256) => "prog_" + sha256[..16];
+    /// <summary>
+    /// The id of the program a store key names: sixteen hex digits of the binary's content, as an agent carries it on
+    /// every call and a collision needs some four billion binaries, and for a variant a dash and its tag (D123).
+    /// </summary>
+    internal static string IdFor(string key) =>
+        "prog_" + key[..16] + (PersistStore.VariantOfKey(key) is { } variant ? "-" + variant : "");
 
     /// <summary>The language the program carries, whoever chose it. <see cref="Import"/> holds only what the caller named.</summary>
     public string? Language { get; init; }
@@ -33,6 +37,12 @@ public sealed class ProgramSession
 
     /// <summary>The content sha256 this program was imported from.</summary>
     public required string Sha256 { get; init; }
+
+    /// <summary>The variant's tag when this program is not its binary's first import, or <c>null</c> (D123).</summary>
+    public string? Variant { get; init; }
+
+    /// <summary>What names this program's project and journal: <see cref="Sha256"/>, and the tag of a variant.</summary>
+    public string StoreKey => PersistStore.KeyFor(Sha256, Variant);
 
     /// <summary>The source binary path (may be empty for a cached-only open).</summary>
     public required string SourcePath { get; init; }

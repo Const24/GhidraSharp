@@ -4,11 +4,12 @@ using System.Security.Cryptography;
 namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>
-/// Content-addressed cache of analyzed Ghidra projects: one <c>.gpr</c> per input sha256,
-/// at <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;/prog.gpr</c>. Regenerable in that deleting it re-imports,
+/// Content-addressed cache of analyzed Ghidra projects, one <c>.gpr</c> per placement of an input: a binary's first
+/// import at <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;/prog.gpr</c>, and each variant beside it at
+/// <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;-&lt;tag&gt;/prog.gpr</c> (D123). Regenerable in that deleting it re-imports,
 /// not in that nothing is lost: the journal says what was done, and only a project holds its result.
 /// </summary>
-public sealed class PersistStore(string baseDir)
+public sealed partial class PersistStore(string baseDir)
 {
     /// <summary>SHA-256 of a file's bytes, lowercase hex: the content address a program is keyed by.</summary>
     public static string Sha256OfFile(string path)
@@ -17,20 +18,76 @@ public sealed class PersistStore(string baseDir)
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
-    /// <summary>The directory a program's project lives in (<c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;</c>).</summary>
-    public string DirectoryFor(string sha256) => Path.Combine(baseDir, sha256[..2], sha256);
+    /// <summary>
+    /// The store key of one placement of a binary: its sha256 for the first import, and the sha256, a dash and the
+    /// variant's tag for a variant. Folders, journal files and program ids are named by it.
+    /// </summary>
+    /// <param name="sha256">The binary's content address.</param>
+    /// <param name="variant">The variant's tag, or <c>null</c> for the first import.</param>
+    public static string KeyFor(string sha256, string? variant) => variant is null ? sha256 : $"{sha256}-{variant}";
 
-    /// <summary>The project location passed to the Ghidra client for this sha.</summary>
-    public string GprPathFor(string sha256) => Path.Combine(DirectoryFor(sha256), "prog.gpr");
+    /// <summary>The binary a store key names: its content address, whatever placement the key is.</summary>
+    public static string Sha256OfKey(string key) => key[..Sha256Length];
+
+    /// <summary>The variant's tag in a store key, or <c>null</c> for a binary's first import.</summary>
+    public static string? VariantOfKey(string key) => key.Length > Sha256Length ? key[(Sha256Length + 1)..] : null;
+
+    /// <summary>
+    /// The tag of a variant placed as <paramref name="stated"/> says: eight hex digits of the hash of what was stated, in
+    /// the one spelling each field compares in, so two spellings of one placement name one variant.
+    /// </summary>
+    /// <param name="stated">The placement a caller stated.</param>
+    /// <param name="statedSeeds">The sha256 of the seed file the caller named, or <c>null</c> if it named none.</param>
+    public static string NameVariant(ImportSpec stated, string? statedSeeds)
+    {
+        ArgumentNullException.ThrowIfNull(stated);
+        var baseAddress = AddressForm.Normalize(stated.BaseAddress);
+        var fields = new (string Name, string? Value)[]
+        {
+            ("language", stated.LanguageId?.Trim().ToLowerInvariant()),
+            // A base is always in the default space, so "ram:1000" states what "1000" does.
+            ("base", baseAddress?[(baseAddress.LastIndexOf(':') + 1)..]),
+            ("entry", AddressForm.Normalize(stated.EntryPoint)),
+            ("memory_plan", MemoryPlanEntry.Canonical(stated.MemoryPlan)),
+            ("analyzers", MemoryPlanEntry.CanonicalAnalyzers(stated.AnalyzerOptions)),
+            ("seeds", statedSeeds),
+        };
+        var text = string.Join('\n', fields.Where(f => !string.IsNullOrEmpty(f.Value)).Select(f => $"{f.Name}={f.Value}"));
+        return Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..VariantLength];
+    }
+
+    // A key is all that names a folder here, so a name of any other shape is no entry: the quarantine is beside them.
+    private static bool IsKey(string name) => KeyShape().IsMatch(name);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[0-9a-f]{64}(?:-[0-9a-f]{8})?$")]
+    private static partial System.Text.RegularExpressions.Regex KeyShape();
+
+    private const int Sha256Length = 64;
+    private const int VariantLength = 8;
+
+    /// <summary>The directory a program's project lives in (<c>&lt;base&gt;/&lt;aa&gt;/&lt;key&gt;</c>).</summary>
+    public string DirectoryFor(string key) => Path.Combine(baseDir, key[..2], key);
+
+    /// <summary>The project location passed to the Ghidra client for this key.</summary>
+    public string GprPathFor(string key) => Path.Combine(DirectoryFor(key), "prog.gpr");
+
+    /// <summary>The keys of a binary's variants that have a folder in the store, finished or not, in key order.</summary>
+    public IReadOnlyList<string> VariantKeys(string sha256)
+    {
+        var fan = Path.Combine(baseDir, sha256[..2]);
+        return !Directory.Exists(fan)
+            ? []
+            : [.. Directory.EnumerateDirectories(fan, sha256 + "-*").Select(Path.GetFileName).OfType<string>().Where(IsKey).Order(StringComparer.Ordinal)];
+    }
 
     // Its name is no two-letter fan-out folder, so Entries never takes it for one.
     internal string SnapshotsDirectory => Path.Combine(baseDir, ProjectSnapshot.FolderName);
 
-    /// <summary>The project name (the <c>&lt;name&gt;.gpr</c> stem) for this sha.</summary>
+    /// <summary>The project name (the <c>&lt;name&gt;.gpr</c> stem), the same in every entry.</summary>
     public static string ProjectName => "prog";
 
-    /// <summary>True when this sha has already been imported and analyzed.</summary>
-    public bool IsAnalyzed(string sha256) => File.Exists(GprPathFor(sha256));
+    /// <summary>True when this key has already been imported and analyzed.</summary>
+    public bool IsAnalyzed(string key) => File.Exists(GprPathFor(key));
 
     /// <summary>A damaged project moved out of the cache, with whatever had been saved in it.</summary>
     /// <param name="Path">The folder it is in now, which nothing here reads again.</param>
@@ -42,19 +99,19 @@ public sealed class PersistStore(string baseDir)
     /// owner is gone, and clear an entry too damaged to open so the caller re-imports it. An entry that
     /// holds a program is moved aside and returned, because saved markup may be in it and a re-import
     /// cannot give that back. One that holds none, such as a failed import's, is deleted. Call before
-    /// deciding whether the sha is analyzed.
+    /// deciding whether the key is analyzed.
     /// </summary>
     /// <exception cref="IOException">A damaged project could not be moved aside; nothing was deleted.</exception>
     /// <exception cref="PartlySetAsideException">The project was moved aside and the rest of its entry was not; nothing was deleted.</exception>
-    public QuarantinedEntry? Heal(string sha256)
+    public QuarantinedEntry? Heal(string key)
     {
-        var dir = DirectoryFor(sha256);
+        var dir = DirectoryFor(key);
         if (!Directory.Exists(dir) || HasLiveOwnerAfterClearingAbandonedLock(dir))
         {
             return null;
         }
         // The .gpr is what makes an entry count as imported, so with it gone the import would replace the folder.
-        var reason = File.Exists(GprPathFor(sha256))
+        var reason = File.Exists(GprPathFor(key))
             ? WhyUnusable(dir)
             : Directory.Exists(Path.Combine(dir, ProjectName + ".rep")) ? "its .gpr file is gone, so nothing can open the project folder" : null;
         if (reason is null)
@@ -66,7 +123,7 @@ public sealed class PersistStore(string baseDir)
             DeleteEntry(dir);
             return null;
         }
-        return MoveAside(sha256, dir, reason);
+        return MoveAside(key, dir, reason);
     }
 
     // A Ghidra project's real lock is an OS byte-range lock on "<name>.lock~", which the kernel
@@ -170,10 +227,10 @@ public sealed class PersistStore(string baseDir)
     }
 
     // Piece by piece, not the entry's folder: the import lock the caller holds is open inside that.
-    private QuarantinedEntry MoveAside(string sha256, string dir, string reason)
+    private QuarantinedEntry MoveAside(string key, string dir, string reason)
     {
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
-        var aside = Path.Combine(baseDir, QuarantineFolder, $"{sha256}.{stamp}");
+        var aside = Path.Combine(baseDir, QuarantineFolder, $"{key}.{stamp}");
         var projectMoved = false;
         try
         {
@@ -225,9 +282,9 @@ public sealed class PersistStore(string baseDir)
     /// so nothing can be saved in it, whatever files it holds. Call under the import lock, once the import's
     /// JVM is on its way out. A lock that stays held leaves the entry to the next <see cref="Heal"/>.
     /// </summary>
-    public void DiscardUnfinishedImport(string sha256)
+    public void DiscardUnfinishedImport(string key)
     {
-        var dir = DirectoryFor(sha256);
+        var dir = DirectoryFor(key);
         if (!Directory.Exists(dir) || HasLiveOwnerAfterClearingAbandonedLock(dir))
         {
             return;
@@ -262,23 +319,23 @@ public sealed class PersistStore(string baseDir)
 
     /// <summary>Record the domain-file name Ghidra gave the imported program, so a later cold
     /// session can reopen it without having imported it this run.</summary>
-    public void SaveProgramName(string sha256, string name) =>
-        File.WriteAllText(Path.Combine(DirectoryFor(sha256), ProgramMarker), name);
+    public void SaveProgramName(string key, string name) =>
+        File.WriteAllText(Path.Combine(DirectoryFor(key), ProgramMarker), name);
 
-    /// <summary>The recorded program name for a cached sha, or <c>null</c> if not recorded.</summary>
-    public string? ReadProgramName(string sha256)
+    /// <summary>The recorded program name for a cached key, or <c>null</c> if not recorded.</summary>
+    public string? ReadProgramName(string key)
     {
-        var path = Path.Combine(DirectoryFor(sha256), ProgramMarker);
+        var path = Path.Combine(DirectoryFor(key), ProgramMarker);
         return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
     }
 
     /// <summary>
-    /// Whether this sha's import finished, which either marker says. The import writes the program's name and then
+    /// Whether this key's import finished, which either marker says. The import writes the program's name and then
     /// its record; an entry from before the record has the name alone, and one whose name went has the record.
     /// </summary>
-    public bool IsImportFinished(string sha256)
+    public bool IsImportFinished(string key)
     {
-        var dir = DirectoryFor(sha256);
+        var dir = DirectoryFor(key);
         return File.Exists(Path.Combine(dir, ImportMarker)) || File.Exists(Path.Combine(dir, ProgramMarker));
     }
 
@@ -310,11 +367,14 @@ public sealed class PersistStore(string baseDir)
             && SeedFile is null && SeedsSha256 is null;
     }
 
-    /// <summary>Record how this sha was imported, next to the project it produced.</summary>
-    /// <param name="sha256">The binary.</param>
+    /// <summary>Record how this key was imported, next to the project it produced.</summary>
+    /// <param name="key">The program's store key.</param>
     /// <param name="spec">How it was placed.</param>
     /// <param name="analyzedByServer">The server version doing the import; <c>null</c> or empty if it does not know its own.</param>
-    public void SaveImport(string sha256, ImportSpec spec, string? analyzedByServer = null)
+    /// <param name="importedAs">What the import came to, or <c>null</c> if that is not known.</param>
+    /// <param name="importedBy">Who made the import, or <c>null</c> if that is not known.</param>
+    public void SaveImport(
+        string key, ImportSpec spec, string? analyzedByServer = null, ImportedPlacement? importedAs = null, ImportProvenance? importedBy = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         // key=value lines rather than JSON: this is read by a human looking at a cache directory as
@@ -328,21 +388,31 @@ public sealed class PersistStore(string baseDir)
         Append("analyzers", MemoryPlanEntry.CanonicalAnalyzers(spec.AnalyzerOptions));
         Append("seeds", spec.SeedsSha256);
         Append(AnalyzedByServerKey, analyzedByServer);
-        File.WriteAllLines(Path.Combine(DirectoryFor(sha256), ImportMarker), lines);
+        // None of these is part of the placement, so ReadImport skips them, as it does the server version.
+        Append(ImportedLanguageKey, importedAs?.LanguageId);
+        Append(ImportedBaseKey, importedAs?.ImageBase);
+        Append(ImportedEntryKey, importedAs?.EntryPoint);
+        Append(ImportedAtKey, importedBy?.At?.ToString("o", CultureInfo.InvariantCulture));
+        Append(ImportedByClientKey, importedBy?.Client);
+        Append(ImportedByProcessKey, importedBy?.Process?.ToString(CultureInfo.InvariantCulture));
+        Append(ImportedByProcessStartedKey, importedBy?.ProcessStarted?.ToString("o", CultureInfo.InvariantCulture));
+        Append(ImportedByMachineKey, importedBy?.Machine);
+        File.WriteAllLines(Path.Combine(DirectoryFor(key), ImportMarker), lines);
 
-        void Append(string key, string? value)
+        void Append(string name, string? value)
         {
             if (!string.IsNullOrWhiteSpace(value))
             {
-                lines.Add($"{key}={value.Trim()}");
+                // A client names itself, and a line break in its name would write a line of its own, a placement among them.
+                lines.Add($"{name}={string.Concat(value.Trim().Select(c => char.IsControl(c) ? ' ' : c))}");
             }
         }
     }
 
-    /// <summary>How a cached sha was imported; every field null when nothing was specified.</summary>
-    public ImportSpec ReadImport(string sha256)
+    /// <summary>How a cached key was imported; every field null when nothing was specified.</summary>
+    public ImportSpec ReadImport(string key)
     {
-        var dir = DirectoryFor(sha256);
+        var dir = DirectoryFor(key);
         var path = Path.Combine(dir, ImportMarker);
         if (!File.Exists(path))
         {
@@ -382,14 +452,58 @@ public sealed class PersistStore(string baseDir)
         static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
-    /// <summary>A binary in the cache, open or not: what <c>open_program(sha)</c> would open.</summary>
-    /// <param name="Sha256">Its content address.</param>
+    /// <summary>What an import came to, as Ghidra placed it: a stated placement can leave each of these to the loader.</summary>
+    /// <param name="LanguageId">The language the program has.</param>
+    /// <param name="ImageBase">Where the program was loaded, as hex.</param>
+    /// <param name="EntryPoint">Where disassembly started, as hex, or <c>null</c> on a program nothing placed.</param>
+    public sealed record ImportedPlacement(string? LanguageId, string? ImageBase, string? EntryPoint);
+
+    /// <summary>Who made an import and when, which a store shared by several processes cannot otherwise say.</summary>
+    /// <param name="At">When the import finished, UTC.</param>
+    /// <param name="Client">The MCP client's name and version, as it gave them, or <c>null</c> if it gave none.</param>
+    /// <param name="Process">The GhidraSharp server process that made it.</param>
+    /// <param name="ProcessStarted">When that process started, UTC, so a later process that took its pid is not taken for it.</param>
+    /// <param name="Machine">The machine that process ran on.</param>
+    public sealed record ImportProvenance(DateTime? At, string? Client, int? Process, DateTime? ProcessStarted, string? Machine)
+    {
+        private static readonly Lazy<DateTime> ThisProcessStarted = new(() =>
+        {
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            return self.StartTime.ToUniversalTime();
+        });
+
+        /// <summary>An import this process is making now, for a client that gave the name <paramref name="client"/>.</summary>
+        public static ImportProvenance OfThisProcess(string? client) =>
+            new(DateTime.UtcNow, client, Environment.ProcessId, ThisProcessStarted.Value, Environment.MachineName);
+
+        /// <summary>Whether this process made the import: the same machine, pid and start, as a pid alone can be reused.</summary>
+        public bool IsThisProcess() =>
+            Process == Environment.ProcessId
+            && string.Equals(Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+            && ProcessStarted is { } started && (started - ThisProcessStarted.Value).Duration() < ProjectHolder.StartTimeSlack;
+    }
+
+    /// <summary>One placement of a binary in the cache, open or not.</summary>
+    /// <param name="Sha256">Its binary's content address, what <c>open_program(sha)</c> takes.</param>
     /// <param name="ProgramName">Its name in the project, or <c>null</c> when its marker went; opening it finds the program by the binary's hash.</param>
     /// <param name="Import">How it was placed, every field null if its container said.</param>
     /// <param name="AnalyzedByServer">The GhidraSharp server version that imported it, or <c>null</c> if that was not recorded.</param>
-    public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer);
+    public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer)
+    {
+        /// <summary>The variant's tag, or <c>null</c> for the binary's first import.</summary>
+        public string? Variant { get; init; }
 
-    /// <summary>Every binary in the cache. Nothing else can say: a session only knows what it opened.</summary>
+        /// <summary>What the import came to, or <c>null</c> for an entry from before this was recorded.</summary>
+        public ImportedPlacement? ImportedAs { get; init; }
+
+        /// <summary>Who made the import, or <c>null</c> for an entry from before this was recorded.</summary>
+        public ImportProvenance? ImportedBy { get; init; }
+
+        /// <summary>The entry's store key.</summary>
+        public string Key => KeyFor(Sha256, Variant);
+    }
+
+    /// <summary>Every placement of every binary in the cache. Nothing else can say: a session only knows what it opened.</summary>
     public IReadOnlyList<StoreEntry> Entries()
     {
         if (!Directory.Exists(baseDir))
@@ -400,35 +514,86 @@ public sealed class PersistStore(string baseDir)
         // Only the two-letter folders hold entries: the quarantine beside them holds what is not to be opened.
         foreach (var fan in Directory.EnumerateDirectories(baseDir).Where(d => Path.GetFileName(d).Length == 2))
         {
-            foreach (var sha in Directory.EnumerateDirectories(fan).Select(Path.GetFileName).OfType<string>())
+            foreach (var key in Directory.EnumerateDirectories(fan).Select(Path.GetFileName).OfType<string>())
             {
                 // A marker as well as the .gpr: a failed import leaves the project, and only a finished one gets markers.
-                if (sha.Length == 64 && IsAnalyzed(sha) && IsImportFinished(sha))
+                if (IsKey(key) && IsAnalyzed(key) && IsImportFinished(key))
                 {
-                    entries.Add(new StoreEntry(sha, ReadProgramName(sha), ReadImport(sha), ReadAnalyzedByServer(sha)));
+                    var fields = ReadMarkerFields(key);
+                    entries.Add(new StoreEntry(Sha256OfKey(key), ReadProgramName(key), ReadImport(key), fields.GetValueOrDefault(AnalyzedByServerKey))
+                    {
+                        Variant = VariantOfKey(key),
+                        ImportedAs = ImportedAsIn(fields),
+                        ImportedBy = ImportedByIn(fields),
+                    });
                 }
             }
         }
-        entries.Sort((a, b) => string.CompareOrdinal(a.Sha256, b.Sha256));
+        // A binary's first import sorts before its variants, as its key is theirs cut short.
+        entries.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
         return entries;
     }
 
-    /// <summary>The server version that imported this sha, or <c>null</c> if that was not recorded.</summary>
-    public string? ReadAnalyzedByServer(string sha256)
+    /// <summary>The server version that imported this key, or <c>null</c> if that was not recorded.</summary>
+    public string? ReadAnalyzedByServer(string key) => ReadMarkerFields(key).GetValueOrDefault(AnalyzedByServerKey);
+
+    // The first non-empty value of each key in the import record, and nothing when there is no record.
+    private Dictionary<string, string> ReadMarkerFields(string key)
     {
-        var path = Path.Combine(DirectoryFor(sha256), ImportMarker);
-        return !File.Exists(path)
+        var path = Path.Combine(DirectoryFor(key), ImportMarker);
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!File.Exists(path))
+        {
+            return fields;
+        }
+        foreach (var line in File.ReadLines(path))
+        {
+            var split = line.IndexOf('=', StringComparison.Ordinal);
+            var value = split <= 0 ? "" : line[(split + 1)..].Trim();
+            if (value.Length > 0)
+            {
+                fields.TryAdd(line[..split].Trim(), value);
+            }
+        }
+        return fields;
+    }
+
+    private static ImportedPlacement? ImportedAsIn(Dictionary<string, string> fields) =>
+        fields.ContainsKey(ImportedLanguageKey) || fields.ContainsKey(ImportedBaseKey) || fields.ContainsKey(ImportedEntryKey)
+            ? new ImportedPlacement(
+                fields.GetValueOrDefault(ImportedLanguageKey), fields.GetValueOrDefault(ImportedBaseKey), fields.GetValueOrDefault(ImportedEntryKey))
+            : null;
+
+    private static ImportProvenance? ImportedByIn(Dictionary<string, string> fields)
+    {
+        int? process = int.TryParse(fields.GetValueOrDefault(ImportedByProcessKey), NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
+            ? pid
+            : null;
+        var at = Time(fields.GetValueOrDefault(ImportedAtKey));
+        var client = fields.GetValueOrDefault(ImportedByClientKey);
+        var machine = fields.GetValueOrDefault(ImportedByMachineKey);
+        return at is null && client is null && process is null && machine is null
             ? null
-            : File.ReadLines(path)
-                .Where(l => l.StartsWith(AnalyzedByServerKey + "=", StringComparison.Ordinal))
-                .Select(l => l[(AnalyzedByServerKey.Length + 1)..].Trim())
-                .FirstOrDefault(v => v.Length > 0);
+            : new ImportProvenance(at, client, process, Time(fields.GetValueOrDefault(ImportedByProcessStartedKey)), machine);
+
+        static DateTime? Time(string? text) =>
+            DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var when)
+                ? when
+                : null;
     }
 
     private const string ImportMarker = ".import";
     private const string ProgramMarker = ".program";
-    // Beside the placement and no part of it: ReadImport decides whether a reopen is refused, and skips this key.
+    // Beside the placement and no part of it: ReadImport decides which program a reopen goes to, and skips these keys.
     private const string AnalyzedByServerKey = "analyzed_server";
+    private const string ImportedLanguageKey = "imported_language";
+    private const string ImportedBaseKey = "imported_base";
+    private const string ImportedEntryKey = "imported_entry";
+    private const string ImportedAtKey = "imported_at";
+    private const string ImportedByClientKey = "imported_by_client";
+    private const string ImportedByProcessKey = "imported_by_process";
+    private const string ImportedByProcessStartedKey = "imported_by_process_started";
+    private const string ImportedByMachineKey = "imported_by_machine";
     private const string QuarantineFolder = "quarantine";
     private static readonly TimeSpan LockSettleTime = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan LockProbeInterval = TimeSpan.FromMilliseconds(100);
@@ -439,14 +604,14 @@ public sealed class PersistStore(string baseDir)
         [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ProgramMarker, ".language", ImportMarker, ProjectHolder.FileName];
 
     /// <summary>
-    /// Acquire an exclusive, cross-process lock over the import+analyze+save of one sha, so two
+    /// Acquire an exclusive, cross-process lock over the import+analyze+save of one key, so two
     /// concurrent opens of the same not-yet-cached binary can't both write the same project and
     /// corrupt it (first writer wins; the loser waits and then opens the finished project).
     /// The returned handle releases the lock on dispose.
     /// </summary>
-    public async Task<IDisposable> AcquireImportLockAsync(string sha256, CancellationToken ct)
+    public async Task<IDisposable> AcquireImportLockAsync(string key, CancellationToken ct)
     {
-        var dir = DirectoryFor(sha256);
+        var dir = DirectoryFor(key);
         Directory.CreateDirectory(dir);
         var lockPath = Path.Combine(dir, ".import.lock");
         DateTime? deniedSince = null;
