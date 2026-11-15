@@ -355,6 +355,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
+- **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
+  has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
+  and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
 
 ### Fixed
 

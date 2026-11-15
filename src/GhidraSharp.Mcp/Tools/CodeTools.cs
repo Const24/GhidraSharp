@@ -256,7 +256,8 @@ public sealed class CodeTools
         "the address, first_row_at and skipped_bytes say how far on, and the notice says what is at the address: " +
         "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory. A row whose " +
         "operands refer to the stack names the variables there in stack_variables, as function names its locals " +
-        "and parameters, where the text gives a register and an offset.")]
+        "and parameters, where the text gives a register and an offset. An instruction in the delay slot of the " +
+        "branch before it prints with a leading underscore, _mov.l for mov.l, so a count by mnemonic strips it.")]
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

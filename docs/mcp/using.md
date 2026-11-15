@@ -278,6 +278,10 @@ A few are worth knowing about before you need them:
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
   left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
   and no journal line holds it, so `replay_markup` does not put it back (D119).
+- **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
+  with a leading underscore, `_mov.l` for `mov.l`, so a count by mnemonic strips it. The branch's own `pcode` holds the slot's
+  operations too, so a count over both counts the slot twice. A nop's `pcode` can be a `COPY` of a register onto itself, as
+  `(register, 0x0, 4)`, `r0`, is on SuperH: it changes nothing.
 
 ## Your markup is kept outside the cache
 

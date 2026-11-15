@@ -132,7 +132,12 @@ public sealed partial class NavigationTools
     }
 
     [McpServerTool(Name = "instruction_detail", ReadOnly = true)]
-    [Description("One instruction in full: structured operands and raw PCode — reach for it when the decompiler hides what an instruction really does (e.g. register arguments it drops).")]
+    [Description(
+        "One instruction in full: structured operands and raw PCode — reach for it when the decompiler hides what an " +
+        "instruction really does (e.g. register arguments it drops). An instruction in a branch's delay slot has a " +
+        "leading underscore on its mnemonic, _nop for nop, and the branch's own pcode holds the slot's operations too, " +
+        "so a count over both counts the slot twice. A nop's pcode can be a COPY of a register onto itself, as " +
+        "(register, 0x0, 4), r0, is on SuperH: it changes nothing.")]
     public static async Task<object> InstructionDetail(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
