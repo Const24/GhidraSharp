@@ -215,21 +215,21 @@ public sealed class ImportPlanIntegrationTests
     }
 
     [Fact]
-    public async Task A_reopen_stating_another_plan_opens_a_variant_and_the_same_plan_in_another_spelling_does_not()
+    public async Task A_reopen_stating_another_plan_opens_another_import_and_the_same_plan_in_another_spelling_does_not()
     {
         await using var bench = new Bench();
         await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
         var first = bench.ProgramId;
 
         await bench.OpenAsync([Range("code", "0x2000", "0x50", "r")]);
-        var variant = bench.ProgramId;
-        Assert.StartsWith(first + "-", variant, StringComparison.Ordinal);
+        var secondImport = bench.ProgramId;
+        Assert.StartsWith(first + "-", secondImport, StringComparison.Ordinal);
 
         // Each found again by what it was placed with, whatever the spelling.
         await bench.OpenAsync([Range(" code", "2000", "50", "rx")]);
         Assert.Equal(first, bench.ProgramId);
         await bench.OpenAsync([Range(" code", "2000", "50", "r")]);
-        Assert.Equal(variant, bench.ProgramId);
+        Assert.Equal(secondImport, bench.ProgramId);
         await bench.OpenAsync();
         Assert.Equal(first, bench.ProgramId);
     }
@@ -440,7 +440,7 @@ public sealed class ImportPlanIntegrationTests
     }
 
     [Fact]
-    public async Task A_named_seed_file_that_differs_from_what_was_applied_opens_a_variant()
+    public async Task A_named_seed_file_that_differs_from_what_was_applied_opens_another_import()
     {
         await using var bench = new Bench();
         var path = bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\n");
