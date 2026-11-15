@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -78,6 +79,16 @@ internal sealed class ToolBench : IAsyncDisposable
     // Through the tool, which is what marks the program as running a script.
     public Task<object> RunScriptToolAsync(string inlineText) =>
         ScriptTools.RunScript(Sessions, _journal, ProgramId, inlineText: inlineText, ct: Ct);
+
+    public Task<string> RenameToolAsync(string target, string newName) =>
+        AnnotationTools.Rename(Sessions, _journal, ProgramId, target, newName, Ct);
+
+    public Task<object> DecompileAllToolAsync() =>
+        CodeTools.DecompileAll(
+            Sessions,
+            new McpOptions { ExportDir = Path.Combine(Work, "exports"), StoreDir = Path.Combine(Work, "store"), JournalDir = Path.Combine(Work, "markup") },
+            ProgramId,
+            Ct);
 
     public Task<object> FingerprintAsync(string address) =>
         GraphTools.FunctionFingerprint(Sessions, ProgramId, address, Ct);

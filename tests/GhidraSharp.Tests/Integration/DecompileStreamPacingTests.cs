@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -113,5 +114,62 @@ public sealed class DecompileStreamPacingTests
         Assert.Equal("", last.EntryPoint);
         Assert.Contains("the program was closed while the decompile sweep ran", last.Error, StringComparison.Ordinal);
         Assert.InRange(decompiled, 1, Leaves);
+    }
+
+    [Fact]
+    public async Task A_function_removed_ahead_of_a_sweep_fails_at_the_entry_the_function_list_gives()
+    {
+        await using var bench = await ToolBench.OpenAsync(ManyBulkyFunctions(), writable: true);
+        var listed = await bench.ClientCallAsync(c => c.ListFunctionsAsync(false, Ct));
+        Assert.Equal(Leaves + 1, listed.Count);
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var client = lease.Session.Client;
+
+        // The reader stands after one reply, so the sweep is far from its last function when that one goes.
+        await using var sweep = client.DecompileManyAsync(all: true, ct: Ct).GetAsyncEnumerator(Ct);
+        Assert.True(await sweep.MoveNextAsync());
+        await bench.RunScriptAsync("RemoveLast", $$"""
+            import ghidra.app.script.GhidraScript;
+
+            public class RemoveLast extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    removeFunctionAt(toAddr(0x{{LastLeaf}}L));
+                }
+            }
+            """).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+
+        var replies = new List<Decompilation> { sweep.Current };
+        while (await sweep.MoveNextAsync())
+        {
+            replies.Add(sweep.Current);
+        }
+
+        // A row for every function the sweep began with: the one that is gone has its own, and is not a gap.
+        Assert.Equal(listed.Select(f => f.EntryPoint), replies.Select(r => r.EntryPoint));
+        Assert.All(replies.Take(Leaves), r => Assert.True(r.IsSuccess, r.Error));
+        Assert.False(replies[^1].IsSuccess);
+        Assert.Contains("was removed while the decompile sweep ran", replies[^1].Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Decompile_all_answers_a_rename_meanwhile_and_the_rename_shows_in_its_C()
+    {
+        await using var bench = await ToolBench.OpenAsync(ManyBulkyFunctions(), writable: true);
+
+        var all = bench.DecompileAllToolAsync();
+        await Task.Delay(700, Ct);
+
+        // That it is refused shows decompile_all holds the program by now; it never gives way to a close.
+        var close = await Record.ExceptionAsync(() => ProgramTools.CloseProgram(bench.Sessions, bench.ProgramId, force: true, Ct));
+        Assert.Contains("busy with another call", close?.Message ?? "the close went through", StringComparison.Ordinal);
+
+        // The last function is the last decompiled, so its new name is in the C only when the rename was answered
+        // before the sweep got there: a sweep that kept the engine to itself would answer it after the last one.
+        await bench.RenameToolAsync(LastLeaf, "renamed_during_decompile_all");
+        var reply = await all;
+
+        Assert.Equal(0, ToolReply.Field(reply, "failed"));
+        var c = await File.ReadAllTextAsync((string)ToolReply.Field(reply, "path")!, Ct);
+        Assert.Contains("renamed_during_decompile_all", c, StringComparison.Ordinal);
     }
 }

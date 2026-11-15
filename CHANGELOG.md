@@ -535,7 +535,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 ### Fixed
 
 - `DecompileManyAsync` read slower than the decompiler produced left the rest of the sweep's output in the server's heap. The
-  server decompiles the next function once the reader can take it. ([B45](docs/bridge/decisions.md))
+  server decompiles the next function once the reader can take the last. ([B45](docs/bridge/decisions.md))
 - `ReadBytesAsync` on a target whose addresses count words could splice a later block onto a read stopped by a gap.
   ([B17](docs/bridge/decisions.md))
 - `ApplyDataType` cleared the listing before refusing a type that ran past memory or had no length, and a type whose length the

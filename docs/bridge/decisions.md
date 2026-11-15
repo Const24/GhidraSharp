@@ -896,5 +896,13 @@ stopped every other call on that server.
   waiting. `DecompileStreamPacingTests` reads one reply from a real engine and stands still for twice the sweep's own
   length: a rename of the last function is answered meanwhile and shows in that function's C, and a close ends the stream
   with the failure above. With the lock held across the sink both calls time out; with no wait the rename comes too late.
+  There too, a function removed ahead of a standing sweep has its failure at the entry `ListFunctions` gave, and a rename
+  made beside the MCP server's `decompile_all` shows in the C it writes.
+- **An interrupted handler ends the sweep with a failure that names no function.** The wait for the reader cannot go on
+  in an interrupted thread, so the sweep stops, and it used to stop as a client's leaving does, with nothing sent: the
+  stream then completed, and a reader saw a clean end with functions missing. Nothing shipped interrupts a handler: the
+  server runs on grpc's shared executor, whose release never interrupts. The failure is sent without waiting for the
+  reader, one message more in the heap, and `DecompileStreamBackpressureTest` interrupts a handler both between two
+  functions and inside the wait.
 - **Narrows B38 in one remark.** Its reads stay unary and paged. That a stream "would have no backpressure either" is no
   longer among the reasons.
