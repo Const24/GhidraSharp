@@ -24,7 +24,9 @@ public sealed partial class NavigationTools
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Address of the first byte (hex).")] string address,
-        [Description("Text encoding: ascii, utf8, utf16le (or utf16), utf16be."), AllowedValues("ascii", "utf8", "utf16", "utf16le", "utf16be")] string encoding = "ascii",
+        [Description("Text encoding, named as find_bytes takes it: " + TextEncodings.Spellings + "."),
+            AllowedValues(TextEncodings.Ascii, TextEncodings.Utf8, TextEncodings.Utf16Le, TextEncodings.Utf16Be)]
+        string encoding = TextEncodings.Ascii,
         [Description("How many bytes to scan for a terminator, at most 16384.")] int maxBytes = 1024,
         CancellationToken ct = default)
     {
@@ -58,7 +60,7 @@ public sealed partial class NavigationTools
         return new
         {
             address,
-            encoding = text.WebName,
+            encoding = TextEncodings.Canonical(encoding),
             text = text.GetString(bytes, 0, end),
             byte_length = end,
             terminated,
@@ -77,13 +79,13 @@ public sealed partial class NavigationTools
 
     // Encodings whose code unit is two bytes need a two-byte terminator on an even boundary.
     internal static (System.Text.Encoding Encoding, int UnitSize) ResolveEncoding(string encoding) =>
-        encoding?.ToLowerInvariant() switch
+        TextEncodings.Canonical(encoding) switch
         {
-            "ascii" => (System.Text.Encoding.ASCII, 1),
-            "utf8" => (System.Text.Encoding.UTF8, 1),
-            "utf16" or "utf16le" => (System.Text.Encoding.Unicode, 2),
-            "utf16be" => (System.Text.Encoding.BigEndianUnicode, 2),
-            _ => throw new McpException($"unknown encoding '{encoding}'; use ascii, utf8, utf16le or utf16be"),
+            TextEncodings.Ascii => (System.Text.Encoding.ASCII, 1),
+            TextEncodings.Utf8 => (System.Text.Encoding.UTF8, 1),
+            TextEncodings.Utf16Le => (System.Text.Encoding.Unicode, 2),
+            TextEncodings.Utf16Be => (System.Text.Encoding.BigEndianUnicode, 2),
+            _ => throw new McpException($"unknown encoding '{encoding}'; use {TextEncodings.Spellings}"),
         };
 
     internal static int TerminatorIndex(byte[] bytes, int unitSize)

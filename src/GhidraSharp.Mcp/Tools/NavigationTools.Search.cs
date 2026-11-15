@@ -122,8 +122,10 @@ public sealed partial class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("The bytes to find, hex, with ?? for any byte and ? for any nibble.")] string? pattern = null,
         [Description("Text to find as the bytes encoding writes for it, instead of pattern.")] string? text = null,
-        [Description("How text is written; ascii when omitted. ascii refuses a character outside it."),
-            AllowedValues("ascii", "utf-8", "utf-16le", "utf-16be")] string? encoding = null,
+        [Description("How text is written, named as read_string takes it: " + TextEncodings.Spellings + "; ascii when " +
+            "omitted. ascii refuses a character outside it."),
+            AllowedValues(TextEncodings.Ascii, TextEncodings.Utf8, TextEncodings.Utf16Le, TextEncodings.Utf16Be)]
+        string? encoding = null,
         [Description("Match the ASCII letters of text in either case; other characters match exactly.")] bool ignoreCase = false,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
@@ -185,6 +187,6 @@ public sealed partial class NavigationTools
         {
             throw new McpException("give pattern or text, not both");
         }
-        return BytePattern.FromText(text, encoding ?? "ascii", ignoreCase);
+        return BytePattern.FromText(text, encoding ?? TextEncodings.Ascii, ignoreCase);
     }
 }

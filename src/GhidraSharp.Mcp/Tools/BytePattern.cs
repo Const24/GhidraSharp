@@ -9,9 +9,6 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 /// </summary>
 internal static class BytePattern
 {
-    /// <summary>The encodings <see cref="FromText"/> writes, as a caller names them.</summary>
-    public static readonly string[] TextEncodings = ["ascii", "utf-8", "utf-16le", "utf-16be"];
-
     public static (byte[] Pattern, byte[] Mask) Parse(string text)
     {
         var digits = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
@@ -42,13 +39,13 @@ internal static class BytePattern
         {
             throw new McpException("text is empty: give at least one character to find");
         }
-        var name = encoding?.Trim().ToLowerInvariant();
+        var name = TextEncodings.Canonical(encoding);
         var writer = name switch
         {
-            "ascii" or "utf-8" => Encoding.UTF8,
-            "utf-16le" => Encoding.Unicode,
-            "utf-16be" => Encoding.BigEndianUnicode,
-            _ => throw new McpException($"unknown encoding '{encoding}'; use {string.Join(", ", TextEncodings)}"),
+            TextEncodings.Ascii or TextEncodings.Utf8 => Encoding.UTF8,
+            TextEncodings.Utf16Le => Encoding.Unicode,
+            TextEncodings.Utf16Be => Encoding.BigEndianUnicode,
+            _ => throw new McpException($"unknown encoding '{encoding}'; use {TextEncodings.Spellings}"),
         };
 
         var pattern = new List<byte>();
@@ -61,7 +58,7 @@ internal static class BytePattern
             {
                 throw new McpException($"text has a lone surrogate at character {i}, which no encoding writes");
             }
-            if (name == "ascii" && !rune.IsAscii)
+            if (name == TextEncodings.Ascii && !rune.IsAscii)
             {
                 throw new McpException($"text has '{rune}', which ascii cannot write; use utf-8 or utf-16le");
             }

@@ -2366,3 +2366,25 @@ counted a saved edit as not in the project.
 `MarkupJournalTests.Lines_an_earlier_version_still_writes_under_the_old_fan_out_read_in_time_among_the_flat_ones` holds
 it: the old file's comment, a torn line and a rename interleaved by time with the flat file's import, `writable_open`
 and save, the torn line kept after the comment.
+
+## D118 — `read_string` and `find_bytes` name encodings one way
+
+**Accepted (amends D103 on the names `find_bytes` takes, and D32 on `read_string`'s `enum`).** `find_bytes` took `ascii`,
+`utf-8`, `utf-16le` and `utf-16be`; `read_string` took `ascii`, `utf8`, `utf16`, `utf16le` and `utf16be`. Neither took the
+other's spelling, so a name carried from one tool to the other was refused, and `read_string`'s reply named the encoding a
+third way, .NET's `us-ascii`, `utf-16` and `utf-16BE`, of which `find_bytes` refused `us-ascii`.
+
+- **One set, with the hyphen.** Both schemas advertise `ascii`, `utf-8`, `utf-16le` and `utf-16be`, the three UTF names as
+  the IANA charset registry spells them. `find_bytes` takes `text` from this version on, and already used them.
+- **The other spelling is taken too, as case already is.** D32 keeps matching case-insensitive and gives the `enum` one
+  spelling; each tool now also takes a name with the hyphen or without. `read_string` in 0.7.0 had no `enum` and documented
+  `utf8`, `utf16le` (or `utf16`) and `utf16be`, and those calls still work.
+- **`utf-16` alone is little-endian in both tools,** as `read_string`'s `utf16` was in 0.7.0, so a name means the same bytes
+  in either.
+- **The reply's `encoding` is the advertised name,** so a name read off a reply goes to the other tool as it is.
+- **Not every spelling in the `enum`.** Two spellings of each would read as eight encodings.
+
+`TextEncodings.Canonical` is the one place either tool reads a name, through `NavigationTools.ResolveEncoding` and
+`BytePattern.FromText`. `EncodingNamesTests` holds that every spelling reads as the same bytes in both,
+`NavigationToolsTests.A_string_read_names_its_encoding_as_the_tools_take_it` the reply's name, and
+`ToolsListTests.Each_option_advertises_the_values_it_takes` the two schemas, read from a real server process.

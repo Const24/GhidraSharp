@@ -155,6 +155,10 @@ against an older server, so update the server with the client.
   `.program` marker went is listed with no name instead of being left out, and the next open reads the name from its
   project. The change is in nullability alone, so compiled code keeps running; code that reads the record gets a nullable
   warning where it takes the name as given. ([D114](docs/mcp/decisions.md))
+- **`read_string` names encodings as `find_bytes` does.** Its schema advertises `ascii`, `utf-8`, `utf-16le` and `utf-16be`, and
+  both tools take each in any case and with or without the hyphen, and `utf-16` alone as `utf-16le`, so `utf8`, `utf16`,
+  `utf16le` and `utf16be` still work. The reply's `encoding` is the advertised name: `ascii`, not `us-ascii`; `utf-16le`, not
+  `utf-16`; `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -303,10 +307,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   the project meanwhile the copy takes its place under the same `program_id`, with `jvm_death` saying what a dead JVM took with
   it. ([D99](docs/mcp/decisions.md))
 - **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it: `ascii` when
-  omitted, `utf-8`, `utf-16le` or `utf-16be`, with no terminator and no byte order mark. `ignoreCase` matches its ASCII letters in
-  either case and every other character exactly. It finds the text whether or not Ghidra defined it as a string, in the loaded
-  blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding` or `ignoreCase` beside a hex `pattern` is
-  refused. ([D103](docs/mcp/decisions.md))
+  omitted, `utf-8`, `utf-16le` or `utf-16be`, named as `read_string` takes them, with no terminator and no byte order mark.
+  `ignoreCase` matches its ASCII letters in either case and every other character exactly. It finds the text whether or not
+  Ghidra defined it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding`
+  or `ignoreCase` beside a hex `pattern` is refused. ([D103, D118](docs/mcp/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
   can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
