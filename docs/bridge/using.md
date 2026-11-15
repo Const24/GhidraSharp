@@ -99,23 +99,31 @@ var summaries = await BatchExtractor.RunAsync(
 or `cached`) and `outcome` (`ok`, or `failed:` and the reason). The same bytes under two paths are analyzed once and
 have a row each. A path that could not be read has a row with no `sha256` and no files. Rows a former run wrote for
 other paths stay, so one folder can be filled over several runs. The index is written when the run ends, and when it
-throws: a canceled run leaves the rows of the binaries it finished. On Windows a path given again under another case
-replaces its row.
+throws: a canceled run leaves the rows of the binaries it finished, and a cancel that comes once every binary is done
+does not stop the run. A file given twice, in one run or in two, has one row, the later. Two spellings of a path that
+differ in case alone are one file where its folder folds case, as NTFS and APFS do by default, and two files with a row
+each where it does not, as on ext4 or in a folder Windows marked case-sensitive.
 
 **A binary that changes during the run fails.** Its bytes are hashed when the run begins and again once a server has
-imported it; if the two differ, what was analyzed is not what the stem names, so nothing is written or cached for it
-and its `outcome` says so. Run it again.
+analyzed it; if the two differ, what was analyzed is not what the stem names, so nothing is cached for it, nothing is
+written but its row of kind `binary` in `<stem>.failures.tsv`, under the stem of the bytes it was given as, and its
+`outcome` says so. Run it again.
+
+**One output folder takes one run at a time.** A run holds `.batch.lock` there open until it ends, and a second run
+into the folder throws `IOException` before it reads a binary: two runs at once would each write `index.tsv` over the
+other's rows. Give each a folder of its own. The file stays after the run, and is let go of when its process dies.
 
 **Give one output folder one set of options.** A run writes the files its options ask for and leaves the others alone,
 so after a run with fewer options a stem's older files are still there, and nothing says which run wrote which. With a
 cache an analyst saves into, the two can show different names for the same function.
 
 **`CacheDirectory` keeps each analysis,** and a later run over the same bytes opens it instead of analyzing again.
-A relative path is taken against the current directory. The folder is an `AnalysisStore`, the format of the MCP
-server's store (`--store-dir`): pointed at that store, a batch reads the programs saved there, with their markup, and
-the MCP server opens what a batch imported. A project another
-process has open is not waited for: the binary is analyzed again, and `BinaryExtractSummary.CacheNote` says so. Left
-`null`, nothing is kept.
+A relative path is taken against the current directory once, when the run starts, as a relative `outDir` is. The
+folder is an `AnalysisStore`, the format of the MCP server's store (`--store-dir`): pointed at that store, a batch
+reads the programs saved there, with their markup, and the MCP server opens what a batch imported. The batch writes
+nothing in the server's journal, and the server's `prior_markup` reads an import or a damaged project set aside by a
+batch from the store. A project another process has open is not waited for: the binary is analyzed again, and
+`BinaryExtractSummary.CacheNote` says so. Left `null`, nothing is kept.
 
 **`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
 `instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values in

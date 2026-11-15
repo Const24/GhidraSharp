@@ -165,10 +165,10 @@ public sealed class BatchExtractorIntegrationTests
             [$"{stem}\t{path}", $"{stem}\t{copy}"],
             IndexRows(outDir).Select(row => $"{row[0]}\t{row[1]}"));
         Assert.All(IndexRows(outDir), row => Assert.Equal(["analyzed", "ok"], row[4..]));
+        // The lock the run held stays (B51).
         Assert.Equal(
-            [stem + ".failures.tsv", stem + ".functions.tsv", stem + ".listing.tsv", stem + ".strings.tsv"],
-            Directory.GetFiles(outDir, stem + "*").Select(Path.GetFileName).Order(StringComparer.Ordinal));
-        Assert.Equal(5, Directory.GetFiles(outDir).Length);
+            [".batch.lock", stem + ".failures.tsv", stem + ".functions.tsv", stem + ".listing.tsv", stem + ".strings.tsv", "index.tsv"],
+            Directory.GetFiles(outDir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Fact]

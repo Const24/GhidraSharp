@@ -79,6 +79,27 @@ public sealed class PersistStoreHealTests : IDisposable
         Assert.Equal("prog", File.ReadAllText(Path.Combine(Path.GetDirectoryName(kept)!, "..", "..", "..", "..", ".program")));
     }
 
+    // A process that sets one aside tells only its caller, so an MCP server learns of a batch run's from the folder alone.
+    [Fact]
+    public void The_quarantine_lists_what_the_heals_of_one_key_set_aside_oldest_first()
+    {
+        var dir = MakeProject(healthy: false);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        var store = NewStore();
+        var healed = store.Heal(Sha)!.Path;
+        var quarantine = Path.GetDirectoryName(healed)!;
+        var older = Directory.CreateDirectory(Path.Combine(quarantine, $"{Sha}.20200101T000000000Z")).FullName;
+        // A tagged import's key starts with the first import's, and a folder of another shape is no heal's.
+        foreach (var name in new[] { $"{Sha}-0123abcd.20200101T000000000Z", $"{Sha}.notes", $"{Sha}.20200101T000000000Z.old" })
+        {
+            Directory.CreateDirectory(Path.Combine(quarantine, name));
+        }
+
+        Assert.Equal([older, healed], store.QuarantinedFolders(Sha));
+    }
+
     // A file held open refusing its move is what this asserts about, and only Windows refuses one.
     [Fact]
     public async Task A_project_moved_aside_without_the_rest_of_its_entry_is_on_record_where_it_went()

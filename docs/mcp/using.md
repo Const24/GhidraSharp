@@ -424,6 +424,9 @@ floor and 4 by a pair that calls a different number of functions; 222 functions 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
 before any save reached them, and when this project was imported after them, so that none of that markup is in it.
+That holds for an import this server did not make and the journal has no line for, as a batch run makes into the same
+store, an entry you moved out, or a store you wiped: `prior_markup.unrecorded_import` says when and by whom, and
+`replay_markup` puts the markup back (D158).
 
 A program's JVM can die: out of memory, a crash, a kill from outside. What it held since the last save is gone. The next
 call through its id reopens the program from that save and fails once, saying how much went and why; repeat it if it still
@@ -436,7 +439,7 @@ it may have landed, so the counts come as `edits_unknown` and `scripts_unknown` 
 
 A project with part of its structure missing, as a killed import leaves one, is not deleted if it holds a program. It
 moves to `quarantine/` in the store, the next open re-imports, and `prior_markup` names the folder and why on every open until you take the
-folder away. An open that cannot
+folder away, a folder a batch run set aside among them. An open that cannot
 re-import, because the binary is not to hand or it has no header, names it in its error instead. Getting anything
 back out of it is a job for Ghidra itself. A project whose structure is whole but whose database Ghidra cannot read is
 not moved: every open fails with Ghidra's own error, such as `Unrecognized file format`, followed by the entry's folder, until

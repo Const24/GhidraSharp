@@ -917,17 +917,25 @@ more file or a changed option, paid for every analysis again.
   or entry, and reads no import after the first. A headerless image the MCP server imported with a placement is opened as
   it was placed there.
 - **An import is made under the store's import lock,** so two runs, or a run and the MCP server, given one new binary make
-  one project, and the second opens it. The lock is held for the import only.
+  one project, and the second opens it. The lock is held for the import only: while the entry is healed and its project
+  opened or made, and let go before a held project's binary is analyzed again, which writes nothing into the store.
+  Held across that analysis, it kept every other open of the binary that takes it, the MCP server's among them, waiting
+  the length of it.
 - **A project another process holds is left alone.** Ghidra opens a project in one process at a time. The batch analyzes
   such a binary again, keeps nothing, and says so in `BinaryExtractSummary.CacheNote`: its files are still owed, the bytes
   are in hand, and failing the binary would make a corpus run depend on what an analyst has open.
+- **The batch writes no line in the MCP server's journal,** which lives apart from the store, under the server's
+  `--journal-dir`, and which a batch given a store cannot find. The server reads an import or a set-aside project the
+  batch made from the store itself ([D158](../mcp/decisions.md)).
 - **A damaged project is moved aside, never deleted,** by the same `Heal` the MCP server runs, and `CacheNote` says where:
   it may hold saved markup. An import that fails is removed, so half a project does not read as a cached one.
 - **The batch opens a cached project read-only and saves nothing into it.**
 - **Not done: skipping a binary whose files a former run wrote.** The cache makes the analysis cheap, and the files are
   written again. Whether a file is whole and of these options is a second question, with no caller yet.
 - **What holds it:** `BatchListingRowsTests` scripts a server and sees one import then one open, the re-analysis beside a
-  held project, and nothing left by a failed import. `BatchExtractorIntegrationTests` runs a real engine twice and compares
+  held project, nothing left by a failed import, the lock taken for an import and free while a held project's binary is
+  analyzed again, and a damaged project moved aside with its database and named in `CacheNote`.
+  `BatchExtractorIntegrationTests` runs a real engine twice and compares
   the files of the two runs, then opens what the batch saved through the MCP server's `SessionManager` by hash alone.
 
 ## B47 — a batch names a binary's files by the hash of its bytes, and `index.tsv` says which path that is
@@ -939,19 +947,19 @@ more file or a changed option, paid for every analysis again.
   id of the same bytes. The hash is the key of all three.
 - **`index.tsv` has a row for each input path:** `sha256`, `path` (absolute), `size`, `language`, `analysis` (`analyzed` or
   `cached`) and `outcome` (`ok`, or `failed:` and the reason). Rows are in input order, after the rows a former run left
-  for paths this run was not given, so a folder filled over several runs still names every path. A path given again has
-  one row, the later.
+  for paths this run was not given, so a folder filled over several runs still names every path. A file given again, in
+  the same run or a later one, has one row, the later.
 - **The same bytes under two paths are one binary:** analyzed once, written once, with a row of the index for each path.
   `PoolProgress.Total` therefore counts distinct binaries, and not paths.
 - **A path that cannot be read has a row, an empty `sha256`, and no file of its own,** since there is no stem to name a
   failures file by. Its reason is in `outcome` and in its summary.
 - **There is no second way to name the files.** An option for names by path would be a second layout for every reader
   to handle, and the index gives the path to whoever wants it.
-- **The index is written once, when the run ends.** A run that throws, on cancellation or a broken environment, leaves
-  the index of the run before it; the binaries' own files say what was finished, as before (B28).
+- **The index is written once, when the run ends,** and by a run that throws as well (B50). The binaries' own files say
+  what was finished, as before (B28).
 - **What holds it:** `ServerPoolTests`, on the stub engine: a row for each path with the unreadable one among them, one
-  failures file for two paths with the same bytes, and a former run's rows kept. `BatchExtractorIntegrationTests` sees
-  one analysis and two rows on a real engine.
+  failures file for two paths with the same bytes, a former run's rows kept, and one row for a path given twice in one
+  run. `BatchExtractorIntegrationTests` sees one analysis and two rows on a real engine.
 
 ## B48 — `functions.tsv` and `listing.tsv`: every function's fingerprint and the instructions under it
 
@@ -1014,7 +1022,8 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
   of the old ones. The cache then held another binary's analysis under that hash for good: a later run over the old
   bytes got two functions at the other binary's addresses as a cache hit, where an uncached run of the same bytes gave
   seven. Now the reason names both hashes, nothing is written for the binary but its failures row, and the project just
-  made is removed before the markers that would make it count.
+  made is removed before the markers that would make it count. A binary analyzed again beside a held project is hashed
+  again after that analysis, for the same reason: its stem would name other bytes than were analyzed.
 - **The file is hashed, and the program's own record of its source is not read.** The open reply does not carry that
   record, and reading it means listing the project. Equal hashes before and after the import say the server read these
   bytes, short of a file changed and changed back within one import, which nothing here guards.
@@ -1022,15 +1031,23 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
   files are named by.
 - **Corrects B46: a relative `CacheDirectory` is the folder of that name in the current directory.** Ghidra makes a
   project only at an absolute path, so a relative one failed every binary with `Absolute path required`, and the
-  guide's example was one. `AnalysisStore` makes its folder absolute when it is constructed, once, so a later change of
-  the current directory moves nothing.
+  guide's example was one. `RunAsync` makes it absolute when the run starts, and `outDir` with it, once: the batch makes
+  an `AnalysisStore` for each binary, which took the directory current then, so a host that changed its current
+  directory during a run had its later binaries' projects and files put elsewhere.
 - **Corrects B47: a run that throws writes the index too,** with the rows of the paths whose binaries it finished and
   of the paths it could not read; a former run's rows for other paths stay as they do in a run that ends. The files are
   named by hash and the summaries go with the throw, so a first run that was canceled left a folder of hashes that
   nothing joined to a path. A binary the run was on, or one that failed before the throw, has no row from it.
-- **Corrects B47: on Windows the index compares paths without case,** as the file system does. One file given as
-  `a.so` and as `A.SO` had two rows, and after the file was edited and run under one spelling, the other row kept a hash
-  and a size the file no longer had. Elsewhere the two are two files and two rows.
+- **And a cancel that comes once every binary is done does not stop the run.** The writes after the pool took the run's
+  token, and a `Progress<T>` posts its callback, so one that canceled as the last binary ended left no index in all 40
+  rounds of a probe: there was nothing left to stop but the index.
+- **A `null` among the paths throws `ArgumentException` before any binary is read.** It reached the index writer only
+  once every binary was done, and its `NullReferenceException` took their summaries with it.
+- **Corrects B47: two spellings of a path that differ in case alone are one file where its folder folds case,** as NTFS
+  and APFS do by default, and two files where it does not, as ext4 does and a folder Windows marked case-sensitive does.
+  It is a property of each folder, so the index asks the folders for the names they store, and only for paths that
+  meet another spelling so. One file given as `a.so` and as `A.SO` had two rows, and after the file was edited and run
+  under one spelling, the other row kept a hash and a size the file no longer had.
 - **Corrects B48: an operand is `pc_relative` where it names the program counter beside a number,** which is what the
   mask takes. The flag was set by the register alone, so the return `pop {pc}` was `pc_relative` while its masked text
   was its own: a reader masking by kind hashed every such return apart from the `masked` column.
@@ -1039,6 +1056,28 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
   the program. Deleting them would also delete what a caller filling a folder in several passes asked for, and nothing
   in a file says which run wrote it. The guide says to give one folder one set of options.
 - **What holds it:** `BatchListingRowsTests` scripts a server that writes the file as it imports it, with and without
-  a cache, and one given a relative folder. `BatchExtractorIntegrationTests` writes a file while a real engine is on
-  another and runs its old bytes again, cancels a run after its first binary, and lists a Thumb function that returns
-  through `pop {pc}`. `ServerPoolTests` gives one file under two spellings.
+  a cache, and as it analyzes it beside a held project, and one given a relative folder. `BatchExtractorIntegrationTests`
+  writes a file while a real engine is on another and runs its old bytes again, cancels a run after its first binary, and
+  lists a Thumb function that returns through `pop {pc}`. `ServerPoolTests` gives one file under two spellings, two files
+  differing in case alone in a folder marked case-sensitive, a null path, relative folders under a host that changes its
+  current directory mid-run, and twenty runs canceled as their last binary ends.
+
+## B51 — one run at a time writes into an output folder, and a second is refused
+
+**Accepted.** Two runs into one folder at once each read `index.tsv`, added their rows and wrote it back, and both wrote
+it through `index.tsv.partial`. A probe ran two such runs at once 30 times on the stub engine: in 10 rounds rows were
+lost, and 8 runs threw `IOException` on the other's `index.tsv.partial`.
+
+- **A run holds `.batch.lock` in the folder open, shared with nobody, from its start to its end.** A second run into the
+  folder throws `IOException` before it reads a binary, and the message names the folder and says to give each of two
+  runs at once a folder of its own.
+- **Refused, not waited for.** A corpus run takes hours, and a run waiting on it would wait all of them for a folder
+  that another folder would serve at once. A pool refuses a second batch the same way (B5). Two runs at once are often
+  two sets of options too, and a stem both wrote would have files from each, which B50 already tells a caller not to
+  do.
+- **The file stays after the run.** The operating system lets go of it when its process ends, killed or not, so there is
+  nothing to clear. Deleted as a run ended, it could be deleted from under a run that had just opened it, and a third
+  run would make a new one and run beside that one.
+- **What holds it:** `ServerPoolTests` holds one run in its progress callback, sees a second refused with the folder in
+  its message, then runs the second alone and finds both rows. `BatchExtractorIntegrationTests` lists every file a run
+  over a real engine leaves in its folder, `.batch.lock` among them.

@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
 using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
@@ -189,7 +191,7 @@ public sealed class BatchListingRowsTests : IDisposable
     public async Task A_binary_written_between_its_hash_and_its_import_fails_and_nothing_is_kept_under_the_old_hash(bool cache)
     {
         var path = _binary.Path;
-        var server = new ScriptedServer { OnImport = () => File.WriteAllBytes(path, [9, 9, 9]) };
+        var server = new ScriptedServer { OnImport = () => File.WriteAllBytesAsync(path, [9, 9, 9]) };
         var options = OnlyTheNewFiles with { CacheDirectory = cache ? Path.Combine(_outDir, "cache") : null };
 
         var changed = await Assert.ThrowsAsync<IOException>(() => ExtractAsync(server, options));
@@ -233,6 +235,134 @@ public sealed class BatchListingRowsTests : IDisposable
         }
     }
 
+    // The holder's project is not read, so what was analyzed is the file as the server read it then, and it is hashed again.
+    [Fact]
+    public async Task A_held_projects_binary_written_while_it_is_analyzed_again_fails()
+    {
+        var path = _binary.Path;
+        var cached = OnlyTheNewFiles with { CacheDirectory = Path.Combine(_outDir, "cache") };
+        await ExtractAsync(new ScriptedServer(), cached);
+        var server = new ScriptedServer { ProjectIsHeld = true, OnImport = () => File.WriteAllBytesAsync(path, [9, 9, 9]) };
+
+        var changed = await Assert.ThrowsAsync<IOException>(() => ExtractAsync(server, cached));
+
+        Assert.Equal($"open {path}", server.Opens[^1]);
+        Assert.Contains(Stem, changed.Message, StringComparison.Ordinal);
+        Assert.Contains(AnalysisStore.Sha256OfFile(path), changed.Message, StringComparison.Ordinal);
+    }
+
+    // The lock makes two openers of one new binary make one project, and while it is held every open of that binary that needs
+    // it waits, the MCP server's cold opens among them. Analyzing a held project's binary again writes nothing into the store,
+    // and it kept the lock for the whole length of an analysis.
+    [Fact]
+    public async Task The_import_lock_is_held_for_the_import_and_let_go_before_a_held_projects_binary_is_analyzed_again()
+    {
+        var cache = Path.Combine(_outDir, "cache");
+        var store = new AnalysisStore(cache);
+        List<bool> free = [];
+        var server = new ScriptedServer { OnImport = async () => free.Add(await ImportLockIsFreeAsync(store)) };
+        var cached = OnlyTheNewFiles with { CacheDirectory = cache };
+
+        await ExtractAsync(server, cached);
+        server.ProjectIsHeld = true;
+        var held = await ExtractAsync(server, cached);
+
+        Assert.False(held.FromCache);
+        Assert.Equal([false, true], free);
+    }
+
+    // It may hold saved markup, so it is moved aside whole rather than deleted, and the binary is imported again.
+    [Fact]
+    public async Task A_damaged_project_in_the_cache_is_moved_aside_and_the_binary_imported_again()
+    {
+        var cache = Path.Combine(_outDir, "cache");
+        var store = new AnalysisStore(cache);
+        var database = MakeEntry(store, damaged: true);
+        var server = new ScriptedServer();
+
+        var summary = await ExtractAsync(server, OnlyTheNewFiles with { CacheDirectory = cache });
+
+        Assert.False(summary.FromCache);
+        Assert.Equal([$"create {store.DirectoryFor(Stem)}"], server.Opens);
+        var aside = Assert.Single(Directory.GetDirectories(Path.Combine(cache, "quarantine")));
+        Assert.Contains(aside, summary.CacheNote, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(aside, Path.GetRelativePath(store.DirectoryFor(Stem), database))));
+        Assert.Equal("GhidraSharp BatchExtractor", store.ReadImportedBy(Stem)?.Client);
+    }
+
+    // A batch writes no journal line, so an MCP server reading its journal alone took the project a batch made for the one its
+    // saves went into: the rename read as in it, and replay_markup went unnamed.
+    [Theory]
+    [InlineData("damaged")]
+    [InlineData("moved out")]
+    [InlineData("wiped")]
+    public async Task A_project_a_batch_made_reads_to_the_mcp_server_as_one_without_the_markup_saved_before(string how)
+    {
+        var cache = Path.Combine(_outDir, "cache");
+        var store = new PersistStore(cache);
+        using var journal = new MarkupJournal(Path.Combine(_outDir, "journal"));
+        var byTheServer = AnalysisStore.ImportProvenance.OfThisProcess("an mcp client 1.0");
+        var imported = new ImportOutcome(
+            Analyzed: true, FunctionsBeforeAnalysis: 0, FunctionsAfterAnalysis: 2, Program: "scripted.bin",
+            Processor: "x86:LE:64:default", Compiler: "gcc", Base: "0", Entry: null, EngineVersion: "12.2");
+        await journal.AppendImportAsync(Stem, imported with { ImportedAt = byTheServer.At });
+        MakeEntry(store, damaged: how == "damaged", byTheServer);
+        await journal.AppendWritableOpenAsync(Stem);
+        await journal.AppendRenameAsync(Stem, "1000", "FUN_1000", "parse");
+        await journal.AppendSaveAsync(Stem, "12.2");
+        // The server's own import, read from both records.
+        Assert.Null(MarkupSummary.Of(await journal.ReadAsync(Stem, Ct), store, Stem).UnrecordedImport);
+        if (how == "moved out")
+        {
+            Directory.Move(store.DirectoryFor(Stem), Path.Combine(_outDir, "moved"));
+        }
+        else if (how == "wiped")
+        {
+            Directory.Delete(cache, recursive: true);
+        }
+
+        await ExtractAsync(new ScriptedServer(), OnlyTheNewFiles with { CacheDirectory = cache });
+        var prior = MarkupSummary.Of(await journal.ReadAsync(Stem, Ct), store, Stem);
+
+        Assert.Equal((1, 1, true), (prior.Edits, prior.BeforeLastImport, prior.FreshlyImported));
+        Assert.Equal("GhidraSharp BatchExtractor", prior.UnrecordedImport?.Client);
+        Assert.Contains("replay_markup puts it back", prior.Note, StringComparison.Ordinal);
+        string[] setAside = how == "damaged" ? [MarkupSummary.SetAsideElsewhere] : [];
+        Assert.Equal(setAside, prior.Quarantined.Select(q => q.Reason));
+    }
+
+    private async Task<bool> ImportLockIsFreeAsync(AnalysisStore store)
+    {
+        using var give = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        try
+        {
+            using var taken = await store.AcquireImportLockAsync(Stem, give.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    // The entry another client's import left, with a program in its project. Damaged, its index is empty, which is what a
+    // JVM killed mid-save leaves. Returns the program's database file.
+    private string MakeEntry(AnalysisStore store, bool damaged, AnalysisStore.ImportProvenance? importedBy = null)
+    {
+        var dir = store.DirectoryFor(Stem);
+        var rep = Path.Combine(dir, "prog.rep");
+        Directory.CreateDirectory(Path.Combine(rep, "idata"));
+        Directory.CreateDirectory(Path.Combine(rep, "data", "00"));
+        File.WriteAllText(Path.Combine(rep, "project.prp"), "");
+        File.WriteAllText(Path.Combine(rep, "idata", "~index.dat"), damaged ? "" : "index");
+        var database = Path.Combine(rep, "data", "00", "~00000000.db.gbf");
+        File.WriteAllBytes(database, [1, 2, 3]);
+        File.WriteAllText(Path.Combine(dir, "prog.gpr"), "");
+        store.SaveProgramName(Stem, "scripted.bin");
+        store.SaveImportRecord(Stem, [], "0.8.0", null, importedBy ?? AnalysisStore.ImportProvenance.OfThisProcess("an mcp client 1.0"));
+        return database;
+    }
+
     private async Task<BinaryExtractSummary> ExtractAsync(ScriptedServer server, BatchExtractorOptions? options = null)
     {
         await using var host = await FakeServer.StartAsync(server);
@@ -256,7 +386,7 @@ public sealed class BatchListingRowsTests : IDisposable
         public bool ProjectIsHeld { get; set; }
 
         /// <summary>Run as the server reads the file, on either way in: what a writer of the file does in the meantime.</summary>
-        public Action? OnImport { get; init; }
+        public Func<Task>? OnImport { get; init; }
 
         public List<string> Opens { get; } = [];
 
@@ -272,20 +402,20 @@ public sealed class BatchListingRowsTests : IDisposable
         public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
             Task.FromResult(new PingReply { GhidraVersion = "12.2", ServerVersion = "0.8.0" });
 
-        public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
+        public override async Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
         {
             Opens.Add(request.ProjectPath.Length == 0 ? $"open {request.ProgramPath}" : $"open {request.ProgramPath} in {request.ProjectPath}");
-            if (request.ProjectPath.Length == 0)
+            if (request.ProjectPath.Length == 0 && OnImport is not null)
             {
-                OnImport?.Invoke();
+                await OnImport();
             }
-            return Task.FromResult(request.ProjectPath.Length > 0 && ProjectIsHeld
+            return request.ProjectPath.Length > 0 && ProjectIsHeld
                 ? new OpenProgramReply { Success = false, Error = "LockException: Unable to lock project! " + request.ProjectPath }
-                : Opened);
+                : Opened;
         }
 
         // The files Ghidra leaves for a project that holds a program, as far as the store looks at them.
-        public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
+        public override async Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
         {
             Opens.Add($"create {request.ProjectLocation}");
             var rep = Path.Combine(request.ProjectLocation, request.ProjectName + ".rep");
@@ -293,11 +423,14 @@ public sealed class BatchListingRowsTests : IDisposable
             File.WriteAllText(Path.Combine(rep, "project.prp"), "");
             if (ImportFails)
             {
-                return Task.FromResult(new OpenProgramReply { Success = false, Error = "LoadException: No load spec found" });
+                return new OpenProgramReply { Success = false, Error = "LoadException: No load spec found" };
             }
             File.WriteAllText(Path.Combine(request.ProjectLocation, request.ProjectName + ".gpr"), "");
-            OnImport?.Invoke();
-            return Task.FromResult(Opened);
+            if (OnImport is not null)
+            {
+                await OnImport();
+            }
+            return Opened;
         }
 
         public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)

@@ -131,7 +131,8 @@ server, and `index.tsv` joins that to the paths it was given under (B47). `Analy
 projects by content hash, with the lock that makes one import of a new binary and the repair after a killed one. The
 MCP server's `PersistStore` derives from it and the batch caches into it, so each opens what the other saved (B46).
 `CodeFingerprint` is shared the same way: the batch's `<stem>.functions.tsv` and the MCP server's `function_fingerprints`
-are one computation and one file format (B48).
+are one computation and one file format (B48). One run at a time writes into an output folder, and a second is
+refused (B51).
 
 `ProcessJob` attaches spawned JVMs to a Windows job object so they die with the parent instead of
 outliving a crashed run (D9 covers the same ground from the MCP side).

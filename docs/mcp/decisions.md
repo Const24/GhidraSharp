@@ -3509,7 +3509,8 @@ server's store or in a format of its own.
   `ImportProvenance`, `QuarantinedEntry` and `PartlySetAsideException` are `AnalysisStore`'s now.
 - **What an entry a batch imported lacks:** a `.holder` file while the batch has it open, since the batch does not write
   one, so this server's refusal of a project a batch holds names no holder; and a line for the import in the markup
-  journal.
+  journal, or for a damaged project the batch's `Heal` moved aside. This server reads both from the store instead
+  (D158).
 - **`AnalysisStore.IsHeldByAnother` reads Ghidra's refusal of a held project,** the text `ProjectHolder` already matched,
   for both callers.
 - **What holds it:** the store's own tests, unchanged and green against the moved code, and
@@ -3529,3 +3530,38 @@ have computed them a second time.
   `<stem>.functions.tsv` are one format.
 - **A server too old to mask is `GhidraServerTooOldException` from the library,** which the tools turn into the error
   they gave before.
+
+## D158 — `prior_markup` reads the store's record of the import, and its quarantine, beside the journal
+
+**Accepted.** A batch run writes into the store and never into the journal ([B46](../bridge/decisions.md)). After it
+healed an entry, or imported a binary whose entry was moved out by hand or whose store was wiped, the last import line
+was still the one this server wrote for the project before, and `prior_markup` read an edit saved into that project as
+in the new one: a probe had one edit, `before_last_import` 0, no `freshly_imported`, nothing quarantined, and no word of
+`replay_markup`.
+
+- **An import that the entry's record has and no import line has starts a new project, at the time the record gives.**
+  The record is the entry's `.import`, with `imported_at` and `imported_by_client`, which every import writes since D124,
+  the batch's among them. Read as an import line placed among the lines by time, it makes what was journaled before it
+  `before_last_import`, and the note names who made the import and `replay_markup`. `prior_markup.unrecorded_import`
+  gives `at` and `by`.
+- **The import line carries `imported_at`, the record's time, so the server's own import is joined exactly.** The server
+  takes one instant for both before it writes either. A record whose time no line carries, later than the last import
+  line, is another process's.
+- **A line from before `imported_at` was written is its record's where the record is less than a minute after it.**
+  Those builds wrote the line, then the record, and none was published. A line that carries the field needs no window:
+  another import half a minute after it is another import.
+- **A record older than the last import line changes nothing.** The two then disagree, as after a store was switched
+  under a journal, and the lines are read as they were.
+- **The quarantine folders of the key are read from disk,** by `AnalysisStore.QuarantinedFolders`. Each that no
+  `quarantine` line names is in `quarantined`, with the reason that another process set it aside and told its own caller
+  why. A line names a folder by its name, as the store's base can be spelled otherwise than when the line was written.
+  The error of an open that fails lists them too.
+- **Not done: the batch leaving alone an entry that has a journal.** The journal is under this server's `--journal-dir`,
+  apart from the store, and a batch given the store cannot find it, so it cannot know which entries have one.
+- **Known limit: a store shared by two machines compares two clocks.** The lines carry this server's time and a record
+  the importer's, and a skew wider than the time between the last line and another machine's import reads that import
+  as older than the line.
+- **What holds it:** `MarkupSummaryTests` for the join, the window and the folders; `BatchListingRowsTests` for a batch
+  that heals an entry, and that imports into an entry moved out and into a wiped store; `PersistStoreHealTests` for the
+  listing of the quarantine; `JournalImportLinesTests` for `open_program` on a real engine and the instant both records
+  of its import share.
