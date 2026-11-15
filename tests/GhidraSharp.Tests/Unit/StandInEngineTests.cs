@@ -1,0 +1,118 @@
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+using Const24.GhidraSharp.Protocol;
+using Grpc.Core;
+using ModelContextProtocol;
+using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
+
+namespace Const24.GhidraSharp.Tests.Unit;
+
+/// <summary>
+/// A tool run whole, from <see cref="SessionManager"/> through a started <see cref="GhidraServer"/>, with the engine a fake
+/// that answers what no input reaches on Ghidra. The java it starts only says where the fake listens (D142).
+/// </summary>
+public sealed class StandInEngineTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // What D119 could only build from the outcome: the code Ghidra decoded before refusing stays, so the program it is
+    // in has an unsaved change a close has to be forced past, and the journal holds no line for it.
+    [Fact]
+    public async Task Define_function_refused_as_not_a_function_leaves_an_unsaved_change_and_no_journal_line()
+    {
+        await using var bench = await Bench.StartAsync(new StandInEngine());
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+        var programId = (string)ToolReply.Field(opened, "program_id")!;
+
+        var reply = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, programId, "0x1000", ct: Ct);
+
+        Assert.Equal("not_a_function", ToolReply.Field(reply, "refusal"));
+        Assert.Contains("replay_markup will not put it back", (string?)ToolReply.Field(reply, "notice"), StringComparison.Ordinal);
+        var listed = Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions));
+        Assert.Equal(true, ToolReply.Field(listed, "unsaved_changes"));
+        await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
+        var sha = (string)ToolReply.Field(listed, "sha")!;
+        Assert.DoesNotContain(await bench.Journal.ReadAsync(sha, Ct), line => line.IsEdit);
+    }
+
+    private sealed class Bench : IAsyncDisposable
+    {
+        private readonly FakeServer _engine;
+
+        private Bench(FakeServer engine, SessionManager sessions, MarkupJournal journal, string image)
+        {
+            _engine = engine;
+            Sessions = sessions;
+            Journal = journal;
+            Image = image;
+        }
+
+        public SessionManager Sessions { get; }
+
+        public MarkupJournal Journal { get; }
+
+        public string Image { get; }
+
+        public static async Task<Bench> StartAsync(ProtoSvc.GhidraSharpServiceBase fake)
+        {
+            var engine = await FakeServer.StartAsync(fake);
+            var root = Directory.CreateTempSubdirectory("ghs_stand_in_").FullName;
+            var argFile = Path.Combine(root, "server.args");
+            await File.WriteAllTextAsync(argFile, "-cp\nnothing\nsome.Main\n");
+            var image = Path.Combine(root, "image.bin");
+            await File.WriteAllBytesAsync(image, [0x00, 0x09, 0x00, 0x0B]);
+            var options = new GhidraServerOptions { JavaExe = FakeJava.Announcing(new Uri(engine.Url).Port), ArgFile = argFile };
+            var journal = new MarkupJournal(Path.Combine(root, "journal"));
+            var sessions = new SessionManager(1, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), journal);
+            return new Bench(engine, sessions, journal, image);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Sessions.DisposeAsync();
+            Journal.Dispose();
+            await _engine.DisposeAsync();
+        }
+    }
+
+    /// <summary>An engine with one program, which refuses every function after decoding the code for it.</summary>
+    private sealed class StandInEngine : ProtoSvc.GhidraSharpServiceBase
+    {
+        public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
+            Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "stand-in", ServerVersion = "stand-in" });
+
+        // The project files a real import leaves, which the store reads a project as imported by.
+        public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
+        {
+            Directory.CreateDirectory(request.ProjectLocation);
+            File.WriteAllText(Path.Combine(request.ProjectLocation, request.ProjectName + ".gpr"), "");
+            return Task.FromResult(Program());
+        }
+
+        public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context) =>
+            Task.FromResult(Program());
+
+        public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+            Task.FromResult(new ListFunctionsReply { Success = true });
+
+        public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context) =>
+            Task.FromResult(new ListImportsReply { Success = true });
+
+        public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
+            Task.FromResult(new DefineFunctionReply { Success = true, Refusal = "not_a_function", Reason = "Unable to create function" });
+
+        public override Task<AckReply> CloseProgram(CloseProgramRequest request, ServerCallContext context) =>
+            Task.FromResult(new AckReply { Success = true });
+
+        private static OpenProgramReply Program() => new()
+        {
+            Success = true,
+            ProgramName = "image.bin",
+            LanguageId = "SuperH:BE:32:SH-2",
+            CompilerSpec = "default",
+            ImageBase = 0,
+            Analyzed = true,
+        };
+    }
+}

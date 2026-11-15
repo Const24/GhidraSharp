@@ -2627,3 +2627,22 @@ error was the reply, so a pass that had written read as one that had not, and it
   0, and the refusal says that 1 is any address, where the client would throw an argument error with no such words.
 - **`bytes_hex` on each match,** named and written as `instruction_detail` writes an instruction's bytes, so a wildcard's value
   is read off the match.
+
+## D142 — a tool runs whole against a fake engine, started as a java that only says where the fake listens
+
+**Accepted.** D119 built `define_function`'s answer to `not_a_function` from the outcome the engine would give, since no input
+reaches it on Ghidra. So the tool itself, the session it leases, its write turn, and what `list_programs` and `close_program`
+then say never ran with that answer.
+
+- **The java such a test starts is a script.** It prints the line the JVM prints once it listens, with the port of a gRPC fake
+  the test serves, and waits to be killed. `GhidraServer.StartAsync` runs it as it runs a JVM, reads the port off its output,
+  pings the fake and kills the script when it is disposed. The session manager, the store, the journal and the tool run as
+  they ship, with nothing in them made for a test. `StandInEngineTests` opens a program on such a fake and has
+  `define_function` refused as `not_a_function`: the program then lists an unsaved change, a close without `force` is
+  refused, and the journal holds no edit.
+- **The fake leaves what an import leaves that the store reads:** the `.gpr`, by which `PersistStore` counts a project as
+  imported.
+- **Rejected: a seam in `SessionManager` that takes a server already started.** `GhidraServer` owns the process it watches,
+  and a server with no process would skip the start, the handshake and the kill, and be product code only tests call.
+- **Rejected: a stub engine in the Java server that opens a program.** Its answers would be fixed in Java, out of the test's
+  reach.
