@@ -84,9 +84,21 @@ against an older server, so update the server with the client.
 
 - **The command line is strict.** A flag it does not have, a flag with no value, and a number it cannot read stop it from starting,
   with a line on stderr and exit code 2. `--version` and `--help` print and exit. Check the arguments in your host's configuration.
-- **`program_id` is `prog_` and the first sixteen hex digits of the binary's sha256,** not `prog_<n>`. Read it from
-  `open_program`. An id this process has not opened is refused, and the refusal says how to find it in `list_store`.
-  ([D52](docs/mcp/decisions.md))
+- **`program_id` is `prog_` and the first sixteen hex digits of the binary's sha256,** not `prog_<n>`, and a variant's adds a
+  dash and its tag (see below). Read it from `open_program`. An id this process has not opened is refused, and the refusal
+  says how to find it in `list_store`. ([D52, D123](docs/mcp/decisions.md))
+- **An open stating another placement opens a variant instead of being refused.** A `languageId`, `baseAddress`,
+  `entryPoint`, `memoryPlan`, `analyzerOptions` or `seedFile` the binary's first import was not made with imports a program
+  beside it, `prog_<16 hex>-<tag>`, in `<aa>/<sha>-<tag>/` in the store, with its own journal `<sha>-<tag>.jsonl` and default
+  seed file `<sha>-<tag>.seeds.tsv`. `variant` in `open_program`, `list_programs` and `list_store` is the tag, null for the
+  first import. The first import keeps its id, its folder and its journal, an open stating nothing or what it agrees with
+  still opens it, and the same placement stated again reopens its variant. Code that took the refusal as the answer gets
+  a second program. ([D123](docs/mcp/decisions.md))
+- **`PersistStore` and `MarkupJournal` take a store key where they took a sha256.** The key is the sha256 for a first import
+  and `<sha256>-<tag>` for a variant, so a sha passed as before still names the first import; a parameter named `sha256` is
+  named `key`, and a named argument has to change. `PersistStore.KeyFor`, `Sha256OfKey` and `VariantOfKey` convert, and
+  `ProgramSession.StoreKey` is a session's. `PersistStore.SaveImport` takes `importedAs` and `importedBy`, and the
+  `SessionManager` constructor `client` after `environment`, all optional. ([D123, D124](docs/mcp/decisions.md))
 - **A program's JVM that answers nothing for 30 minutes while a call waits on it is killed,** and the reply says which call was
   waiting and what went. Any answer starts the count again, and a script being waited on is not counted. If a call of yours can
   rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. ([D47, D51](docs/mcp/decisions.md),
@@ -271,6 +283,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`define_function`, `find_bytes`, `verify_image` and `list_store` are new tools:** make a function with no re-analysis and journal
   it, search memory without a script, check that a raw import still holds its image where it was recorded going, and list every
   binary in the cache. ([D68, D69, D71, D78](docs/mcp/decisions.md))
+- **`list_store` lists each placement and who made it:** a row per first import and per variant, with its `program_id` and
+  `variant`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
+  `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
+  `this_process`. A field an import from before this did not record is null. ([D123, D124](docs/mcp/decisions.md))
 - **`define_function` answers `decoding_stopped`:** each place, `{at, reason}`, where the new function's flow met a word that does
   not decode, defined data or memory that does not exist, so the function ends short of it. Empty when the flow ended in code.
   ([D93](docs/mcp/decisions.md))
@@ -393,8 +409,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `open_program` on a folder, and on a path where no file is, both said "neither an existing file nor a 64-character sha256". A
   folder is called a folder, and a missing file names the full path that was looked for.
 - A second caller joining an import already running for the same binary with another placement (`languageId`, `baseAddress`,
-  `entryPoint`, `memoryPlan`, `analyzerOptions` or `seedFile`) was handed the first caller's program with no word of it. It is
-  refused, as a cached open naming another placement is.
+  `entryPoint`, `memoryPlan`, `analyzerOptions` or `seedFile`) was handed the first caller's program with no word of it. It
+  gets the variant its placement names, as a cached open naming another placement does, and so does an open on another
+  server that finds the first import made meanwhile. ([D123](docs/mcp/decisions.md))
 - `open_program` of a program already open waited behind any script running on it, for as long as the script ran. It answers
   without the counts (see What you have to change). ([D100](docs/mcp/decisions.md))
 - An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on

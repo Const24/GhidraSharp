@@ -42,7 +42,7 @@ durable handle onto a scarce process.
 - `MaxOpen` bounds resident JVMs (~1.1 GB each). Over that, the least-recently-used session is
   **suspended**, not closed: its `program_id` stays valid and the next call through it pays a few
   seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14). It comes from the binary's content, so one
-  kept over a restart means that program or nothing (D52).
+  kept over a restart means that program or nothing (D52), and a variant's from its placement too (D123).
 - A dirty session is never evicted, because its markup is not yet on disk (D5). Nor is one running a script, with or
   without a caller, because that would end the script.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
@@ -60,10 +60,13 @@ durable handle onto a scarce process.
 ## Two stores, and only one of them is disposable
 
 **The persist store** (`--store-dir`) is a content-addressed cache of analyzed `.gpr` projects, keyed
-by the binary's sha. It is regenerable in that the next open re-imports, though only a project holds what was saved in
-it. Beside each project sit three markers — `.program` for the domain-file name, `.import` for how a headerless
-image was placed (language, base, entry point, the compiler spec read back), and `.holder` for the server and JVM
-that last opened it, with their start times. Either of the first two says the import finished. The name is
+by the binary's sha, `<aa>/<sha>/`, for its first import. Another placement of the same binary is a variant beside it,
+`<aa>/<sha>-<tag>/`, the tag eight hex digits of the hash of what its caller stated, and an open goes to the first import
+or the variant that agrees with all it states (D123). It is regenerable in that the next open re-imports, though only a
+project holds what was saved in it. Beside each project sit three markers — `.program` for the domain-file name,
+`.import` for how the image was placed (what the caller stated, the compiler spec read back, and the language, base and
+entry point the import came to, with when, by which client, server process and machine: D124), and `.holder` for the
+server and JVM that last opened it, with their start times. Either of the first two says the import finished. The name is
 a copy of what the project holds, so an entry that lost `.program` is whole: the next open takes the project's lock,
 opens the program that records the binary's hash and only then writes the marker again, and a snapshot opens its copy
 that way (D115). It is still written, because an older server takes an entry without it for
@@ -86,7 +89,7 @@ deleted by the next snapshot taken. A session of the project itself whose JVM th
 resumed first; a resume refused as held ends that session as `close_program` would, and the copy takes its `program_id`
 with any death of its JVM nobody has been told of.
 
-**The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, in its
+**The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for a variant, in its
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
 happened to the program through this server, and opens with `v`, `ts`, `kind` and `actor`:
 
