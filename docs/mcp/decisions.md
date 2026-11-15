@@ -2632,6 +2632,11 @@ it:
   field on the request: the list is one call either way, and the client orders addresses as the server prints them, word
   addresses included (B16). A range across two address spaces, one whose start lies past its end, and a bound that is not an
   address are refused; a bound left out is the lowest or highest address of the other bound's space.
+- **Each bound is read by the server first**, through `DescribeAddress`, and compared in the form it prints. Ghidra names the
+  space of every address on a program with several memory spaces, the default one's too, and of none but an overlay on a
+  program with one, and it reads either spelling. Compared as typed, `0x1000` on a Harvard program and `ram:00401000` on an x86
+  one matched no body, and the reply said no function held an address there. Two calls more per ranged list, against a wrong
+  "nothing here".
 - **`decompile` false on `function`, not another `detail`.** The reply is `full`'s with one field left out, and a level of its own
   would repeat every other field under a name a reader has to tell apart from `full`. It applies to `full` alone, as `offset`
   does; `summary` and `calls` do not decompile, so with them it changes nothing.

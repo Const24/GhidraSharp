@@ -168,7 +168,8 @@ public sealed partial class NavigationTools
         "function_count. An imported function is defined elsewhere, and imports lists those; a stub with code " +
         "here that jumps to one, such as a PLT entry, is listed, with thunk true. start and end keep the functions " +
         "whose body holds an address between them, both included, so one that starts below start and runs into the " +
-        "range is listed too; an address space named in one applies to both.")]
+        "range is listed too. A bound reads as an address does in any tool, bare hex in the default space; one left " +
+        "out is the lowest or highest address in the other's space, and two in different spaces are refused.")]
     public static async Task<object> ListFunctions(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -189,8 +190,10 @@ public sealed partial class NavigationTools
     internal static async Task<object> ListFunctionsOf(
         GhidraClient client, string? nameFilter, string? start, string? end, int offset, int limit, CancellationToken ct)
     {
+        start = await AsPrinted(client, start, ct).ConfigureAwait(false);
+        end = await AsPrinted(client, end, ct).ConfigureAwait(false);
         var all = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
-        var ranged = string.IsNullOrWhiteSpace(start) && string.IsNullOrWhiteSpace(end) ? null : InRange(all, start, end);
+        var ranged = start is null && end is null ? null : InRange(all, start, end);
         var rows = all
             .Where(f => ranged is null || ranged.Contains(f))
             .Where(f => string.IsNullOrEmpty(nameFilter) || f.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase))
@@ -217,8 +220,7 @@ public sealed partial class NavigationTools
     {
         try
         {
-            return new HashSet<GhidraFunction>(
-                FunctionIndex.Of(all).Holding(NullIfBlank(start), NullIfBlank(end)), ReferenceEqualityComparer.Instance);
+            return new HashSet<GhidraFunction>(FunctionIndex.Of(all).Holding(start, end), ReferenceEqualityComparer.Instance);
         }
         catch (ArgumentException e)
         {
@@ -226,7 +228,24 @@ public sealed partial class NavigationTools
         }
     }
 
-    private static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    // The index matches a bound's space by the name the bodies print, and Ghidra spells one address two ways: it names the
+    // space on a program with several memory spaces (CODE:1000), leaves it off on one with one (00401000), and reads
+    // either. Matched as typed, a bound in the other spelling found nothing, and the reply said no function was there.
+    private static async Task<string?> AsPrinted(GhidraClient client, string? bound, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(bound))
+        {
+            return null;
+        }
+        try
+        {
+            return (await client.DescribeAddressAsync(bound.Trim(), ct).ConfigureAwait(false)).Address;
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            throw new McpException($"the range is refused: '{bound}' is not an address in this program: {e.Message}");
+        }
+    }
 
     [McpServerTool(Name = "list_symbols", ReadOnly = true)]
     [Description("List named (non-dynamic) symbols, optionally filtered by a case-insensitive name substring; paginated.")]

@@ -360,8 +360,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
-  one that starts below `start` and runs into the range among them. A range across two address spaces, or one whose start lies
-  past its end, is refused. `FunctionIndex.Holding` in the client answers the same question. ([D135](docs/mcp/decisions.md))
+  one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
+  the default space. A range across two address spaces, or one whose start lies past its end, is refused.
+  `FunctionIndex.Holding` in the client answers the same question for bounds in the form the server prints.
+  ([D135](docs/mcp/decisions.md))
 - **`function` takes `decompile`:** with `detail` `full`, false gives parameters, locals and callers without running the
   decompiler. ([D135](docs/mcp/decisions.md))
 - **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
