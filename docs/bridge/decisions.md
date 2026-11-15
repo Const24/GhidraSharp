@@ -815,6 +815,14 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   starts in ARM decodes other instructions or none, and nothing in the reply says the set changed. One field cannot be
   both the place and the address to continue from, and a caller that wants the place clears the bit, while a caller that
   continues cannot know to set it.
+- **A named language reads the low bit as the program's own does (adds to B36).** The own-language path goes through
+  Ghidra's `PseudoDisassembler`, which turns an odd address into the even one below it with the language's
+  `LowBitCodeMode` context bit set, where the language has that bit, and leaves an even address the context it had. The
+  path for a language named in the call parsed the bytes at the odd offset as given: Thumb code at an odd address came back
+  `undecodable` under the very variants that start in Thumb, and under one that starts in ARM the bit said nothing. It now
+  does what `PseudoDisassembler` does, on the default context of that language, so an odd `stopped_at` passed back with a
+  `language_id` reads on. Measured on ARM Thumb under a variant that starts in ARM and one that starts in Thumb; MIPS, the
+  other language Ghidra 12.2 ships with that bit, takes the same path and was not run.
 
 ## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
 

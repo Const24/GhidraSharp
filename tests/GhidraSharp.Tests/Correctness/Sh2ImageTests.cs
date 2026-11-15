@@ -806,6 +806,23 @@ public sealed class Sh2ImageTests
         var on = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, (string)ToolReply.Field(odd, "stopped_at")!, count: 2, ct: Ct);
         Assert.Equal(["bx lr", "bx lr"], Rows(ToolReply.Field(on, "instructions")!, "text"));
         Assert.Equal(["00001004", "00001006"], Rows(ToolReply.Field(on, "instructions")!, "address"));
+
+        // The same holds under a language named in the call. v8 starts in ARM, so there the bit is all that says Thumb;
+        // Cortex starts in Thumb, and read the odd offset as it stood, which holds no instruction.
+        foreach (var named in (string[])["ARM:LE:32:v8", "ARM:LE:32:Cortex"])
+        {
+            var oddNamed = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1001", count: 2, languageId: named, ct: Ct);
+            Assert.Equal(["movs r0,#0x3", "bx lr"], Rows(ToolReply.Field(oddNamed, "instructions")!, "text"));
+            Assert.Equal(["00001000", "00001002"], Rows(ToolReply.Field(oddNamed, "instructions")!, "address"));
+            Assert.Equal(("00001005", "count"), ((string)ToolReply.Field(oddNamed, "stopped_at")!, (string)ToolReply.Field(oddNamed, "stop_reason")!));
+            var onNamed = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1005", count: 2, languageId: named, ct: Ct);
+            Assert.Equal(["bx lr", "bx lr"], Rows(ToolReply.Field(onNamed, "instructions")!, "text"));
+            Assert.Equal(["00001004", "00001006"], Rows(ToolReply.Field(onNamed, "instructions")!, "address"));
+        }
+
+        // An even address under a language that starts in ARM is ARM, as it is under the program's own.
+        var evenV8 = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1000", count: 1, languageId: "ARM:LE:32:v8", ct: Ct);
+        Assert.Equal(["ldrbmi r2,[r0,-r3]!"], Rows(ToolReply.Field(evenV8, "instructions")!, "text"));
     }
 
     // Ghidra types a jump to a function as a call, and the flag says it does not come back. A jump inside a function is

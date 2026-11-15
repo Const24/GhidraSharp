@@ -257,7 +257,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   **`DecompileFromAddressAsync`** decompiles from an address no function holds as if one started there, writing nothing, and
   `Decompilation.NoFunction` says so. A row carries the address its instruction is at, the even one where a language keeps its
   instruction set in the low bit of the address asked for; `StoppedAt` keeps that bit, so it is the address that decodes
-  on in the same instruction set. ([D127](docs/mcp/decisions.md), [B36, B42](docs/bridge/decisions.md))
+  on in the same instruction set. A named language reads the bit the same way. ([D127](docs/mcp/decisions.md),
+  [B36, B42](docs/bridge/decisions.md))
 - **`ImportPlan.PointerTables`** reads tables of code pointers, such as a vector table, at import: each pointer is decoded
   before analysis and made a function after it, in the instruction set its low bit names where the language has one, as
   ARM's Thumb. Each pointer is a `SeedOutcome` of kind `pointer`, with `Target`, and a slot that holds 0 fails as

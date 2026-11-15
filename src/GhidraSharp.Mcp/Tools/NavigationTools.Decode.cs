@@ -17,7 +17,7 @@ public sealed partial class NavigationTools
         "undefined. Decoding goes on past a return or a jump, as bytes do, and stops after count instructions, at " +
         "bytes that encode no instruction (stop_reason undecodable), or where initialized memory or the bytes run " +
         "out (no_bytes); stopped_at is where, and is the address that reads on. Where the low bit of an address names " +
-        "the instruction set (ARM Thumb), rows carry the even address and stopped_at keeps the bit. languageId " +
+        "the instruction set (ARM Thumb), rows carry the even address and stopped_at keeps the bit, under languageId too. languageId " +
         "decodes under another language, with the bytes at the same offsets and the context a program imported under that language starts with; survey_program's " +
         "decoded_by_variants names the ones to try.")]
     public static async Task<object> Decode(
