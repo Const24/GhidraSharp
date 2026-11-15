@@ -116,7 +116,7 @@ public sealed class BatchListingRowsTests : IDisposable
     [Fact]
     public async Task An_operand_has_a_mask_word_exactly_where_the_masked_column_changes_its_text()
     {
-        await ExtractAsync(new ScriptedServer { AlsoInB = [RipRelativeLea, RelativeCallInBrackets, CallThroughRegister] });
+        await ExtractAsync(new ScriptedServer { AlsoInB = [RipRelativeLea, RelativeCallInBrackets, CallThroughRegister, AddressBesideThePc] });
 
         Assert.Equal(
             [
@@ -124,6 +124,7 @@ public sealed class BatchListingRowsTests : IDisposable
                 ["RCX,[0x1400c0538]", "LEA RCX,[ADDR]", "plain address"],
                 ["PC[0x80001234]", "rcall PC[ADDR]", "plain address+target"],
                 ["@r1", "jsr @r1", "target"],
+                ["@(0x1030,pc),r0", "mova @(ADDR,pc),r0", "address+pc_relative plain"],
             ],
             (await LinesAsync(".listing.tsv")).Skip(1).Select(line => line.Split('\t')).Where(row => row[0] == "00002000").Select(row => row[4..7]));
     }
@@ -210,7 +211,10 @@ public sealed class BatchListingRowsTests : IDisposable
         },
     };
 
-    /// <summary>A relative call as AVR32 prints it: the brackets are between the operands, not in the second one.</summary>
+    /// <summary>
+    /// A relative call printed as AVR32 prints it, the brackets between the operands and not in the second one, and left
+    /// unmasked by the server, as Ghidra 12.2 does not leave a real one: the case a match placed by where operands print is for.
+    /// </summary>
     private static Protocol.Instruction RelativeCallInBrackets => new()
     {
         Address = "00002009",
@@ -236,6 +240,22 @@ public sealed class BatchListingRowsTests : IDisposable
         RawBytes = Google.Protobuf.ByteString.CopyFrom(0x41, 0x0b),
         Length = 2,
         Operands = { new ListingOperand { Text = "r1", SeparatorBefore = "@", MaskedText = "r1", FlowTarget = true } },
+    };
+
+    /// <summary>An operand the server says both prints an address and names the program counter, which no program run here has had.</summary>
+    private static Protocol.Instruction AddressBesideThePc => new()
+    {
+        Address = "0000200f",
+        Mnemonic = "mova",
+        Representation = "mova @(0x1030,pc),r0",
+        MaskedRepresentation = "mova @(ADDR,pc),r0",
+        RawBytes = Google.Protobuf.ByteString.CopyFrom(0xC7, 0x08),
+        Length = 2,
+        Operands =
+        {
+            new ListingOperand { Text = "@(0x1030,pc)", IsAddress = true, PcRelative = true, MaskedText = "@(ADDR,pc)" },
+            new ListingOperand { Text = "r0", SeparatorBefore = ",", MaskedText = "r0" },
+        },
     };
 
     [Fact]

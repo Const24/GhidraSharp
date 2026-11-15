@@ -15,9 +15,10 @@ public static partial class BatchExtractor
     /// <c>operands</c> is the instruction's text after its mnemonic. <c>masked</c> is the whole text as a function's
     /// <c>code_hash</c> hashes it (<see cref="CodeFingerprint.MaskedText"/>). <c>operand_kinds</c> has one word for
     /// each operand, separated by spaces: <c>plain</c>, or these joined by <c>+</c>. <c>address</c> and
-    /// <c>pc_relative</c> are the mask: one of them is on an operand exactly when <c>masked</c> changes its text,
-    /// <c>pc_relative</c> where the operand names the program counter beside a number and <c>address</c> for the rest:
-    /// an address Ghidra prints, or a bracketed number of five or more hex digits. <c>target</c> says analysis
+    /// <c>pc_relative</c> are the mask, on an operand exactly when <c>masked</c> changes its text: <c>pc_relative</c>
+    /// where it names the program counter beside a number, and <c>address</c> where it prints an address or names no
+    /// program counter, as a bracketed number of five or more hex digits does, so one that prints an address beside the
+    /// program counter has both. <c>target</c> says analysis
     /// recorded a jump or a call from the operand, and is no mask: a register a call goes through has it.
     /// <c>operand_texts</c> is the text of each operand, a JSON array of strings in the order of the words. Both
     /// are empty for an instruction with no operands.
