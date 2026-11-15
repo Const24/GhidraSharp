@@ -122,9 +122,8 @@ A relative path is taken against the current directory once, when the run starts
 folder is an `AnalysisStore`, the format of the MCP server's store (`--store-dir`): pointed at that store, a batch
 reads the programs saved there, with their markup, and the MCP server opens what a batch imported. The batch writes
 nothing in the server's journal, and the server's `prior_markup` reads an import or a damaged project set aside by a
-batch from the store. A project another
-process has open is not waited for: the binary is analyzed again, and `BinaryExtractSummary.CacheNote` says so. Left
-`null`, nothing is kept.
+batch from the store. A project another process has open is not waited for: the binary is analyzed again, and
+`BinaryExtractSummary.CacheNote` says so. Left `null`, nothing is kept.
 
 **`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
 `instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values in

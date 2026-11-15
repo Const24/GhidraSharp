@@ -1079,4 +1079,5 @@ lost, and 8 runs threw `IOException` on the other's `index.tsv.partial`.
   nothing to clear. Deleted as a run ended, it could be deleted from under a run that had just opened it, and a third
   run would make a new one and run beside that one.
 - **What holds it:** `ServerPoolTests` holds one run in its progress callback, sees a second refused with the folder in
-  its message, then runs the second alone and finds both rows.
+  its message, then runs the second alone and finds both rows. `BatchExtractorIntegrationTests` lists every file a run
+  over a real engine leaves in its folder, `.batch.lock` among them.
