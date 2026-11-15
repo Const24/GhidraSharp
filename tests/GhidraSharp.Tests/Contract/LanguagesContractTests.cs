@@ -15,5 +15,17 @@ public sealed class LanguagesContractTests(HappyServerFixture fixture) : IClassF
         Assert.Equal("big", l.Endian);
         Assert.Equal(32, l.Size);
         Assert.Equal("SH-2A", l.Variant);
+        Assert.Empty(l.NotDecoded);
+    }
+
+    [Fact]
+    public async Task A_compared_list_asks_for_the_comparison_and_maps_each_gap()
+    {
+        var langs = await Client.ListLanguagesAsync("superh", compareVariants: true, TestContext.Current.CancellationToken);
+
+        var gap = Assert.Single(Assert.Single(langs).NotDecoded);
+        Assert.Equal("SuperH:BE:32:SH-2B", gap.LanguageId);
+        Assert.Equal(6436, gap.Encodings);
+        Assert.Equal(["fabs", "fadd"], gap.Mnemonics);
     }
 }

@@ -167,6 +167,43 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void decompileFunction_as_an_entry_goes_to_its_own_call_and_says_no_function_holds_it() {
+        DecompileReply plain = stub.decompileFunction(DecompileRequest.newBuilder().setAddress("0x1000").build());
+        assertFalse(plain.getNoFunction());
+
+        DecompileReply r = stub.decompileFunction(DecompileRequest.newBuilder().setAddress("00003000").setAsEntry(true).build());
+        assertTrue(r.getSuccess());
+        assertEquals("int f(void)", r.getSignature());
+        assertEquals("00003000", r.getEntryAddress());
+        assertTrue(r.getNoFunction());
+
+        DecompileReply named = stub.decompileFunction(DecompileRequest.newBuilder().setName("f").setAsEntry(true).build());
+        assertFalse(named.getSuccess());
+        assertTrue(named.getError().contains("as_entry"), named.getError());
+    }
+
+    @Test
+    void decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop() {
+        DecodeInstructionsReply r = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder()
+                .setAddress("00001000").setCount(1).setLanguageId("SuperH:BE:32:SH-2A").build());
+        assertTrue(r.getSuccess());
+        assertEquals("SuperH:BE:32:SH-2A", r.getLanguageId());
+        assertEquals("00001002", r.getStoppedAt());
+        assertEquals("count", r.getStopReason());
+        DecodedInstruction row = r.getInstructions(0);
+        assertEquals("00001000", row.getAddress());
+        assertEquals("mov", row.getMnemonic());
+        assertEquals("mov #0x1,r0", row.getRepresentation());
+        assertEquals(2, row.getRawBytes().size());
+        assertEquals("FALL_THROUGH", row.getFlow());
+        assertEquals("undefined", row.getInListing());
+
+        DecodeInstructionsReply own = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder().setAddress("00001000").build());
+        assertEquals("SuperH:BE:32:SH-2", own.getLanguageId());
+        assertEquals("undecodable", own.getStopReason());
+    }
+
+    @Test
     void decompileFunctions_streams_all() {
         Iterator<DecompileReply> it = stub.decompileFunctions(
                 DecompileFunctionsRequest.newBuilder().setAll(true).build());
@@ -256,6 +293,17 @@ class GhidraSharpServiceImplTest {
         assertEquals("SuperH:BE:32:SH-2A", l.getId());
         assertEquals("SuperH", l.getProcessor());
         assertEquals(32, l.getSize());
+        assertEquals(0, l.getNotDecodedCount());
+    }
+
+    @Test
+    void listLanguages_asks_for_the_comparison_and_carries_each_gap() {
+        ListLanguagesReply r = stub.listLanguages(ListLanguagesRequest.newBuilder().setCompareVariants(true).build());
+
+        var gap = r.getLanguages(0).getNotDecoded(0);
+        assertEquals("SuperH:BE:32:SH-2B", gap.getLanguageId());
+        assertEquals(6436, gap.getEncodings());
+        assertEquals(List.of("fabs", "fadd"), gap.getMnemonicsList());
     }
 
     @Test
@@ -430,6 +478,10 @@ class GhidraSharpServiceImplTest {
         assertEquals(1, reply.getUnresolvedComputedJumps());
         assertEquals(2, reply.getUnresolvedCallSites());
         assertEquals(3, reply.getUnattributedCallRefs());
+        assertEquals(4, reply.getUndecodableFlowTargets());
+        assertEquals(List.of("00001000", "00001010"), reply.getUndecodableFlowSamplesList());
+        assertEquals("SuperH:BE:32:SH-2A", reply.getDecodedByVariants(0).getLanguageId());
+        assertEquals(3, reply.getDecodedByVariants(0).getFlowTargets());
     }
 
     @Test
@@ -453,6 +505,7 @@ class GhidraSharpServiceImplTest {
                 .putAnalyzerOptions("Toy Analyzer", false)
                 .addCodeSeeds("1040")
                 .addFunctionSeeds(FunctionSeed.newBuilder().setAddress("1020").setName("named"))
+                .addPointerTables(PointerTable.newBuilder().setAddress("0").setCount(9))
                 .build());
 
         var plan = engine.createProjectPlan;
@@ -463,11 +516,15 @@ class GhidraSharpServiceImplTest {
         assertEquals(false, plan.analyzerOptions().get("Toy Analyzer"));
         assertEquals("1040", plan.codeSeeds().get(0));
         assertEquals("named", plan.functionSeeds().get(0).name());
+        assertEquals(List.of("0", 9), List.of(plan.pointerTables().get(0).address(), plan.pointerTables().get(0).count()));
 
         assertEquals(40L, reply.getInstructionCount());
         assertEquals("a warning", reply.getImportReport().getWarnings(0));
         assertEquals("set", reply.getImportReport().getAnalyzers(0).getStatus());
         assertEquals("unaligned", reply.getImportReport().getSeeds(0).getReason());
+        var pointer = reply.getImportReport().getSeeds(1);
+        assertEquals(List.of("pointer", "00000004", "00002100", "undecodable"),
+                List.of(pointer.getKind(), pointer.getAddress(), pointer.getTarget(), pointer.getReason()));
     }
 
     @Test

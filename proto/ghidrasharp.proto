@@ -66,6 +66,10 @@ service GhidraSharpService {
   // Read the disassembled instructions Ghidra has at an address (the listing).
   rpc GetInstructions(InstructionsRequest) returns (InstructionsReply);
 
+  // Decode the bytes at an address into instructions, in address order, writing nothing to the program, and say
+  // for each what the listing holds there.
+  rpc DecodeInstructions(DecodeInstructionsRequest) returns (DecodeInstructionsReply);
+
   // Full detail for one function: typed signature, parameters, locals, callers.
   rpc GetFunction(FunctionRequest) returns (FunctionDetailReply);
 
@@ -254,14 +258,15 @@ message AnalyzerOutcome {
 }
 
 message SeedOutcome {
-  string kind = 1;        // "function" or "code"
-  string address = 2;     // as stated
+  string kind = 1;        // "function", "code" or "pointer"
+  string address = 2;     // as stated; on pointer, where that pointer is
   string outcome = 3;     // "created", "decoded", "existing", "named" or "failed"
-  string reason = 4;      // on failed: define_function's refusal code, or "bad_address" or "undecodable"
+  string reason = 4;      // on failed: define_function's refusal code, "bad_address", "undecodable" or, on pointer, "no_bytes"
   string detail = 5;      // on failed: the same in words
   string name = 6;        // the function's name, on created, existing and named
   string carved_from = 7; // the function this one was cut out of, when it was
   string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one
+  string target = 9;      // on pointer: the code it leads to, with any instruction-set bit taken off
 }
 
 message PlacedEntry {
@@ -281,6 +286,10 @@ message DecompileRequest {
 
   // Decompiler timeout. 0 => server default.
   int32 timeout_seconds = 3;
+
+  // With an address no function holds, decompile the code from it as if a function started there, writing
+  // nothing. An address a function holds decompiles that function, as without it. Needs an address, not a name.
+  bool as_entry = 4;
 }
 
 message DecompileReply {
@@ -290,6 +299,8 @@ message DecompileReply {
   string entry_address = 4;
   string error = 5;
   repeated string ambiguous_entries = 6;  // the name asked for belongs to each of these; none was chosen
+  // No function holds the entry: the code was decompiled from it as asked by as_entry, and nothing was written.
+  bool no_function = 7;
 }
 
 message DecompileFunctionsRequest {
@@ -454,6 +465,39 @@ message InstructionsReply {
   optional uint64 skipped_bytes = 4;
 }
 
+message DecodeInstructionsRequest {
+  string address = 1;  // where the first instruction starts (hex)
+  // How many instructions at most. 0 => 16; more than 256 is refused.
+  uint32 count = 2;
+  // Empty: the program's language, with the context the program records at each address. A language id: that
+  // language reads the bytes at the same offsets of its default space, with its default context.
+  string language_id = 3;
+}
+
+message DecodedInstruction {
+  string address = 1;
+  string mnemonic = 2;
+  string representation = 3;  // full instruction text, as the listing writes it
+  bytes raw_bytes = 4;
+  // Ghidra's flow type name: FALL_THROUGH, CONDITIONAL_JUMP, UNCONDITIONAL_CALL, TERMINATOR, ...
+  string flow = 5;
+  // What the listing holds at the address: "same", this instruction; "other_instruction", another one starting
+  // there; "inside_instruction", one that starts earlier; "data", defined data; "undefined", nothing.
+  string in_listing = 6;
+}
+
+message DecodeInstructionsReply {
+  bool success = 1;
+  string error = 2;
+  string language_id = 3;  // the language the bytes were decoded under
+  repeated DecodedInstruction instructions = 4;
+  // Where the next instruction would have started, and why none was decoded there: "count", as many as asked;
+  // "undecodable", the bytes encode no instruction of the language; "no_bytes", no initialized memory, or too
+  // few bytes left for an instruction.
+  string stopped_at = 5;
+  string stop_reason = 6;
+}
+
 message FunctionRequest {
   string address = 1;        // entry (hex) ...
   string name = 2;           // ...or function name
@@ -595,6 +639,20 @@ message FlowGapsReply {
 
   // Calls from code in no function, known and with no caller to attach to. Over functions, those into them.
   uint32 unattributed_call_refs = 5;
+
+  // Places code flows on to, by a fall-through, a jump or a call, that hold no instruction because their bytes decode to
+  // none under the program's language and context. The code from each of them on is missing, and nothing else says so:
+  // a function ends short of the place and reads as whole. Over functions, the places their own instructions flow to.
+  uint32 undecodable_flow_targets = 6;
+  repeated string undecodable_flow_samples = 7;  // the lowest of them, at most 10
+  // Each other language of this processor, byte order and address size that decodes the bytes at any of them, with how
+  // many. A language missing part of its processor's instructions shows here as the variant that has them.
+  repeated VariantDecodes decoded_by_variants = 8;
+}
+
+message VariantDecodes {
+  string language_id = 1;
+  uint32 flow_targets = 2;
 }
 
 message CreateProjectRequest {
@@ -627,6 +685,17 @@ message CreateProjectRequest {
 
   // Made after analysis, highest first, for code it already decoded. Before it they cost real instructions (D85).
   repeated FunctionSeed function_seeds = 11;
+
+  // Tables of code pointers, read after the memory plan and before the entry is decoded: each pointer is decoded
+  // before analysis and made a function after it, as a code seed and a function seed would be. Where the language
+  // marks an instruction set by the low bit of a code address, a pointer with that bit set is decoded in that set.
+  repeated PointerTable pointer_tables = 12;
+}
+
+// Consecutive code pointers of the program's pointer size and byte order, such as a vector table.
+message PointerTable {
+  string address = 1;  // where the first pointer is, hex, "0x" optional
+  uint32 count = 2;    // how many pointers, 1 to 4096
 }
 
 // A range of the image or a window beside it, and the caller's claim about it. A range on file-backed bytes is split
@@ -777,6 +846,11 @@ message InstructionDetailReply {
 
 message ListLanguagesRequest {
   string name_contains = 1;  // optional case-insensitive filter over id/processor/description
+
+  // Compare each language listed with every other language of its processor, byte order and address size, by decoding
+  // the same 65,536 encodings under each: every value of the first two bytes once, each followed by six bytes of one
+  // fixed pseudo-random sequence. Each language compared is loaded, and an unfiltered list compares all of them.
+  bool compare_variants = 2;
 }
 
 message LanguageDescriptor {
@@ -786,6 +860,17 @@ message LanguageDescriptor {
   int32 size = 4;          // address size in bits, e.g. 16/32/64
   string variant = 5;      // e.g. "SH-2A"
   string description = 6;
+
+  // With compare_variants: each other variant that decodes encodings this one does not. Empty when none does, or
+  // without compare_variants.
+  repeated VariantGap not_decoded = 7;
+}
+
+message VariantGap {
+  string language_id = 1;         // the other variant
+  uint32 encodings = 2;           // of the encodings tried, how many it decodes and this one does not
+  // What it decodes them to that this one decodes none of the encodings tried to, the one most of them decode to first.
+  repeated string mnemonics = 3;
 }
 
 message ListLanguagesReply {

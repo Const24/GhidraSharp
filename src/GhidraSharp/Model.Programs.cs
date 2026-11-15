@@ -95,6 +95,13 @@ public sealed record ImportPlan
 
     /// <summary>Functions to make after analysis, highest first, for code it already decoded.</summary>
     public IReadOnlyList<FunctionSeed> FunctionSeeds { get; init; } = [];
+
+    /// <summary>
+    /// Tables of code pointers, such as a vector table: each pointer is decoded before analysis and made a function
+    /// after it. Where the language marks an instruction set by the low bit of a code address, as ARM does Thumb, a
+    /// pointer with that bit set is decoded in that set, which a code seed cannot say.
+    /// </summary>
+    public IReadOnlyList<PointerTable> PointerTables { get; init; } = [];
 }
 
 /// <summary>One range of an <see cref="ImportPlan"/>.</summary>
@@ -129,6 +136,16 @@ public sealed record FunctionSeed
     public string Name { get; init; } = "";
 }
 
+/// <summary>Consecutive code pointers of the program's pointer size and byte order.</summary>
+public sealed record PointerTable
+{
+    /// <summary>Where the first pointer is, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>How many pointers, 1 to 4096.</summary>
+    public required int Count { get; init; }
+}
+
 /// <summary>What an <see cref="ImportPlan"/> came to.</summary>
 public sealed record ImportReport
 {
@@ -158,16 +175,16 @@ public sealed record AnalyzerOutcome
 /// <summary>What one seed came to.</summary>
 public sealed record SeedOutcome
 {
-    /// <summary><c>function</c> or <c>code</c>.</summary>
+    /// <summary><c>function</c>, <c>code</c> or <c>pointer</c>.</summary>
     public required string Kind { get; init; }
 
-    /// <summary>The address as stated.</summary>
+    /// <summary>The address as stated; on <c>pointer</c>, where that pointer is.</summary>
     public required string Address { get; init; }
 
     /// <summary><c>created</c>, <c>decoded</c>, <c>existing</c>, <c>named</c> where a function already there took the stated name, or <c>failed</c>.</summary>
     public required string Outcome { get; init; }
 
-    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c> or <c>undecodable</c>.</summary>
+    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c>, <c>undecodable</c> or, on <c>pointer</c>, <c>no_bytes</c>.</summary>
     public string? Reason { get; init; }
 
     /// <summary>On <c>failed</c>, the same in words.</summary>
@@ -181,6 +198,9 @@ public sealed record SeedOutcome
 
     /// <summary>On <c>named</c>, the name it took the place of. <c>null</c> when that was Ghidra's placeholder, which nothing chose.</summary>
     public string? ReplacedName { get; init; }
+
+    /// <summary>On <c>pointer</c>, the code it leads to, with any instruction-set bit taken off.</summary>
+    public string? Target { get; init; }
 }
 
 /// <summary>
@@ -222,6 +242,26 @@ public sealed record GhidraLanguage
 
     /// <summary>Human-readable description.</summary>
     public required string Description { get; init; }
+
+    /// <summary>
+    /// Asked for with <c>compareVariants</c>: each other language of this processor, byte order and address size that
+    /// decodes encodings this one does not, over one fixed set of 65,536 tried under each. Empty when none does, and
+    /// when not asked for.
+    /// </summary>
+    public IReadOnlyList<VariantGap> NotDecoded { get; init; } = [];
+}
+
+/// <summary>What another variant of a language's processor decodes that the language does not, over the encodings tried.</summary>
+public sealed record VariantGap
+{
+    /// <summary>The other variant's language id.</summary>
+    public required string LanguageId { get; init; }
+
+    /// <summary>Of the encodings tried, how many it decodes and the language does not.</summary>
+    public required int Encodings { get; init; }
+
+    /// <summary>The mnemonics it decodes any of them to that the language decodes none of the encodings tried to.</summary>
+    public required IReadOnlyList<string> Mnemonics { get; init; }
 }
 
 /// <summary>

@@ -157,6 +157,12 @@ public sealed record Decompilation
 
     /// <summary>The decompiler's error message when <see cref="IsSuccess"/> is false; otherwise empty.</summary>
     public required string Error { get; init; }
+
+    /// <summary>
+    /// No function holds <see cref="EntryPoint"/>: <see cref="GhidraClient.DecompileFromAddressAsync"/> decompiled the
+    /// code from it as if a function started there, and wrote nothing.
+    /// </summary>
+    public bool NoFunction { get; init; }
 }
 
 /// <summary>What an address is. A null block or function is an answer here, not a failure.</summary>
@@ -241,6 +247,51 @@ public sealed record ListingRead
     /// below the address, and from a server older than this client.
     /// </summary>
     public required ulong? SkippedBytes { get; init; }
+}
+
+/// <summary>An instruction decoded from the program's bytes with nothing written, and what the listing holds there.</summary>
+public sealed record DecodedInstruction
+{
+    /// <summary>The address it starts at, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The mnemonic, e.g. <c>"fadd"</c>.</summary>
+    public required string Mnemonic { get; init; }
+
+    /// <summary>The full instruction text, as the listing writes it, e.g. <c>"fadd fr2,fr1"</c>.</summary>
+    public required string Representation { get; init; }
+
+    /// <summary>The instruction's encoded bytes.</summary>
+    public required byte[] Bytes { get; init; }
+
+    /// <summary>Ghidra's flow type name: <c>FALL_THROUGH</c>, <c>CONDITIONAL_JUMP</c>, <c>TERMINATOR</c> and so on.</summary>
+    public required string Flow { get; init; }
+
+    /// <summary>
+    /// What the listing holds at <see cref="Address"/>: <c>same</c>, this instruction; <c>other_instruction</c>, another
+    /// one starting there; <c>inside_instruction</c>, one that starts earlier; <c>data</c>, defined data; <c>undefined</c>,
+    /// nothing.
+    /// </summary>
+    public required string InListing { get; init; }
+}
+
+/// <summary>Instructions decoded in address order, and where and why decoding stopped.</summary>
+public sealed record InstructionDecoding
+{
+    /// <summary>The language the bytes were decoded under.</summary>
+    public required string LanguageId { get; init; }
+
+    /// <summary>The instructions, in address order.</summary>
+    public required IReadOnlyList<DecodedInstruction> Instructions { get; init; }
+
+    /// <summary>Where the next instruction would have started; empty when the last one ends the address space.</summary>
+    public required string StoppedAt { get; init; }
+
+    /// <summary>
+    /// Why none was decoded at <see cref="StoppedAt"/>: <c>count</c>, as many as asked; <c>undecodable</c>, the bytes
+    /// encode no instruction of the language; <c>no_bytes</c>, no initialized memory, or too few bytes left.
+    /// </summary>
+    public required string StopReason { get; init; }
 }
 
 /// <summary>

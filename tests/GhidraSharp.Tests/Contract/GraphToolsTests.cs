@@ -163,6 +163,22 @@ public sealed class GraphToolsTests
     }
 
     [Fact]
+    public async Task Undecodable_flow_targets_come_with_their_lowest_places_and_each_variant_that_decodes_them()
+    {
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+
+        Assert.Equal(12, ToolReply.Field(survey, "undecodable_flow_targets"));
+        var undecodable = ToolReply.Field(survey, "undecodable")!;
+        Assert.Equal(["00001002", "00001010"], (IEnumerable<string>)ToolReply.Field(undecodable, "samples")!);
+        Assert.Equal(
+            new Dictionary<string, int> { ["SuperH:BE:32:SH-2A"] = 11, ["SuperH:BE:32:SH-1"] = 2 },
+            (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!);
+        Assert.Contains("decoded_by_variants", (string)ToolReply.Field(undecodable, "note")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_program_with_named_sections_gets_their_sizes_too()
     {
         await using var server = await FakeServer.StartAsync<SectionedSurveyFake>();
@@ -774,6 +790,24 @@ internal sealed class RawImageSurveyFake : SurveyFake
         new() { Name = "io", Size = 4096, Initialized = false, Execute = false },
         new() { Name = "codebyte", Size = 65536, Initialized = false, Execute = true },
     ];
+}
+
+internal sealed class UndecodableSurveyFake : SurveyFake
+{
+    protected override MemoryBlockInfo[] Blocks => [new() { Name = "ram", Size = 4096, Initialized = true, Execute = true }];
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply
+        {
+            Success = true,
+            UndecodableFlowTargets = 12,
+            UndecodableFlowSamples = { "00001002", "00001010" },
+            DecodedByVariants =
+            {
+                new Protocol.VariantDecodes { LanguageId = "SuperH:BE:32:SH-2A", FlowTargets = 11 },
+                new Protocol.VariantDecodes { LanguageId = "SuperH:BE:32:SH-1", FlowTargets = 2 },
+            },
+        });
 }
 
 internal sealed class SectionedSurveyFake : SurveyFake

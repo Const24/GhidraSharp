@@ -1,0 +1,165 @@
+package io.github.const24.ghidrasharp.server.engine;
+
+import ghidra.app.util.PseudoInstruction;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSpace;
+import ghidra.program.model.lang.InstructionPrototype;
+import ghidra.program.model.lang.Language;
+import ghidra.program.model.lang.LanguageDescription;
+import ghidra.program.model.lang.LanguageNotFoundException;
+import ghidra.program.model.lang.LanguageService;
+import ghidra.program.model.lang.ProcessorContextImpl;
+import ghidra.program.model.listing.Program;
+import ghidra.program.model.mem.ByteMemBufferImpl;
+import ghidra.program.util.DefaultLanguageService;
+import io.github.const24.ghidrasharp.server.engine.GhidraEngine.VariantDecodes;
+import io.github.const24.ghidrasharp.server.engine.GhidraEngine.VariantGap;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** The same bytes decoded under each language of one processor, to say what one variant decodes and another does not. */
+final class VariantDecoding {
+
+    // Every value of the first two bytes once covers a 16-bit instruction set exactly; the tail is what longer encodings read.
+    static final int ENCODINGS = 65_536;
+    private static final int TAIL_BYTES = 6;
+    // Fixed, and java.util.Random's sequence is specified, so every run and every server tries the same encodings.
+    private static final long TAIL_SEED = 0x6A1D_5EEDL;
+    // Enough for the longest instruction a language reads from a place it is handed.
+    private static final int PLACE_BYTES = 16;
+
+    // mnemonicOf holds, for each encoding decoded, its mnemonic's place in names.
+    private record Sample(BitSet decoded, int[] mnemonicOf, List<String> names) {
+    }
+
+    private static final Map<String, Sample> SAMPLES = new ConcurrentHashMap<>();
+
+    private VariantDecoding() {
+    }
+
+    /** The other languages, not deprecated, of this one's processor, byte order and address size. */
+    static List<Language> variantsOf(LanguageDescription of) throws LanguageNotFoundException {
+        LanguageService service = DefaultLanguageService.getLanguageService();
+        List<Language> out = new ArrayList<>();
+        for (LanguageDescription d : service.getLanguageDescriptions(of.getProcessor(), of.getEndian(), of.getSize(), null)) {
+            if (!d.isDeprecated() && !d.getLanguageID().equals(of.getLanguageID())) {
+                out.add(service.getLanguage(d.getLanguageID()));
+            }
+        }
+        out.sort(Comparator.comparing(l -> l.getLanguageID().getIdAsString()));
+        return out;
+    }
+
+    /** What each other variant decodes, over the encodings tried, that this language decodes none of. */
+    static List<VariantGap> gaps(LanguageDescription of) throws LanguageNotFoundException {
+        Sample own = sample(DefaultLanguageService.getLanguageService().getLanguage(of.getLanguageID()));
+        List<VariantGap> out = new ArrayList<>();
+        for (Language other : variantsOf(of)) {
+            Sample theirs = sample(other);
+            BitSet only = (BitSet) theirs.decoded().clone();
+            only.andNot(own.decoded());
+            if (only.isEmpty()) {
+                continue;
+            }
+            // Most encodings first, so that a family the variant lacks leads rather than whatever sorts first.
+            Set<String> ownNames = Set.copyOf(own.names());
+            Map<String, Integer> counts = new java.util.HashMap<>();
+            for (int i = only.nextSetBit(0); i >= 0; i = only.nextSetBit(i + 1)) {
+                String name = theirs.names().get(theirs.mnemonicOf()[i]);
+                if (!ownNames.contains(name)) {
+                    counts.merge(name, 1, Integer::sum);
+                }
+            }
+            List<String> mnemonics = counts.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .map(Map.Entry::getKey)
+                    .toList();
+            out.add(new VariantGap(other.getLanguageID().getIdAsString(), only.cardinality(), mnemonics));
+        }
+        return out;
+    }
+
+    /** How many of these places of the program each other variant of its language decodes the bytes at; none is left out. */
+    static List<VariantDecodes> decodedBy(Program program, Collection<Address> places) throws LanguageNotFoundException {
+        List<VariantDecodes> out = new ArrayList<>();
+        if (places.isEmpty()) {
+            return out;
+        }
+        List<byte[]> bytes = new ArrayList<>(places.size());
+        List<Long> offsets = new ArrayList<>(places.size());
+        for (Address place : places) {
+            byte[] buffer = new byte[PLACE_BYTES];
+            int read;
+            try {
+                read = program.getMemory().getBytes(place, buffer);
+            } catch (ghidra.program.model.mem.MemoryAccessException e) {
+                continue;
+            }
+            bytes.add(read == PLACE_BYTES ? buffer : java.util.Arrays.copyOf(buffer, Math.max(read, 0)));
+            offsets.add(place.getOffset());
+        }
+        for (Language other : variantsOf(program.getLanguage().getLanguageDescription())) {
+            AddressSpace space = other.getDefaultSpace();
+            DefaultContext defaults = new DefaultContext(other);
+            int decoded = 0;
+            for (int i = 0; i < bytes.size(); i++) {
+                try {
+                    Address at = space.getAddress(offsets.get(i));
+                    other.parse(new ByteMemBufferImpl(at, bytes.get(i), other.isBigEndian()), defaults.at(at), false);
+                    decoded++;
+                } catch (Exception undecodable) {
+                    // the bytes are no instruction of this variant either, or the place is not in its space
+                }
+            }
+            if (decoded > 0) {
+                out.add(new VariantDecodes(other.getLanguageID().getIdAsString(), decoded));
+            }
+        }
+        out.sort(Comparator.comparingInt(VariantDecodes::flowTargets).reversed().thenComparing(VariantDecodes::languageId));
+        return out;
+    }
+
+    private static Sample sample(Language language) {
+        return SAMPLES.computeIfAbsent(language.getLanguageID().getIdAsString(), id -> decodeSample(language));
+    }
+
+    private static Sample decodeSample(Language language) {
+        AddressSpace space = language.getDefaultSpace();
+        // Away from 0, where an operand relative to the program counter would run off the bottom of the space.
+        Address at = space.getAddress(Long.compareUnsigned(space.getMaxAddress().getOffset(), 0x2000) > 0 ? 0x1000 : 0);
+        ProcessorContextImpl context = new DefaultContext(language).at(at);
+        Random tail = new Random(TAIL_SEED);
+        BitSet decoded = new BitSet(ENCODINGS);
+        int[] mnemonicOf = new int[ENCODINGS];
+        List<String> names = new ArrayList<>();
+        Map<String, Integer> placeOf = new java.util.HashMap<>();
+        byte[] encoding = new byte[2 + TAIL_BYTES];
+        for (int i = 0; i < ENCODINGS; i++) {
+            encoding[0] = (byte) (i >> 8);
+            encoding[1] = (byte) i;
+            for (int t = 2; t < encoding.length; t++) {
+                encoding[t] = (byte) tail.nextInt(256);
+            }
+            ByteMemBufferImpl buffer = new ByteMemBufferImpl(at, encoding, language.isBigEndian());
+            try {
+                InstructionPrototype prototype = language.parse(buffer, context, false);
+                String name = new PseudoInstruction(at, prototype, buffer, context).getMnemonicString();
+                mnemonicOf[i] = placeOf.computeIfAbsent(name, n -> {
+                    names.add(n);
+                    return names.size() - 1;
+                });
+                decoded.set(i);
+            } catch (Exception undecodable) {
+                // no instruction of this language encodes these bytes
+            }
+        }
+        return new Sample(decoded, mnemonicOf, List.copyOf(names));
+    }
+}

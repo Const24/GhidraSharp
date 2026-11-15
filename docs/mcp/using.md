@@ -158,6 +158,13 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
 the base unless `entryPoint` says otherwise, and a raw block is marked executable.
 
+The language variant matters too. Under a language that lacks an instruction the image uses, decoding stops at the first one, and the
+code behind it is never reached. `list_languages` with a `filter` says, for each language it matches, what each other language
+of its processor decodes that it does not: `not_decoded` gives how many of 65,536 encodings tried, and the mnemonics they decode
+to that it has none of. `SuperH:BE:32:SH-2` lacks the FPU instructions `SuperH:BE:32:SH-2A` has, so `fmov.s` and `fadd` lead its
+row. The first call with a filter decodes those encodings under every language involved, about half a second for each SuperH
+language and seconds for ARM's.
+
 Three more things only you can know, all part of the import's identity, so one that differs opens a variant:
 
 - **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
@@ -177,6 +184,13 @@ Three more things only you can know, all part of the import's identity, so one t
   a wiped store with nothing stated reads a named file again from the path on the journal's import line. If it is gone or changed the open
   is refused until
   you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.
+- **`address<TAB>pointers<TAB>count`** in a seed file reads that many code pointers from the address, such as a vector table,
+  and makes each a function, decoded before analysis and made after it; analysis alone finds no code that only such a table
+  names. A pointer with bit 0 set is Thumb code on ARM and is decoded as Thumb even under a language that starts in ARM.
+  `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to.
+- **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
+  `memoryPlan`, and it opens as a variant beside the first import (D123). Editing blocks by script and analyzing again keeps
+  what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it
@@ -188,6 +202,19 @@ journal kept it, states nothing. To give such a binary its placement back, appen
 calls with
 no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.
 `survey_program` answers `unresolved_computed_jumps`: each may hide code behind it, and on a raw image a writable block is the first suspect.
+
+The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
+jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
+decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`, how many of them each other language of the
+processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
+decode under some language too, so a count is a lead and not a verdict.
+
+`decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
+`languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
+instruction in a delay slot starts with an underscore. Decode a sample under the variant
+`decoded_by_variants` names to see the instruction the import lacked. `decompile` with `asEntry` decompiles code no function holds
+from its address, writing nothing, so it works on a program opened read-only; `define_function` makes the function when you want it
+kept.
 
 The reply says what the import did — `functions`, and whether analysis is what found them. On a wrong
 base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how
@@ -214,7 +241,7 @@ back reopens the program rather than importing a copy.
   `verify_image` `server_info`
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `read_bytes` `read_string` `data_at` `data_type` `instruction_detail`
-- **read code**: `decompile` `function` `listing`
+- **read code**: `decompile` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `anchors` `function_fingerprint`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`
 - **gated**: `run_script`

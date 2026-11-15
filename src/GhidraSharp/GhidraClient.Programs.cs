@@ -200,6 +200,13 @@ public sealed partial class GhidraClient
         }
         request.CodeSeeds.AddRange(plan.CodeSeeds);
         request.FunctionSeeds.AddRange(plan.FunctionSeeds.Select(s => new Protocol.FunctionSeed { Address = s.Address, Name = s.Name }));
+        request.PointerTables.AddRange(plan.PointerTables.Select(t => new Protocol.PointerTable
+        {
+            Address = t.Address,
+            Count = t.Count >= 1
+                ? (uint)t.Count
+                : throw new ArgumentOutOfRangeException(nameof(plan), $"the pointer table at {t.Address} has count {t.Count}"),
+        }));
     }
 
     private static string? NullIfEmpty(string text) => text.Length == 0 ? null : text;
@@ -240,6 +247,7 @@ public sealed partial class GhidraClient
                 Name = NullIfEmpty(s.Name),
                 CarvedFrom = NullIfEmpty(s.CarvedFrom),
                 ReplacedName = NullIfEmpty(s.ReplacedName),
+                Target = NullIfEmpty(s.Target),
             })],
         },
     };
@@ -249,10 +257,20 @@ public sealed partial class GhidraClient
     /// <param name="nameContains">Optional case-insensitive filter over id / processor / description.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The server reported a failure.</exception>
-    public async Task<IReadOnlyList<GhidraLanguage>> ListLanguagesAsync(string? nameContains = null, CancellationToken ct = default)
+    public Task<IReadOnlyList<GhidraLanguage>> ListLanguagesAsync(string? nameContains = null, CancellationToken ct = default) =>
+        ListLanguagesAsync(nameContains, compareVariants: false, ct);
+
+    /// <summary>List the processor languages Ghidra supports, and with <paramref name="compareVariants"/> what each
+    /// other variant of each one's processor decodes that it does not (<see cref="GhidraLanguage.NotDecoded"/>).</summary>
+    /// <param name="nameContains">Optional case-insensitive filter over id / processor / description.</param>
+    /// <param name="compareVariants">Decode one fixed set of encodings under each language listed and each other variant
+    /// of its processor, byte order and address size. Each language compared is loaded, so filter first.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The server reported a failure.</exception>
+    public async Task<IReadOnlyList<GhidraLanguage>> ListLanguagesAsync(string? nameContains, bool compareVariants, CancellationToken ct = default)
     {
         var reply = await _client.ListLanguagesAsync(
-            new ListLanguagesRequest { NameContains = nameContains ?? "" }, cancellationToken: ct);
+            new ListLanguagesRequest { NameContains = nameContains ?? "", CompareVariants = compareVariants }, cancellationToken: ct);
         if (!reply.Success)
         {
             throw new GhidraException($"ListLanguages failed: {reply.Error}");
@@ -298,6 +316,12 @@ public sealed partial class GhidraClient
             Size = l.Size,
             Variant = l.Variant,
             Description = l.Description,
+            NotDecoded = [.. l.NotDecoded.Select(g => new VariantGap
+            {
+                LanguageId = g.LanguageId,
+                Encodings = checked((int)g.Encodings),
+                Mnemonics = [.. g.Mnemonics],
+            })],
         })];
 
     /// <summary>

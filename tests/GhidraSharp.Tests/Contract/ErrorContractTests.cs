@@ -24,6 +24,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "FindStrings", c => c.FindStringsAsync("cfg") },
         { "ReadBytes", c => c.ReadBytesAsync("0x1000", 4) },
         { "GetInstructions", c => c.GetInstructionsAsync("0x1000") },
+        { "DecodeInstructions", c => c.DecodeInstructionsAsync("0x1000") },
         { "GetInstructionDetail", c => c.GetInstructionDetailAsync("0x1000") },
         { "GetDataAt", c => c.GetDataAtAsync("0x1000") },
         { "ApplyDataType", c => c.ApplyDataTypeAsync("0x1000", "int") },

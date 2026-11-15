@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 36 tools, 37 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 37 tools, 38 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -106,9 +106,10 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   imported from (looked for only once the project's lock is taken); or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analyzed and saved; takes
   `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
-  switches and code and function seeds, reporting what became of each
+  switches and code, function and pointer-table seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
-- `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from
+- `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from; asked to
+  compare, it says for each what the other languages of its processor decode that it does not
 - `ListMemoryBlocks` — the program's sections: name, range, size, permissions
 - `ListProjectPrograms` — every program a project holds, by its path in the project's folders, read under the
   project's lock; a project another process holds is refused, as an open of it is, with the holder its lock file
@@ -116,7 +117,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 
 ### Code
 
-- `DecompileFunction` / `DecompileFunctions` — function → C; the second streams a whole program
+- `DecompileFunction` / `DecompileFunctions` — function → C; the second streams a whole program. The first, asked to,
+  decompiles from an address no function holds as if one started there, writing nothing
 - `ListFunctions` — every function the program defines, the runs of addresses in its body, its callees by name and entry
   address, and what a thunk forwards to, built to query client-side with LINQ; `FunctionIndex` answers which holds an address
 - `GetFunction` — one function in full: typed signature, parameters, locals, callers
@@ -126,6 +128,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   the stack variables its operands refer to, and the constants in them;
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
+- `DecodeInstructions` — the bytes at an address decoded into instructions in address order, under the program's language
+  or another, writing nothing, each row saying what the listing holds there
 - `ReadBytes` — raw program memory, for a pure-C# byte/table layer
 
 ### Symbols, references, data
@@ -157,7 +161,8 @@ These need `writable: true`, stay in memory until saved, and each returns the va
 ### The escape hatch
 
 - `RunScript` — run any GhidraScript, capture its output and what the program's change events said it did
-- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites and calls from code in no function, over functions or the whole program
+- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites, calls from code in no function and places a flow
+  goes on to that do not decode, with the other languages of the processor that decode them, over functions or the whole program
 
 Architecture-agnostic by construction: it forwards a Ghidra language id, so the same code drives any
 processor Ghidra supports. Every result is a hand-written, documented record — the generated gRPC
@@ -186,7 +191,7 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 36 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 37 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is

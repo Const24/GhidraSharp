@@ -603,3 +603,34 @@ same way.
   as every other start failure does, and "most likely older" is a guess the port alone cannot settle.
 - **Rejected: matching "older than this client" in the MCP layer's catch.** The words are the client's, in another
   assembly, and a reworded message would bring the folder advice back without a test noticing.
+
+## B36 — the wire says what a language does not decode
+
+**Accepted (adds an RPC and fields, and changes no meaning an older peer reads).** The wire behind D126, D127 and D128:
+
+- **`FlowGapsReply` gains `undecodable_flow_targets`, `undecodable_flow_samples` and `decoded_by_variants`,** the last a
+  `VariantDecodes` per other language, `{language_id, flow_targets}`.
+- **`ListLanguagesRequest` gains `compare_variants`, and `LanguageDescriptor` gains `not_decoded`,** a `VariantGap` per other
+  variant, `{language_id, encodings, mnemonics}`. The comparison is asked for, not given: it decodes 65,536 encodings under
+  each language it names, and a list of every language would pay that for each. `ListLanguagesAsync(nameContains, ct)` keeps
+  its meaning and asks for none; `ListLanguagesAsync(nameContains, compareVariants, ct)` is the overload that asks.
+- **An older server answers none found.** It skips `compare_variants` and leaves the new fields zero and empty, and the client
+  cannot tell that from a server that looked. No check is added for it: a released server older than this client already
+  fails the start (B24), so only a build from between releases answers that way.
+- **`mnemonics` is the whole list, in order.** The client and the wire carry what the server found, most encodings first;
+  the MCP layer is where the reply is cut to fit a reader (D126).
+- **`DecodeInstructions`, a new RPC:** `{address, count, language_id}` in, `{language_id, instructions, stopped_at,
+  stop_reason}` out, a `DecodedInstruction` per row, `{address, mnemonic, representation, raw_bytes, flow, in_listing}`.
+  Its own message, not `Instruction`: that one's masked text, stack variables and constants come from the listing and the
+  analysis behind it, which a decoded row has none of, and empty fields there would read as none found. The server takes the
+  count limit, 256, so that the engine's lock is held for a bounded read.
+- **`DecompileRequest.as_entry` and `DecompileReply.no_function`,** with their own client call,
+  `DecompileFromAddressAsync`, beside `DecompileAtAsync`: a caller that passes an address and expects a function keeps
+  getting a refusal where none is. `as_entry` with a name and no address fails, since a name that matches no function has
+  no address to start from. An older server skips `as_entry` and refuses as before, so the old answer is a refusal and not
+  wrong C.
+- **`CreateProjectRequest.pointer_tables`, a `PointerTable` per table, `{address, count}`, and `SeedOutcome.target`.** A
+  `pointer` row keeps `address` for where the pointer is, as a stated seed's is where the caller put it, and `target` for
+  the code it leads to. The server holds the count limit, 4096; the client refuses only a count below one, as a negative
+  one would wrap in the unsigned field. An older server skips the tables and reports no row for them, so a caller counting
+  its `pointer` rows sees that none were read.

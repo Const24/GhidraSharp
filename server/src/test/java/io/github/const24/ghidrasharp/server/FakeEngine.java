@@ -51,13 +51,15 @@ final class FakeEngine implements GhidraEngine {
         boolean analyze = plan.analyze();
         return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null, false, 40L,
                 new ImportReport(List.of("a warning"), List.of(new AnalyzerOutcome("Toy Analyzer", false, "set")),
-                        List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"))),
+                        List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"),
+                                SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100"))),
                 "/created.bin");
     }
 
     @Override
     public FlowGapsResult flowGaps(List<String> addresses) {
-        return new FlowGapsResult(true, "", 1, addresses.size(), 3);
+        return new FlowGapsResult(true, "", 1, addresses.size(), 3, 4, List.of("00001000", "00001010"),
+                List.of(new VariantDecodes("SuperH:BE:32:SH-2A", 3)));
     }
 
     @Override
@@ -66,6 +68,18 @@ final class FakeEngine implements GhidraEngine {
             return DecompileResult.ambiguous("two functions", List.of("00001000", "00002000"));
         }
         return new DecompileResult(true, "void fn(void) { return; }", "void fn(void)", "00001000", "");
+    }
+
+    @Override
+    public DecompileResult decompileAsEntry(String address, int timeoutSeconds) {
+        return new DecompileResult(true, "int f(void) { return 1; }", "int f(void)", address, "").withoutFunction();
+    }
+
+    @Override
+    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+        return new DecodeResult(true, "", languageId.isBlank() ? "SuperH:BE:32:SH-2" : languageId,
+                List.of(new DecodedInstruction(address, "mov", "mov #0x1,r0", new byte[] {(byte) 0xE0, 0x01}, "FALL_THROUGH", "undefined")),
+                "00001002", count == 1 ? "count" : "undecodable");
     }
 
     @Override
@@ -260,9 +274,12 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public LanguagesResult listLanguages(String nameContains) {
+    public LanguagesResult listLanguages(String nameContains, boolean compareVariants) {
+        List<VariantGap> gaps = compareVariants
+                ? List.of(new VariantGap("SuperH:BE:32:SH-2B", 6436, List.of("fabs", "fadd")))
+                : List.of();
         return new LanguagesResult(true,
-                List.of(new LanguageInfo("SuperH:BE:32:SH-2A", "SuperH", "big", 32, "SH-2A", "SuperH SH-2A")), "");
+                List.of(new LanguageInfo("SuperH:BE:32:SH-2A", "SuperH", "big", 32, "SH-2A", "SuperH SH-2A", gaps)), "");
     }
 
     @Override

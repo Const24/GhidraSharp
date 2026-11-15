@@ -85,6 +85,7 @@ import ghidra.program.model.symbol.StackReference;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolUtilities;
+import ghidra.util.UndefinedFunction;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 import ghidra.util.task.TaskMonitorAdapter;
@@ -305,6 +306,41 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (AmbiguousNameException e) {
             return DecompileResult.ambiguous(e.getMessage(), e.entries());
+        } catch (Exception e) {
+            return DecompileResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public DecompileResult decompileAsEntry(String address, int timeoutSeconds) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DecompileResult.failure("no program open; call OpenProgram first");
+                }
+                if (decomp == null) {
+                    return DecompileResult.failure(DECOMPILER_UNAVAILABLE);
+                }
+                Address at = parseAddress(address);
+                if (at == null) {
+                    return DecompileResult.failure("bad address: " + address);
+                }
+                Function fn = program.getFunctionManager().getFunctionContaining(at);
+                DecompileResult result;
+                if (fn != null) {
+                    result = decompileOne(fn, timeoutSeconds);
+                } else {
+                    String refusal = InstructionDecoder.whyNotAnEntry(program, at);
+                    if (refusal != null) {
+                        return DecompileResult.failureAt(at.toString(), refusal);
+                    }
+                    // A function the program does not hold: the decompiler decodes from its entry on its own and
+                    // writes nothing (D127).
+                    result = decompileOne(new UndefinedFunction(program, at), timeoutSeconds).withoutFunction();
+                }
+                countAndMaybeRecycle();
+                return result;
+            }
         } catch (Exception e) {
             return DecompileResult.failure(describe(e));
         }
@@ -1143,6 +1179,24 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
+    @Override
+    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DecodeResult.failure("no program open; call OpenProgram first");
+                }
+                Address at = parseAddress(address);
+                if (at == null) {
+                    return DecodeResult.failure("bad address: " + address);
+                }
+                return InstructionDecoder.decode(program, at, count, languageId);
+            }
+        } catch (Exception e) {
+            return DecodeResult.failure(describe(e));
+        }
+    }
+
     private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables) {
         byte[] bytes;
         try {
@@ -1274,8 +1328,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
                         List<String> warnings = new ArrayList<>();
-                        Address start = prepareRawImage(imported, isRawImage(imported), plan, warnings);
+                        List<PointerTables.Pointed> pointed = new ArrayList<>();
+                        Address start = prepareRawImage(imported, isRawImage(imported), plan, warnings, pointed);
                         List<SeedOutcome> seeds = new ArrayList<>(seedCode(imported, plan.codeSeeds()));
+                        decodePointed(imported, pointed);
                         importedFunctionsBeforeAnalysis = definedFunctionCount(imported);
                         List<AnalyzerOutcome> analyzers =
                                 ImportPlanSteps.setAnalyzerOptions(imported, plan.analyzerOptions());
@@ -1284,6 +1340,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             ImportPlanSteps.requireInEffect(imported, analyzers);
                         }
                         seeds.addAll(seedFunctions(imported, plan.functionSeeds()));
+                        seeds.addAll(seedPointedFunctions(imported, pointed));
                         report = new ImportReport(warnings, analyzers, seeds);
                         // After analysis, because what stands there now is what the caller goes on to read.
                         if (start != null) {
@@ -1729,13 +1786,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * follow — a raw import with a correct language and base still yields zero functions, because
      * auto-analysis has no entry point to start from.
      */
-    private static Address prepareRawImage(Program p, boolean raw, ImportPlan plan, List<String> warnings)
+    private static Address prepareRawImage(
+            Program p, boolean raw, ImportPlan plan, List<String> warnings, List<PointerTables.Pointed> pointed)
             throws Exception {
         String baseAddress = plan.baseAddress();
         String entryPoint = plan.entryPoint();
         String base = baseAddress == null ? "" : baseAddress.trim();
         String entry = entryPoint == null ? "" : entryPoint.trim();
-        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty()) {
+        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty() && plan.pointerTables().isEmpty()) {
             return null;
         }
 
@@ -1760,6 +1818,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             // After the execute bit, so that a range can take it back, and before the entry, which decodes under it.
             ImportPlanSteps.applyMemoryPlan(p, plan.memoryPlan(), warnings);
+            // Read through the plan's ranges, and before the entry, which may be one of the places they lead to.
+            pointed.addAll(PointerTables.read(p, plan.pointerTables()));
             // For a raw import the base IS the natural start; a caller whose image opens with a vector
             // table rather than code says so with an explicit entry_point.
             Address start = entry.isEmpty()
@@ -1869,6 +1929,51 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return p.getListing().getInstructionAt(seed.at()) != null
                 ? new SeedOutcome("code", seed.stated(), "decoded", "", "", "", "", "")
                 : SeedOutcome.failed("code", seed.stated(), "undecodable", "no instruction stands there after decoding");
+    }
+
+    // Before analysis, as a code seed is, so that analysis follows on from each place a pointer leads to.
+    private static void decodePointed(Program p, List<PointerTables.Pointed> pointed) {
+        if (pointed.isEmpty()) {
+            return;
+        }
+        int tx = p.startTransaction("Decode pointed code");
+        try {
+            for (PointerTables.Pointed at : pointed) {
+                if (at.target() != null && p.getListing().getInstructionAt(at.target()) == null
+                        && refusalAt(p, at.target()) == null) {
+                    new DisassembleCommand(at.target(), null, true).applyTo(p, TaskMonitor.DUMMY);
+                }
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+    }
+
+    // After analysis and the stated function seeds, highest first as they are. One row for each pointer, where it is.
+    private static List<SeedOutcome> seedPointedFunctions(Program p, List<PointerTables.Pointed> pointed) {
+        List<SeedOutcome> rows = new ArrayList<>();
+        if (pointed.isEmpty()) {
+            return rows;
+        }
+        List<PointerTables.Pointed> leading = new ArrayList<>();
+        for (PointerTables.Pointed at : pointed) {
+            if (at.target() == null) {
+                rows.add(SeedOutcome.failed("pointer", at.slot(), at.reason(), at.detail()));
+            } else {
+                leading.add(at);
+            }
+        }
+        leading.sort(Comparator.comparing(PointerTables.Pointed::target).reversed());
+        int tx = p.startTransaction("Seed pointed functions");
+        try {
+            for (PointerTables.Pointed at : leading) {
+                String target = at.target().toString();
+                rows.add(seedFunctionAt(p, new LocatedSeed(target, at.target(), "")).ofPointer(at.slot(), target));
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+        return rows;
     }
 
     private static List<SeedOutcome> seedFunctions(Program p, List<FunctionSeed> seeds) {
@@ -2078,7 +2183,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public LanguagesResult listLanguages(String nameContains) {
+    public LanguagesResult listLanguages(String nameContains, boolean compareVariants) {
         try {
             synchronized (lock) {
                 ensureInitialized(); // language definitions come from the Ghidra app, not a program
@@ -2097,7 +2202,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             && !description.toLowerCase(Locale.ROOT).contains(filter)) {
                         continue;
                     }
-                    out.add(new LanguageInfo(id, processor, endian, ld.getSize(), variant, description));
+                    out.add(new LanguageInfo(id, processor, endian, ld.getSize(), variant, description,
+                            compareVariants ? VariantDecoding.gaps(ld) : List.of()));
                 }
                 return new LanguagesResult(true, out, "");
             }

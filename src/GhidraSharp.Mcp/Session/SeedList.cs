@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -6,12 +7,15 @@ using ModelContextProtocol;
 namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>
-/// What a seed file states: <c>address&lt;TAB&gt;function[&lt;TAB&gt;name]</c> and <c>address&lt;TAB&gt;code</c>, with
-/// <c>#</c> comment lines. A line that says anything else refuses the import, as a seed dropped in silence looks like
-/// a function analysis could not find.
+/// What a seed file states: <c>address&lt;TAB&gt;function[&lt;TAB&gt;name]</c>, <c>address&lt;TAB&gt;code</c> and
+/// <c>address&lt;TAB&gt;pointers&lt;TAB&gt;count</c>, with <c>#</c> comment lines. A line that says anything else refuses
+/// the import, as a seed dropped in silence looks like a function analysis could not find.
 /// </summary>
-internal sealed partial record SeedList(IReadOnlyList<string> Code, IReadOnlyList<FunctionSeed> Functions, string Sha256)
+internal sealed partial record SeedList(
+    IReadOnlyList<string> Code, IReadOnlyList<FunctionSeed> Functions, IReadOnlyList<PointerTable> Pointers, string Sha256)
 {
+    private const int MostPointers = 4096;
+
     [GeneratedRegex(@"^([A-Za-z_][\w.]*:)?(0[xX])?[0-9a-fA-F]+$")]
     private static partial Regex AddressShape();
 
@@ -39,6 +43,7 @@ internal sealed partial record SeedList(IReadOnlyList<string> Code, IReadOnlyLis
     {
         var code = new List<string>();
         var functions = new List<FunctionSeed>();
+        var pointers = new List<PointerTable>();
         var number = 0;
         foreach (var raw in text.ReplaceLineEndings("\n").Split('\n'))
         {
@@ -62,11 +67,21 @@ internal sealed partial record SeedList(IReadOnlyList<string> Code, IReadOnlyLis
                 case "code" when fields.Length == 2:
                     code.Add(address);
                     break;
+                case "pointers" when fields.Length == 3:
+                    pointers.Add(new PointerTable { Address = address, Count = PointerCount(fields[2].Trim(), number) });
+                    break;
                 default:
                     throw new FormatException(
-                        $"line {number}: '{line}' is neither 'address, function, optional name' nor 'address, code'");
+                        $"line {number}: '{line}' is none of 'address, function, optional name', 'address, code' and " +
+                        "'address, pointers, count'");
             }
         }
-        return new SeedList(code, functions, sha256);
+        return new SeedList(code, functions, pointers, sha256);
     }
+
+    private static int PointerCount(string text, int number) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            && count is >= 1 and <= MostPointers
+            ? count
+            : throw new FormatException($"line {number}: the pointer count is '{text}'; it takes 1 to {MostPointers}, in decimal");
 }

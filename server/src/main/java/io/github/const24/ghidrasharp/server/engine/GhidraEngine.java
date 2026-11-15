@@ -34,6 +34,12 @@ public interface GhidraEngine {
     DecompileResult decompile(String address, String name, int timeoutSeconds);
 
     /**
+     * Decompile from an address no function holds as if a function started there, writing nothing; an address a
+     * function holds decompiles that function (D127).
+     */
+    DecompileResult decompileAsEntry(String address, int timeoutSeconds);
+
+    /**
      * Batch decompile, pushing each result to {@code sink} as it is produced (so
      * the caller can stream them). When {@code all} is true the whole program is
      * swept; otherwise {@code addresses} (hex entry points) are decompiled. The
@@ -78,6 +84,12 @@ public interface GhidraEngine {
 
     /** Read disassembled instructions from {@code address} ({@code maxInstructions} <= 0 = whole containing function). */
     InstructionsResult instructionsAt(String address, int maxInstructions);
+
+    /**
+     * Decode up to {@code count} instructions in address order from {@code address}, writing nothing. An empty
+     * {@code languageId} is the program's language with its context; another reads the bytes at the same offsets.
+     */
+    DecodeResult decodeInstructions(String address, int count, String languageId);
 
     /** Full detail for one function (by entry address or name): typed signature, params, locals, callers. */
     FunctionDetailResult getFunction(String address, String name, boolean includeCallers);
@@ -136,8 +148,12 @@ public interface GhidraEngine {
     /** One instruction in full: structured operands and raw PCode. */
     InstructionDetailResult instructionDetail(String address);
 
-    /** Processor languages Ghidra supports (optionally filtered by name) — its language picker. */
-    LanguagesResult listLanguages(String nameContains);
+    /**
+     * Processor languages Ghidra supports (optionally filtered by name) — its language picker.
+     *
+     * @param compareVariants also say, for each language listed, what each other variant of its processor decodes that it does not.
+     */
+    LanguagesResult listLanguages(String nameContains, boolean compareVariants);
 
     /** The program's memory blocks / sections (name, range, size, permissions). */
     MemoryBlocksResult listMemoryBlocks();
@@ -210,7 +226,12 @@ public interface GhidraEngine {
             List<MemoryRange> memoryPlan,
             Map<String, Boolean> analyzerOptions,
             List<String> codeSeeds,
-            List<FunctionSeed> functionSeeds) {
+            List<FunctionSeed> functionSeeds,
+            List<PointerTable> pointerTables) {
+    }
+
+    /** Consecutive code pointers of the program's pointer size and byte order, from address on. */
+    record PointerTable(String address, int count) {
     }
 
     /** One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none. */
@@ -231,10 +252,21 @@ public interface GhidraEngine {
 
     /** One seed's result: a failed seed is a row, and leaves the import standing. */
     record SeedOutcome(
-            String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
+            String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName,
+            String target) {
+
+        public SeedOutcome(
+                String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
+            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "");
+        }
 
         public static SeedOutcome failed(String kind, String address, String reason, String detail) {
             return new SeedOutcome(kind, address, "failed", reason, detail, "", "", "");
+        }
+
+        /** The same outcome, told of the pointer at slot that leads to target. */
+        public SeedOutcome ofPointer(String slot, String to) {
+            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to);
         }
     }
 
@@ -249,10 +281,21 @@ public interface GhidraEngine {
             String signature,
             String entryAddress,
             String error,
-            List<String> ambiguousEntries) {
+            List<String> ambiguousEntries,
+            boolean noFunction) {
 
         public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error) {
-            this(success, cCode, signature, entryAddress, error, List.of());
+            this(success, cCode, signature, entryAddress, error, List.of(), false);
+        }
+
+        public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error,
+                               List<String> ambiguousEntries) {
+            this(success, cCode, signature, entryAddress, error, ambiguousEntries, false);
+        }
+
+        /** The same result, decompiled from an address no function holds. */
+        public DecompileResult withoutFunction() {
+            return new DecompileResult(success, cCode, signature, entryAddress, error, ambiguousEntries, true);
         }
 
         /** Asked for by a name several functions have, so none was decompiled. */
@@ -442,6 +485,25 @@ public interface GhidraEngine {
         }
     }
 
+    /** One instruction decoded from bytes, and what the listing holds where it starts. */
+    record DecodedInstruction(
+            String address, String mnemonic, String representation, byte[] rawBytes, String flow, String inListing) {
+    }
+
+    /** Instructions decoded in address order, and where and why decoding stopped. */
+    record DecodeResult(
+            boolean success,
+            String error,
+            String languageId,
+            List<DecodedInstruction> instructions,
+            String stoppedAt,
+            String stopReason) {
+
+        public static DecodeResult failure(String error) {
+            return new DecodeResult(false, error, "", List.of(), "", "");
+        }
+    }
+
     /** A parameter or local variable. */
     record VariableInfo(String name, String dataType, String storage) {
     }
@@ -512,7 +574,16 @@ public interface GhidraEngine {
     }
 
     /** One processor language Ghidra supports. */
-    record LanguageInfo(String id, String processor, String endian, int size, String variant, String description) {
+    record LanguageInfo(String id, String processor, String endian, int size, String variant, String description,
+                        List<VariantGap> notDecoded) {
+
+        public LanguageInfo(String id, String processor, String endian, int size, String variant, String description) {
+            this(id, processor, endian, size, variant, description, List.of());
+        }
+    }
+
+    /** What another variant of a language's processor decodes that it does not, over the encodings tried. */
+    record VariantGap(String languageId, int encodings, List<String> mnemonics) {
     }
 
     /** Result of a languages query. */
@@ -584,11 +655,16 @@ public interface GhidraEngine {
     }
 
     /** What the call and flow records of a program cannot show. */
-    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs) {
+    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs,
+                          int undecodableFlowTargets, List<String> undecodableFlowSamples, List<VariantDecodes> decodedByVariants) {
 
         public static FlowGapsResult failure(String error) {
-            return new FlowGapsResult(false, error, 0, 0, 0);
+            return new FlowGapsResult(false, error, 0, 0, 0, 0, List.of(), List.of());
         }
+    }
+
+    /** How many of the places flow went on to and could not decode another variant of the processor decodes. */
+    record VariantDecodes(String languageId, int flowTargets) {
     }
 
     /** Result of saving the current program. */

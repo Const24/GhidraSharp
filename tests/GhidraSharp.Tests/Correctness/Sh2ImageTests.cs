@@ -1,4 +1,5 @@
 using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Integration;
@@ -606,6 +607,148 @@ public sealed class Sh2ImageTests
 
     private static string[] Rows(object rows, string field) =>
         [.. ((System.Collections.IEnumerable)rows).Cast<object>().Select(r => (string)ToolReply.Field(r, field)!)];
+
+    // An SH-2A image imported as SH-2 lost every floating-point instruction without a word from the import (D126).
+    [Fact]
+    public async Task Flow_that_stops_on_an_instruction_the_language_lacks_is_counted_and_the_variant_that_has_it_named()
+    {
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(Sh2Image.WithAnInstructionSh2Lacks(), Sh2Image.Base);
+
+        var import = ToolReply.Field(opened, "import")!;
+        Assert.Equal(1, ToolReply.Field(import, "undecodable_flow_targets"));
+        var undecodable = ToolReply.Field(import, "undecodable")!;
+        Assert.Equal([Sh2Image.FpuWord], (IEnumerable<string>)ToolReply.Field(undecodable, "samples")!);
+        Assert.Equal(
+            new Dictionary<string, int> { [Sh2Image.Sh2A] = 1 },
+            (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!);
+
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal(1, ToolReply.Field(survey, "undecodable_flow_targets"));
+    }
+
+    [Fact]
+    public async Task Under_the_variant_that_has_the_instruction_nothing_is_undecodable()
+    {
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(Sh2Image.WithAnInstructionSh2Lacks(), Sh2Image.Base, Sh2Image.Sh2A);
+
+        var import = ToolReply.Field(opened, "import")!;
+        Assert.Equal(0, ToolReply.Field(import, "undecodable_flow_targets"));
+        Assert.Null(ToolReply.Field(import, "undecodable"));
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal(0, ToolReply.Field(survey, "undecodable_flow_targets"));
+        Assert.Null(ToolReply.Field(survey, "undecodable"));
+    }
+
+    [Fact]
+    public async Task A_filtered_language_list_says_what_each_other_variant_decodes_that_a_language_does_not()
+    {
+        await using var bench = Bench.Create();
+
+        var page = await ProgramTools.ListLanguages(bench.Sessions, "superh", ct: Ct);
+
+        var rows = ((IEnumerable<object>)ToolReply.Field(page, "Items")!).ToDictionary(r => (string)ToolReply.Field(r, "id")!);
+        var gap = Assert.Single(
+            (IEnumerable<object>)ToolReply.Field(rows[Sh2Image.Language], "not_decoded")!,
+            g => (string)ToolReply.Field(g, "language_id")! == Sh2Image.Sh2A);
+        Assert.True((int)ToolReply.Field(gap, "encodings")! > 0);
+        Assert.Contains("fadd", (IEnumerable<string>)ToolReply.Field(gap, "mnemonics")!);
+        // SH-2A decodes everything SH-2 and SH-1 do.
+        Assert.Null(ToolReply.Field(rows[Sh2Image.Sh2A], "not_decoded"));
+    }
+
+    // Code no function holds, on a program opened read-only, could be neither decompiled nor defined (D127).
+    [Fact]
+    public async Task Code_no_function_holds_decompiles_from_its_address_on_a_read_only_program_and_nothing_is_written()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+        var functions = await bench.FunctionEntriesAsync();
+        const string Changes = "println(currentProgram.getModificationNumber() + \" \" + currentProgram.getListing().getNumInstructions());";
+        var before = await bench.ScriptAsync("ChangesBefore", Changes);
+
+        await Assert.ThrowsAsync<McpException>(() => CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.Island, ct: Ct));
+        var decompiled = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.Island, asEntry: true, ct: Ct);
+
+        Assert.Equal(true, ToolReply.Field(decompiled, "is_success"));
+        Assert.Equal(true, ToolReply.Field(decompiled, "no_function"));
+        Assert.Equal(Sh2Image.Island, ToolReply.Field(decompiled, "entry"));
+        Assert.Contains("return 3;", ((TextBlock)ToolReply.Field(decompiled, "code")!).Text, StringComparison.Ordinal);
+        Assert.Equal(functions, await bench.FunctionEntriesAsync());
+        Assert.Equal(before, await bench.ScriptAsync("ChangesAfter", Changes));
+
+        // A function that holds the address is decompiled as it is.
+        var held = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.LeafOne, asEntry: true, ct: Ct);
+        Assert.Null(ToolReply.Field(held, "no_function"));
+        Assert.Equal(Sh2Image.LeafOne, ToolReply.Field(held, "entry"));
+    }
+
+    [Fact]
+    public async Task Decoding_reads_bytes_the_listing_lacks_under_the_program_language_or_another_and_says_where_it_stopped()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.WithAnInstructionSh2Lacks(), Sh2Image.Base);
+        var instructions = await bench.ScriptAsync("Count", "println(\"\" + currentProgram.getListing().getNumInstructions());");
+
+        var own = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x2000", ct: Ct);
+
+        Assert.Equal(Sh2Image.Language, ToolReply.Field(own, "language"));
+        var row = Assert.Single((IEnumerable<object>)ToolReply.Field(own, "instructions")!);
+        Assert.Equal(("mov #0x1,r0", "same"), ((string)ToolReply.Field(row, "text")!, (string)ToolReply.Field(row, "in_listing")!));
+        Assert.Equal((Sh2Image.FpuWord, "undecodable"), ((string)ToolReply.Field(own, "stopped_at")!, (string)ToolReply.Field(own, "stop_reason")!));
+
+        var other = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x2000", count: 4, languageId: Sh2Image.Sh2A, ct: Ct);
+
+        Assert.Equal(Sh2Image.Sh2A, ToolReply.Field(other, "language"));
+        var rows = ((IEnumerable<object>)ToolReply.Field(other, "instructions")!).ToList();
+        // The underscore is how Ghidra marks an instruction decoded in a delay slot, as its listing does.
+        Assert.Equal(
+            ["mov #0x1,r0 same", "fadd fr2,fr1 undefined", "rts undefined", "_nop undefined"],
+            rows.Select(r => $"{ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+        Assert.Equal("F120", ToolReply.Field(rows[1], "bytes_hex"));
+        Assert.Equal(("00002008", "count"), ((string)ToolReply.Field(other, "stopped_at")!, (string)ToolReply.Field(other, "stop_reason")!));
+        Assert.Equal(instructions, await bench.ScriptAsync("CountAfter", "println(\"\" + currentProgram.getListing().getNumInstructions());"));
+    }
+
+    // Cortex, v8-m and v8T set Thumb only in their processor specifications, and a context with no value decoded them as ARM.
+    [Fact]
+    public async Task Thumb_code_imported_under_an_ARM_variant_is_decoded_by_the_variants_that_start_in_Thumb()
+    {
+        byte[] image =
+        [
+            0x03, 0x20,     // movs r0,#3    ARM reads these four bytes as one ldrbmi, and flows on
+            0x70, 0x47,     // bx lr
+            0x70, 0x47,     // bx lr         ARM decodes these four bytes to nothing
+            0x70, 0x47,     // bx lr
+        ];
+        await using var bench = Bench.Create();
+        var opened = await bench.OpenAsync(image, "0x1000", "ARM:LE:32:v7", "0x1000");
+
+        var undecodable = ToolReply.Field(ToolReply.Field(opened, "import")!, "undecodable")!;
+        Assert.Equal(["00001004"], (IEnumerable<string>)ToolReply.Field(undecodable, "samples")!);
+        Assert.Equal(
+            new Dictionary<string, int> { ["ARM:LE:32:Cortex"] = 1, ["ARM:LE:32:v8-m"] = 1, ["ARM:LE:32:v8T"] = 1 },
+            (Dictionary<string, int>?)ToolReply.Field(undecodable, "decoded_by_variants"));
+
+        var own = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1000", count: 1, ct: Ct);
+        var cortex = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1000", count: 2, languageId: "ARM:LE:32:Cortex", ct: Ct);
+
+        Assert.Equal(["ldrbmi r2,[r0,-r3]!"], Rows(ToolReply.Field(own, "instructions")!, "text"));
+        Assert.Equal(["movs r0,#0x3", "bx lr"], Rows(ToolReply.Field(cortex, "instructions")!, "text"));
+    }
+
+    [Fact]
+    public async Task A_filtered_language_list_compares_an_ARM_variant_with_the_ones_that_start_in_Thumb()
+    {
+        await using var bench = Bench.Create();
+
+        // The session's list, whose mnemonics the tool's reply cuts to the first 12.
+        var v7 = Assert.Single(await bench.Sessions.LanguagesAsync("ARM:LE:32:v7", Ct));
+
+        // cbz is Thumb's alone, so only a variant compared in Thumb can show it.
+        Assert.Contains("cbz", Assert.Single(v7.NotDecoded, g => g.LanguageId == "ARM:LE:32:Cortex").Mnemonics);
+    }
 
     private static object EntryReport(object opened) =>
         ToolReply.Field(ToolReply.Field(opened, "import")!, "entry")!;
