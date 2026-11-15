@@ -55,6 +55,20 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("/older/prog.bin", p.PathInProject);
     }
 
+    // An older server skips the hash as an unknown field and opens the first program in the root folder, whatever it
+    // records: the reply then looks like any open, except that it gives no path.
+    [Fact]
+    public async Task OpenProgram_by_hash_fails_when_the_server_opened_a_program_without_saying_where_it_sits()
+    {
+        await using var server = await FakeServer.StartAsync<OpenWithoutHashFake>();
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(
+            () => server.Client.OpenProgramBySha256Async("work/proj.gpr", new string('c', 64), ct: TestContext.Current.CancellationToken));
+
+        Assert.Contains("'first.bin'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("older than this client", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task CreateProject_maps_program_info()
     {
@@ -525,4 +539,14 @@ internal sealed class DataAtWithoutReadingFake : Protocol.GhidraSharpService.Ghi
             Success = true,
             Data = new Protocol.DataItem { Address = "00003000", DataType = "float", Length = 4, Value = "1.5", Defined = true },
         });
+}
+
+/// <summary>
+/// A server older than <c>OpenProgramRequest.program_sha256</c>: given a project and no program path, it opens the first
+/// program in the root folder and gives no <c>path_in_project</c>.
+/// </summary>
+internal sealed class OpenWithoutHashFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+{
+    public override Task<Protocol.OpenProgramReply> OpenProgram(Protocol.OpenProgramRequest request, Grpc.Core.ServerCallContext context) =>
+        Task.FromResult(new Protocol.OpenProgramReply { Success = true, ProgramName = "first.bin", LanguageId = "Toy:LE:32:default", FunctionCount = 5 });
 }

@@ -60,7 +60,8 @@ public sealed partial class GhidraClient
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">
     /// The project could not be opened, or no program or more than one records the hash; the message names each
-    /// program and the hash it records.
+    /// program and the hash it records. Also a server older than this client, which opened a program without
+    /// reading the hash.
     /// </exception>
     public async Task<ProgramInfo> OpenProgramBySha256Async(
         string projectPath, string sha256, bool writable = false, CancellationToken ct = default)
@@ -73,6 +74,14 @@ public sealed partial class GhidraClient
         if (!reply.Success)
         {
             throw new GhidraException($"OpenProgram failed: {reply.Error}");
+        }
+        // A server older than program_sha256 skips it as an unknown field and opens the first program in the root folder,
+        // whatever it records; every server that reads the hash says where the program it opened sits.
+        if (reply.PathInProject.Length == 0)
+        {
+            throw new GhidraException(
+                $"the server opened '{reply.ProgramName}' without saying which program records SHA-256 {sha256}: it is older "
+                + "than this client and opened the first program in the project's root folder; update your server");
         }
         return ToProgramInfo(reply);
     }
