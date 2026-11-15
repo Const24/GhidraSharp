@@ -201,15 +201,16 @@ public sealed class ServerPoolTests
         // RunAsync must still yield one summary per input, in input order, carrying the
         // error message the pool recorded.
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
-        string[] paths = ["first.bin", "second.bin", "third.bin"];
         try
         {
+            string[] paths = [Binary(outDir, "first.bin", 1), Binary(outDir, "second.bin", 2), Binary(outDir, "third.bin", 3)];
             await using var pool = await GhidraServerPool.StartAsync(
                 2, new GhidraServerOptions { ArgFile = argFile }, TestContext.Current.CancellationToken);
             var summaries = await BatchExtractor.RunAsync(
                 pool, paths, outDir, ct: TestContext.Current.CancellationToken);
 
             Assert.Equal(paths, summaries.Select(s => s.Path));
+            Assert.Equal(paths.Select(AnalysisStore.Sha256OfFile), summaries.Select(s => s.OutputStem));
             Assert.All(summaries, s =>
             {
                 Assert.NotNull(s.Error);
@@ -224,6 +225,87 @@ public sealed class ServerPoolTests
             Directory.Delete(outDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task BatchExtractor_gives_each_path_a_row_of_the_index_and_the_same_bytes_one_analysis()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var missing = Path.Combine(outDir, "missing.bin");
+            var copy = Binary(outDir, "copy.bin", 1);
+            var sha = AnalysisStore.Sha256OfFile(first);
+            var progress = new Recorder();
+            await using var pool = await GhidraServerPool.StartAsync(
+                1, new GhidraServerOptions { ArgFile = argFile }, TestContext.Current.CancellationToken);
+
+            var summaries = await BatchExtractor.RunAsync(
+                pool, [first, missing, copy], outDir, progress: progress, ct: TestContext.Current.CancellationToken);
+
+            Assert.Equal([sha, "", sha], summaries.Select(s => s.OutputStem));
+            Assert.Equal([first, missing, copy], summaries.Select(s => s.Path));
+            // One binary went to a server, and it has the one failures file: the path that could not be read has no stem
+            // to name a file by.
+            Assert.Equal(new PoolProgress(1, 1, 1), progress.Last);
+            Assert.Equal([sha + ".failures.tsv"], Directory.GetFiles(outDir, "*.failures.tsv").Select(Path.GetFileName));
+
+            var index = File.ReadAllLines(Path.Combine(outDir, BatchExtractor.IndexFileName));
+            Assert.Equal(4, index.Length);
+            Assert.Equal(BatchExtractor.IndexHeader, index[0]);
+            Assert.StartsWith($"{sha}\t{first}\t4\t\t\tfailed: ", index[1], StringComparison.Ordinal);
+            Assert.Contains("OpenProgram failed", index[1], StringComparison.Ordinal);
+            Assert.StartsWith($"\t{missing}\t\t\t\tfailed: could not read the binary: ", index[2], StringComparison.Ordinal);
+            Assert.StartsWith($"{sha}\t{copy}\t4\t\t\tfailed: ", index[3], StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BatchExtractor_keeps_the_rows_of_the_index_an_earlier_run_wrote_for_other_paths()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var second = Binary(outDir, "second.bin", 2);
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            await BatchExtractor.RunAsync(pool, [first], outDir, ct: ct);
+            await BatchExtractor.RunAsync(pool, [second], outDir, ct: ct);
+            Assert.Equal([first, second], IndexedPaths(outDir));
+
+            // A path run again has one row, the later one.
+            await BatchExtractor.RunAsync(pool, [first], outDir, ct: ct);
+            Assert.Equal([second, first], IndexedPaths(outDir));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    private static string Binary(string directory, string name, byte content)
+    {
+        var path = Path.Combine(directory, name);
+        File.WriteAllBytes(path, [content, content, content, content]);
+        return path;
+    }
+
+    private static IEnumerable<string> IndexedPaths(string outDir) =>
+        File.ReadAllLines(Path.Combine(outDir, BatchExtractor.IndexFileName)).Skip(1).Select(row => row.Split('\t')[1]);
 
     // --- gate + stub-engine scope ------------------------------------------------
 

@@ -500,6 +500,17 @@ public partial class AnalysisStore(string baseDirectory)
     /// </summary>
     public const string HolderFileName = ".holder";
 
+    /// <summary>Ghidra's words for a project another process has open, which name neither the holder nor a way on.</summary>
+    public const string GhidraLockRefusal = "Unable to lock project";
+
+    /// <summary>Whether an open failed because another process has the project open, and not because the server died.</summary>
+    /// <param name="failure">What the open threw.</param>
+    public static bool IsHeldByAnother(GhidraException failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        return failure is not GhidraServerDiedException && failure.Message.Contains(GhidraLockRefusal, StringComparison.Ordinal);
+    }
+
     /// <summary>How far two readings of one process's start time can lie apart and still be the same process.</summary>
     public static readonly TimeSpan ProcessStartSlack = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan LockSettleTime = TimeSpan.FromSeconds(5);

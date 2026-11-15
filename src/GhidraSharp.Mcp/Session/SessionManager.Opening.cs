@@ -264,7 +264,7 @@ public sealed partial class SessionManager
         {
             opened = await open().ConfigureAwait(false);
         }
-        catch (GhidraException e) when (e is not GhidraServerDiedException && e.Message.Contains(ProjectHolder.GhidraLockRefusal, StringComparison.Ordinal))
+        catch (GhidraException e) when (AnalysisStore.IsHeldByAnother(e))
         {
             throw new ProjectHeldException(ProjectHolder.Refusal(gprPath), e);
         }

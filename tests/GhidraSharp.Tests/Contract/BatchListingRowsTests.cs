@@ -1,0 +1,319 @@
+using System.Security.Cryptography;
+using System.Text;
+using Const24.GhidraSharp.Protocol;
+using Grpc.Core;
+using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
+
+namespace Const24.GhidraSharp.Tests.Contract;
+
+/// <summary>
+/// The rows a batch writes of a binary's functions, their instructions and its strings, and where it opens the binary
+/// from when it has a cache, on a server scripted to answer one way.
+/// </summary>
+public sealed class BatchListingRowsTests : IDisposable
+{
+    private const string Stem = "image.bin";
+
+    private static readonly BatchExtractorOptions OnlyTheNewFiles = new()
+    {
+        Decompile = new DecompileOptions { Enabled = false },
+        Symbols = false,
+        Anchors = new AnchorOptions { Enabled = false },
+        Functions = true,
+        Listing = true,
+        Strings = true,
+    };
+
+    private readonly string _outDir = Directory.CreateTempSubdirectory("ghs_batch_listing_").FullName;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => Directory.Delete(_outDir, recursive: true);
+
+    [Fact]
+    public async Task A_function_is_a_row_with_its_shape_and_the_hash_of_its_masked_text()
+    {
+        var summary = await ExtractAsync(new ScriptedServer());
+
+        Assert.Equal(
+            [
+                CodeFingerprint.TsvHeader,
+                $"00001000\ta\t7\t2\tv2:{HashOf("CALL ADDR", "RET")}\t1\t2\thelper",
+                $"00002000\tb\t3\t1\tv2:{HashOf("mov.l @(ADDR,pc),r1")}\t1\t0\t",
+            ],
+            await LinesAsync(".functions.tsv"));
+        Assert.Equal(2, summary.FingerprintedFunctions);
+    }
+
+    [Fact]
+    public async Task An_instruction_is_a_row_with_its_bytes_its_text_and_what_masks_each_operand()
+    {
+        var summary = await ExtractAsync(new ScriptedServer());
+
+        Assert.Equal(
+            [
+                BatchExtractor.ListingHeader,
+                "00001000\t00001000\te8fb0f0000\tCALL\t0x00402000\tCALL ADDR\taddress+target",
+                "00001000\t00001005\tc3\tRET\t\tRET\t",
+                "00002000\t00002000\td102\tmov.l\t@(0x1028,pc),r1\tmov.l @(ADDR,pc),r1\tpc_relative plain",
+            ],
+            await LinesAsync(".listing.tsv"));
+        Assert.Equal(3, summary.ListedInstructions);
+    }
+
+    // What lets a reader with its own decoder check its mask against this one: the hash is of the column.
+    [Fact]
+    public async Task A_functions_hash_is_the_hash_of_its_masked_column()
+    {
+        await ExtractAsync(new ScriptedServer());
+
+        var listing = (await LinesAsync(".listing.tsv")).Skip(1).Select(line => line.Split('\t')).ToList();
+        foreach (var function in (await LinesAsync(".functions.tsv")).Skip(1).Select(line => line.Split('\t')))
+        {
+            var masked = listing.Where(row => row[0] == function[0]).Select(row => row[5]).ToArray();
+            Assert.Equal("v2:" + HashOf(masked), function[4]);
+        }
+    }
+
+    [Fact]
+    public async Task A_function_whose_instructions_the_server_refused_is_a_row_with_no_hash_and_a_failure()
+    {
+        var summary = await ExtractAsync(new ScriptedServer { ListingRefusedAt = "00002000" });
+
+        Assert.Equal("00002000\tb\t3\t0\t\t0\t0\t", (await LinesAsync(".functions.tsv"))[2]);
+        Assert.DoesNotContain(await LinesAsync(".listing.tsv"), line => line.StartsWith("00002000\t", StringComparison.Ordinal));
+        var failure = Assert.Single(summary.Failures);
+        Assert.Equal((ExtractFailureKind.Listing, "00002000", "b"), (failure.Kind, failure.Address, failure.Name));
+        Assert.Equal("listing\t00002000\tb\tGetInstructions failed: no instructions here", (await LinesAsync(".failures.tsv"))[1]);
+        // Not a function the decompiler refused: the count beside DecompiledOk is of those.
+        Assert.Equal(0, summary.DecompiledFailed);
+    }
+
+    [Fact]
+    public async Task A_string_is_a_row_on_one_line_whatever_its_text_holds()
+    {
+        var summary = await ExtractAsync(new ScriptedServer());
+
+        Assert.Equal(
+            [
+                BatchExtractor.StringsHeader,
+                "00003000\tUS-ASCII\t11\tconfig.ini\t00001000 00002000",
+                "00003010\tUTF-16\t20\ta\\tb\\\\n\\nc\\r\\x00\\x1b\\u2028d\t",
+            ],
+            await LinesAsync(".strings.tsv"));
+        Assert.Equal(2, summary.StringCount);
+    }
+
+    [Fact]
+    public async Task A_file_that_was_not_asked_for_is_not_written()
+    {
+        await ExtractAsync(new ScriptedServer(), OnlyTheNewFiles with { Functions = false, Strings = false });
+
+        Assert.Equal([Stem + ".failures.tsv", Stem + ".listing.tsv"], Directory.GetFiles(_outDir).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public async Task A_binary_is_imported_into_the_cache_once_and_opened_from_it_after()
+    {
+        var server = new ScriptedServer();
+        var cached = OnlyTheNewFiles with { CacheDirectory = Path.Combine(_outDir, "cache") };
+
+        var first = await ExtractAsync(server, cached);
+        var second = await ExtractAsync(server, cached);
+
+        Assert.False(first.FromCache);
+        Assert.True(second.FromCache);
+        var store = new AnalysisStore(cached.CacheDirectory);
+        Assert.Equal([$"create {store.DirectoryFor(Stem)}", $"open scripted.bin in {store.GprPathFor(Stem)}"], server.Opens);
+        Assert.Equal("x86:LE:64:default", store.ReadImportedAs(Stem)?.LanguageId);
+    }
+
+    // The holder may be an agent with unsaved work in the project, and the batch still owes the binary's rows.
+    [Fact]
+    public async Task A_cached_project_another_process_holds_is_left_alone_and_the_binary_analyzed_again()
+    {
+        var server = new ScriptedServer();
+        var cached = OnlyTheNewFiles with { CacheDirectory = Path.Combine(_outDir, "cache") };
+        await ExtractAsync(server, cached);
+        server.ProjectIsHeld = true;
+
+        var summary = await ExtractAsync(server, cached);
+
+        Assert.True(summary.IsSuccess);
+        Assert.False(summary.FromCache);
+        Assert.Contains("another process", summary.CacheNote, StringComparison.Ordinal);
+        Assert.Equal($"open {Stem}", server.Opens[^1]);
+        Assert.True(new AnalysisStore(cached.CacheDirectory).IsAnalyzed(Stem));
+    }
+
+    // Left there, the half-made project would be opened as a cached one by the next run.
+    [Fact]
+    public async Task An_import_that_failed_leaves_nothing_in_the_cache()
+    {
+        var server = new ScriptedServer { ImportFails = true };
+        var cached = OnlyTheNewFiles with { CacheDirectory = Path.Combine(_outDir, "cache") };
+
+        await Assert.ThrowsAsync<GhidraException>(() => ExtractAsync(server, cached));
+
+        var store = new AnalysisStore(cached.CacheDirectory);
+        Assert.False(store.IsAnalyzed(Stem));
+        Assert.False(Directory.Exists(Path.Combine(store.DirectoryFor(Stem), "prog.rep")));
+        Assert.Empty(store.FinishedKeys());
+    }
+
+    private async Task<BinaryExtractSummary> ExtractAsync(ScriptedServer server, BatchExtractorOptions? options = null)
+    {
+        await using var host = await FakeServer.StartAsync(server);
+        return await BatchExtractor.ExtractOneAsync(host.Client, Stem, Stem, _outDir, options ?? OnlyTheNewFiles, [], Ct);
+    }
+
+    private Task<string[]> LinesAsync(string extension) => File.ReadAllLinesAsync(Path.Combine(_outDir, Stem + extension), Ct);
+
+    private static string HashOf(params string[] maskedLines) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', maskedLines))))[..16];
+
+    /// <summary>Two functions, three instructions and two strings, and a project folder where a real server would make one.</summary>
+    private sealed class ScriptedServer : ProtoSvc.GhidraSharpServiceBase
+    {
+        public string? ListingRefusedAt { get; init; }
+
+        public bool ImportFails { get; init; }
+
+        public bool ProjectIsHeld { get; set; }
+
+        public List<string> Opens { get; } = [];
+
+        private static OpenProgramReply Opened => new()
+        {
+            Success = true,
+            ProgramName = "scripted.bin",
+            LanguageId = "x86:LE:64:default",
+            ImageBase = 0x1000,
+            FunctionCount = 2,
+        };
+
+        public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
+            Task.FromResult(new PingReply { GhidraVersion = "12.2", ServerVersion = "0.8.0" });
+
+        public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
+        {
+            Opens.Add(request.ProjectPath.Length == 0 ? $"open {request.ProgramPath}" : $"open {request.ProgramPath} in {request.ProjectPath}");
+            return Task.FromResult(request.ProjectPath.Length > 0 && ProjectIsHeld
+                ? new OpenProgramReply { Success = false, Error = "LockException: Unable to lock project! " + request.ProjectPath }
+                : Opened);
+        }
+
+        // The files Ghidra leaves for a project that holds a program, as far as the store looks at them.
+        public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
+        {
+            Opens.Add($"create {request.ProjectLocation}");
+            var rep = Path.Combine(request.ProjectLocation, request.ProjectName + ".rep");
+            Directory.CreateDirectory(Path.Combine(rep, "data"));
+            File.WriteAllText(Path.Combine(rep, "project.prp"), "");
+            if (ImportFails)
+            {
+                return Task.FromResult(new OpenProgramReply { Success = false, Error = "LoadException: No load spec found" });
+            }
+            File.WriteAllText(Path.Combine(request.ProjectLocation, request.ProjectName + ".gpr"), "");
+            return Task.FromResult(Opened);
+        }
+
+        public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
+        {
+            var reply = new ListFunctionsReply { Success = true };
+            reply.Functions.Add(new FunctionInfo
+            {
+                Name = "a",
+                EntryAddress = "00001000",
+                Size = 7,
+                Body = { new Protocol.AddressRange { Start = "00001000", End = "00001006" } },
+            });
+            reply.Functions.Add(new FunctionInfo
+            {
+                Name = "b",
+                EntryAddress = "00002000",
+                Size = 3,
+                Body = { new Protocol.AddressRange { Start = "00002000", End = "00002002" } },
+            });
+            if (request.IncludeCalls)
+            {
+                reply.Functions[0].Calls.AddRange(["helper", "FUN_00402000"]);
+                reply.Functions[0].CallEntries.AddRange(["00404000", "00402000"]);
+            }
+            return Task.FromResult(reply);
+        }
+
+        public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context)
+        {
+            if (request.Address == ListingRefusedAt)
+            {
+                return Task.FromResult(new InstructionsReply { Success = false, Error = "no instructions here" });
+            }
+            var reply = new InstructionsReply { Success = true };
+            if (request.Address == "00001000")
+            {
+                reply.Instructions.Add(new Protocol.Instruction
+                {
+                    Address = "00001000",
+                    Mnemonic = "CALL",
+                    Representation = "CALL 0x00402000",
+                    MaskedRepresentation = "CALL ADDR",
+                    RawBytes = Google.Protobuf.ByteString.CopyFrom(0xE8, 0xFB, 0x0F, 0x00, 0x00),
+                    Length = 5,
+                    Operands = { new ListingOperand { Text = "0x00402000", IsAddress = true, FlowTarget = true } },
+                });
+                reply.Instructions.Add(new Protocol.Instruction
+                {
+                    Address = "00001005",
+                    Mnemonic = "RET",
+                    Representation = "RET",
+                    MaskedRepresentation = "RET",
+                    RawBytes = Google.Protobuf.ByteString.CopyFrom(0xC3),
+                    Length = 1,
+                });
+            }
+            else
+            {
+                reply.Instructions.Add(new Protocol.Instruction
+                {
+                    Address = "00002000",
+                    Mnemonic = "mov.l",
+                    Representation = "mov.l @(0x1028,pc),r1",
+                    MaskedRepresentation = "mov.l @(ADDR,pc),r1",
+                    RawBytes = Google.Protobuf.ByteString.CopyFrom(0xD1, 0x02),
+                    Length = 2,
+                    Operands = { new ListingOperand { Text = "@(0x1028,pc)", PcRelative = true }, new ListingOperand { Text = "r1" } },
+                });
+            }
+            return Task.FromResult(reply);
+        }
+
+        public override Task<FindStringsReply> FindStrings(FindStringsRequest request, ServerCallContext context)
+        {
+            var reply = new FindStringsReply { Success = true, SearchedStrings = 2 };
+            if (request.Limit > 1)
+            {
+                reply.Strings.Add(new FoundStringInfo
+                {
+                    Address = "00003000",
+                    Text = "config.ini",
+                    Charset = "US-ASCII",
+                    Length = 11,
+                    XrefFrom = { "00001000", "00002000" },
+                });
+                reply.Strings.Add(new FoundStringInfo
+                {
+                    Address = "00003010",
+                    Text = "a\tb\\n\nc\r\0\u001b\u2028d",
+                    IsUnicode = true,
+                    Charset = "UTF-16",
+                    Length = 20,
+                });
+            }
+            return Task.FromResult(reply);
+        }
+
+        public override Task<AckReply> CloseProgram(CloseProgramRequest request, ServerCallContext context) =>
+            Task.FromResult(new AckReply { Success = true });
+    }
+}

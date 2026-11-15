@@ -112,8 +112,8 @@ public sealed partial class GraphTools
             page.Notice is null ? FingerprintNote : page.Notice + " " + FingerprintNote);
     }
 
-    internal const string FingerprintsHeader =
-        "entry\tname\tsize\tinstruction_count\tcode_hash\tmasked_operands\tcallee_count\tnamed_callees";
+    // The library's, which the batch extractor writes as <stem>.functions.tsv: one file format from either (D155).
+    internal const string FingerprintsHeader = CodeFingerprint.TsvHeader;
 
     internal static async Task<object> FingerprintsToFileAsync(GhidraClient client, string path, CancellationToken ct)
     {
@@ -124,10 +124,7 @@ public sealed partial class GraphTools
         {
             var print = Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
             unhashed += print.CodeHash is null ? 1 : 0;
-            text.AppendJoin('\t',
-                    function.EntryPoint, ExportFiles.Field(function.Name), function.Size, print.InstructionCount, print.CodeHash ?? "",
-                    print.MaskedOperands, print.CalleeCount, string.Join(' ', print.NamedCallees.Select(ExportFiles.Field)))
-                .Append('\n');
+            text.Append(print.TsvRow(function)).Append('\n');
         }
         await ExportFiles.WriteAsync(path, text.ToString(), ct).ConfigureAwait(false);
         return new

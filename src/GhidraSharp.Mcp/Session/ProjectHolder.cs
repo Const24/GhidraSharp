@@ -26,7 +26,7 @@ internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmP
     internal const string FileName = AnalysisStore.HolderFileName;
 
     // Ghidra's words for a project another process has open, which name neither the holder nor a way on.
-    internal const string GhidraLockRefusal = "Unable to lock project";
+    internal const string GhidraLockRefusal = AnalysisStore.GhidraLockRefusal;
 
     // Linux derives a start time from boot time and clock ticks, so two reads of one process can differ a little.
     internal static readonly TimeSpan StartTimeSlack = AnalysisStore.ProcessStartSlack;

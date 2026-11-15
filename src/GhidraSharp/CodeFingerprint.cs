@@ -48,7 +48,7 @@ public sealed partial record CodeFingerprint(
         // Operands are masked, NOT dropped: on mnemonics alone, two functions differing only in a constant
         // (a key, an S-box pointer) hash the same. The engine masks what its operand pieces call an address,
         // and this pattern the rest: x86 prints an absolute address as a bracketed plain number.
-        var texts = instructions.Select(i => AbsoluteReferencePattern().Replace(i.MaskedRepresentation, "[ADDR]")).ToList();
+        var texts = instructions.Select(MaskedText).ToList();
         var hash = texts.Count == 0
             ? null
             : CodeHashVersion + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', texts))))[..16];
@@ -61,6 +61,37 @@ public sealed partial record CodeFingerprint(
             callees.Count,
             [.. callees.Where(IsRealName).OrderBy(n => n, StringComparer.Ordinal)]);
     }
+
+    /// <summary>
+    /// The text of one instruction as <see cref="CodeHash"/> hashes it: a function's hash is the first 16 hex digits
+    /// of the SHA-256 of these lines, joined by a line feed, in address order.
+    /// </summary>
+    /// <param name="instruction">An instruction of the listing.</param>
+    public static string MaskedText(GhidraInstruction instruction)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+        return AbsoluteReferencePattern().Replace(instruction.MaskedRepresentation, "[ADDR]");
+    }
+
+    /// <summary>The columns of <see cref="TsvRow"/>, tab-separated.</summary>
+    public const string TsvHeader = "entry\tname\tsize\tinstruction_count\tcode_hash\tmasked_operands\tcallee_count\tnamed_callees";
+
+    /// <summary>
+    /// This fingerprint as a tab-separated row under <see cref="TsvHeader"/>. <c>code_hash</c> is empty for a function
+    /// with no instructions, and <c>named_callees</c> is one field, the names joined by spaces, which no Ghidra name
+    /// holds: a C++ name has commas of its own.
+    /// </summary>
+    /// <param name="function">The function this is the fingerprint of.</param>
+    public string TsvRow(GhidraFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return string.Join('\t',
+            function.EntryPoint, Field(function.Name), function.Size, InstructionCount, CodeHash ?? "",
+            MaskedOperands, CalleeCount, string.Join(' ', NamedCallees.Select(Field)));
+    }
+
+    // A tab or a line break in a name would split the row.
+    private static string Field(string text) => string.Join(' ', text.Split(['\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
     /// Whether a name was given rather than generated from an address (<c>FUN_</c>, <c>LAB_</c>, <c>DAT_</c>,
