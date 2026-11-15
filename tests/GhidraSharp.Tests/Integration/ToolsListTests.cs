@@ -49,9 +49,57 @@ public sealed class ToolsListTests
     {
         var tools = await ToolsAsync();
 
-        Assert.True(tools.Count >= 30, $"only {tools.Count} tools listed");
+        Assert.Equal(Listed.Length, tools.Count);
         Assert.All(tools, t => Assert.False(t.JsonSchema.GetProperty("additionalProperties").GetBoolean(), t.Name));
     }
+
+    // Every tool a server lists with scripts off, in ordinal order. A tool added or gone changes this line on purpose,
+    // and the test below then says which counts and lists in the docs still name the old set.
+    private static readonly string[] Listed =
+    [
+        "anchors", "bookmark", "call_graph", "close_program", "comment", "data_at", "data_type", "decompile", "define_function",
+        "exports", "find_bytes", "find_strings", "function", "function_fingerprint", "imports", "instruction_detail",
+        "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing", "markup_history",
+        "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources", "save_program",
+        "server_info", "set_type", "survey_program", "verify_image", "xrefs",
+    ];
+
+    // A gated capability is not listed at all when it is off (Program.cs), so a refusal is not all that keeps it away.
+    [Fact]
+    public async Task The_tools_listed_are_these_and_run_script_only_with_scripts_allowed()
+    {
+        Assert.Equal(Listed, Names(await ToolsAsync()));
+        Assert.Equal([.. Listed.Append("run_script").Order(StringComparer.Ordinal)], Names(await ToolsAsync("--dangerously-allow-scripts")));
+    }
+
+    private static readonly string[] CountingDocs = ["README.md", "docs/mcp/architecture.md", "docs/mcp/using.md"];
+
+    // using.md had no list_store, and the README counted 30 tools beside 32 in the code: nothing held the docs to the list.
+    [Fact]
+    public void The_docs_count_and_list_the_tools_a_server_lists()
+    {
+        var root = RepoLayout.Root;
+        Prerequisite.Require(root is not null, "needs this checkout's docs, beside the source this test was built from");
+        var withScripts = Listed.Length + 1;
+
+        var counts = (from doc in CountingDocs
+                      let text = File.ReadAllText(Path.Combine(root!, doc))
+                      from m in Regex.Matches(text, @"\b(\d+) tools\b|\b(\d+) with (?:scripts|`run_script`)").Cast<Match>()
+                      let scripts = m.Groups[2].Success
+                      let said = int.Parse(m.Groups[scripts ? 2 : 1].Value, System.Globalization.CultureInfo.InvariantCulture)
+                      where said != (scripts ? withScripts : Listed.Length)
+                      select $"{doc} says '{m.Value}', and a server lists {(scripts ? withScripts : Listed.Length)}").ToList();
+        Assert.Empty(counts);
+
+        // The bulleted list under "## The tools", up to the paragraph after it.
+        var usage = File.ReadAllText(Path.Combine(root!, "docs", "mcp", "using.md"));
+        var section = Regex.Match(usage, @"^## The tools\r?\n\r?\n((?:[- ].*\r?\n)+)", RegexOptions.Multiline);
+        Assert.True(section.Success, "docs/mcp/using.md has no list under '## The tools'");
+        var named = Regex.Matches(section.Groups[1].Value, "`([a-z_]+)`").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal);
+        Assert.Equal(Listed.Append("run_script").Order(StringComparer.Ordinal), named);
+    }
+
+    private static List<string> Names(IList<McpClientTool> tools) => [.. tools.Select(t => t.Name).Order(StringComparer.Ordinal)];
 
     // A caller who sends an option under the name a description gives it is refused when that name is the
     // reply-field spelling: data_at said as_type, and the schema takes asType. program_id is the field
@@ -150,13 +198,13 @@ public sealed class ToolsListTests
 
     private static string Text(CallToolResult reply) => Assert.IsType<TextContentBlock>(reply.Content[0]).Text;
 
-    private static async Task<IList<McpClientTool>> ToolsAsync()
+    private static async Task<IList<McpClientTool>> ToolsAsync(params string[] flags)
     {
-        await using var client = await StartAsync();
+        await using var client = await StartAsync(flags);
         return await client.ListToolsAsync(cancellationToken: Ct);
     }
 
-    private static async Task<McpClient> StartAsync()
+    private static async Task<McpClient> StartAsync(params string[] flags)
     {
         var dll = RepoLayout.McpServerDll;
         Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
@@ -164,7 +212,7 @@ public sealed class ToolsListTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = [dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName],
+            Arguments = [dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName, .. flags],
         });
         return await McpClient.CreateAsync(transport, cancellationToken: Ct);
     }
