@@ -433,10 +433,12 @@ public static partial class BatchExtractor
                 await WriteArtifactAsync(Path.Combine(outDir, stem + ".anchors.tsv"), sb.ToString(), ct).ConfigureAwait(false);
             }
 
+            // Read before the functions and the listing are written: a server too old to describe its strings writes neither.
+            var found = options.Strings ? await FindAllStringsAsync(client, ct).ConfigureAwait(false) : null;
             var (fingerprinted, listed) = options.Functions || options.Listing
                 ? await WriteFunctionsAndListingAsync(client, funcs, outDir, stem, options, failures, ct).ConfigureAwait(false)
                 : (0, 0);
-            var strings = options.Strings ? await WriteStringsAsync(client, outDir, stem, ct).ConfigureAwait(false) : 0;
+            var strings = found is null ? 0 : await WriteStringsAsync(found, outDir, stem, ct).ConfigureAwait(false);
 
             await WriteFailuresAsync(outDir, stem, failures, ct).ConfigureAwait(false);
             return new BinaryExtractSummary(path, stem, info.LanguageId, info.FunctionCount, okc, syms.Count, anchorHits, null, failures)

@@ -1726,8 +1726,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 listingOperands(ins));
     }
 
-    // What maskedOperand decides, said of each operand, so a reader that masks the text itself can (B48). A flow
-    // reference is what analysis recorded, so a computed jump has no target here.
+    // What maskedOperand decides, said of each operand, with what prints before it, so the client can tell which
+    // operand a mask of the whole text falls on (B48). A flow reference is what analysis recorded: a register a
+    // computed call was resolved through has one, and maskedOperand leaves the register as it is.
     private static List<ListingOperand> listingOperands(Instruction ins) {
         List<ListingOperand> operands = new ArrayList<>();
         for (int operand = 0; operand < ins.getNumOperands(); operand++) {
@@ -1741,8 +1742,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             for (Reference ref : ins.getOperandReferences(operand)) {
                 flowTarget |= ref.getReferenceType().isFlow();
             }
+            String before = ins.getSeparator(operand);
             operands.add(new ListingOperand(
-                    ins.getDefaultOperandRepresentation(operand), address, relativeToPc, flowTarget));
+                    ins.getDefaultOperandRepresentation(operand), address, relativeToPc, flowTarget,
+                    before == null ? "" : before, maskedOperand(ins, operand)));
         }
         return operands;
     }

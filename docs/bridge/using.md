@@ -118,17 +118,25 @@ process has open is not waited for: the binary is analyzed again, and `BinaryExt
 `null`, nothing is kept.
 
 **`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
-`instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values in
-two binaries are the same code at different addresses. **`<stem>.listing.tsv`** has what the hash was made of:
-`function`, `address`, `bytes`, `mnemonic`, `operands`, `masked` and `operand_kinds`. A function's `code_hash` is `v2:`
-and the first 16 hex digits of the SHA-256 of its `masked` rows joined by a line feed. `operand_kinds` has a word for
-each operand: `plain`, or `address`, `pc_relative` and `target` joined by `+`: what in the operand moves with the code. `pc_relative` is a number
-beside the program counter, which the mask takes; an operand that only names the register, as the return `pop {pc}` does,
-is `plain`.
+`instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values are
+the same instruction text once what moves with the code is masked. Where a masked operand points is not compared, so
+two functions reading different globals can hash equal. Unequal values do not mean different functions: a compiler can
+fold an address into an immediate, and a relative value printed as a plain number is not masked.
+
+**`<stem>.listing.tsv`** has what the hash was made of: `function`, `address`, `bytes`, `mnemonic`, `operands`,
+`masked`, `operand_kinds` and `operand_texts`. A function's `code_hash` is `v2:` and the first 16 hex digits of the
+SHA-256 of its `masked` rows joined by a line feed. `operand_kinds` has a word for each operand: `plain`, or `address`,
+`pc_relative` and `target` joined by `+`. An operand is `address` or `pc_relative` exactly where `masked` changes its
+text, `pc_relative` where it names the program counter beside a number, so masking the operands these words name masks
+what the hash masked. The return `pop {pc}` only names the register, and is `plain`. `target` says analysis recorded a
+jump or a call from the operand, and masks nothing: a register a call goes through can have it and keeps its text.
+`operand_texts` is each operand's text as a JSON array, in the order of the words; read it with a JSON parser, since an
+operand's text can hold commas, as `sp!,{r4,lr}` does.
 
 **`<stem>.strings.tsv`** has `address`, `charset`, `length`, `text` and `xrefs`. In `text` a backslash is `\\`, a
 tab `\t`, a line feed `\n`, a carriage return `\r`, another control character `\xNN`, and the line separators
-U+2028 and U+2029 are `\u2028` and `\u2029`.
+U+2028 and U+2029 are `\u2028` and `\u2029`. The text is Ghidra's value of the string, where an unpaired surrogate is
+U+FFFD, so the file is valid UTF-8; `length` counts the bytes in memory, whatever the text lost.
 
 **Read `<stem>.failures.tsv` before trusting the others.** Its columns are `kind`, `address`, `name` and
 `reason`, and a row is about one of these:

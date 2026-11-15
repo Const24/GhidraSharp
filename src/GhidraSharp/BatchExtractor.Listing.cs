@@ -1,5 +1,8 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace Const24.GhidraSharp;
 
@@ -11,11 +14,15 @@ public static partial class BatchExtractor
     /// function's entry, so an instruction two functions share has a row under each. <c>bytes</c> is lowercase hex.
     /// <c>operands</c> is the instruction's text after its mnemonic. <c>masked</c> is the whole text as a function's
     /// <c>code_hash</c> hashes it (<see cref="CodeFingerprint.MaskedText"/>). <c>operand_kinds</c> has one word for
-    /// each operand, separated by spaces: <c>plain</c>, or what moves with the code in it, joined by <c>+</c>:
-    /// <c>address</c> (it prints an address), <c>pc_relative</c> (a number beside the program counter) and <c>target</c>
-    /// (a jump or a call goes there). It is empty for an instruction with no operands.
+    /// each operand, separated by spaces: <c>plain</c>, or these joined by <c>+</c>. <c>address</c> and
+    /// <c>pc_relative</c> are the mask: one of them is on an operand exactly when <c>masked</c> changes its text,
+    /// <c>pc_relative</c> where the operand names the program counter beside a number and <c>address</c> for the rest:
+    /// an address Ghidra prints, or a bracketed number of five or more hex digits. <c>target</c> says analysis
+    /// recorded a jump or a call from the operand, and is no mask: a register a call goes through has it.
+    /// <c>operand_texts</c> is the text of each operand, a JSON array of strings in the order of the words. Both
+    /// are empty for an instruction with no operands.
     /// </summary>
-    public const string ListingHeader = "function\taddress\tbytes\tmnemonic\toperands\tmasked\toperand_kinds";
+    public const string ListingHeader = "function\taddress\tbytes\tmnemonic\toperands\tmasked\toperand_kinds\toperand_texts";
 
     /// <summary>
     /// The columns of <c>&lt;stem&gt;.strings.tsv</c>, a row for each defined string, in address order. <c>charset</c> is
@@ -68,6 +75,7 @@ public static partial class BatchExtractor
                 var operands = OperandsOf(instruction);
                 operandsPrinted |= operands.Length > 0;
                 operandsDescribed |= instruction.Operands.Count > 0;
+                var masked = CodeFingerprint.OperandsMasked(instruction);
                 line.Clear()
                     .Append(function.EntryPoint).Append('\t')
                     .Append(instruction.Address).Append('\t')
@@ -75,7 +83,8 @@ public static partial class BatchExtractor
                     .Append(instruction.Mnemonic).Append('\t')
                     .Append(OneLine(operands)).Append('\t')
                     .Append(OneLine(CodeFingerprint.MaskedText(instruction))).Append('\t')
-                    .AppendJoin(' ', instruction.Operands.Select(KindOf));
+                    .AppendJoin(' ', instruction.Operands.Select((operand, i) => KindOf(operand, masked[i]))).Append('\t')
+                    .Append(OperandTexts(instruction.Operands));
                 listing.WriteLine(line.ToString());
                 instructionRows++;
             }
@@ -102,14 +111,16 @@ public static partial class BatchExtractor
             ? instruction.Representation[instruction.Mnemonic.Length..].TrimStart()
             : instruction.Representation;
 
-    internal static string KindOf(ListedOperand operand)
+    // The mask words follow the mask, not the server's flags alone: the pattern of CodeFingerprint.MaskedText takes a
+    // bracketed number the server leaves, and a reader masking by the words would otherwise hash apart.
+    internal static string KindOf(ListedOperand operand, bool masked)
     {
         var kinds = new List<string>(3);
-        if (operand.IsAddress)
+        if (masked && (operand.IsAddress || !operand.IsPcRelative))
         {
             kinds.Add("address");
         }
-        if (operand.IsPcRelative)
+        if (masked && operand.IsPcRelative)
         {
             kinds.Add("pc_relative");
         }
@@ -120,10 +131,41 @@ public static partial class BatchExtractor
         return kinds.Count == 0 ? "plain" : string.Join('+', kinds);
     }
 
-    private static async Task<int> WriteStringsAsync(GhidraClient client, string outDir, string stem, CancellationToken ct)
+    // JSON, so the split is the reader's parser's: an operand's text holds commas and spaces, `sp!,{r4,lr}` is one.
+    internal static string OperandTexts(IReadOnlyList<ListedOperand> operands)
     {
-        // Every defined string: the limit is the server's cap on one reply, and a cut file would read as a whole one.
+        if (operands.Count == 0)
+        {
+            return "";
+        }
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            json.WriteStartArray();
+            foreach (var operand in operands)
+            {
+                json.WriteStringValue(operand.Text);
+            }
+            json.WriteEndArray();
+        }
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    // Every defined string: the limit is the server's cap on one reply, and a cut file would read as a whole one.
+    private static async Task<StringSearch> FindAllStringsAsync(GhidraClient client, CancellationToken ct)
+    {
         var found = await client.FindStringsAsync(null, int.MaxValue, ct).ConfigureAwait(false);
+        // Ghidra gives every defined datum a byte at least, so a length of 0 is a server that sends none.
+        if (found.Matches.Any(s => s.Length == 0))
+        {
+            throw new GhidraServerTooOldException(
+                "the server gave strings and said nothing of their charset or length: it is older than this client; update your server");
+        }
+        return found;
+    }
+
+    private static async Task<int> WriteStringsAsync(StringSearch found, string outDir, string stem, CancellationToken ct)
+    {
         await using var file = new ArtifactFile(Path.Combine(outDir, stem + ".strings.tsv"));
         file.WriteLine(StringsHeader);
         var line = new StringBuilder();

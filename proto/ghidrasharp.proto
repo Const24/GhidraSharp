@@ -524,8 +524,16 @@ message ListingOperand {
   // It names the program counter beside a number, which masked_representation replaces too: the address it resolves
   // to. An operand that only names the register, as the return `pop {pc}` does, is not: nothing in it is masked.
   bool pc_relative = 3;
-  // Analysis recorded a jump or a call from this operand: it is where the instruction's flow goes.
+  // Analysis recorded a jump or a call from this operand. Not a mask: a register the analysis resolved a call
+  // through, `jsr @r1` or `CALL R8`, has it, and its text is not masked.
   bool flow_target = 4;
+  // What Ghidra prints before the operand: after the mnemonic and a space for the first, after the operand before for
+  // the others, as "," in "r0,r1". It can hold a bracket no operand's text has, as the one AVR32's RCALL prints before
+  // its displacement. The mnemonic, a space, then each separator and text in order begin representation; with
+  // masked_text for text, they begin masked_representation.
+  string separator_before = 5;
+  // The operand as masked_representation prints it: text, unless it is masked there.
+  string masked_text = 6;
 }
 
 message InstructionsReply {
@@ -1028,7 +1036,8 @@ message FoundStringInfo {
   repeated string xref_from = 4;  // addresses that reference the string
   // The charset its bytes are read in, as Ghidra names it: "US-ASCII", "UTF-16". Empty from a server older than the field.
   string charset = 5;
-  // The bytes the defined string takes in memory, with any terminator. 0 from a server older than the field.
+  // The bytes the defined string takes in memory, with any terminator: 1 at least, as for any defined datum, so 0
+  // says the server is older than the field.
   uint32 length = 6;
 }
 

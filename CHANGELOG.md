@@ -287,15 +287,19 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`BatchExtractor` writes three more files when asked,** each off by default: `<stem>.functions.tsv`
   (`BatchExtractorOptions.Functions`), every function's fingerprint in the format of the MCP server's
   `function_fingerprints` file; `<stem>.listing.tsv` (`Listing`), every instruction of every function with its bytes, its
-  text, the masked text the fingerprint hashes and what in each operand moves with the code; and `<stem>.strings.tsv` (`Strings`), every
-  defined string with its charset, its length in memory and the addresses that refer to it. A function whose
-  instructions the server refused has a failure of the new kind `ExtractFailureKind.Listing`.
-  ([B48, B49](docs/bridge/decisions.md))
+  text, the masked text the fingerprint hashes, a word for each operand that says whether that mask changed it, and
+  each operand's text; and `<stem>.strings.tsv` (`Strings`), every defined string with its charset, its length in
+  memory and the addresses that refer to it. A function whose instructions the server refused has a failure of the new
+  kind `ExtractFailureKind.Listing`. A server older than the operands' separators fails the listing, and one older
+  than the strings' charset and length fails the strings; neither refusal writes any of the three. The format of
+  `listing.tsv` changed before 0.8.0 was published: `address` and `pc_relative` in `operand_kinds` are now on an
+  operand exactly where `masked` changes its text, where a RIP-relative or an A32 literal address was masked with no
+  word for it; `target` masks nothing; and the column `operand_texts` is new. ([B48, B49](docs/bridge/decisions.md))
 - **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
   `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
-  counter, or is where a jump or a call goes: what a reader that masks by a rule of its own asks of it.
-  ([B48, B50](docs/bridge/decisions.md))
+  counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
+  masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
 - **`FoundString.Charset` and `FoundString.Length`** are Ghidra's name for a found string's charset and the bytes it takes
   in memory, terminator included. ([B49](docs/bridge/decisions.md))
 - **`AnalysisStore`** is the store of analyzed projects by content hash that the MCP server keeps, for a caller that wants

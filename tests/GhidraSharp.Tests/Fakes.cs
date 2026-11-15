@@ -361,8 +361,8 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Constants = { "0x10" },
             Operands =
             {
-                new ListingOperand { Text = "r1" },
-                new ListingOperand { Text = "0x1028", IsAddress = true, PcRelative = true, FlowTarget = true },
+                new ListingOperand { Text = "r1", MaskedText = "r1" },
+                new ListingOperand { Text = "0x1028", IsAddress = true, PcRelative = true, FlowTarget = true, SeparatorBefore = ",", MaskedText = "ADDR" },
             },
         });
         // A read with a count goes in address order, and this one starts two bytes short of its instruction.

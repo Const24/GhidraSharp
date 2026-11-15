@@ -962,14 +962,33 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
   `size`, `instruction_count`, `code_hash`, `masked_operands`, `callee_count`, `named_callees`. Both call
   `CodeFingerprint` in the client library ([D155](../mcp/decisions.md)), so a hash from either is the same hash.
 - **`<stem>.listing.tsv` has a row for each instruction of each function:** `function` (its entry), `address`, `bytes`,
-  `mnemonic`, `operands`, `masked` and `operand_kinds`. `masked` is the line `code_hash` hashes: a function's hash is
-  `v2:` and the first 16 hex digits of the SHA-256 of its `masked` rows joined by a line feed. A reader checks the hash,
-  or builds another from the unmasked columns, with no server.
-- **`Instruction.operands` is new on the wire, a `ListingOperand` for each operand:** its `text`, and three flags for
-  what moves with the code: `is_address` (it prints an address), `pc_relative` (it names the program counter) and
-  `flow_target` (a jump or a call goes there). `operand_kinds` prints them, a word for each operand: `plain`, or
-  `address`, `pc_relative` and `target` joined by `+`. A reader masking by its own rule needs to know why an operand
-  would be masked, and the masked text alone says only that it was.
+  `mnemonic`, `operands`, `masked`, `operand_kinds` and `operand_texts`. `masked` is the line `code_hash` hashes: a
+  function's hash is `v2:` and the first 16 hex digits of the SHA-256 of its `masked` rows joined by a line feed. A
+  reader checks the hash, or builds another from the unmasked columns, with no server.
+- **`Instruction.operands` is new on the wire, a `ListingOperand` for each operand:** its `text`; `is_address` (it
+  prints an address), `pc_relative` (it names the program counter beside a number) and `flow_target` (analysis recorded
+  a jump or a call from it); `separator_before`, what Ghidra prints before it; and `masked_text`, the operand as
+  `masked_representation` prints it. A reader masking by its own rule needs to know why an operand would be masked,
+  and the masked text alone says only that it was.
+- **`operand_kinds` has a word for each operand, and its mask words follow the library's mask:** `plain`, or
+  `address`, `pc_relative` and `target` joined by `+`. An operand is `address` or `pc_relative` exactly where `masked`
+  changes its text, `pc_relative` where its flag is, so a reader masking the operands the words name masks what
+  `code_hash` masked, and no more. The flags alone are not that: the library masks a bracketed number of five or more
+  hex digits after the engine, and x86-64 prints a RIP-relative address as one, `LEA RCX,[0x400187]`, with no piece
+  Ghidra calls an address. On the flags that operand was `plain` while `masked` read `LEA RCX,[ADDR]`.
+- **Which operand a bracketed number falls on is found from where each operand prints, not from its own text.** Ghidra
+  can print a bracket outside the operands' texts: in its Sleigh sources the AVR32 `RCALL` prints `PC[` and `]` around
+  its displacement. From `separator_before` and `masked_text` the client rebuilds both texts of the instruction and
+  marks each operand a match overlaps. No program here has such an instruction; `BatchListingRowsTests` scripts one.
+- **`target` is data and no mask.** It says analysis recorded a flow reference from the operand, which a reader
+  building a call graph from the listing wants. A register a computed call was resolved through has one, `jsr @r1` on
+  SH-2 or `CALL RAX` after a constant load on x86-64, and its text is not masked; a computed jump analysis did not
+  resolve has none.
+- **`operand_texts` is each operand's text, a JSON array of strings in the order of the words.** Ghidra splits operands
+  by its own grammar and not at the commas of the text: A32 prints `stmdb sp!,{r4,lr}` with one operand, and an x86
+  memory operand holds spaces. No character is free of operand texts, so a separator the guide named could not carry
+  the split, and a JSON array is one any reader's parser undoes. The array is empty, as are the words, for an
+  instruction with no operands.
 - **No RPC was added.** `GetInstructions` already returned a function's instructions with their masked text, and one
   call for each function serves both files.
 - **Both are off by default.** They cost a call for each function, and the listing is the largest file of a binary.
@@ -980,10 +999,12 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
 - **So does a listing from a server that sends no operands:** a program whose instructions print operands and describe
   none is an older server's, and each row of its listing would read as an instruction with no operand. The fingerprints
   need only the masked text, so `functions.tsv` alone is still written against that server.
-- **Known limit: `flow_target` is what Ghidra recorded as a flow reference.** A jump through a register has no operand
-  that is its target, and says `plain`.
-- **What holds it:** `BatchListingRowsTests` for the rows and the failure; `BatchExtractorIntegrationTests` recomputes
-  every function's hash from the listing of a real program and reads the kinds of three calls.
+- **And a listing from a server whose operands do not make the instruction's text:** one that sends operands with no
+  `separator_before` and `masked_text` is older than the words, which could not be placed. Neither table is written.
+- **What holds it:** `BatchListingRowsTests` for the rows, the words against the mask with a bracket between operands,
+  the texts with commas and quotes in them, and the refusals; `BatchExtractorIntegrationTests` recomputes every
+  function's hash from the listing of real x86-64 and A32 programs and reads the words of a RIP-relative `LEA`, a call
+  through a register, an A32 literal load and `adr`, and three calls to imports.
 
 ## B49 — `strings.tsv`, and a found string says its charset and its length in memory
 
@@ -999,10 +1020,20 @@ to get what `function_fingerprints` writes. The batch writes it for a corpus.
 - **A row is one line whatever the text holds:** a backslash is `\\`, a tab `\t`, a line feed `\n`, a carriage return
   `\r`, any other control character `\xNN`, and U+2028 and U+2029 are `\u2028` and `\u2029`, which some readers take
   for line breaks. The escapes are undone left to right.
+- **The text is Ghidra's value of the string, and the file is valid UTF-8.** Ghidra reads an unpaired UTF-16
+  surrogate as U+FFFD, so none reaches the file. A high one takes the unit after it along: on Ghidra 12.2 the UTF-16
+  string `A`, U+D800, `B` reads `A` and U+FFFD, and `length` still says its 8 bytes.
 - **Only what analysis defined as a string is there.** Bytes that read as text and were not defined are not searched
   for: that is a different question, with a different error.
-- **What holds it:** `BatchListingRowsTests` for the escapes, `BatchExtractorIntegrationTests` for the strings of a real
-  program, and the Java and C# mapping tests for the two fields.
+- **A server older than the two fields fails the binary when strings are asked for,** since every row would have an
+  empty charset and a length of 0. Length 0 is the sign: Ghidra gives every defined datum a byte at least, and a
+  string's charset falls back to `US-ASCII`, so the current server sends neither for a real string. The strings are
+  read before `functions.tsv` and `listing.tsv` are written, and none of the three is; without `Strings` the same
+  server writes the other two.
+- **What holds it:** `BatchListingRowsTests` for the escapes and the refusal, `BatchExtractorIntegrationTests` for the
+  strings of a real program, and the Java and C# mapping tests for the two fields. The surrogates were read once, by
+  a probe, and no test holds Ghidra to them; the file stays UTF-8 regardless, as its writer replaces what it cannot
+  encode.
 
 ## B50 — a batch hashes a binary again after its import, and corrections to B46, B47 and B48
 

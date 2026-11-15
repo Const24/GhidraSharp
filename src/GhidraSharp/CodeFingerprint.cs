@@ -73,6 +73,50 @@ public sealed partial record CodeFingerprint(
         return AbsoluteReferencePattern().Replace(instruction.MaskedRepresentation, "[ADDR]");
     }
 
+    /// <summary>
+    /// For each operand, whether <see cref="MaskedText"/> changes its text: the engine masked it, or a bracketed number
+    /// the pattern takes lies in it or around it. The brackets can be what Ghidra prints between operands, as in
+    /// <c>PC[0x80001234]</c>, so the match is placed by where each operand prints, not by its text alone.
+    /// </summary>
+    /// <exception cref="GhidraServerTooOldException">The operands and what prints before them do not make the instruction's text.</exception>
+    internal static bool[] OperandsMasked(GhidraInstruction instruction)
+    {
+        var operands = instruction.Operands;
+        var masked = new bool[operands.Count];
+        if (operands.Count == 0)
+        {
+            return masked;
+        }
+        var text = new StringBuilder(instruction.Mnemonic).Append(' ');
+        var maskedText = new StringBuilder(instruction.Mnemonic).Append(' ');
+        var spans = new (int Start, int End)[operands.Count];
+        for (var i = 0; i < operands.Count; i++)
+        {
+            var operand = operands[i];
+            text.Append(operand.SeparatorBefore).Append(operand.Text);
+            maskedText.Append(operand.SeparatorBefore);
+            spans[i] = (maskedText.Length, maskedText.Length + operand.MaskedText.Length);
+            maskedText.Append(operand.MaskedText);
+            masked[i] = operand.MaskedText != operand.Text;
+        }
+        // What follows the last operand prints alike in both texts.
+        var head = text.ToString();
+        if (!instruction.Representation.StartsWith(head, StringComparison.Ordinal)
+            || instruction.MaskedRepresentation != maskedText.Append(instruction.Representation, head.Length, instruction.Representation.Length - head.Length).ToString())
+        {
+            throw new GhidraServerTooOldException(
+                $"the server's operands at {instruction.Address} do not make its text: it is older than this client; update your server");
+        }
+        foreach (Match match in AbsoluteReferencePattern().Matches(instruction.MaskedRepresentation))
+        {
+            for (var i = 0; i < spans.Length; i++)
+            {
+                masked[i] |= spans[i].Start < match.Index + match.Length && match.Index < spans[i].End;
+            }
+        }
+        return masked;
+    }
+
     /// <summary>The columns of <see cref="TsvRow"/>, tab-separated.</summary>
     public const string TsvHeader = "entry\tname\tsize\tinstruction_count\tcode_hash\tmasked_operands\tcallee_count\tnamed_callees";
 
