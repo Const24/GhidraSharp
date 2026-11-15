@@ -265,6 +265,10 @@ public partial class AnalysisStore(string baseDirectory)
                     $"a damaged project under {dir} was moved to {aside}, and the rest of its entry could not follow, so nothing was deleted: {e.Message}",
                     e);
             }
+            // Left there, the empty folder read to QuarantinedFolders as a project another process set aside. Not recursive,
+            // so a folder something did reach stays.
+            try { Directory.Delete(aside); }
+            catch (Exception gone) when (gone is IOException or UnauthorizedAccessException) { /* never made, or not empty */ }
             throw new IOException($"a damaged project under {dir} could not be moved to {aside}, and nothing was deleted: {e.Message}", e);
         }
         return new QuarantinedEntry(aside, reason);

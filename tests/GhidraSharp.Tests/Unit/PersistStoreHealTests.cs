@@ -100,6 +100,53 @@ public sealed class PersistStoreHealTests : IDisposable
         Assert.Equal([older, healed], store.QuarantinedFolders(Sha));
     }
 
+    // A refused move left the folder made for it, and the listing read that empty folder as a project another process set
+    // aside, which may hold saved markup: every open said so of a project still in its entry, and each refusal added one.
+    [Fact]
+    public void A_heal_whose_move_is_refused_leaves_no_folder_in_the_quarantine()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows refuses to move a folder holding a file another handle holds");
+        var dir = MakeProject(healthy: false);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        var store = NewStore();
+
+        using (new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => store.Heal(Sha));
+            Assert.Throws<IOException>(() => store.Heal(Sha));
+        }
+
+        Assert.Empty(store.QuarantinedFolders(Sha));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(database));
+    }
+
+    // A batch run that set a project aside told only its own caller, and the error of a failed open read the journal alone.
+    [Fact]
+    public async Task The_error_of_an_open_that_fails_names_a_folder_another_process_set_aside()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows refuses to move a folder holding a file another handle holds");
+        var ct = TestContext.Current.CancellationToken;
+        var dir = MakeProject(healthy: false);
+        var database = Path.Combine(dir, "prog.rep", "idata", "00", "~00000000.db", "db.1.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(database)!);
+        File.WriteAllBytes(database, [1, 2, 3]);
+        var store = NewStore();
+        var setAside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{Sha}.20200101T000000000Z")).FullName;
+        using var journal = new MarkupJournal(Path.Combine(_root, "journal"));
+        await using var sessions = new SessionManager(1, new GhidraServerOptions(), store, new DirectoryProgramResolver(_root), journal);
+
+        Exception failed;
+        using (new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            failed = await Assert.ThrowsAnyAsync<Exception>(() => ProgramTools.OpenProgram(sessions, journal, Sha, ct: ct));
+        }
+
+        Assert.Contains("could not be moved", failed.Message, StringComparison.Ordinal);
+        Assert.Contains(setAside, failed.Message, StringComparison.Ordinal);
+    }
+
     // A file held open refusing its move is what this asserts about, and only Windows refuses one.
     [Fact]
     public async Task A_project_moved_aside_without_the_rest_of_its_entry_is_on_record_where_it_went()
