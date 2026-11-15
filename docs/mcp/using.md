@@ -254,7 +254,8 @@ A few are worth knowing about before you need them:
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
-  left there stays in the program.
+  left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
+  and no journal line holds it, so `replay_markup` does not put it back (D119).
 
 ## Your markup is kept outside the cache
 
@@ -268,6 +269,9 @@ reverting is a human operation on the file.
 An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
 written is not sent at all, and its error begins `Nothing was saved`, because the journal has to know a save may have landed before one can (D49).
+A replay answers with its report, and `notice` says what the journal lacks. It stops at a refused line holding a value it displaced,
+since the reply is then that value's only record: what it wrote up to there is counted, and a replay once the journal takes lines
+goes on from there (D119).
 
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
 `applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it

@@ -210,6 +210,80 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(0, Total(again, "conflict"));
     }
 
+    // A read-only file still reads, so the pass compares and writes, and only its lines are refused.
+    private static async Task<object> ReplayOnReadOnlyJournalAsync(Bench bench)
+    {
+        var file = new FileInfo(bench.Journal.PathFor(bench.Sha)) { IsReadOnly = true };
+        try
+        {
+            return await bench.ReplayAsync(dryRun: false);
+        }
+        finally
+        {
+            file.IsReadOnly = false;
+        }
+    }
+
+    [Fact]
+    public async Task A_replay_whose_line_the_journal_refuses_answers_with_what_it_wrote_and_a_second_writes_nothing()
+    {
+        // The pass had written, and its reply was the I/O error, so a caller took the writes for ones that had not landed.
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.LeafOne, "leaf_one", Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, "why", "Pre", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        var lines = (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count;
+
+        var replayed = await ReplayOnReadOnlyJournalAsync(bench);
+
+        Assert.Equal(2, Total(replayed, "applied"));
+        var notice = (string?)ToolReply.Field(replayed, "notice");
+        Assert.NotNull(notice);
+        Assert.StartsWith("The journal did not take this pass's replay line", notice, StringComparison.Ordinal);
+        Assert.Contains("does not write it again", notice, StringComparison.Ordinal);
+        Assert.Equal("leaf_one", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        Assert.Equal("why", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Pre);
+        Assert.Equal(lines, (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count);
+
+        var again = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(2, Total(again, "existing"));
+        Assert.Equal(0, Total(again, "applied"));
+        Assert.Null(ToolReply.Field(again, "notice"));
+    }
+
+    [Fact]
+    public async Task A_replay_stops_where_the_journal_refuses_the_line_holding_what_it_displaced()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.LeafOne, "from_journal", Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafTwo, "after the rename", "Pre", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.RenameSymbolAtAsync(Sh2Image.LeafOne, "from_elsewhere", Ct));
+
+        var stopped = await ReplayOnReadOnlyJournalAsync(bench);
+
+        // The rename went in, and the comment after it, which would have gone in too, waits for a journal that takes lines.
+        Assert.Equal(1, Count(stopped, "conflict", "rename"));
+        Assert.Equal(0, Total(stopped, "applied"));
+        var notice = (string?)ToolReply.Field(stopped, "notice");
+        Assert.NotNull(notice);
+        Assert.Contains("replaced from_elsewhere", notice, StringComparison.Ordinal);
+        Assert.Contains("The pass stopped there", notice, StringComparison.Ordinal);
+        // It wrote only a conflict, and still tried to leave its own line.
+        Assert.Contains("The journal did not take this pass's replay line", notice, StringComparison.Ordinal);
+        Assert.Equal("from_journal", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        Assert.True(string.IsNullOrEmpty((await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafTwo, Ct))).Pre));
+
+        var rest = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(1, Count(rest, "existing", "rename"));
+        Assert.Equal(1, Count(rest, "applied", "comment"));
+        Assert.Null(ToolReply.Field(rest, "notice"));
+    }
+
     [Fact]
     public async Task A_rename_to_the_name_a_symbol_already_has_makes_it_the_callers()
     {

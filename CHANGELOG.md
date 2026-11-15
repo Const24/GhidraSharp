@@ -250,7 +250,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`replay_markup`** compares the journal's last word on each place with the program and, with `dryRun` false, writes the
   difference. It defaults to a dry run, reports every line under a count, leaves script runs unexecuted, and answers `baseline`,
   comparing the functions and instructions of the last two imports. A dry run on a program carrying its journal is the check to run
-  before deleting a store. ([D84, D86, D87](docs/mcp/decisions.md))
+  before deleting a store. A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal
+  lacks, and a refused line holding a displaced value stops the pass. ([D84, D86, D87, D119](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D86](docs/mcp/decisions.md))
@@ -260,6 +261,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`define_function` answers `decoding_stopped`:** each place, `{at, reason}`, where the new function's flow met a word that does
   not decode, defined data or memory that does not exist, so the function ends short of it. Empty when the flow ended in code.
   ([D93](docs/mcp/decisions.md))
+- **`define_function` refused with `not_a_function`** keeps the code decoding made as an unsaved change, and its `notice` says no
+  journal line holds it, so `replay_markup` does not put it back. ([D113, D119](docs/mcp/decisions.md))
 - **When a program's JVM dies, its caller is told.** The next call through its id fails once, saying how many edits and script runs
   went, the exit code and the JVM's last output, and `open_program`, `close_program` and `list_programs` (`jvm_deaths`,
   `last_jvm_death`) report it. A damaged project holding a program is moved to `<store-dir>/quarantine/` rather than deleted, and

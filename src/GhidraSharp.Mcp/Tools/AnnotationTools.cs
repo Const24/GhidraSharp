@@ -71,7 +71,7 @@ public sealed class AnnotationTools
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
         "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was, " +
         "except after not_a_function: Ghidra refused the function once the code was decoded, and that code stays, " +
-        "unjournaled. " +
+        "counted as an unsaved change, with no journal line, so replay_markup does not put it back; notice says so. " +
         "conflict means the bytes decode, and the instruction or its delay slot would run over code or data already " +
         "there, which is a question about the layout and not about whether they are code. Inside " +
         "another function's body it takes what it reaches out of that function, and carved_from names it. unaligned " +
@@ -90,12 +90,26 @@ public sealed class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
-        string? unrecorded = null;
+        return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether a refusal came after decoding, whose code stays in the program (D113).</summary>
+    internal static bool DecodedBeforeRefusing(DefineFunctionOutcome outcome) => outcome.Refusal == "not_a_function";
+
+    internal static async Task<object> AnswerDefineFunctionAsync(ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome)
+    {
+        string? notice = null;
         if (outcome.Refusal is null)
         {
             s.NoteEdit();
-            unrecorded = await RecordAsync(
+            notice = await RecordAsync(
                 () => journal.AppendDefineFunctionAsync(s.Sha256, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
+        }
+        else if (DecodedBeforeRefusing(outcome))
+        {
+            // Unsaved like any edit, so a close asks for force and a suspension keeps the JVM.
+            s.NoteEdit();
+            notice = DecodedUnrecorded;
         }
         return new
         {
@@ -108,7 +122,7 @@ public sealed class AnnotationTools
             instruction_count = outcome.InstructionCount,
             carved_from = outcome.CarvedFrom,
             decoding_stopped = outcome.DecodingStopped.Select(stop => new { at = stop.Address, reason = stop.Reason }).ToList(),
-            notice = unrecorded,
+            notice,
         };
     }
 
@@ -311,7 +325,9 @@ public sealed class AnnotationTools
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
         "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
-        "a hint and not proof. Writing needs a writable program, and save_program keeps it.")]
+        "a hint and not proof. Writing needs a writable program, and save_program keeps it. A journal that refuses a line " +
+        "does not make the reply a failure: what was written is counted, notice says what the journal lacks, and a pass " +
+        "stops at a refused line holding what it displaced.")]
     public static async Task<object> ReplayMarkup(
         SessionManager sessions,
         MarkupJournal journal,
@@ -340,27 +356,32 @@ public sealed class AnnotationTools
         var journalSha = await journal.DigestAsync(s.Sha256, ct).ConfigureAwait(false);
         var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);
         var completed = false;
+        string? lineRefused = null;
         try
         {
-            await replay.RunAsync(ct).ConfigureAwait(false);
-            completed = true;
+            completed = await replay.RunAsync(ct).ConfigureAwait(false);
         }
         finally
         {
             // A pass cut off has still written what it wrote.
-            if (!dryRun && (completed || replay.Total(MarkupReplay.Applied) > 0))
+            if (!dryRun && (completed || replay.Wrote))
             {
-                await journal.AppendReplayAsync(
-                    s.Sha256,
-                    journalSha,
-                    replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Digest,
-                    onConflict,
-                    completed,
-                    replay.Total(MarkupReplay.Applied),
-                    replay.Total(MarkupReplay.Conflict)).ConfigureAwait(false);
+                lineRefused = await RecordAsync(
+                    () => journal.AppendReplayAsync(
+                        s.Sha256,
+                        journalSha,
+                        replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Digest,
+                        onConflict,
+                        completed,
+                        replay.Total(MarkupReplay.Applied),
+                        replay.Total(MarkupReplay.Conflict)),
+                    ReplayUnrecorded,
+                    "this pass's replay line").ConfigureAwait(false);
             }
         }
-        return replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Reply;
+        // Answered as a failure, the writes would read as not made, and a caller would act on a program that holds them.
+        var notice = string.Join(' ', new[] { replay.Unrecorded, lineRefused }.OfType<string>());
+        return replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit, notice.Length == 0 ? null : notice).Reply;
     }
 
     [McpServerTool(Name = "markup_history", ReadOnly = true)]
@@ -406,7 +427,18 @@ public sealed class AnnotationTools
 
     private const string SaveUnrecorded = "The save reached the project, but the journal will count the edits it covered as save_unknown, not as saved.";
 
-    private static async Task<string?> RecordAsync(Func<Task> append, string unrecorded)
+    // The replay line is what tells an open that the journal's edits are in this project again (MarkupSummary).
+    private const string ReplayUnrecorded =
+        "What the pass wrote is in this JVM, and save_program keeps it, but open_program will not know the pass ran: after a new " +
+        "import it still says the journal's edits are not in this project, and it counts none of what the pass wrote as unsaved. " +
+        "A later replay_markup finds what this pass wrote existing, and does not write it again.";
+
+    // Ghidra refused the function after the decoding was committed (D113), and no line replays that code (D119).
+    private const string DecodedUnrecorded =
+        "The code decoded on the way stays in the program, with any Error bookmark decoding left, and save_program keeps it. No " +
+        "journal line holds it, so markup_history will not list it and replay_markup will not put it back.";
+
+    private static async Task<string?> RecordAsync(Func<Task> append, string unrecorded, string line = "its line")
     {
         try
         {
@@ -415,7 +447,7 @@ public sealed class AnnotationTools
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return $"The journal did not take its line ({e.Message}). {unrecorded}";
+            return $"The journal did not take {line} ({e.Message}). {unrecorded}";
         }
     }
 

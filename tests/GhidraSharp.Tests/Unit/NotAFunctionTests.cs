@@ -1,0 +1,59 @@
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
+
+namespace Const24.GhidraSharp.Tests.Unit;
+
+/// <summary>
+/// What <c>define_function</c> answers and counts once the engine has answered. No input reaches <c>not_a_function</c> on
+/// real Ghidra (D113), so the answer is built here from the outcome the engine would give.
+/// </summary>
+public sealed class NotAFunctionTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static ProgramSession Session() => new()
+    {
+        ProgramId = "prog_test",
+        Sha256 = "00",
+        SourcePath = "",
+        GprPath = "",
+        ProgramName = "",
+        Functions = 0,
+        Writable = true,
+    };
+
+    [Fact]
+    public async Task The_code_decoded_before_not_a_function_counts_as_unsaved_and_the_reply_says_nothing_replays_it()
+    {
+        // The code stayed in the program while the session said it held no unsaved change, so a close went through
+        // without force and a suspension could drop it, and only the tool's description said no line holds it.
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_not_a_function_").FullName);
+        var session = Session();
+
+        var reply = await AnnotationTools.AnswerDefineFunctionAsync(
+            session, journal, new DefineFunctionOutcome { Refusal = "not_a_function", Reason = "Unable to create function at 1000", Body = [] });
+
+        Assert.Equal(false, ToolReply.Field(reply, "defined"));
+        Assert.True(session.IsDirty);
+        var notice = (string?)ToolReply.Field(reply, "notice");
+        Assert.NotNull(notice);
+        Assert.Contains("stays in the program", notice, StringComparison.Ordinal);
+        Assert.Contains("replay_markup will not put it back", notice, StringComparison.Ordinal);
+        Assert.Empty(await journal.ReadAsync(session.Sha256, Ct));
+    }
+
+    [Fact]
+    public async Task A_refusal_given_before_decoding_leaves_nothing_to_count_or_say()
+    {
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_refused_define_").FullName);
+        var session = Session();
+
+        var reply = await AnnotationTools.AnswerDefineFunctionAsync(
+            session, journal, new DefineFunctionOutcome { Refusal = "conflict", Reason = "runs over code", Body = [] });
+
+        Assert.False(session.IsDirty);
+        Assert.Null(ToolReply.Field(reply, "notice"));
+        Assert.Empty(await journal.ReadAsync(session.Sha256, Ct));
+    }
+}
