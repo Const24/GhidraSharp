@@ -2663,3 +2663,41 @@ program this server holds. Decisions inside it:
   count.
 - **Rejected: a directory the caller names**, behind a flag as `run_script` is. The flag would guard a capability that buys
   nothing a copy of the file does not.
+
+## D137 — `call_arguments` reads what each call passes, and a decompile names what the function reads at entry
+
+**Accepted.** What a function is called with took a decompile of each caller and a reading of its C by eye, and what a
+function reads at entry, a reading of its own C. `call_arguments` gives the first per call site, and `inputs` on `decompile`
+and `function` `full` gives the second. Decisions inside it:
+
+- **A constant is a value the decompiler's expression for it folds to from constants alone**: through copies, casts,
+  extensions, arithmetic, bit operations, pointer sums, and a join whose every path agrees, eight steps deep. A value that
+  reads a register at entry, memory or a call's result is not one, and nor is a pointer to a local, which folds through the
+  stack pointer. That answers, for arguments, which numbers count: D108 reads an instruction's operands, where a stack
+  adjustment or a shift count is a scalar in the text, but the decompiler has already made the stack traffic into arguments
+  and locals, so a frame offset never reaches a call as a number. On the image `CallArgumentsIntegrationTests` writes,
+  `0x404000`, `0x2a`, `0` and `1` are constants, and the callee's own result and a pointer to a local are not.
+- **Hex and unsigned at the value's size**, so -1 passed as a 4-byte int is `0xffffffff`, and `data_type` says how to read it.
+  A zero is a constant like any other, so a value that is none leaves `constant` out rather than empty.
+- **`target_name` and `target_value` say what is at a constant read as an address**, the primary symbol and the defined data
+  there, wherever the number falls in memory. Only the decompiler's type says whether it is a pointer, and on a program loaded
+  at zero a small number lands somewhere too; the tool's description says so.
+- **The arguments are the decompiler's, so they follow the signature the program records for the callee.** Measured on the
+  same image before it recorded one: the caller decompiled as `local_4 = 0x2a; local_4 = FUN_00401040(s_hello_00404000);
+  FUN_00401040(0); FUN_00401040(1,&local_4);`, one, one and two arguments to a function whose own decompile reads two. The
+  reply gives the recorded `signature`, and `signature_note` where it records no parameters.
+- **Rejected: passing the callee's decompiled prototype to each caller's decompile.** It takes recording that prototype in the
+  program, a write the read-only tool would make on a guess, or a decompile of the callee before every page.
+- **A call site is a call reference from a call instruction** to the function's entry or to a stub that forwards to it;
+  every other reference is counted in `other_references`, and a stub's own jump to the function is in neither. A call that
+  no analysis resolved is not recorded, so not here.
+- **A page of call sites, in address order, each caller decompiled once.** The default page is 25 sites, as a page costs about
+  a decompile per caller; the server reads at most 1000, the ceiling of every page (D31), and stops starting decompiles once a
+  page has taken two minutes, returning at least one site and the offset of the next (B39).
+- **`inputs` is what the decompiled code reads before it writes**: each register and stack location whose value at entry an
+  operation of the decompiler's data flow takes, leaving out the stack pointer and what only an `INDIRECT` takes, which is the
+  decompiler saying a call might use it. Measured on that image: `MOV EAX,[ECX]; ADD EAX,[0x404200]; MOV [0x404100],EAX`
+  reads `ECX:4`, and the global is not among its inputs; with `EBX` pushed and popped around the same use, `ECX:4` again; the
+  two-argument callee, `Stack[0x4]:4` and `Stack[0x8]:4`; the caller, which makes a pointer to a local, nothing.
+- **A value the decompiler decides no one uses is not read.** `MOV EAX,ECX; RET`, with no caller and no recorded return type,
+  decompiled as `void reads_ecx(void)`, with no inputs: they are the decompiled code's, not the instructions'.

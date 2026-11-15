@@ -157,6 +157,80 @@ public sealed record Decompilation
 
     /// <summary>The decompiler's error message when <see cref="IsSuccess"/> is false; otherwise empty.</summary>
     public required string Error { get; init; }
+
+    /// <summary>
+    /// What the function reads before it writes, in the decompiler's data flow: each register and stack location whose
+    /// value at entry reaches its code, as <c>ECX:4</c> or <c>Stack[0x4]:4</c>. A register only saved and restored is not
+    /// here, nor the stack pointer, nor a global. Empty on a failure, and from a server older than this client.
+    /// </summary>
+    public IReadOnlyList<string> Inputs { get; init; } = [];
+}
+
+/// <summary>A page of the recorded calls to one function, and what the decompiler says each passes.</summary>
+public sealed record CallArguments
+{
+    /// <summary>The called function's entry, as the server resolved the address asked about.</summary>
+    public required string FunctionEntry { get; init; }
+
+    /// <summary>
+    /// The recorded calls to it over all pages: to its entry, and to the stubs that forward to it. A call no analysis
+    /// resolved, through a register or a pointer, is not recorded, so not counted.
+    /// </summary>
+    public required int Total { get; init; }
+
+    /// <summary>
+    /// The calls from the page's offset, in address order: fewer than asked when the server stopped the page early, as its time
+    /// for a page ran out or its decompiler could not be brought back.
+    /// </summary>
+    public required IReadOnlyList<CallSite> Sites { get; init; }
+
+    /// <summary>References to it that are not calls, such as a pointer to it in data: they pass nothing to read.</summary>
+    public required int OtherReferences { get; init; }
+}
+
+/// <summary>One call to the function, and its arguments, or why there are none.</summary>
+public sealed record CallSite
+{
+    /// <summary>The calling instruction.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The entry of the function holding the call, or <c>null</c> when none does.</summary>
+    public required string? CallerEntry { get; init; }
+
+    /// <summary>That function's name, qualified, or <c>null</c> when none holds the call.</summary>
+    public required string? CallerName { get; init; }
+
+    /// <summary>Why <see cref="Arguments"/> is empty: no function holds the call, the caller did not decompile, or its code has no call here. <c>null</c> when they were read.</summary>
+    public required string? Error { get; init; }
+
+    /// <summary>The values the decompiled call passes, the first at index 0.</summary>
+    public required IReadOnlyList<CallArgument> Arguments { get; init; }
+}
+
+/// <summary>One value a call passes, as the decompiler has it.</summary>
+public sealed record CallArgument
+{
+    /// <summary>Its position, from 0.</summary>
+    public required int Index { get; init; }
+
+    /// <summary>The decompiler's type for it, e.g. <c>char *</c>.</summary>
+    public required string DataType { get; init; }
+
+    /// <summary>
+    /// The value, where the decompiler's expression for it folds to a number from constants alone, unsigned at its size:
+    /// -1 passed as a 4-byte int is <c>0xffffffff</c>. <c>null</c> where it reads a register, memory, a call's result or
+    /// the stack pointer, so a pointer to a local is never a number here.
+    /// </summary>
+    public required ulong? Constant { get; init; }
+
+    /// <summary>The decompiler's name for it, such as <c>param_2</c> or <c>iVar1</c>, or <c>null</c> where it has none.</summary>
+    public required string? Variable { get; init; }
+
+    /// <summary>For a constant that is an address in the program's memory: the primary symbol there, or <c>null</c>.</summary>
+    public required string? TargetName { get; init; }
+
+    /// <summary>... and the defined data there as the listing shows it, cut at 200 characters, or <c>null</c>.</summary>
+    public required string? TargetValue { get; init; }
 }
 
 /// <summary>What an address is. A null block or function is an answer here, not a failure.</summary>

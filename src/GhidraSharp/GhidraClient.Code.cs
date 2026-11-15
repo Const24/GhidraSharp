@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Grpc.Core;
 using Const24.GhidraSharp.Protocol;
@@ -82,6 +83,56 @@ public sealed partial class GhidraClient
         Signature = r.Signature,
         CCode = r.CCode,
         Error = r.Error,
+        Inputs = [.. r.Inputs],
+    };
+
+    /// <summary>
+    /// What each recorded call to the function holding <paramref name="address"/> passes, a page of call sites at a time,
+    /// in address order. The server decompiles each caller once a page, so a page costs about a decompile per caller.
+    /// </summary>
+    /// <param name="address">The function's entry, or any address in its body (hex).</param>
+    /// <param name="offset">Call sites to skip.</param>
+    /// <param name="limit">Call sites to read; 0 asks for 100, and the server reads at most 1000.</param>
+    /// <param name="timeoutSeconds">Each caller's decompiler timeout; 0 uses the server default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or no function holds the address.</exception>
+    public async Task<CallArguments> GetCallArgumentsAsync(
+        string address, int offset = 0, int limit = 0, int timeoutSeconds = 0, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        var reply = await _client.CallArgumentsAsync(
+            new CallArgumentsRequest { Address = address, Offset = offset, Limit = limit, TimeoutSeconds = timeoutSeconds },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"CallArguments failed: {reply.Error}");
+        }
+        return new CallArguments
+        {
+            FunctionEntry = reply.FunctionEntry,
+            Total = reply.Total,
+            OtherReferences = reply.OtherReferences,
+            Sites = [.. reply.Sites.Select(ToCallSite)],
+        };
+    }
+
+    private static CallSite ToCallSite(Protocol.CallSite s) => new()
+    {
+        Address = s.Address,
+        CallerEntry = NullIfEmpty(s.CallerEntry),
+        CallerName = NullIfEmpty(s.CallerName),
+        Error = NullIfEmpty(s.Error),
+        Arguments = [.. s.Arguments.Select(a => new CallArgument
+        {
+            Index = a.Index,
+            DataType = a.DataType,
+            Constant = a.HasConstant ? ulong.Parse(a.Constant, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture) : null,
+            Variable = NullIfEmpty(a.Variable),
+            TargetName = NullIfEmpty(a.TargetName),
+            TargetValue = NullIfEmpty(a.TargetValue),
+        })],
     };
 
     /// <summary>

@@ -20,7 +20,7 @@ public sealed class CodeTools
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. The reply names the language and compiler spec it was decompiled under.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. The reply names the language and compiler spec it was decompiled under, and inputs lists what the function reads before it writes, each register and stack location as ECX:4 or Stack[0x4]:4, leaving out the stack pointer, a register only saved and restored, and globals.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -51,6 +51,7 @@ public sealed class CodeTools
             language = stamp.Language,
             compiler_spec = stamp.CompilerSpec,
             code = Truncate.Text(d.CCode, offset),
+            inputs = d.IsSuccess ? d.Inputs : null,
         };
     }
 
@@ -145,7 +146,7 @@ public sealed class CodeTools
         "holds, which can lie in several runs. " +
         "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
         "or no memory. When the decompiler fails, 'full' still returns the rest, with " +
-        "decompile_error in place of decompilation. unattributed_call_refs counts calls into it from code in no " +
+        "decompile_error in place of decompilation, and inputs as decompile gives them. unattributed_call_refs counts calls into it from code in no " +
         "function, which no callers list can show, and unresolved_call_sites its calls with no known target: counts " +
         "of what is known to be missing, and zero does not mean complete.")]
     public static async Task<object> Function(
@@ -329,6 +330,7 @@ public sealed class CodeTools
             unresolved_call_sites = gaps.UnresolvedCallSites,
             decompilation = dc is { IsSuccess: true } ? Truncate.Text(dc.CCode, offset) : null,
             decompile_error = dc is { IsSuccess: false } ? dc.Error : null,
+            inputs = dc is { IsSuccess: true } ? dc.Inputs : null,
         };
     }
 

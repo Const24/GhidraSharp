@@ -212,7 +212,7 @@ ignored.
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `read_bytes` `read_string` `data_at` `data_type` `instruction_detail`
 - **read code**: `decompile` `decompile_all` `function` `listing`
-- **structure**: `survey_program` `call_graph` `anchors` `function_fingerprint` `function_fingerprints`
+- **structure**: `survey_program` `call_graph` `call_arguments` `anchors` `function_fingerprint` `function_fingerprints`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`
 - **gated**: `run_script`
 
@@ -269,6 +269,10 @@ A few are worth knowing about before you need them:
   in the server's export folder and reply with its path: a folder per program, a fixed name per kind, rewritten on each call.
   The caller names no path, so a program's own content cannot steer a write anywhere else (D136). `decompile_all` lists the
   functions the C lacks, with the reason, in `decompiled.failures.tsv` beside it.
+- **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the
+  signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass
+  fewer than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a
+  local never is one. An import called through its pointer slot has no call on record to it: `anchors` gives those sites.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

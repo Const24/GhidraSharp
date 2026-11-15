@@ -164,6 +164,29 @@ class GhidraSharpServiceImplTest {
         assertTrue(r.getSuccess());
         assertEquals("void fn(void)", r.getSignature());
         assertEquals("00001000", r.getEntryAddress());
+        assertEquals(List.of("ECX:4", "Stack[0x4]:4"), r.getInputsList());
+    }
+
+    // A zero is a constant like any other, so only an unset field may say a value is not one.
+    @Test
+    void callArguments_maps_each_site_and_leaves_a_value_that_is_no_constant_unset() {
+        CallArgumentsReply r = stub.callArguments(
+                CallArgumentsRequest.newBuilder().setAddress("1040").setOffset(5).setLimit(2).build());
+
+        assertTrue(r.getSuccess());
+        assertEquals(5, engine.callArgumentsOffset);
+        assertEquals(2, engine.callArgumentsLimit);
+        assertEquals("00001040", r.getFunctionEntry());
+        assertEquals(7, r.getTotal());
+        assertEquals(2, r.getOtherReferences());
+        CallSite first = r.getSites(0);
+        assertEquals("caller", first.getCallerName());
+        assertEquals("404000", first.getArguments(0).getConstant());
+        assertEquals("s_hello_00404000", first.getArguments(0).getTargetName());
+        assertFalse(first.getArguments(1).hasConstant());
+        assertEquals("iVar1", first.getArguments(1).getVariable());
+        assertEquals(1, first.getArguments(1).getIndex());
+        assertEquals("no function holds this call", r.getSites(1).getError());
     }
 
     @Test

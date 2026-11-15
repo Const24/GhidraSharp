@@ -61,6 +61,7 @@ import ghidra.program.util.DefinedDataIterator;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.mem.Memory;
+import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.scalar.Scalar;
 import ghidra.app.util.opinion.BinaryLoader;
@@ -106,6 +107,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -125,6 +127,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private static final int MAX_FIND_BYTES = 10_000;
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
     private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
+    private static final int DEFAULT_CALL_SITES = 100;
+    private static final int MAX_CALL_SITES = 1000;
+    // A page of call sites stops starting decompiles after this long and returns what it has, at least one site, so
+    // one call never holds the engine lock for a thousand callers' worth of decompiling.
+    private static final long CALL_SITES_PAGE_NANOS = 120L * 1_000_000_000L;
     private static final String DECOMPILER_UNAVAILABLE =
             "decompiler unavailable: its native process could not be respawned; close and reopen the program";
     private static final String PROGRAM_CONTENT_TYPE = "Program";
@@ -365,10 +372,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     private DecompileResult decompileOne(Function fn, int timeoutSeconds) {
-        // Clamp, don't trust: the timeout is client-supplied and the call holds the engine lock, so an
-        // unclamped value pins the whole server on one pathological function for as long as it asks.
-        int timeout = timeoutSeconds > 0 ? Math.min(timeoutSeconds, MAX_TIMEOUT_SECONDS) : DEFAULT_TIMEOUT_SECONDS;
-        DecompileResults results = decomp.decompileFunction(fn, timeout, TaskMonitor.DUMMY);
+        DecompileResults results = decomp.decompileFunction(fn, clampedTimeout(timeoutSeconds), TaskMonitor.DUMMY);
         if (results == null || !results.decompileCompleted()) {
             String err = (results != null && results.getErrorMessage() != null)
                     ? results.getErrorMessage()
@@ -376,12 +380,21 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DecompileResult.failureAt(fn.getEntryPoint().toString(),
                     err.isBlank() ? "decompilation did not complete" : err);
         }
+        HighFunction high = results.getHighFunction();
         return new DecompileResult(
                 true,
                 results.getDecompiledFunction().getC(),
                 results.getDecompiledFunction().getSignature(),
                 fn.getEntryPoint().toString(),
-                "");
+                "",
+                List.of(),
+                high != null ? DecompiledDataFlow.inputsOf(high, program) : List.of());
+    }
+
+    // Clamp, don't trust: the timeout is client-supplied and the call holds the engine lock, so an
+    // unclamped value pins the whole server on one pathological function for as long as it asks.
+    private static int clampedTimeout(int timeoutSeconds) {
+        return timeoutSeconds > 0 ? Math.min(timeoutSeconds, MAX_TIMEOUT_SECONDS) : DEFAULT_TIMEOUT_SECONDS;
     }
 
     @Override
@@ -685,6 +698,107 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (Exception e) {
             return FlowGapsResult.failure(describe(e));
         }
+    }
+
+    @Override
+    public CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return CallArgumentsResult.failure("no program open; call OpenProgram first");
+                }
+                if (decomp == null) {
+                    return CallArgumentsResult.failure(DECOMPILER_UNAVAILABLE);
+                }
+                Function called = resolveFunction(address, null);
+                if (called == null) {
+                    return CallArgumentsResult.failure("no function found at address " + address);
+                }
+                Address[] thunks = called.getFunctionThunkAddresses(true);
+                List<Address> targets = new ArrayList<>(List.of(called.getEntryPoint()));
+                targets.addAll(thunks != null ? List.of(thunks) : List.of());
+                TreeSet<Address> sites = new TreeSet<>();
+                int otherReferences = 0;
+                for (Address target : targets) {
+                    for (Reference ref : program.getReferenceManager().getReferencesTo(target)) {
+                        Address from = ref.getFromAddress();
+                        Instruction instruction = program.getListing().getInstructionAt(from);
+                        if (ref.getReferenceType().isCall() && instruction != null && instruction.getFlowType().isCall()) {
+                            sites.add(from);
+                        } else if (!forwards(from, targets)) {
+                            otherReferences++;
+                        }
+                    }
+                }
+                int size = limit <= 0 ? DEFAULT_CALL_SITES : Math.min(limit, MAX_CALL_SITES);
+                List<Address> page = sites.stream().skip(Math.max(offset, 0)).limit(size).toList();
+                long deadline = System.nanoTime() + CALL_SITES_PAGE_NANOS;
+                List<CallSiteArguments> read = new ArrayList<>();
+                DecompiledCaller last = null;
+                for (Address site : page) {
+                    if (!read.isEmpty() && System.nanoTime() > deadline) {
+                        break;
+                    }
+                    Function caller = program.getFunctionManager().getFunctionContaining(site);
+                    if (caller == null) {
+                        read.add(new CallSiteArguments(site.toString(), "", "",
+                                "no function holds this call, so there is no decompiled code to read; define_function makes one",
+                                List.of()));
+                        continue;
+                    }
+                    // Sites come in address order, so the calls one caller makes arrive together.
+                    if (last == null || !last.entry().equals(caller.getEntryPoint())) {
+                        if (decomp == null) {
+                            break;
+                        }
+                        last = decompileCaller(caller, timeoutSeconds);
+                        countAndMaybeRecycle();
+                    }
+                    read.add(callSiteOf(site, caller, last));
+                }
+                return new CallArgumentsResult(true, "", called.getEntryPoint().toString(), sites.size(), read, otherReferences);
+            }
+        } catch (Exception e) {
+            return CallArgumentsResult.failure(describe(e));
+        }
+    }
+
+    private record DecompiledCaller(Address entry, HighFunction high, String error) {
+    }
+
+    // A stub's own jump to the function it forwards to is how the stub works, not a use of the function.
+    private boolean forwards(Address from, List<Address> targets) {
+        Function holder = program.getFunctionManager().getFunctionContaining(from);
+        return holder != null && holder.isThunk() && targets.contains(holder.getEntryPoint());
+    }
+
+    private DecompiledCaller decompileCaller(Function caller, int timeoutSeconds) {
+        try {
+            DecompileResults results = decomp.decompileFunction(caller, clampedTimeout(timeoutSeconds), TaskMonitor.DUMMY);
+            if (results != null && results.decompileCompleted() && results.getHighFunction() != null) {
+                return new DecompiledCaller(caller.getEntryPoint(), results.getHighFunction(), "");
+            }
+            String error = results != null && results.getErrorMessage() != null && !results.getErrorMessage().isBlank()
+                    ? results.getErrorMessage().trim()
+                    : "decompilation did not complete";
+            return new DecompiledCaller(caller.getEntryPoint(), null, "the caller did not decompile: " + error);
+        } catch (Exception e) {
+            return new DecompiledCaller(caller.getEntryPoint(), null, "the caller did not decompile: " + describe(e));
+        }
+    }
+
+    private CallSiteArguments callSiteOf(Address site, Function caller, DecompiledCaller decompiled) {
+        String entry = caller.getEntryPoint().toString();
+        String name = caller.getName(true);
+        if (decompiled.high() == null) {
+            return new CallSiteArguments(site.toString(), entry, name, decompiled.error(), List.of());
+        }
+        PcodeOp call = DecompiledDataFlow.callAt(decompiled.high(), site);
+        if (call == null) {
+            return new CallSiteArguments(site.toString(), entry, name,
+                    "the decompiled code of the caller has no call at this address", List.of());
+        }
+        return new CallSiteArguments(site.toString(), entry, name, "", DecompiledDataFlow.argumentsOf(call, program));
     }
 
     @Override

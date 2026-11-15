@@ -115,6 +115,12 @@ public interface GhidraEngine {
      */
     FlowGapsResult flowGaps(List<String> addresses);
 
+    /**
+     * What the decompiler passes at each recorded call to the function holding {@code address}, from {@code offset}
+     * in address order, decompiling each caller once a page.
+     */
+    CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds);
+
     /** Persist the current (writable, project-backed) program to disk. */
     SaveResult saveProgram();
 
@@ -249,15 +255,16 @@ public interface GhidraEngine {
             String signature,
             String entryAddress,
             String error,
-            List<String> ambiguousEntries) {
+            List<String> ambiguousEntries,
+            List<String> inputs) {
 
         public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error) {
-            this(success, cCode, signature, entryAddress, error, List.of());
+            this(success, cCode, signature, entryAddress, error, List.of(), List.of());
         }
 
         /** Asked for by a name several functions have, so none was decompiled. */
         public static DecompileResult ambiguous(String error, List<String> entries) {
-            return new DecompileResult(false, "", "", "", error, entries);
+            return new DecompileResult(false, "", "", "", error, entries, List.of());
         }
 
         public static DecompileResult failure(String error) {
@@ -589,6 +596,28 @@ public interface GhidraEngine {
         public static FlowGapsResult failure(String error) {
             return new FlowGapsResult(false, error, 0, 0, 0);
         }
+    }
+
+    /** A page of the calls to one function, and what each passes. */
+    record CallArgumentsResult(
+            boolean success,
+            String error,
+            String functionEntry,
+            int total,
+            List<CallSiteArguments> sites,
+            int otherReferences) {
+
+        public static CallArgumentsResult failure(String error) {
+            return new CallArgumentsResult(false, error, "", 0, List.of(), 0);
+        }
+    }
+
+    /** One call: where it is, who makes it, and its arguments, or why there are none. */
+    record CallSiteArguments(String address, String callerEntry, String callerName, String error, List<CallArgumentValue> arguments) {
+    }
+
+    /** One argument; {@code constant} is null where the value is not one, and the targets empty where it names no place. */
+    record CallArgumentValue(int index, String dataType, String constant, String variable, String targetName, String targetValue) {
     }
 
     /** Result of saving the current program. */

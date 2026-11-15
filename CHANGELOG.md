@@ -256,6 +256,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   records. Against a server older than this client, which skips the hash and opens the first program in the root folder, it
   fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
+- **`GetCallArgumentsAsync(address, offset, limit)`** gives, for a page of the recorded calls to a function, the caller and each
+  argument as the decompiler passes it: its type, its name, and its value where it folds to a constant. **`Decompilation.Inputs`**
+  names the registers and stack locations a function reads before it writes, leaving out the stack pointer, a register only
+  saved and restored, and globals; empty from an older server. ([D137](docs/mcp/decisions.md), [B39](docs/bridge/decisions.md))
 
 #### New in the MCP server
 
@@ -367,6 +371,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   beside it, and replies with their paths and counts. ([D136](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
   ([D136](docs/mcp/decisions.md))
+- **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
+  constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
+  parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
+  at entry. ([D137](docs/mcp/decisions.md))
 
 ### Fixed
 

@@ -586,3 +586,22 @@ project and got in the way of the holder's own deletes.
   holder, for as long as a list reads (a list through the view took about 12 ms in the first run).
   `ProjectProgramsTests` lists a held project 20 times and finds each list refused and none of the project's files
   changed, by name, size and time written.
+
+## B39 — `CallArguments` decompiles each caller on the server, a page at a time, and `DecompileReply` carries `inputs`
+
+**Accepted.** The values a call passes and what a function reads at entry are in the decompiler's data flow, its high p-code,
+which no reply carried: the host would have parsed them out of C text. Decisions inside it:
+
+- **A new RPC, where D136's tools were composed in the host from replies that exist:** the data flow stays in the JVM, and
+  only what is read from it crosses.
+- **Unary and paged, with a time budget per page.** The engine lock is held for the call, and a whole program's call sites in
+  one call would hold it for as long as every caller takes to decompile. A page stops starting decompiles after two minutes
+  and returns what it has, at least one site; `total` counts every site over all pages, so the caller goes on from the offset
+  past the last site returned. The silence bound of B30 stays the backstop for one decompile that does not end.
+- **Each caller is decompiled once a page,** the last one kept: sites come in address order, so one caller's calls arrive
+  together, and a body split across runs is decompiled again. Each decompile counts towards the recycle of the native
+  process, as a sweep's does, and a recycle that fails ends the page before the next caller.
+- **`constant` is a proto3 `optional`,** so its presence says the value is one, and a zero is still a constant.
+- **`inputs` is a field of `DecompileReply`,** filled wherever a decompile succeeds, so `DecompileFunctions` carries it too: the
+  high function is in hand there, and the inputs cost a pass over its operations. A server older than the field leaves it
+  empty, as it does on a failure.
