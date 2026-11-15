@@ -10,11 +10,14 @@ namespace Const24.GhidraSharp;
 /// not in that nothing is lost: only a project holds what was saved in it. <see cref="BatchExtractor"/> caches its
 /// analyses in one, and the MCP server keeps its programs in one, so either reads what the other imported.
 /// </summary>
-/// <param name="baseDirectory">The folder the store is in; created when the first entry is.</param>
+/// <param name="baseDirectory">
+/// The folder the store is in; created when the first entry is. A relative one is taken against the current directory
+/// here, once: Ghidra makes a project only at an absolute path.
+/// </param>
 public partial class AnalysisStore(string baseDirectory)
 {
-    /// <summary>The folder the store is in.</summary>
-    public string BaseDirectory { get; } = baseDirectory;
+    /// <summary>The folder the store is in, as an absolute path.</summary>
+    public string BaseDirectory { get; } = Path.GetFullPath(baseDirectory);
 
     /// <summary>SHA-256 of a file's bytes, lowercase hex: the content address a program is keyed by.</summary>
     public static string Sha256OfFile(string path)

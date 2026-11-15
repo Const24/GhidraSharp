@@ -1733,8 +1733,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         for (int operand = 0; operand < ins.getNumOperands(); operand++) {
             List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
             boolean address = pieces != null && pieces.stream().anyMatch(p -> p instanceof Address);
+            // Only beside a number the mask takes: `pop {pc}` names the register and nothing in it moves with the code.
             boolean relativeToPc = pieces != null
-                    && pieces.stream().anyMatch(p -> p instanceof Register r && r.isProgramCounter());
+                    && pieces.stream().anyMatch(p -> p instanceof Register r && r.isProgramCounter())
+                    && pieces.stream().anyMatch(p -> p instanceof Address || p instanceof Scalar);
             boolean flowTarget = false;
             for (Reference ref : ins.getOperandReferences(operand)) {
                 flowTarget |= ref.getReferenceType().isFlow();

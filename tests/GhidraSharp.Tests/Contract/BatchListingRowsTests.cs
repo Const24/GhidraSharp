@@ -12,7 +12,7 @@ namespace Const24.GhidraSharp.Tests.Contract;
 /// </summary>
 public sealed class BatchListingRowsTests : IDisposable
 {
-    private const string Stem = "image.bin";
+    private readonly HashedBinary _binary = new();
 
     private static readonly BatchExtractorOptions OnlyTheNewFiles = new()
     {
@@ -28,7 +28,13 @@ public sealed class BatchListingRowsTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public void Dispose() => Directory.Delete(_outDir, recursive: true);
+    private string Stem => _binary.Sha256;
+
+    public void Dispose()
+    {
+        Directory.Delete(_outDir, recursive: true);
+        _binary.Dispose();
+    }
 
     [Fact]
     public async Task A_function_is_a_row_with_its_shape_and_the_hash_of_its_masked_text()
@@ -156,7 +162,7 @@ public sealed class BatchListingRowsTests : IDisposable
         Assert.True(summary.IsSuccess);
         Assert.False(summary.FromCache);
         Assert.Contains("another process", summary.CacheNote, StringComparison.Ordinal);
-        Assert.Equal($"open {Stem}", server.Opens[^1]);
+        Assert.Equal($"open {_binary.Path}", server.Opens[^1]);
         Assert.True(new AnalysisStore(cached.CacheDirectory).IsAnalyzed(Stem));
     }
 
@@ -175,10 +181,62 @@ public sealed class BatchListingRowsTests : IDisposable
         Assert.Empty(store.FinishedKeys());
     }
 
+    // The run hashed the file before any server opened it. Analyzed as its new bytes and kept under the hash of the
+    // old ones, it would be another binary's analysis to every later run over those old bytes, as a cache hit.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_binary_written_between_its_hash_and_its_import_fails_and_nothing_is_kept_under_the_old_hash(bool cache)
+    {
+        var path = _binary.Path;
+        var server = new ScriptedServer { OnImport = () => File.WriteAllBytes(path, [9, 9, 9]) };
+        var options = OnlyTheNewFiles with { CacheDirectory = cache ? Path.Combine(_outDir, "cache") : null };
+
+        var changed = await Assert.ThrowsAsync<IOException>(() => ExtractAsync(server, options));
+
+        Assert.Contains(Stem, changed.Message, StringComparison.Ordinal);
+        Assert.Contains(AnalysisStore.Sha256OfFile(path), changed.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(_outDir));
+        if (cache)
+        {
+            var store = new AnalysisStore(options.CacheDirectory!);
+            Assert.False(store.IsAnalyzed(Stem));
+            Assert.Empty(store.FinishedKeys());
+        }
+    }
+
+    // Ghidra makes a project only at an absolute path, and a caller's `CacheDirectory = "analyses"` failed every binary.
+    [Fact]
+    public async Task A_relative_cache_directory_is_the_folder_of_that_name_in_the_current_directory()
+    {
+        var relative = "ghs_relative_cache_" + Guid.NewGuid().ToString("N");
+        var absolute = Path.GetFullPath(relative);
+        try
+        {
+            var server = new ScriptedServer();
+            var cached = OnlyTheNewFiles with { CacheDirectory = relative };
+
+            var first = await ExtractAsync(server, cached);
+            var second = await ExtractAsync(server, cached);
+
+            var store = new AnalysisStore(absolute);
+            Assert.Equal([$"create {store.DirectoryFor(Stem)}", $"open scripted.bin in {store.GprPathFor(Stem)}"], server.Opens);
+            Assert.False(first.FromCache);
+            Assert.True(second.FromCache);
+        }
+        finally
+        {
+            if (Directory.Exists(absolute))
+            {
+                Directory.Delete(absolute, recursive: true);
+            }
+        }
+    }
+
     private async Task<BinaryExtractSummary> ExtractAsync(ScriptedServer server, BatchExtractorOptions? options = null)
     {
         await using var host = await FakeServer.StartAsync(server);
-        return await BatchExtractor.ExtractOneAsync(host.Client, Stem, Stem, _outDir, options ?? OnlyTheNewFiles, [], Ct);
+        return await BatchExtractor.ExtractOneAsync(host.Client, _binary.Path, Stem, _outDir, options ?? OnlyTheNewFiles, [], Ct);
     }
 
     private Task<string[]> LinesAsync(string extension) => File.ReadAllLinesAsync(Path.Combine(_outDir, Stem + extension), Ct);
@@ -197,6 +255,9 @@ public sealed class BatchListingRowsTests : IDisposable
 
         public bool ProjectIsHeld { get; set; }
 
+        /// <summary>Run as the server reads the file, on either way in: what a writer of the file does in the meantime.</summary>
+        public Action? OnImport { get; init; }
+
         public List<string> Opens { get; } = [];
 
         private static OpenProgramReply Opened => new()
@@ -214,6 +275,10 @@ public sealed class BatchListingRowsTests : IDisposable
         public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
         {
             Opens.Add(request.ProjectPath.Length == 0 ? $"open {request.ProgramPath}" : $"open {request.ProgramPath} in {request.ProjectPath}");
+            if (request.ProjectPath.Length == 0)
+            {
+                OnImport?.Invoke();
+            }
             return Task.FromResult(request.ProjectPath.Length > 0 && ProjectIsHeld
                 ? new OpenProgramReply { Success = false, Error = "LockException: Unable to lock project! " + request.ProjectPath }
                 : Opened);
@@ -231,6 +296,7 @@ public sealed class BatchListingRowsTests : IDisposable
                 return Task.FromResult(new OpenProgramReply { Success = false, Error = "LoadException: No load spec found" });
             }
             File.WriteAllText(Path.Combine(request.ProjectLocation, request.ProjectName + ".gpr"), "");
+            OnImport?.Invoke();
             return Task.FromResult(Opened);
         }
 

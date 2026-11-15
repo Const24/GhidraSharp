@@ -12,7 +12,7 @@ public static partial class BatchExtractor
     /// <c>operands</c> is the instruction's text after its mnemonic. <c>masked</c> is the whole text as a function's
     /// <c>code_hash</c> hashes it (<see cref="CodeFingerprint.MaskedText"/>). <c>operand_kinds</c> has one word for
     /// each operand, separated by spaces: <c>plain</c>, or what moves with the code in it, joined by <c>+</c>:
-    /// <c>address</c> (it prints an address), <c>pc_relative</c> (it names the program counter) and <c>target</c>
+    /// <c>address</c> (it prints an address), <c>pc_relative</c> (a number beside the program counter) and <c>target</c>
     /// (a jump or a call goes there). It is empty for an instruction with no operands.
     /// </summary>
     public const string ListingHeader = "function\taddress\tbytes\tmnemonic\toperands\tmasked\toperand_kinds";

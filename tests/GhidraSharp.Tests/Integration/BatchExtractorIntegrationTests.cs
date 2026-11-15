@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Const24.GhidraSharp.Mcp.Markup;
@@ -227,6 +228,129 @@ public sealed class BatchExtractorIntegrationTests
         Assert.Equal(["001002a9", "UTF-8", "14", "_ZN3Foo3bazEi", ""], strings[0]);
     }
 
+    // The server reads a file when its turn comes, long after the run hashed it. Before the check, the new bytes were
+    // analyzed and cached under the hash of the old ones, and a later run over the old bytes got them as a cache hit.
+    [Fact]
+    public async Task A_binary_written_while_the_run_was_on_another_fails_and_a_later_run_analyzes_its_own_bytes()
+    {
+        var work = Directory.CreateTempSubdirectory("ghs_batch_changed_").FullName;
+        var first = await LibraryAsync(work, "first.so");
+        var changing = Path.Combine(work, "changing.so");
+        byte[] original = [.. ElfWithImports.Build().Image, 0x43];
+        await File.WriteAllBytesAsync(changing, original, Ct);
+        var stem = AnalysisStore.Sha256OfFile(changing);
+        var options = OnlyTheTables with { CacheDirectory = Path.Combine(work, "cache") };
+        var outDir = Path.Combine(work, "out");
+        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+
+        var run = await BatchExtractor.RunAsync(
+            pool, [first, changing], outDir, options, new OnProgress(p =>
+            {
+                if (p.Done == 1)
+                {
+                    File.WriteAllBytes(changing, ElfWithLongFunction.Build());
+                }
+            }), Ct);
+
+        Assert.Null(run[0].Error);
+        Assert.Equal(stem, run[1].OutputStem);
+        Assert.Contains("changed while the run was on it", run[1].Error, StringComparison.Ordinal);
+        Assert.Equal(["", "", "failed: " + run[1].Error], IndexRows(outDir)[1][3..]);
+        Assert.Equal([stem + ".failures.tsv"], Directory.GetFiles(outDir, stem + "*").Select(Path.GetFileName));
+        var store = new AnalysisStore(options.CacheDirectory);
+        Assert.False(store.IsAnalyzed(stem));
+
+        await File.WriteAllBytesAsync(changing, original, Ct);
+        var later = (await BatchExtractor.RunAsync(pool, [changing], Path.Combine(work, "later"), options, ct: Ct)).Single();
+
+        Assert.Null(later.Error);
+        Assert.False(later.FromCache);
+        Assert.Equal(run[0].FunctionCount, later.FunctionCount);
+        Assert.True(store.IsAnalyzed(stem));
+    }
+
+    // The files are named by hash and the summaries go with the throw: the index is what says which path each is.
+    [Fact]
+    public async Task A_canceled_run_leaves_the_rows_of_the_binaries_it_finished_in_the_index()
+    {
+        var work = Directory.CreateTempSubdirectory("ghs_batch_canceled_").FullName;
+        var finished = await LibraryAsync(work, "finished.so");
+        var never = Path.Combine(work, "never.bin");
+        await File.WriteAllBytesAsync(never, ElfWithLongFunction.Build(), Ct);
+        var outDir = Path.Combine(work, "out");
+        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => BatchExtractor.RunAsync(
+            pool, [finished, never], outDir, OnlyTheTables, new OnProgress(p =>
+            {
+                if (p.Done == 1)
+                {
+                    cancel.Cancel();
+                }
+            }), cancel.Token));
+
+        var row = Assert.Single(IndexRows(outDir));
+        Assert.Equal([AnalysisStore.Sha256OfFile(finished), finished], row[..2]);
+        Assert.Equal(["analyzed", "ok"], row[4..]);
+    }
+
+    // A Thumb function: push {lr}; bl helper; ldr r0,[pc,#8]; pop {pc}, then the helper and the literal.
+    private static byte[] ThumbElf()
+    {
+        var image = new byte[0x80];
+        var s = image.AsSpan();
+        new byte[] { 0x7f, (byte)'E', (byte)'L', (byte)'F', 1, 1, 1, 0 }.CopyTo(s);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[16..], 2);           // ET_EXEC
+        BinaryPrimitives.WriteUInt16LittleEndian(s[18..], 40);          // EM_ARM
+        BinaryPrimitives.WriteUInt32LittleEndian(s[20..], 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(s[24..], 0x10061);     // the entry, odd for Thumb
+        BinaryPrimitives.WriteUInt32LittleEndian(s[28..], 52);          // program headers
+        BinaryPrimitives.WriteUInt32LittleEndian(s[36..], 0x05000000);  // EABI 5
+        BinaryPrimitives.WriteUInt16LittleEndian(s[40..], 52);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[42..], 32);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[44..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[46..], 40);
+        var load = s[52..];
+        BinaryPrimitives.WriteUInt32LittleEndian(load, 1);              // PT_LOAD
+        BinaryPrimitives.WriteUInt32LittleEndian(load[8..], 0x10000);
+        BinaryPrimitives.WriteUInt32LittleEndian(load[12..], 0x10000);
+        BinaryPrimitives.WriteUInt32LittleEndian(load[16..], (uint)image.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(load[20..], (uint)image.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(load[24..], 7);
+        BinaryPrimitives.WriteUInt32LittleEndian(load[28..], 4);
+        new byte[]
+        {
+            0x00, 0xB5,             // 10060 push {lr}
+            0x00, 0xF0, 0x03, 0xF8, // 10062 bl 0x1006c
+            0x02, 0x48,             // 10066 ldr r0,[pc,#8], the word at 0x10070
+            0x00, 0xBD,             // 10068 pop {pc}
+            0xC0, 0x46,             // 1006a nop
+            0x70, 0x47,             // 1006c bx lr
+            0xC0, 0x46,             // 1006e nop
+            0x78, 0x00, 0x01, 0x00, // 10070 .word 0x10078
+        }.CopyTo(s[0x60..]);
+        return image;
+    }
+
+    // `pop {pc}` was `pc_relative`, a kind the guide gives as something that moves with the code, while its masked
+    // text was its own text: a reader masking by kind hashed every such return differently from the `masked` column.
+    [Fact]
+    public async Task An_operand_that_only_names_the_program_counter_is_plain_and_the_literal_load_beside_it_is_an_address()
+    {
+        var work = Directory.CreateTempSubdirectory("ghs_batch_thumb_").FullName;
+        var path = Path.Combine(work, "thumb.elf");
+        await File.WriteAllBytesAsync(path, ThumbElf(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+
+        var summary = (await BatchExtractor.RunAsync(pool, [path], work, OnlyTheTables, ct: Ct)).Single();
+
+        Assert.Null(summary.Error);
+        var listing = await RowsAsync(work, summary.OutputStem + ".listing.tsv", BatchExtractor.ListingHeader);
+        Assert.Equal(["00010068", "00bd", "pop", "{pc}", "pop {pc}", "plain"], Assert.Single(listing, row => row[3] == "pop")[1..]);
+        Assert.Equal(["00010066", "0248", "ldr", "r0,[0x00010070]", "ldr r0,[ADDR]", "plain address"], Assert.Single(listing, row => row[3] == "ldr")[1..]);
+    }
+
     private static async Task<string> LibraryAsync(string directory, string name)
     {
         var path = Path.Combine(directory, name);
@@ -246,6 +370,12 @@ public sealed class BatchExtractorIntegrationTests
         var lines = await File.ReadAllLinesAsync(Path.Combine(directory, file), Ct);
         Assert.Equal(header, lines[0]);
         return [.. lines.Skip(1).Select(line => line.Split('\t'))];
+    }
+
+    // Called by the pool as a binary completes, before the next is taken: what a test does there is done in time.
+    private sealed class OnProgress(Action<PoolProgress> act) : IProgress<PoolProgress>
+    {
+        public void Report(PoolProgress value) => act(value);
     }
 
     // Progress<T> posts its reports, and the last could land after the run returned.

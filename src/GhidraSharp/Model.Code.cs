@@ -412,7 +412,7 @@ public sealed record GhidraInstruction
 /// <summary>One operand of a listed instruction, and what moves with the code in it.</summary>
 /// <param name="Text">The operand as the listing prints it.</param>
 /// <param name="IsAddress">It prints an address, which <see cref="GhidraInstruction.MaskedRepresentation"/> replaces with <c>ADDR</c>: a jump or call target among them.</param>
-/// <param name="IsPcRelative">It names the program counter, so its number is masked too: the address it resolves to.</param>
+/// <param name="IsPcRelative">It names the program counter beside a number, which is masked too: the address it resolves to. An operand that only names the register, as the return <c>pop {pc}</c> does, is not.</param>
 /// <param name="IsFlowTarget">Analysis recorded a jump or a call from this operand; a computed jump has none.</param>
 public sealed record ListedOperand(string Text, bool IsAddress, bool IsPcRelative, bool IsFlowTarget);
 

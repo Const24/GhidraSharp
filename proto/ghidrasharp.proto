@@ -521,7 +521,8 @@ message ListingOperand {
   string text = 1;       // the operand as the listing prints it
   // It prints an address, which masked_representation replaces with ADDR: a jump or call target among them.
   bool is_address = 2;
-  // It names the program counter, so masked_representation replaces its number too: the address it resolves to.
+  // It names the program counter beside a number, which masked_representation replaces too: the address it resolves
+  // to. An operand that only names the register, as the return `pop {pc}` does, is not: nothing in it is masked.
   bool pc_relative = 3;
   // Analysis recorded a jump or a call from this operand: it is where the instruction's flow goes.
   bool flow_target = 4;

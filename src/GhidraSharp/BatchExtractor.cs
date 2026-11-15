@@ -124,6 +124,7 @@ public sealed record BatchExtractorOptions
     /// bytes opens the project instead of analyzing again. <c>null</c>, the default, analyzes every binary and keeps
     /// nothing. The folder is an <see cref="AnalysisStore"/>, the format the MCP server keeps its programs in: pointed
     /// at that server's store, a run reads what is saved there, markup included, and leaves there what it imports.
+    /// A relative path is taken against the current directory.
     /// </summary>
     public string? CacheDirectory { get; init; }
 }
@@ -193,6 +194,8 @@ public static partial class BatchExtractor
     /// <see cref="BatchExtractorOptions.CacheDirectory"/> where it is there and imported and analyzed where not, its
     /// artifacts written, then its program is closed so the server can take the next. A binary, function or symbol that
     /// fails is a row in the returned summary and in <c>&lt;stem&gt;.failures.tsv</c>, and does not abort the batch.
+    /// A binary is hashed when the run begins and again after its import: one whose bytes changed in between fails, as
+    /// its stem would name other bytes than were analyzed.
     /// </summary>
     /// <param name="pool">The server pool to run on (caller owns and disposes it).</param>
     /// <param name="binaryPaths">The binaries to process. Paths with the same bytes are analyzed once.</param>
@@ -200,7 +203,8 @@ public static partial class BatchExtractor
     /// Output directory (created if missing). Each binary's files are named by the SHA-256 of its bytes:
     /// <c>&lt;stem&gt;.c</c>, <c>.symbols.tsv</c>, <c>.anchors.tsv</c>, <c>.functions.tsv</c>, <c>.listing.tsv</c>,
     /// <c>.strings.tsv</c> and <c>.failures.tsv</c>. <c>index.tsv</c> gets a row for each input path, in input order,
-    /// after the rows an earlier run left there for paths this run was not given.
+    /// after the rows an earlier run left there for paths this run was not given. A run that throws leaves there the rows
+    /// of the binaries it finished.
     /// </param>
     /// <param name="options">What to emit; defaults to the C, the symbols and the default anchor set, with no cache.</param>
     /// <param name="progress">Optional progress reporter, fired as each distinct binary completes.</param>
@@ -237,16 +241,41 @@ public static partial class BatchExtractor
 
         var byIndex = new BinaryExtractSummary?[paths.Count];
         var recorded = new List<ExtractFailure>?[paths.Count];
-        var results = await pool.ForEachAsync(
-            distinct,
-            async (client, idx, token) =>
+        BinaryExtractSummary? SummaryOf(int i) => inputs[i].Sha256 is { } sha
+            ? byIndex[firstWith[sha]] is { } binary ? binary with { Path = paths[i], Size = inputs[i].Size } : null
+            // It has no hash, so no stem and no file of its own: its row of index.tsv is where the reason is.
+            : new BinaryExtractSummary(
+                paths[i], "", "", 0, 0, 0, 0, inputs[i].Error, [new ExtractFailure(ExtractFailureKind.Binary, "", "", inputs[i].Error!)]);
+
+        IReadOnlyList<PoolResult<int>> results;
+        try
+        {
+            results = await pool.ForEachAsync(
+                distinct,
+                async (client, idx, token) =>
+                {
+                    // A retry starts over, and what it writes replaces what the attempt before it wrote.
+                    var failures = recorded[idx] = [];
+                    byIndex[idx] = await ExtractOneAsync(client, paths[idx], inputs[idx].Sha256!, outDir, options, failures, token).ConfigureAwait(false);
+                },
+                progress,
+                ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The summaries go with the throw, and the files are named by hash: without their rows nothing on disk
+            // says which path each finished binary is. The run's own token may be why it is here.
+            try
             {
-                // A retry starts over, and what it writes replaces what the attempt before it wrote.
-                var failures = recorded[idx] = [];
-                byIndex[idx] = await ExtractOneAsync(client, paths[idx], inputs[idx].Sha256!, outDir, options, failures, token).ConfigureAwait(false);
-            },
-            progress,
-            ct).ConfigureAwait(false);
+                await WriteIndexAsync(
+                    outDir, [.. Enumerable.Range(0, paths.Count).Select(SummaryOf).OfType<BinaryExtractSummary>()], CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The throw under way says more than a second one about the index would.
+            }
+            throw;
+        }
 
         // A binary whose body threw has no summary of its own — build one from the pool's
         // recorded error (the pool has already restarted the slot and retried once if the
@@ -258,15 +287,7 @@ public static partial class BatchExtractor
                 paths[i], inputs[i].Sha256!, outDir, recorded[i] ?? [], results[d].Error?.Message ?? "no result", ct).ConfigureAwait(false);
         }
 
-        var summaries = new BinaryExtractSummary[paths.Count];
-        for (var i = 0; i < paths.Count; i++)
-        {
-            summaries[i] = inputs[i].Sha256 is { } sha
-                ? byIndex[firstWith[sha]]! with { Path = paths[i], Size = inputs[i].Size }
-                // It has no hash, so no stem and no file of its own: its row of index.tsv is where the reason is.
-                : new BinaryExtractSummary(
-                    paths[i], "", "", 0, 0, 0, 0, inputs[i].Error, [new ExtractFailure(ExtractFailureKind.Binary, "", "", inputs[i].Error!)]);
-        }
+        BinaryExtractSummary[] summaries = [.. Enumerable.Range(0, paths.Count).Select(i => SummaryOf(i)!)];
         await WriteIndexAsync(outDir, summaries, ct).ConfigureAwait(false);
         return summaries;
     }
@@ -448,7 +469,9 @@ public static partial class BatchExtractor
     {
         if (cacheDirectory is null)
         {
-            return (await client.OpenProgramAsync(path, analyze: true, ct: ct).ConfigureAwait(false), false, null);
+            var imported = await client.OpenProgramAsync(path, analyze: true, ct: ct).ConfigureAwait(false);
+            ThrowIfChangedSinceHashed(path, sha256);
+            return (imported, false, null);
         }
 
         var store = new AnalysisStore(cacheDirectory);
@@ -471,6 +494,7 @@ public static partial class BatchExtractor
             {
                 // Its artifacts are still owed, and the bytes are in hand: what the holder has saved is not read.
                 var analyzed = await client.OpenProgramAsync(path, analyze: true, ct: ct).ConfigureAwait(false);
+                ThrowIfChangedSinceHashed(path, sha256);
                 return (analyzed, false, "its project in the cache is open in another process, so this run analyzed the binary again and read nothing saved there");
             }
         }
@@ -478,6 +502,8 @@ public static partial class BatchExtractor
         try
         {
             var created = await client.CreateProjectAsync(path, store.DirectoryFor(sha256), AnalysisStore.ProjectName, ct: ct).ConfigureAwait(false);
+            // Before the markers: a project of other bytes under this hash would be every later run's cache hit.
+            ThrowIfChangedSinceHashed(path, sha256);
             var server = await client.PingAsync(ct).ConfigureAwait(false);
             // The markers are what makes the project count, so they come last: a kill before them leaves an entry Heal clears.
             store.SaveProgramName(sha256, created.Name);
@@ -498,13 +524,37 @@ public static partial class BatchExtractor
         }
     }
 
+    // The hash was taken when the run began and the server read the file later, at the import. A file written in
+    // between was analyzed as its new bytes, and its files, its index row and its cache entry would all carry the
+    // hash of the old ones (B50). Hashed again after the import, an equal hash says the server read these bytes.
+    private static void ThrowIfChangedSinceHashed(string path, string sha256)
+    {
+        string now;
+        try
+        {
+            now = AnalysisStore.Sha256OfFile(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"the binary could not be read again after its import, so nothing says the bytes analyzed are the ones hashed as {sha256}: {ex.Message}", ex);
+        }
+        if (!string.Equals(now, sha256, StringComparison.Ordinal))
+        {
+            throw new IOException(
+                $"the binary changed while the run was on it: its bytes hashed to {sha256} when the run began and to {now} after the import, "
+                + "so what was analyzed is not what that hash names. None of its files was written and nothing was cached; run it again.");
+        }
+    }
+
     // A row for each input path. Rows an earlier run wrote for other paths stay, so a folder filled over several runs
     // still says which path each of its hashes is.
     private static async Task WriteIndexAsync(string outDir, IReadOnlyList<BinaryExtractSummary> summaries, CancellationToken ct)
     {
         var file = Path.Combine(outDir, IndexFileName);
         var rows = summaries.Select(s => (Path: FullPathOrAsGiven(s.Path), Summary: s)).ToList();
-        var given = rows.Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+        // Windows does not tell a.so from A.SO: the row an earlier run left under another spelling is of this file.
+        var given = rows.Select(r => r.Path).ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var sb = new StringBuilder(IndexHeader).Append('\n');
         if (File.Exists(file))
         {

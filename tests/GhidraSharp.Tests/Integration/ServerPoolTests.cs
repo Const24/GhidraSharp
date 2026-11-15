@@ -297,6 +297,36 @@ public sealed class ServerPoolTests
         }
     }
 
+    // Windows opens one file under either spelling: two rows would be one file twice, and after an edit run under one
+    // spelling the other row would keep a hash and a size the file no longer has.
+    [Fact]
+    public async Task BatchExtractor_gives_a_file_one_row_of_the_index_under_two_spellings_of_its_path()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "paths differing in case are different files elsewhere");
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var shouted = Path.Combine(outDir, "FIRST.BIN");
+            var second = Binary(outDir, "second.bin", 2);
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            await BatchExtractor.RunAsync(pool, [first, second], outDir, ct: ct);
+            await BatchExtractor.RunAsync(pool, [shouted], outDir, ct: ct);
+
+            Assert.Equal([second, shouted], IndexedPaths(outDir));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
     private static string Binary(string directory, string name, byte content)
     {
         var path = Path.Combine(directory, name);
