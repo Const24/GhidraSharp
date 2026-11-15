@@ -40,6 +40,19 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         // 0 would read as "analysis found nothing", the opposite of what happened.
         Assert.False(p.Analyzed);
         Assert.Equal(7, p.FunctionsBeforeAnalysis);
+        Assert.Null(p.PathInProject);
+    }
+
+    [Fact]
+    public async Task OpenProgram_by_hash_sends_the_project_and_the_hash_and_maps_the_path_it_opened()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var p = await server.Client.OpenProgramBySha256Async("work/proj.gpr", new string('c', 64), writable: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("work/proj.gpr", "", new string('c', 64), true), (fake.Opened!.ProjectPath, fake.Opened.ProgramPath, fake.Opened.ProgramSha256, fake.Opened.Writable));
+        Assert.Equal("/older/prog.bin", p.PathInProject);
     }
 
     [Fact]

@@ -519,3 +519,37 @@ open.
   writes after it, and the SHA-256 of the file it was imported from, which is how the MCP layer finds its binary's program.
 - **`OpenProgram` takes that path.** A name that starts with `/` is a path, since no program name holds one, and it is the
   only way to a program in a folder. A bare name is matched as before.
+
+**Narrowed by B33:** a caller that goes on to open a program opens it by hash, which takes the lock before anything is
+read, and the list's view is measured against a holder that saves.
+
+## B33 — a program is found by its hash under the project's lock, and the lock-free list is measured
+
+**Accepted (narrows B32).** The MCP layer found the program of an entry whose name marker went with B32's list, before its
+open took the lock, so a project another process held was read through Ghidra's lock-free view, and its entry written to,
+before the open learned the project was held (D115). A caller that knows the binary and not the program's name needed a way
+in that takes the lock first.
+
+- **`program_sha256` on `OpenProgram`.** With a project and no program path, the server opens the project, which takes its
+  lock or fails with Ghidra's refusal, and only then reads its programs, in every folder, for the one that records this
+  hash as the SHA-256 of the file it was imported from. Exactly one must: none or several fail, naming each program with
+  the hash it records.
+- **Rejected: the only program when none records the hash.** A program that records another hash was imported from
+  another file, and a caller who asked by hash would be handed the wrong binary while every call after it succeeded.
+- **`path_in_project` on the reply,** the path `ListProjectPrograms` gives and `OpenProgram` takes, since an open by hash
+  is how a caller learns where the program sits. Empty for a binary opened without a project.
+- **The list keeps its view, measured.** On Windows 11, Ghidra 12.2 and JDK 25, one JVM held a project writable and saved
+  1000 times while a second listed it 14,351 times, 14,211 of them while a save call was under way. No save failed, no
+  list failed or came back without the hash, the saves took what 1000 saves with no lister took (median 107.3 ms against
+  107.7 ms, p95 114.6 against 112.7), and a fresh open read the last one. 200 lists with no save between them changed
+  none of the project's 18 files and folders, by name, size and time written. `ProjectProgramsTests` repeats it small,
+  20 idle lists and 30 saves under a lister, on every integration run.
+- **Why a save is safe from it.** A save renames its pre-save file to the next `db.N.gbf` and then deletes the older
+  versions, and a delete that fails is ignored, so no save replaces a file a reader can hold. A reader could leave an old
+  version behind for the next save to delete, and only by holding it across a whole save; a list holds one for a metadata
+  read. The holder keeps two versions on disk with no reader at all, the one it has open and the one before.
+- **Not measured, from Ghidra's source:** the view creates a `versioned` folder in a project that has none, which Ghidra
+  says a project that was shared and is no longer can lack; it contacts the server of a shared project; and the holder's
+  own open rewrites the project's index when an earlier session left index journal entries, by renaming `~index.dat`,
+  which fails while a list has that file open. A caller that must not touch a project another process holds reads a copy
+  of it, as the MCP layer's snapshot does.

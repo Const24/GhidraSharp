@@ -22,7 +22,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable) {
+    public OpenResult open(String projectPath, String programPath, String programSha256, String languageId, boolean analyze, boolean writable) {
         return OpenResult.failure("OpenProgram not implemented yet (StubEngine)");
     }
 

@@ -9,6 +9,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     public static TheoryData<string, Func<GhidraClient, Task>> ThrowingCalls => new()
     {
         { "OpenProgram", c => c.OpenProgramAsync("x") },
+        { "OpenProgram", c => c.OpenProgramBySha256Async("p.gpr", "ab") },
         { "CreateProject", c => c.CreateProjectAsync("bin", "loc", "name") },
         { "SaveProgram", c => c.SaveProgramAsync() },
         { "CloseProgram", c => c.CloseProgramAsync() },

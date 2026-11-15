@@ -192,6 +192,12 @@ message OpenProgramRequest {
   // read-only, which keeps the source project untouched. Changes are never
   // auto-saved regardless.
   bool writable = 5;
+
+  // In a project, with program_path empty: the program whose recorded SHA-256 of the file it was imported from is
+  // this one, in whichever folder it sits. The project is opened, and its lock taken, before any program in it is
+  // read, so a project another process holds is refused as any open of it is. None or several fail, naming each
+  // program and the hash it records.
+  string program_sha256 = 6;
 }
 
 message OpenProgramReply {
@@ -228,6 +234,10 @@ message OpenProgramReply {
 
   // What an import's plan came to; absent on a reopen.
   ImportReport import_report = 14;
+
+  // The program's path in its project's folders, e.g. "/target", as ListProjectPrograms gives it; empty for a binary
+  // opened without a project.
+  string path_in_project = 15;
 }
 
 message ImportReport {

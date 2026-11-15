@@ -156,6 +156,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         GhidraEngine.OpenResult r = engine.open(
                 request.getProjectPath(),
                 request.getProgramPath(),
+                request.getProgramSha256(),
                 request.getLanguageId(),
                 request.getAnalyze(),
                 request.getWritable());
@@ -848,6 +849,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setFunctionsBeforeAnalysis(r.functionsBeforeAnalysis())
                 .setRawImage(r.rawImage())
                 .setInstructionCount(r.instructionCount())
+                .setPathInProject(nullToEmpty(r.pathInProject()))
                 .setError(nullToEmpty(r.error()));
         if (r.entry() != null) {
             reply.setEntry(PlacedEntry.newBuilder()

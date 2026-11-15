@@ -68,6 +68,12 @@ public sealed record ProgramInfo
 
     /// <summary>What an import's plan came to; <c>null</c> on a reopen.</summary>
     public ImportReport? ImportReport { get; init; }
+
+    /// <summary>
+    /// The program's path in its project's folders, e.g. <c>"/firmware/target"</c>, as
+    /// <see cref="GhidraClient.OpenProgramAsync"/> takes it back; <c>null</c> for a binary opened without a project.
+    /// </summary>
+    public string? PathInProject { get; init; }
 }
 
 /// <summary>What an import is told beyond where the image runs. Nothing here can be changed by reopening.</summary>

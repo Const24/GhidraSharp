@@ -49,6 +49,35 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
+    /// Open the program in a project that records <paramref name="sha256"/> as the SHA-256 of the file it was
+    /// imported from (<see cref="ProjectProgram.Sha256"/>), in whichever folder it sits, and make it the server's
+    /// current program. The project is opened, and its lock taken, before any program in it is read, so a project
+    /// another process holds fails here as any open of it does, without being read.
+    /// </summary>
+    /// <param name="projectPath">A Ghidra project: its <c>.gpr</c>, its <c>.rep</c> folder, or the folder holding them.</param>
+    /// <param name="sha256">The hash, in hex.</param>
+    /// <param name="writable">Open the program for modification; changes are never auto-saved.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">
+    /// The project could not be opened, or no program or more than one records the hash; the message names each
+    /// program and the hash it records.
+    /// </exception>
+    public async Task<ProgramInfo> OpenProgramBySha256Async(
+        string projectPath, string sha256, bool writable = false, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        var reply = await _client.OpenProgramAsync(
+            new OpenProgramRequest { ProjectPath = projectPath, ProgramSha256 = sha256, Writable = writable },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"OpenProgram failed: {reply.Error}");
+        }
+        return ToProgramInfo(reply);
+    }
+
+    /// <summary>
     /// Import a binary into a new persistent Ghidra project on disk, analyze it,
     /// save it, and make it the current program. Reopen later with
     /// <see cref="OpenProgramAsync"/> pointed at the project.
@@ -187,6 +216,7 @@ public sealed partial class GhidraClient
             FunctionCreated = entry.FunctionCreated,
         },
         InstructionCount = checked((long)reply.InstructionCount),
+        PathInProject = NullIfEmpty(reply.PathInProject),
         ImportReport = reply.ImportReport is not { } report ? null : new ImportReport
         {
             Warnings = [.. report.Warnings],

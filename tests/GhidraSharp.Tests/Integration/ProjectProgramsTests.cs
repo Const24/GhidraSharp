@@ -57,5 +57,92 @@ public sealed class ProjectProgramsTests
         var refused = await Assert.ThrowsAsync<GhidraException>(
             () => opener.Client.OpenProgramAsync("/newer/image.bin", projectPath: gpr, ct: Ct));
         Assert.Contains("ListProjectPrograms", refused.Message, StringComparison.Ordinal);
+        var several = await Assert.ThrowsAsync<GhidraException>(() => opener.Client.OpenProgramBySha256Async(gpr, sha, ct: Ct));
+        Assert.Contains($"2 programs in the project record SHA-256 {sha}; it holds 2: /image.bin (", several.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/older/image.bin (", several.Message, StringComparison.Ordinal);
+    }
+
+    // A caller that knows the binary and not the program's name opened what a list of the project named, and that list
+    // reads a project another process holds without its lock. Taken by hash, the lock comes first.
+    [Fact]
+    public async Task A_program_opens_by_the_hash_it_records_once_its_project_is_free_and_a_held_project_is_refused()
+    {
+        var image = X86Image.FiveFunctions();
+        var sha = Convert.ToHexStringLower(SHA256.HashData(image));
+        var bench = await ToolBench.OpenAsync(image, writable: true);
+        string gpr;
+        try
+        {
+            using (var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct))
+            {
+                gpr = lease.Session.GprPath;
+            }
+            await using var other = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+            var held = await Assert.ThrowsAsync<GhidraException>(() => other.Client.OpenProgramBySha256Async(gpr, sha, ct: Ct));
+            Assert.Contains("Unable to lock project", held.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await bench.DisposeAsync();
+        }
+
+        await using var opener = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+        var opened = await opener.Client.OpenProgramBySha256Async(gpr, sha.ToUpperInvariant(), writable: true, Ct);
+        Assert.Equal(("image.bin", "/image.bin"), (opened.Name, opened.PathInProject));
+        var nobody = new string('0', 64);
+        var none = await Assert.ThrowsAsync<GhidraException>(() => opener.Client.OpenProgramBySha256Async(gpr, nobody, ct: Ct));
+        Assert.Contains($"no program in the project records SHA-256 {nobody}; it holds 1: /image.bin ({sha})", none.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Ghidra's view takes no lock and reads the holder's database files while the holder saves over them. Over 1000
+    // saves it failed none and wrote nothing into the project (B33); this keeps the shape of that measurement.
+    [Fact]
+    public async Task A_project_whose_holder_saves_meanwhile_is_listed_without_a_save_failing_or_a_file_of_it_written()
+    {
+        var image = X86Image.FiveFunctions();
+        var sha = Convert.ToHexStringLower(SHA256.HashData(image));
+        await using var bench = await ToolBench.OpenAsync(image, writable: true);
+        string gpr;
+        using (var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct))
+        {
+            gpr = lease.Session.GprPath;
+        }
+        await using var other = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+
+        var before = ProjectFiles(gpr);
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(sha, Assert.Single(await other.Client.ListProjectProgramsAsync(gpr, Ct)).Sha256, ignoreCase: true);
+        }
+        Assert.Equal(before, ProjectFiles(gpr));
+
+        using var stop = new CancellationTokenSource();
+        var lister = Task.Run(async () =>
+        {
+            var lists = 0;
+            while (!stop.IsCancellationRequested)
+            {
+                Assert.Equal(sha, Assert.Single(await other.Client.ListProjectProgramsAsync(gpr, Ct)).Sha256, ignoreCase: true);
+                lists++;
+            }
+            return lists;
+        }, Ct);
+        for (var i = 0; i < 30; i++)
+        {
+            await bench.ClientCallAsync(c => c.SetCommentAsync(X86Image.ReturnsOne, CommentType.Plate, $"save {i}", Ct));
+            await bench.ClientCallAsync(async c => { await c.SaveProgramAsync(Ct); return true; });
+        }
+        await stop.CancelAsync();
+
+        Assert.True(await lister > 0);
+    }
+
+    // Every file and folder of the project, with its size and when it was written.
+    private static List<string> ProjectFiles(string gpr)
+    {
+        var folder = Path.GetDirectoryName(gpr)!;
+        return [.. Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)
+            .Select(path => $"{Path.GetRelativePath(folder, path)} {(File.Exists(path) ? new FileInfo(path).Length : -1)} {File.GetLastWriteTimeUtc(path):O}")
+            .Order(StringComparer.Ordinal)];
     }
 }

@@ -102,6 +102,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 /**
@@ -210,8 +211,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public OpenResult open(String projectPath, String programPath, String languageId, boolean analyze, boolean writable) {
+    public OpenResult open(String projectPath, String programPath, String programSha256, String languageId, boolean analyze, boolean writable) {
         try {
+            boolean bySha256 = programSha256 != null && !programSha256.isBlank();
+            if (bySha256 && (projectPath == null || projectPath.isBlank() || (programPath != null && !programPath.isBlank()))) {
+                return OpenResult.failure("program_sha256 picks a program in a project: give project_path, and no program_path");
+            }
             ensureInitialized();
             synchronized (lock) {
                 closeCurrent();
@@ -219,8 +224,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 boolean analyzed = false;
                 int before = 0;
                 try {
-                    if (projectPath != null && !projectPath.isBlank()) {
-                        openFromProject(projectPath, programPath, writable);
+                    boolean inProject = projectPath != null && !projectPath.isBlank();
+                    if (inProject) {
+                        openFromProject(projectPath, bySha256 ? null : programPath, bySha256 ? programSha256.trim() : null, writable);
                     } else if (programPath != null && new File(programPath).isFile()) {
                         importBinary(new File(programPath), languageId, analyze);
                         analyzed = analyze;
@@ -247,7 +253,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             null,
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
-                            null);
+                            null,
+                            inProject ? program.getDomainFile().getPathname() : "");
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -1304,7 +1311,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             placed,
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
-                            report);
+                            report,
+                            program.getDomainFile().getPathname());
                 } finally {
                     if (!opened) {
                         try {
@@ -1545,10 +1553,29 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // --- open helpers -------------------------------------------------------
 
-    private void openFromProject(String projectPath, String desiredProgram, boolean writable) throws Exception {
+    private void openFromProject(String projectPath, String desiredProgram, String sha256, boolean writable) throws Exception {
         ProjectPlace place = locateProject(projectPath);
         project = GhidraProject.openProject(place.directory(), place.name(), false);
-        program = openProgramFromProject(project, desiredProgram, writable);
+        program = sha256 == null
+                ? openProgramFromProject(project, desiredProgram, writable)
+                : openProgramRecording(project, sha256, writable);
+    }
+
+    // Read only after openProject has taken the lock, so a project another process holds is refused before a byte
+    // of it is read (B33).
+    private Program openProgramRecording(GhidraProject project, String sha256, boolean writable) throws Exception {
+        List<ProjectProgram> programs = programsIn(project.getRootFolder());
+        List<ProjectProgram> recording = programs.stream().filter(p -> p.sha256().equalsIgnoreCase(sha256)).toList();
+        if (recording.size() != 1) {
+            String listed = programs.stream()
+                    .map(p -> p.path() + " (" + (p.sha256().isEmpty() ? "no SHA-256 recorded" : p.sha256()) + ")")
+                    .collect(Collectors.joining(", "));
+            throw new IllegalArgumentException(
+                    (recording.isEmpty() ? "no program in the project records" : recording.size() + " programs in the project record")
+                    + " SHA-256 " + sha256 + "; it holds " + programs.size() + (programs.isEmpty() ? "" : ": " + listed));
+        }
+        DomainFile file = project.getProjectData().getFile(recording.get(0).path());
+        return project.openProgram(file.getParent().getPathname(), file.getName(), !writable /* readOnly */);
     }
 
     /** Where a project is: the folder holding its {@code .gpr}, and the name before that suffix. */

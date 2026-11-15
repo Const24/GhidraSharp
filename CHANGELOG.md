@@ -241,9 +241,15 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([B31](docs/bridge/decisions.md))
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
   SHA-256 of the file it was imported from. It reads the project as a view, without its lock, so a project another process holds
-  open is listed too. **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as `ListProjectProgramsAsync`
-  gives it, and so opens a program in a folder, which no bare name reached. A path that holds no program fails and says to ask
-  `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
+  open is listed too, and that process's saves go on meanwhile ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a
+  path in the project**, one that starts with `/`, as `ListProjectProgramsAsync` gives it, and so opens a program in a folder,
+  which no bare name reached. A path that holds no program fails and says to ask `ListProjectPrograms`.
+  ([B32](docs/bridge/decisions.md))
+- **`OpenProgramBySha256Async(projectPath, sha256)`** opens the program in a project that records that SHA-256 of the file it was
+  imported from, in whichever folder it sits. It takes the project's lock before it reads any program, so a project another
+  process holds fails as any open of it does. None or several programs recording the hash fail, naming each with the hash it
+  records. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the program at, which
+  `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
 
 #### The MCP server
 
