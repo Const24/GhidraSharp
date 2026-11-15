@@ -2694,3 +2694,31 @@ is.
 variant listed beside its first import, who made an import and what it came to listed without entering its placement, and a
 client name with line breaks kept in its line; `PlacementVariantTests` holds the first two through `list_store` on a real
 server, and the client a handshake named.
+
+## D125 — what an import came to agrees with an open that states it
+
+**Proposed (narrows D123: a field the import's caller left unstated agrees as what the import came to; and D124, whose
+`imported_language`, `imported_base` and `imported_entry` take part in that).** D123 compared what an open states with what
+the import's caller stated, so a field left to the container or the loader disagreed with every value. `list_store` gives
+the language, base and entry an import came to (D124), and an agent that stated back what it read there, or named the
+language an ELF's container gave, got a copy imported beside the program it meant: minutes of import and analysis, under
+another id, with none of that program's markup. Before D123 the same open was refused and told to drop the argument.
+
+- **A field its caller left unstated agrees as what the import came to.** Where the record states no language, base or
+  entry, the one the import answered stands in for it, compared as D123 compares a stated one: an address by the number it
+  names, a language id in any case. A field the caller stated compares as stated, since it was the import's input.
+- **It is the program the open names.** Naming an ELF's language does not stop its loader from running, and a raw image
+  the loader put at 0 is at 0, so the open reaches what it describes, as D123 asks. One difference stays: a stated entry
+  is made an export and refused when nothing decodes there, and a defaulted one was neither, which a reopen does not
+  change, as it imports nothing.
+- **An import from before D124** recorded only what was stated. A field its loader chose still disagrees with any value
+  there, and an open stating one opens a variant.
+- **The refusal among several variants shows each this way,** so what it lists is what `list_store` lists.
+- **A language id compares trimmed,** as the import and the tag trim it. Untrimmed, a padded id named a variant whose own
+  record then disagreed with it, and every open of that variant was refused.
+- Rejected: listing what was stated apart from what the import came to and keeping the comparison. Every agent reading a
+  row would have to know which half `open_program` agrees with, and stating what a program is would still import a copy.
+
+`SessionManager.PlacedAs` reads the placement an open is compared with. `PlacementVariantTests` holds the rows of a first
+import and of a variant placed by the loader, stated back, reopening each, a padded id reopening the first import, and the
+language and base an ELF's container gave reopening its import.

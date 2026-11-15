@@ -62,7 +62,8 @@ durable handle onto a scarce process.
 **The persist store** (`--store-dir`) is a content-addressed cache of analyzed `.gpr` projects, keyed
 by the binary's sha, `<aa>/<sha>/`, for its first import. Another placement of the same binary is a variant beside it,
 `<aa>/<sha>-<tag>/`, the tag eight hex digits of the hash of what its caller stated, and an open goes to the first import
-or the variant that agrees with all it states (D123). It is regenerable in that the next open re-imports, though only a
+or the variant that agrees with all it states (D123), a field its caller left to the loader agreeing as what the import
+came to (D125). It is regenerable in that the next open re-imports, though only a
 project holds what was saved in it. Beside each project sit three markers — `.program` for the domain-file name,
 `.import` for how the image was placed (what the caller stated, the compiler spec read back, and the language, base and
 entry point the import came to, with when, by which client, server process and machine: D124), and `.holder` for the

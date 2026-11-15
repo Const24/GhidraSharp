@@ -17,7 +17,9 @@ public sealed class ProgramTools
         "valid until you close it — keep it. Opening the same binary again returns the same id. A placement " +
         "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile) that the binary's first " +
         "import was not made with opens a variant beside it, a program of its own with its own id, markup and " +
-        "journal, and variant says its tag; stating it again reopens it, and stating nothing opens the first import. The first " +
+        "journal, and variant says its tag; stating it again reopens it, and stating nothing opens the first import. A " +
+        "language, base or entry an import left to the container or the loader counts as what it came to, the value " +
+        "list_store gives, so stating that back reopens the program. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
         "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
         "The reply says how many functions the program has, on a first import whether analysis is what " +

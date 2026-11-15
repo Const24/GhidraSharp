@@ -27,11 +27,11 @@ public sealed class PlacementVariantTests
         private readonly string _work = Directory.CreateTempSubdirectory("ghs_variant_").FullName;
         private readonly GhidraServerOptions _options = ToolBench.RealEngine();
 
-        public Bench()
+        public Bench(byte[]? image = null)
         {
             Store = new PersistStore(Path.Combine(_work, "store"));
             Image = Path.Combine(_work, "image.bin");
-            File.WriteAllBytes(Image, Sh2Image.Build());
+            File.WriteAllBytes(Image, image ?? Sh2Image.Build());
             Sha = PersistStore.Sha256OfFile(Image);
             Journal = new MarkupJournal(Path.Combine(_work, "journal"));
             Sessions = NewSessions();
@@ -52,6 +52,12 @@ public sealed class PlacementVariantTests
 
         public Task<object> OpenAsync(string? language, string? baseAddress = Sh2Image.Base, bool writable = false) =>
             ProgramTools.OpenProgram(Sessions, Journal, Image, writable, language, baseAddress, language is null ? null : Sh2Image.Base, ct: Ct);
+
+        // Only what is named here is stated, so the loader picks the rest.
+        public Task<object> OpenStatingAsync(string? language, string? baseAddress = null, string? entryPoint = null) =>
+            ProgramTools.OpenProgram(Sessions, Journal, Image, writable: false, language, baseAddress, entryPoint, ct: Ct);
+
+        public List<object> StoreRows() => ToolReply.Rows(ProgramTools.ListStore(Sessions));
 
         public async Task RestartAsync()
         {
@@ -171,6 +177,47 @@ public sealed class PlacementVariantTests
         Assert.Equal(Environment.ProcessId, ToolReply.Field(by, "process"));
         Assert.Equal(true, ToolReply.Field(by, "this_process"));
         Assert.NotNull(ToolReply.Field(variant, "imported_at"));
+    }
+
+    // list_store gives the base and entry the loader chose, and an agent states back what it read there. Compared with
+    // what the caller stated alone, each such open imported a copy beside the program it named, with none of its markup.
+    [Fact]
+    public async Task Stating_what_list_store_shows_reopens_that_program_rather_than_importing_a_copy()
+    {
+        await using var bench = new Bench();
+        // The language alone: the raw loader puts the image at 0 and starts at its base.
+        var first = await bench.OpenStatingAsync(Sh2Image.Language);
+        var other = await bench.OpenStatingAsync(Sh2A);
+        var rows = bench.StoreRows();
+        Assert.All(rows, row => Assert.Equal(0UL, Convert.ToUInt64((string)ToolReply.Field(row, "base_address")!, 16)));
+
+        foreach (var row in rows)
+        {
+            var again = await bench.OpenStatingAsync(
+                (string?)ToolReply.Field(row, "language"), (string?)ToolReply.Field(row, "base_address"), (string?)ToolReply.Field(row, "entry_point"));
+
+            Assert.Equal(ToolReply.Field(row, "program_id"), Id(again));
+            Assert.Null(ToolReply.Field(again, "import"));
+        }
+        // A padded id is the id: the import and the tag trim it, so the reopen does too.
+        Assert.Equal(Id(first), Id(await bench.OpenStatingAsync($" {Sh2Image.Language} ")));
+        Assert.Equal<string?>([Id(first), Id(other)], bench.StoreRows().Select(row => (string?)ToolReply.Field(row, "program_id")));
+    }
+
+    // The container names the language, so no caller stated it, and stating it is no other placement.
+    [Fact]
+    public async Task Stating_the_language_and_base_a_container_gave_reopens_its_import()
+    {
+        await using var bench = new Bench(ElfWithImports.Build().Image);
+        var first = await bench.OpenStatingAsync(language: null);
+        var row = Assert.Single(bench.StoreRows());
+        Assert.NotNull(ToolReply.Field(row, "language"));
+
+        var again = await bench.OpenStatingAsync((string?)ToolReply.Field(row, "language"), (string?)ToolReply.Field(row, "base_address"));
+
+        Assert.Equal(Id(first), Id(again));
+        Assert.Null(ToolReply.Field(again, "import"));
+        Assert.Single(bench.StoreRows());
     }
 
     // The server reads the client's name from the handshake, which no test of the manager alone makes: only a real

@@ -204,7 +204,9 @@ All three placement values are fixed by the import. They are recorded against th
 reported by `list_programs`. A later open naming a different one, or another `memoryPlan`,
 `analyzerOptions` or `seedFile`, opens a variant beside the first import: a program of its own, with its
 own `program_id` (the first import's, a dash and the variant's tag), markup and journal. Stating the same
-placement again reopens it, and stating nothing opens the first import.
+placement again reopens it, and stating nothing opens the first import. A language, base or entry the import
+left to the container or the loader counts as what it came to, the value `list_store` gives, so stating that
+back reopens the program rather than importing a copy.
 
 ## The tools
 

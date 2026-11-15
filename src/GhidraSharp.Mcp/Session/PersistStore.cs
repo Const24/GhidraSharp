@@ -452,6 +452,10 @@ public sealed partial class PersistStore(string baseDir)
         static string? Nullify(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
+    /// <summary>What the import at a key came to, or <c>null</c> for an import from before that was recorded.</summary>
+    /// <param name="key">The program's store key.</param>
+    public ImportedPlacement? ReadImportedAs(string key) => ImportedAsIn(ReadMarkerFields(key));
+
     /// <summary>What an import came to, as Ghidra placed it: a stated placement can leave each of these to the loader.</summary>
     /// <param name="LanguageId">The language the program has.</param>
     /// <param name="ImageBase">Where the program was loaded, as hex.</param>
@@ -584,7 +588,8 @@ public sealed partial class PersistStore(string baseDir)
 
     private const string ImportMarker = ".import";
     private const string ProgramMarker = ".program";
-    // Beside the placement and no part of it: ReadImport decides which program a reopen goes to, and skips these keys.
+    // Beside the placement: ReadImport skips these keys, and a reopen's agreement reads only the imported_* three, for a
+    // field the caller left to the loader (D125).
     private const string AnalyzedByServerKey = "analyzed_server";
     private const string ImportedLanguageKey = "imported_language";
     private const string ImportedBaseKey = "imported_base";

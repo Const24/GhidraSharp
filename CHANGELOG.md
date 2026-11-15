@@ -92,8 +92,10 @@ against an older server, so update the server with the client.
   beside it, `prog_<16 hex>-<tag>`, in `<aa>/<sha>-<tag>/` in the store, with its own journal `<sha>-<tag>.jsonl` and default
   seed file `<sha>-<tag>.seeds.tsv`. `variant` in `open_program`, `list_programs` and `list_store` is the tag, null for the
   first import. The first import keeps its id, its folder and its journal, an open stating nothing or what it agrees with
-  still opens it, and the same placement stated again reopens its variant. Code that took the refusal as the answer gets
-  a second program. ([D123](docs/mcp/decisions.md))
+  still opens it, and the same placement stated again reopens its variant. A language, base or entry the caller left to
+  the container or the loader agrees as what the import came to, the value `list_store` gives, so stating that back
+  reopens the program. Code that took the refusal as the answer gets a second program.
+  ([D123, D125](docs/mcp/decisions.md))
 - **`PersistStore` and `MarkupJournal` take a store key where they took a sha256.** The key is the sha256 for a first import
   and `<sha256>-<tag>` for a variant, so a sha passed as before still names the first import; a parameter named `sha256` is
   named `key`, and a named argument has to change. `PersistStore.KeyFor`, `Sha256OfKey` and `VariantOfKey` convert, and
@@ -286,7 +288,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`list_store` lists each placement and who made it:** a row per first import and per variant, with its `program_id` and
   `variant`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
-  `this_process`. A field an import from before this did not record is null. ([D123, D124](docs/mcp/decisions.md))
+  `this_process`. A field an import from before this did not record is null. The language, base and entry a row gives
+  reopen that row's program when an open states them. ([D123, D124, D125](docs/mcp/decisions.md))
 - **`define_function` answers `decoding_stopped`:** each place, `{at, reason}`, where the new function's flow met a word that does
   not decode, defined data or memory that does not exist, so the function ends short of it. Empty when the flow ended in code.
   ([D93](docs/mcp/decisions.md))

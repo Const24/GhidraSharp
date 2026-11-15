@@ -240,7 +240,7 @@ public sealed partial class SessionManager
                 ? own.Value
                 : throw new McpException(
                     $"{agreeing.Count} variants of {Short(sha)} agree with what this open states: " +
-                    string.Join("; ", agreeing.Select(key => $"{ProgramSession.IdFor(key)} ({Placement(store.ReadImport(key))})")) +
+                    string.Join("; ", agreeing.Select(key => $"{ProgramSession.IdFor(key)} ({Placement(PlacedAs(key))})")) +
                     ". State what tells the one you mean apart; list_store lists how each was placed.");
         }
         // A store wiped by hand keeps a variant only in its journal (D86), and the placement stated again reaches that
@@ -271,13 +271,29 @@ public sealed partial class SessionManager
     // The first field the caller stated that the import at key was not placed with, or null when it agrees with them all.
     private string? Disagreement(string key, PersistStore.ImportSpec wanted, string? wantedSeeds)
     {
-        var imported = store.ReadImport(key);
+        var imported = PlacedAs(key);
         return Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", SameLiteral)
             ?? Conflict("baseAddress", wanted.BaseAddress, imported.BaseAddress, "left where the loader put it", SameBase)
             ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", SameAddress)
             ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
             ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
             ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral);
+    }
+
+    // Where the import at key stands: as its caller stated, and where it left the language, base or entry to the container
+    // or the loader, what the import came to. That is what list_store shows, and an agent that states it back asks for this
+    // program, not for a copy of it beside it (D125). An import from before D124 recorded only what was stated.
+    private PersistStore.ImportSpec PlacedAs(string key)
+    {
+        var stated = store.ReadImport(key);
+        return store.ReadImportedAs(key) is not { } came
+            ? stated
+            : stated with
+            {
+                LanguageId = stated.LanguageId ?? came.LanguageId,
+                BaseAddress = stated.BaseAddress ?? came.ImageBase,
+                EntryPoint = stated.EntryPoint ?? came.EntryPoint,
+            };
     }
 
     // How an import was placed, in the names open_program takes, for a caller choosing between variants.
@@ -301,9 +317,10 @@ public sealed partial class SessionManager
             ? null
             : $"with {name} {(imported is null ? whenAbsent : $"'{imported}'")}, not '{wanted.Trim()}'";
 
-    // A language id is a literal and compares as one.
+    // A language id is a literal and compares as one. Trimmed, as the import and the tag trim it: untrimmed, a padded id
+    // named a variant whose own record then disagreed with it, and every open of it was refused.
     private static bool SameLiteral(string? imported, string wanted) =>
-        string.Equals(imported, wanted, StringComparison.OrdinalIgnoreCase);
+        string.Equals(imported?.Trim(), wanted.Trim(), StringComparison.OrdinalIgnoreCase);
 
     // Addresses compare by the number they denote, so "0xABCD0000" and "abcd0000" are the same request. An entry
     // can be in any space, and only the program knows which one a bare address means, so the spaces compare too.
