@@ -80,6 +80,12 @@ public sealed record MarkupEntry
     /// <summary>A kind-specific field as a count, or 0 when the line has none.</summary>
     public int DetailCount(string name) =>
         Details is not null && Details.TryGetValue(name, out var value) && value.TryGetInt32(out var count) ? count : 0;
+
+    /// <summary>A kind-specific field as true or false, or <c>null</c> when the line has none.</summary>
+    public bool? DetailFlag(string name) =>
+        Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : null;
 }
 
 /// <summary>

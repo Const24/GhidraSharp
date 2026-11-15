@@ -2428,3 +2428,36 @@ third way, .NET's `us-ascii`, `utf-16` and `utf-16BE`, of which `find_bytes` ref
 `BytePattern.FromText`. `EncodingNamesTests` holds that every spelling reads as the same bytes in both,
 `NavigationToolsTests.A_string_read_names_its_encoding_as_the_tools_take_it` the reply's name, and
 `ToolsListTests.Each_option_advertises_the_values_it_takes` the two schemas, read from a real server process.
+
+## D119 — a replay the journal stops recording stops writing, and what `not_a_function` decoded is not replayed
+
+**Proposed (adds to D22 for a replay's lines, and to D113).** A replay writes first and journals after, as an edit does: a line
+of actor `replay` holding what a write displaced, and the pass's own `replay` line. When the journal refused either one, the I/O
+error was the reply, so a pass that had written read as one that had not, and its caller acted on a program that held the writes.
+
+- **The reply is the report, and `notice` says what the journal lacks.** What landed is counted where it fell. Without the
+  `replay` line an open does not know the pass ran: after a new import it still says the journal's edits are not in this project,
+  and it counts nothing the pass wrote as unsaved. A later pass finds those writes existing, so a retry does not make them twice.
+- **A refused line holding a displaced value stops the pass.** That value was never on record, so the reply, which names it, is
+  its only copy, and each later conflict kept for the journal would displace another with no record either. As a save the journal
+  cannot record is not sent (D110), the pass writes nothing more and ends as a pass cut off, `completed` false; a later pass on a
+  journal that takes lines goes on from there. A write that displaces nothing needs no line of its own and does not stop it.
+- **A pass that wrote leaves its line, cut off or not.** The rule was `applied` above zero, which skipped a pass whose only writes
+  were conflicts kept for the journal.
+- **An open reads `completed`.** Any `replay` line set `before_last_import` to zero, so a pass cut off after one write read as
+  having put back every edit, and the open no longer pointed at the replay that goes on from there. A line with `completed` false
+  leaves that count as it was, and the note says the pass stopped part way. `unsaved` and `replayed` count what a pass kept of the
+  journal's over a conflict with `keep_journal`, a write like any applied line; they counted only `applied`.
+
+`not_a_function` keeps the code decoding made (D113), and no line replays it:
+
+- **Not replayed.** The code is what decoding left on the way to a refusal. No caller asked for it, and the journal holds what a
+  caller set. The one call that writes it is `define_function`, which on a fresh import can make the function the first call was
+  refused, one the journal never held, so a replay would write more than it reproduces. No input reaches `not_a_function`, so a
+  line for it could not be tried on Ghidra either.
+- **Counted as an unsaved change.** The session counted none, so `list_programs` said `unsaved_changes` false, `close_program`
+  went through without `force`, and residency could suspend the JVM and drop the code without a word. It counts as an edit now,
+  from `define_function` and from a replay's, and `define_function`'s `notice` says no line holds it. `NotAFunctionTests` builds
+  that answer from the outcome the engine gives, since no input reaches it on Ghidra.
+- Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
+  reach to test.

@@ -1,4 +1,5 @@
 using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -34,8 +35,55 @@ public sealed class MarkupSummaryTests
             ("lost", summary.Lost),
             ("save_unknown", summary.SaveUnknown),
             ("before_last_import", summary.BeforeLastImport),
+            ("replayed", summary.Replayed),
             ("freshly_imported", summary.FreshlyImported ? 1 : 0),
         }.Where(count => count.Count > 0).Select(count => $"{count.Name} {count.Count}"));
+
+    private const string Sha = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    // Two edits, a new import, then the replay line, written by the journal so that the fields read are the ones a replay writes.
+    private static async Task<MarkupSummary> AfterReplayAsync(bool completed, int applied, int conflicts, string onConflict)
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_summary_unit_").FullName;
+        try
+        {
+            using var journal = new MarkupJournal(root);
+            await journal.AppendRenameAsync(Sha, "1000", "FUN_1000", "one");
+            await journal.AppendRenameAsync(Sha, "2000", "FUN_2000", "two");
+            await journal.AppendImportAsync(Sha, new ImportOutcome(
+                Analyzed: true, FunctionsBeforeAnalysis: 1, FunctionsAfterAnalysis: 2, Program: "image.bin",
+                Processor: "SuperH:BE:32:SH-2", Compiler: "default", Base: "0", Entry: "0x0", EngineVersion: "12.2"));
+            await journal.AppendReplayAsync(Sha, "journal", "report", onConflict, completed, applied, conflicts);
+            return MarkupSummary.Of(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { /* best effort */ }
+        }
+    }
+
+    [Theory]
+    // A pass cut off, by its caller, a dead JVM or a journal that refused a displaced value, put back some at most: any
+    // replay line used to clear before_last_import, so one that wrote a single conflict read as having put back all.
+    [InlineData(false, 0, 1, "keep_journal", "edits 2, unsaved 1, before_last_import 2, replayed 1")]
+    [InlineData(false, 1, 0, "keep_journal", "edits 2, unsaved 1, before_last_import 2, replayed 1")]
+    // A conflict kept for the journal is a write, as unsaved as an applied line; one kept for the program wrote nothing.
+    [InlineData(true, 1, 1, "keep_journal", "edits 2, unsaved 2, replayed 2")]
+    [InlineData(true, 1, 1, "keep_program", "edits 2, unsaved 1, replayed 1")]
+    public async Task A_replay_counts_what_it_wrote_and_clears_what_is_missing_only_if_it_completed(
+        bool completed, int applied, int conflicts, string onConflict, string counts) =>
+        Assert.Equal(counts, Counts(await AfterReplayAsync(completed, applied, conflicts, onConflict)));
+
+    [Fact]
+    public async Task After_a_replay_cut_off_the_note_says_it_stopped_part_way_and_what_puts_the_rest_back()
+    {
+        var note = (await AfterReplayAsync(completed: false, applied: 0, conflicts: 1, "keep_journal")).Note;
+
+        Assert.Contains(
+            "Edits from before the last import, which the last replay_markup stopped part way through putting back, so some may not be in this project until a replay_markup completes: 2.",
+            note,
+            StringComparison.Ordinal);
+    }
 
     [Fact]
     public void Only_lines_about_the_journal_itself_leave_nothing_to_say()

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -119,25 +120,39 @@ internal sealed class MarkupReplay(
         .ToDictionary(type => type.Place, type => type.Turn);
     private int _scriptsMentioningChange;
 
-    /// <summary>Walk every edit and then every script, stopping between them if <paramref name="caller"/> leaves.</summary>
-    public async Task RunAsync(CancellationToken caller)
+    /// <summary>
+    /// Walk every edit and then every script, stopping between them if <paramref name="caller"/> leaves. <c>false</c>
+    /// when the journal refused a line holding what a write displaced, after which nothing more is written.
+    /// </summary>
+    public async Task<bool> RunAsync(CancellationToken caller)
     {
         foreach (var edit in fold.Edits)
         {
             caller.ThrowIfCancellationRequested();
             await PlaceAsync(edit).ConfigureAwait(false);
+            if (Unrecorded is not null)
+            {
+                return false;
+            }
         }
         foreach (var script in fold.Scripts)
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
+        return true;
     }
+
+    /// <summary>Whether this pass wrote to the program, so that a pass cut off still has a line to leave.</summary>
+    public bool Wrote { get; private set; }
+
+    /// <summary>What the journal could not record of this pass, for the caller, who holds the only copy; <c>null</c> when it took every line.</summary>
+    public string? Unrecorded { get; private set; }
 
     /// <summary>How many fell in <paramref name="bucket"/>, across every kind.</summary>
     public int Total(string bucket) => _counts[bucket].Values.Sum();
 
     /// <summary>The report, with one page of its rows.</summary>
-    public (object Reply, string Digest) Report(string journalSha256, string? imageBase, string onConflict, object? baseline, int offset, int limit)
+    public (object Reply, string Digest) Report(string journalSha256, string? imageBase, string onConflict, object? baseline, int offset, int limit, string? notice = null)
     {
         var body = new
         {
@@ -180,6 +195,7 @@ internal sealed class MarkupReplay(
             report_sha256 = digest,
             rows = Paginate.Of(_rows, offset, limit),
             note = Note(),
+            notice,
         }, digest);
     }
 
@@ -264,13 +280,17 @@ internal sealed class MarkupReplay(
         var outcome = await _client.DefineFunctionAsync(place, edit.Wanted, ct).ConfigureAwait(false);
         if (outcome.Refusal is null)
         {
-            session.NoteEdit();
+            NoteWrite();
             if (outcome.CarvedFrom is { } holder)
             {
-                await journal.AppendReplayEditAsync(session.Sha256, edit, holder, outcome.Name).ConfigureAwait(false);
+                await RecordDisplacedAsync(edit, holder, outcome.Name).ConfigureAwait(false);
             }
             Count(Applied, edit);
             return;
+        }
+        if (AnnotationTools.DecodedBeforeRefusing(outcome))
+        {
+            NoteWrite();
         }
         var bucket = outcome.Refusal == "not_in_memory" ? Unmapped : Failed;
         Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
@@ -338,10 +358,10 @@ internal sealed class MarkupReplay(
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
             return;
         }
-        session.NoteEdit();
+        NoteWrite();
         if (applied.Displaced != "none")
         {
-            await journal.AppendReplayEditAsync(session.Sha256, edit, applied.Replaced ?? applied.Displaced, spelled).ConfigureAwait(false);
+            await RecordDisplacedAsync(edit, applied.Replaced ?? applied.Displaced, spelled).ConfigureAwait(false);
         }
         Count(row is null ? Applied : Conflict, edit, row);
     }
@@ -364,7 +384,7 @@ internal sealed class MarkupReplay(
             if (!dryRun && primary.Source != Source)
             {
                 await _client.RenameSymbolAtAsync(place, wanted, ct).ConfigureAwait(false);
-                session.NoteEdit();
+                NoteWrite();
             }
             Count(Existing, edit);
             return;
@@ -396,10 +416,10 @@ internal sealed class MarkupReplay(
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = reason, Current = primary.Name, Wanted = wanted, Detail = e.Message });
             return;
         }
-        session.NoteEdit();
+        NoteWrite();
         if (row is not null)
         {
-            await journal.AppendReplayEditAsync(session.Sha256, edit, primary.Name, wanted).ConfigureAwait(false);
+            await RecordDisplacedAsync(edit, primary.Name, wanted).ConfigureAwait(false);
         }
         var after = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
         if (after.FirstOrDefault(symbol => symbol.IsPrimary)?.Name != wanted)
@@ -434,7 +454,7 @@ internal sealed class MarkupReplay(
                 Count(Failed, edit, row with { Outcome = Failed, Reason = ReplayReason.RejectedName, Detail = e.Message });
                 return;
             }
-            session.NoteEdit();
+            NoteWrite();
         }
         Count(Applied, edit, row);
     }
@@ -480,10 +500,10 @@ internal sealed class MarkupReplay(
         if (!dryRun && (standing != Standing.Conflict || keepJournal))
         {
             await _client.SetCommentAsync(place, slot, wanted, ct).ConfigureAwait(false);
-            session.NoteEdit();
+            NoteWrite();
             if (standing == Standing.Conflict)
             {
-                await journal.AppendReplayEditAsync(session.Sha256, edit, current, wanted).ConfigureAwait(false);
+                await RecordDisplacedAsync(edit, current, wanted).ConfigureAwait(false);
             }
         }
         Count(standing == Standing.Conflict ? Conflict : Applied, edit, row);
@@ -552,10 +572,10 @@ internal sealed class MarkupReplay(
                 return;
             }
             await _client.SetBookmarkAsync(place, wanted, edit.Category ?? "", type, ct).ConfigureAwait(false);
-            session.NoteEdit();
+            NoteWrite();
             if (row is not null)
             {
-                await journal.AppendReplayEditAsync(session.Sha256, edit, match?.Comment, wanted).ConfigureAwait(false);
+                await RecordDisplacedAsync(edit, match?.Comment, wanted).ConfigureAwait(false);
             }
         }
         Count(row is null ? Applied : Conflict, edit, row);
@@ -589,6 +609,30 @@ internal sealed class MarkupReplay(
     private static bool HoldsOnlyAPath(RecordedScript script, string? text) =>
         text is null
         || (script.Source is null && !text.Contains('\n', StringComparison.Ordinal) && (text.EndsWith(".java", StringComparison.OrdinalIgnoreCase) || text.EndsWith(".py", StringComparison.OrdinalIgnoreCase)));
+
+    private void NoteWrite()
+    {
+        session.NoteEdit();
+        Wrote = true;
+    }
+
+    // The line is the only record of what the write displaced, so a pass that goes on past a refused one displaces more
+    // values with no record either, as a save the journal cannot record is not sent (D110, D119).
+    private async Task RecordDisplacedAsync(FoldedEdit edit, string? old, string? @new)
+    {
+        try
+        {
+            await journal.AppendReplayEditAsync(session.Sha256, edit, old, @new).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Unrecorded =
+                $"The journal did not take the line holding what this pass displaced ({e.Message}): the {edit.Kind} at {edit.Address} " +
+                $"replaced {old ?? "nothing"}, and this reply is the only record of that. The pass stopped there, so nothing after it " +
+                "was written; what was is counted above, is in this JVM, and save_program keeps it. A replay_markup once the journal " +
+                "takes lines finds that existing and goes on from there.";
+        }
+    }
 
     private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null)
     {
