@@ -19,7 +19,7 @@ public sealed partial class SessionManager
     /// <param name="import">
     /// How to place a headerless binary: its processor, where it runs, where its code starts. Used only
     /// on the import, as all three are baked into the project. A cached open stating what its binary's first
-    /// import agrees with gets that program, and one stating something it does not agree with gets a variant
+    /// import agrees with gets that program, and one stating something it does not agree with gets another import
     /// beside it, under an id of its own (D123).
     /// </param>
     /// <param name="ct">Cancellation token.</param>
@@ -133,7 +133,7 @@ public sealed partial class SessionManager
                 continue;
             }
             // The import joined placed the binary as its own caller said, and nothing had recorded that when this call
-            // chose: a second caller naming another base got the first one's program, and no word of it. Now it is a variant.
+            // chose: a second caller naming another base got the first one's program, and no word of it. Now it is another import.
             if (joined && session is not null)
             {
                 if (KeyFor(sha, spec) != key)
@@ -218,7 +218,7 @@ public sealed partial class SessionManager
         {
             ProgramId = copyId ?? ProgramSession.IdFor(key),
             Sha256 = PersistStore.Sha256OfKey(key),
-            Variant = PersistStore.VariantOfKey(key),
+            ImportTag = PersistStore.ImportTagOfKey(key),
             SourcePath = sourcePath,
             GprPath = gprPath,
             Snapshot = snapshot,

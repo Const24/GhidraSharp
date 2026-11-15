@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -77,6 +78,24 @@ public sealed class ToolsListTests
         Assert.Equal([.. Listed.Append("run_script").Order(StringComparer.Ordinal)], Names(await ToolsAsync("--dangerously-allow-scripts")));
     }
 
+    private static readonly string[] WriteAFile = ["decompile_all", "function_fingerprints"];
+
+    // A host that lets read-only tools run unasked would let these two write a file with nobody asked (D146).
+    [Fact]
+    public async Task A_tool_that_writes_a_file_is_not_declared_read_only()
+    {
+        var tools = await ToolsAsync();
+
+        Assert.All(WriteAFile, name =>
+        {
+            var hints = tools.Single(t => t.Name == name).ProtocolTool.Annotations!;
+            Assert.False(hints.ReadOnlyHint, name);
+            Assert.False(hints.DestructiveHint, name);
+            Assert.True(hints.IdempotentHint, name);
+        });
+        Assert.True(tools.Single(t => t.Name == "decompile").ProtocolTool.Annotations!.ReadOnlyHint);
+    }
+
     private static readonly string[] CountingDocs = ["README.md", "docs/mcp/architecture.md", "docs/mcp/using.md"];
 
     // using.md had no list_store, and the README counted 30 tools beside 32 in the code: nothing held the docs to the list.
@@ -102,6 +121,25 @@ public sealed class ToolsListTests
         Assert.True(section.Success, "docs/mcp/using.md has no list under '## The tools'");
         var named = Regex.Matches(section.Groups[1].Value, "`([a-z_]+)`").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal);
         Assert.Equal(Listed.Append("run_script").Order(StringComparer.Ordinal), named);
+    }
+
+    // architecture.md kept its count right through four new tools and named none of them: a count holds no list.
+    [Fact]
+    public void The_architecture_names_every_tool_in_a_group_and_every_flag()
+    {
+        var root = RepoLayout.Root;
+        Prerequisite.Require(root is not null, "needs this checkout's docs, beside the source this test was built from");
+        var text = File.ReadAllText(Path.Combine(root!, "docs", "mcp", "architecture.md"));
+
+        var groups = Regex.Match(text, @"^The tools, by group:\r?\n\r?\n((?:[- ].*\r?\n)+)", RegexOptions.Multiline);
+        Assert.True(groups.Success, "docs/mcp/architecture.md has no list under 'The tools, by group:'");
+        var named = Regex.Matches(groups.Groups[1].Value, "`([a-z_]+)`").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal);
+        Assert.Equal(Listed.Append("run_script").Order(StringComparer.Ordinal), named);
+
+        var configuration = Regex.Match(text, @"^## Configuration\r?\n(.*?)(?=^## |\z)", RegexOptions.Multiline | RegexOptions.Singleline);
+        Assert.True(configuration.Success, "docs/mcp/architecture.md has no '## Configuration' section");
+        var flags = McpOptions.Flags.Select(f => f.Name).Except(["--version", "--help"]);
+        Assert.DoesNotContain(flags, f => !configuration.Groups[1].Value.Contains($"`{f}`", StringComparison.Ordinal));
     }
 
     private static List<string> Names(IList<McpClientTool> tools) => [.. tools.Select(t => t.Name).Order(StringComparer.Ordinal)];

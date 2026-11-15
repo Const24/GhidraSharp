@@ -82,7 +82,7 @@ public sealed class CodeTools
         };
     }
 
-    [McpServerTool(Name = "decompile_all", ReadOnly = true)]
+    [McpServerTool(Name = "decompile_all", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description(
         "Decompile every function this program defines into one C file under the server's export folder, and reply with its " +
         "path and counts rather than the text. Each function is headed by a line '// -- fn @<entry>  <signature> --'. Those " +

@@ -852,6 +852,9 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
         Task.FromResult(new AnalyzeReply { Success = false, Error = Boom });
 
+    public override Task<CallArgumentsReply> CallArguments(CallArgumentsRequest request, ServerCallContext context) =>
+        Task.FromResult(new CallArgumentsReply { Success = false, Error = Boom });
+
     public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
         Task.FromResult(new FindBytesReply { Success = false, Error = Boom });
 

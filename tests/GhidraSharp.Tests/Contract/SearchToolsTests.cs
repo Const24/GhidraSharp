@@ -80,8 +80,12 @@ public sealed class SearchToolsTests
         });
 
         var reply = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xFF], null, null, 0, 1, Ct);
+        var open = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xDF], null, null, 0, 1, Ct);
 
         var matches = ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).ToList();
+        // A pattern with nothing left open is what every match holds, and a page of a thousand repeated it a thousand times.
+        Assert.All(matches, m => Assert.Null(ToolReply.Field(m, "bytes_hex")));
+        Assert.All((IEnumerable<object>)ToolReply.Field(open, "matches")!, m => Assert.Equal("41", ToolReply.Field(m, "bytes_hex")));
         Assert.Equal<(bool, string?)>(
             [(true, "parse"), (false, null)],
             matches.Select(m => ((bool)ToolReply.Field(m, "in_function")!, (string?)ToolReply.Field(m, "function"))));
@@ -97,7 +101,7 @@ public sealed class SearchToolsTests
             Bytes = new FindBytesReply { Success = true, Matches = { new ByteMatch { Address = "00401002", Block = ".text" } } },
         });
 
-        var refused = await Assert.ThrowsAsync<GhidraException>(() => server.Client.FindBytesAsync([0x41, 0x42], alignment: 4, ct: Ct));
+        var refused = await Assert.ThrowsAsync<GhidraServerTooOldException>(() => server.Client.FindBytesAsync([0x41, 0x42], alignment: 4, ct: Ct));
 
         Assert.Contains("00401002 came with 0 bytes for a pattern of 2", refused.Message, StringComparison.Ordinal);
     }

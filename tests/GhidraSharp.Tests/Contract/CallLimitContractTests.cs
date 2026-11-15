@@ -132,15 +132,19 @@ public sealed class CallLimitContractTests
     [Fact]
     public async Task A_reply_while_the_watch_asks_calls_off_the_kill()
     {
-        // The false it hears was true when the engine said it, and by then the engine has moved on.
+        // The false it hears was true when the engine said it, and by then the engine has moved on. The engine orders
+        // the steps itself, as fixed waits did not on a loaded machine: the read holds the lock before the script is
+        // sent, and ends when the watch's question arrives, well before its answer leaves.
         await using var run = await Watched.StartAsync(
             TimeSpan.FromSeconds(1),
-            new OneLockEngine { CallTakes = TimeSpan.FromMilliseconds(1500), PingTakes = TimeSpan.FromSeconds(1) });
+            new OneLockEngine { ReadEndsWhenAsked = true, PingTakes = TimeSpan.FromSeconds(2) });
 
         var read = run.Client.ListMemoryBlocksAsync(Ct);
-        await Task.Delay(100, Ct);
+        await run.Engine.ReadHoldsTheLock.WaitAsync(LongerThanTheKillTakes, Ct);
         var script = run.Client.RunScriptAsync("behind.java", ct: Ct);
         await Task.WhenAll(read, script);
+        await run.Engine.PingAnswered.WaitAsync(LongerThanTheKillTakes, Ct);
+        // What is left is the watch reading that answer, and a kill it decided on then would have landed by now.
         await Task.Delay(TimeSpan.FromSeconds(1), Ct);
 
         Assert.False(run.Killed.IsCompleted);
@@ -217,16 +221,28 @@ public sealed class CallLimitContractTests
         private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly TaskCompletionSource _unstuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _scriptStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _readHoldsTheLock = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _pingAnswered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _scriptRunning;
 
         /// <summary>Done once a script holds the lock.</summary>
         public Task ScriptStarted => _scriptStarted.Task;
+
+        /// <summary>Done once a read holds the lock.</summary>
+        public Task ReadHoldsTheLock => _readHoldsTheLock.Task;
+
+        /// <summary>Done once a Ping has been answered.</summary>
+        public Task PingAnswered => _pingAnswered.Task;
 
         public void Dispose() => _lock.Dispose();
 
         public TimeSpan CallTakes { get; init; }
 
         public bool Stuck { get; init; }
+
+        /// <summary>A read holds the lock until a Ping arrives.</summary>
+        public bool ReadEndsWhenAsked { get; init; }
 
         public bool Frozen { get; init; }
 
@@ -247,7 +263,9 @@ public sealed class CallLimitContractTests
                 await _unstuck.Task;
             }
             var scriptRunning = _scriptRunning;
+            _asked.TrySetResult();
             await Task.Delay(PingTakes, CancellationToken.None);
+            _pingAnswered.TrySetResult();
             return new PingReply { Message = "pong", ScriptRunning = scriptRunning };
         }
 
@@ -257,7 +275,8 @@ public sealed class CallLimitContractTests
             await _lock.WaitAsync(CancellationToken.None);
             try
             {
-                await (Stuck ? _unstuck.Task : Task.Delay(CallTakes, CancellationToken.None));
+                _readHoldsTheLock.TrySetResult();
+                await (Stuck ? _unstuck.Task : ReadEndsWhenAsked ? _asked.Task : Task.Delay(CallTakes, CancellationToken.None));
                 return new ListMemoryBlocksReply { Success = true };
             }
             finally

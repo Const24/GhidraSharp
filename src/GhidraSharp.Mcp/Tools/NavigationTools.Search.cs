@@ -112,8 +112,9 @@ public sealed partial class NavigationTools
         "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds it whether or not " +
         "Ghidra defined it as a string. Give pattern or text. " +
         "Each match says its block and the function holding it, in address order; in_function false means no " +
-        "function's body holds it, so it has no function or function_entry. bytes_hex is what memory holds there, so " +
-        "a wildcard's value is read off the match. alignment keeps the matches that start where a word does. searched says " +
+        "function's body holds it, so it has no function or function_entry. bytes_hex is what memory holds there, " +
+        "given where the pattern leaves a bit open, a wildcard or a letter in either case, so its value is read off the match. alignment keeps the matches that start at a multiple of it; 0, the default, is the natural alignment of " +
+        "what is searched for, which for bytes is any address. searched says " +
         "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
         "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
         "of bytes another block holds, so an address in one is never a match. Finding nothing " +
@@ -132,14 +133,15 @@ public sealed partial class NavigationTools
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
         [Description("A match starts only at an address whose byte offset is a multiple of this, so 4 finds a 32-bit " +
-            "word only where one starts; 1, the default, is any address.")] int alignment = 1,
+            "word only where one starts; 0, the default, is the natural alignment of what is searched for: for bytes, " +
+            "any address.")] int alignment = 0,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
         var (bytes, mask) = Searched(pattern, text, encoding, ignoreCase);
-        if (alignment < 1)
+        if (alignment < 0)
         {
-            throw new McpException($"alignment is 1 or more, and 1 is any address; got {alignment}");
+            throw new McpException($"alignment is 0 or more, and for bytes 0 and 1 are any address; got {alignment}");
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, alignment, ct).ConfigureAwait(false);
@@ -150,6 +152,7 @@ public sealed partial class NavigationTools
     {
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var found = await client.FindBytesAsync(bytes, mask, start, end, limit, alignment, ct).ConfigureAwait(false);
+        var open = mask.Any(b => b != 0xFF);
         return new
         {
             matches = found.Matches.Select(m => new
@@ -161,7 +164,8 @@ public sealed partial class NavigationTools
                 in_function = m.FunctionEntry is not null,
                 function = m.FunctionName,
                 function_entry = m.FunctionEntry,
-                bytes_hex = Convert.ToHexString(m.Bytes),
+                // Only where the pattern left something open: elsewhere it repeats the pattern, a thousand times a page.
+                bytes_hex = open ? Convert.ToHexString(m.Bytes) : null,
             }).ToList(),
             limit,
             next_start = found.NextStart,
@@ -184,16 +188,17 @@ public sealed partial class NavigationTools
         "bytes are read whatever the listing holds on them, so a value in a literal pool, in data, or in code no analysis " +
         "decoded is found alike, and code_unit says what holds each match: instruction, data or undefined, with " +
         "code_unit_start where that unit starts. An immediate an instruction packs into some of its bits is no value in " +
-        "bytes and is not found. A match starts at a multiple of alignment, which is size unless given; 1 finds a value " +
-        "at any address. Each match says its block and the function holding it, and searched says what was walked, as " +
+        "bytes and is not found. A match starts at a multiple of alignment; 0, the default, is the natural alignment of what is searched " +
+        "for, which for a value is size, and 1 finds a value at any address. Each match says its block and the function holding it, and searched says what was walked, as " +
         "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left.")]
     public static async Task<object> FindValues(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("The lowest value to find, hex, such as 0x2000.")] string min,
+        [Description("The lowest value to find, hex, such as 0x2000; digits without 0x are read as hex too.")] string min,
         [Description("The highest value to find, hex; omit to find min alone.")] string? max = null,
         [Description("Bytes in a value: 1, 2, 4 or 8."), AllowedValues(1, 2, 4, 8)] int size = 4,
-        [Description("A match starts at an address that is a multiple of this; omit for size, and 1 is any address.")]
+        [Description("A match starts only at an address whose byte offset is a multiple of this; 0, the default, is the " +
+            "natural alignment of what is searched for: for a value, size. 1 is any address.")]
         int alignment = 0,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,

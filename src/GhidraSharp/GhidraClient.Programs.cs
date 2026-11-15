@@ -307,50 +307,6 @@ public sealed partial class GhidraClient
         })];
     }
 
-    /// <summary>
-    /// Run auto-analysis again on the current program, as an import's analysis runs: over the whole program, or over
-    /// <paramref name="start"/>..<paramref name="end"/>, which analysis is told to look at again and may follow code out
-    /// of. What it makes stays in memory until <see cref="SaveProgramAsync"/>, as any edit does. Work a program's earlier
-    /// changes had queued for analysis is dropped first, so what runs is what this call names. The call may take as long
-    /// as an import's analysis, and canceling it ends the wait, not the run.
-    /// </summary>
-    /// <param name="analyzerOptions">
-    /// Analyzer name to true or false, for this run alone: each is put back as it was once the run ends. A name no analyzer
-    /// is registered under fails the call, which names those that are.
-    /// </param>
-    /// <param name="start">Where the range starts, hex; give both ends or neither.</param>
-    /// <param name="end">Where it ends, included.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">
-    /// No program is open, the range is malformed or holds no memory, an analyzer name is unknown, or the run failed.
-    /// </exception>
-    public async Task<AnalysisRun> AnalyzeAsync(
-        IReadOnlyDictionary<string, bool>? analyzerOptions = null,
-        string? start = null,
-        string? end = null,
-        CancellationToken ct = default)
-    {
-        var request = new AnalyzeRequest { Start = start ?? "", End = end ?? "" };
-        foreach (var (name, enabled) in analyzerOptions ?? new Dictionary<string, bool>())
-        {
-            request.AnalyzerOptions.Add(name, enabled);
-        }
-        var reply = await _client.AnalyzeAsync(request, cancellationToken: ct);
-        if (!reply.Success)
-        {
-            throw new GhidraException($"Analyze failed: {reply.Error}");
-        }
-        return new AnalysisRun
-        {
-            Analyzers = [.. reply.Analyzers.Select(a => new AnalyzerOutcome { Name = a.Name, Enabled = a.Enabled, Status = a.Status })],
-            FunctionsBefore = (int)reply.FunctionsBefore,
-            FunctionsAfter = (int)reply.FunctionsAfter,
-            InstructionsBefore = (long)reply.InstructionsBefore,
-            InstructionsAfter = (long)reply.InstructionsAfter,
-            Elapsed = TimeSpan.FromMilliseconds(reply.ElapsedMs),
-        };
-    }
-
     private static List<GhidraLanguage> ToLanguages(ListLanguagesReply reply) =>
         [.. reply.Languages.Select(l => new GhidraLanguage
         {

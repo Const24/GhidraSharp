@@ -186,11 +186,16 @@ public sealed partial class ScriptTools
     internal static McpException Failure(GhidraScriptFailedException failed, bool writable, string sha256, string folder)
     {
         var text = new StringBuilder(failed.Message);
-        if (failed.ScriptStack.Length > 0)
+        // Frames that alternate do not fold into a count, so a deep recursion's stack alone passed the ceiling (D131).
+        var stack = failed.ScriptStack.Length <= StackCap
+            ? failed.ScriptStack
+            : Truncate.Text(failed.ScriptStack, 0, StackCap).Text.TrimEnd('\n')
+                + Invariant($"\n(the first {StackCap} of the stack's {failed.ScriptStack.Length} characters)");
+        if (stack.Length > 0)
         {
-            text.Append('\n').Append(failed.ScriptStack);
+            text.Append('\n').Append(stack);
         }
-        var printed = Printed(failed.Stdout, failed.Stderr, sha256, folder, Math.Max(0, PrintedCap - failed.ScriptStack.Length));
+        var printed = Printed(failed.Stdout, failed.Stderr, sha256, folder, Math.Max(0, PrintedCap - stack.Length));
         AppendPrinted(text, "It printed before it failed", printed.Stdout, failed.Stdout.Length, printed.StdoutFile);
         AppendPrinted(text, "On standard error", printed.Stderr, failed.Stderr.Length, printed.StderrFile);
         if (!writable && failed.Effects is not null)
@@ -214,6 +219,9 @@ public sealed partial class ScriptTools
     // What a script prints shares a reply with its effects rows and with the escaping JSON adds, under the host's ceiling of
     // 50,000 characters a result (D131), so it takes three quarters of the budget a text reply has.
     internal const int PrintedCap = Truncate.SoftCapChars * 3 / 4;
+
+    // A failure's frames come out of the same budget, and take at most a quarter of it.
+    internal const int StackCap = PrintedCap / 4;
 
     // A file, because a script's output has no offset to read on from: it exists once, in this reply (D130). Out of the
     // consumer's folders, as nothing here is worth keeping past its reading.

@@ -16,8 +16,8 @@ public sealed class ProgramTools
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
         "valid until you close it — keep it. Opening the same binary again returns the same id. A placement " +
         "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile) that the binary's first " +
-        "import was not made with opens a variant beside it, a program of its own with its own id, markup and " +
-        "journal, and variant says its tag; stating it again reopens it, and stating nothing opens the first import. A " +
+        "import was not made with opens another import beside it, a program of its own with its own id, markup and " +
+        "journal, and import_tag says its tag; stating it again reopens it, and stating nothing opens the first import. A " +
         "language, base or entry an import left to the container or the loader counts as what it came to, the value " +
         "list_store gives, so stating that back reopens the program. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
@@ -78,8 +78,8 @@ public sealed class ProgramTools
             "function analysis found there. pointers reads that many code pointers from the address on, such as a " +
             "vector table, and does both for each, in the instruction set the pointer's low bit names where the " +
             "language has one (ARM Thumb). A seed that fails is a row in the reply. Omitted, " +
-            "<journal root>/<sha>.seeds.tsv is used at an import if it exists, and <sha>-<variant>.seeds.tsv at a " +
-            "variant's.")]
+            "<journal root>/<sha>.seeds.tsv is used at an import if it exists, and <sha>-<import_tag>.seeds.tsv at any " +
+            "import after the first.")]
         string? seedFile = null,
         [Description(
             "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
@@ -94,7 +94,8 @@ public sealed class ProgramTools
             "project, this server included. The program this server has open stays as it is for whoever uses it, and nothing it " +
             "holds unsaved, such as code a script or define_function decoded, is in the copy: a way to see the program as saved " +
             "without close_program force, which would discard that work. Nothing done on the copy reaches the project or the " +
-            "journal, and close_program deletes it. Each call takes another copy, on a JVM of its own, so close it when done. " +
+            "journal, and close_program deletes it. Each call takes another copy, on a JVM of its own, a call repeated after a timeout too: " +
+            "list_programs shows the copy the first one left. Close each when done. " +
             "Needs the program in the store already.")]
         bool separateCopy = false,
         CancellationToken ct = default)
@@ -106,7 +107,7 @@ public sealed class ProgramTools
                 : "a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
-        // it, and one naming a different one opens the variant made with what it names (D123).
+        // it, and one naming a different one opens the import made with what it names (D123).
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint)
         {
             MemoryPlan = memoryPlan,
@@ -141,7 +142,7 @@ public sealed class ProgramTools
         {
             program_id = s.ProgramId,
             sha = s.Sha256,
-            variant = s.Variant,
+            import_tag = s.ImportTag,
             writable = s.Writable,
             language = s.Language,
             base_address = s.ImageBase,
@@ -320,7 +321,7 @@ public sealed class ProgramTools
 
     [McpServerTool(Name = "list_programs", ReadOnly = true)]
     [Description(
-        "Every program this server knows: program_id, sha, variant, writability, whether it has unsaved markup, " +
+        "Every program this server knows: program_id, sha, import_tag, writability, whether it has unsaved markup, " +
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
@@ -332,7 +333,7 @@ public sealed class ProgramTools
         {
             program_id = s.ProgramId,
             sha = s.Sha256,
-            variant = s.Variant,
+            import_tag = s.ImportTag,
             program = s.ProgramName,
             source = s.SourcePath,
             writable = s.Writable,
@@ -358,8 +359,8 @@ public sealed class ProgramTools
     [McpServerTool(Name = "list_store", ReadOnly = true)]
     [Description(
         "Every placement of every binary already imported into the store, open or not, a binary's first import " +
-        "before its variants: the program_id it opens as, the sha open_program takes, variant (null for the first " +
-        "import), its program name (null when its marker went: the next open reads it from the project), what it " +
+        "before its other imports: the program_id it opens as, the sha open_program takes, import_tag (null for the " +
+        "first import), its program name (null when its marker went: the next open reads it from the project), what it " +
         "was imported as (language, base_address and entry_point as the import placed them, and what the caller " +
         "stated of the rest), when and by whom (the MCP client, server process and machine; this_process when that " +
         "process is this one), and the server version that imported it. A field an older import did not record is " +
@@ -373,7 +374,7 @@ public sealed class ProgramTools
             {
                 program_id = ProgramSession.IdFor(e.Key),
                 sha = e.Sha256,
-                variant = e.Variant,
+                import_tag = e.ImportTag,
                 program = e.ProgramName,
                 // What the import came to where it recorded that, and before that only what its caller stated.
                 language = e.ImportedAs?.LanguageId ?? e.Import.LanguageId,

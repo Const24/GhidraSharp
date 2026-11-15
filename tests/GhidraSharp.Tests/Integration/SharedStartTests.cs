@@ -229,7 +229,7 @@ public sealed class SharedStartTests
     }
 
     [Fact]
-    public async Task A_caller_joining_an_import_with_another_base_gets_a_variant_and_not_the_first_ones_program()
+    public async Task A_caller_joining_an_import_with_another_base_gets_another_import_and_not_the_first_ones_program()
     {
         // Nothing recorded the first caller's base when the second chose, so the second got a program placed where
         // it had not asked, and every call after that succeeded. Once the first import says where it put the binary,

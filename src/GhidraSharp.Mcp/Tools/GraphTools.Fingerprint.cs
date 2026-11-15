@@ -72,7 +72,7 @@ public sealed partial class GraphTools
         };
     }
 
-    [McpServerTool(Name = "function_fingerprints", ReadOnly = true)]
+    [McpServerTool(Name = "function_fingerprints", ReadOnly = false, Destructive = false, Idempotent = true)]
     [Description(
         "function_fingerprint for every function this program defines, in the order list_functions gives: a paged row " +
         "each, or with toFile all of them in one tab-separated file, whose path the reply gives. For matching the " +
@@ -115,7 +115,8 @@ public sealed partial class GraphTools
                 named_callees = print.NamedCallees,
             });
         }
-        return new Page<object>(rows, page.Offset, page.Limit, page.Total, page.HasMore, page.NextOffset, FingerprintNote);
+        return new Page<object>(rows, page.Offset, page.Limit, page.Total, page.HasMore, page.NextOffset,
+            page.Notice is null ? FingerprintNote : page.Notice + " " + FingerprintNote);
     }
 
     internal const string FingerprintsHeader =
@@ -132,7 +133,7 @@ public sealed partial class GraphTools
             unhashed += print.CodeHash is null ? 1 : 0;
             text.AppendJoin('\t',
                     function.EntryPoint, ExportFiles.Field(function.Name), function.Size, print.InstructionCount, print.CodeHash ?? "",
-                    print.MaskedOperands, print.CalleeCount, string.Join(',', print.NamedCallees.Select(ExportFiles.Field)))
+                    print.MaskedOperands, print.CalleeCount, string.Join(' ', print.NamedCallees.Select(ExportFiles.Field)))
                 .Append('\n');
         }
         await ExportFiles.WriteAsync(path, text.ToString(), ct).ConfigureAwait(false);
@@ -142,7 +143,8 @@ public sealed partial class GraphTools
             functions = functions.Count,
             without_code_hash = unhashed,
             columns = FingerprintsHeader.Split('\t'),
-            note = FingerprintNote + " named_callees is one field, the names joined by commas, and empty for none.",
+            // A space, which no Ghidra name holds: a C++ name has commas of its own.
+            note = FingerprintNote + " named_callees is one field, the names joined by spaces, and empty for none.",
         };
     }
 

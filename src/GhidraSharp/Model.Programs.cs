@@ -184,7 +184,7 @@ public sealed record SeedOutcome
     /// <summary><c>created</c>, <c>decoded</c>, <c>existing</c>, <c>named</c> where a function already there took the stated name, or <c>failed</c>.</summary>
     public required string Outcome { get; init; }
 
-    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c>, <c>undecodable</c> or, on <c>pointer</c>, <c>no_bytes</c>.</summary>
+    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c>, <c>undecodable</c> or, on <c>pointer</c>, <c>no_bytes</c> or <c>null_pointer</c> for a slot that holds 0.</summary>
     public string? Reason { get; init; }
 
     /// <summary>On <c>failed</c>, the same in words.</summary>
@@ -323,26 +323,4 @@ public sealed record ProjectProgram
 
     /// <summary>The SHA-256 of the file it was imported from, as hex; empty when the project does not say.</summary>
     public required string Sha256 { get; init; }
-}
-
-/// <summary>What a run of <see cref="GhidraClient.AnalyzeAsync"/> came to, counted before and after it.</summary>
-public sealed record AnalysisRun
-{
-    /// <summary>One row per analyzer the call switched, read back after the run, as an import reports them.</summary>
-    public required IReadOnlyList<AnalyzerOutcome> Analyzers { get; init; }
-
-    /// <summary>The functions the program defined before the run, as <see cref="GhidraClient.ListFunctionsAsync"/> lists them.</summary>
-    public required int FunctionsBefore { get; init; }
-
-    /// <summary>The functions it defines after the run.</summary>
-    public required int FunctionsAfter { get; init; }
-
-    /// <summary>The instructions the listing held before the run.</summary>
-    public required long InstructionsBefore { get; init; }
-
-    /// <summary>The instructions it holds after the run.</summary>
-    public required long InstructionsAfter { get; init; }
-
-    /// <summary>How long the run took in the server.</summary>
-    public required TimeSpan Elapsed { get; init; }
 }

@@ -71,10 +71,10 @@ public sealed class AnalyzeIntegrationTests
         public async Task<object> OpenSeparateCopyAsync() =>
             await ProgramTools.OpenProgram(Sessions, Journal, Sha, separateCopy: true, ct: Ct);
 
-        // The same image under SH-2A: another placement, so a variant beside the SH-2 import (D123).
-        public Task<object> OpenVariantAsync(bool writable = true, bool snapshot = false, bool separateCopy = false) =>
+        // The same image under SH-2A: another placement, so another import beside the SH-2 one (D123).
+        public Task<object> OpenSecondImportAsync(bool writable = true, bool snapshot = false, bool separateCopy = false) =>
             ProgramTools.OpenProgram(
-                Sessions, Journal, _image, writable, languageId: VariantLanguage, baseAddress: Sh2Image.Base, entryPoint: Sh2Image.Base,
+                Sessions, Journal, _image, writable, languageId: SecondImportLanguage, baseAddress: Sh2Image.Base, entryPoint: Sh2Image.Base,
                 snapshot: snapshot, separateCopy: separateCopy, ct: Ct);
 
         public async Task<(string Key, string? Language)> StoreKeyAndLanguageAsync(string programId)
@@ -217,32 +217,32 @@ public sealed class AnalyzeIntegrationTests
         Assert.Empty(Directory.Exists(bench.SnapshotsDirectory) ? Directory.EnumerateFileSystemEntries(bench.SnapshotsDirectory) : []);
     }
 
-    private const string VariantLanguage = "SuperH:BE:32:SH-2A";
+    private const string SecondImportLanguage = "SuperH:BE:32:SH-2A";
 
     [Fact]
-    public async Task A_variants_analysis_goes_in_its_own_journal_and_its_copies_are_of_it()
+    public async Task A_second_imports_analysis_goes_in_its_own_journal_and_its_copies_are_of_it()
     {
         await using var bench = new Bench();
         var first = await bench.OpenAsync();
-        var variant = (string)ToolReply.Field(await bench.OpenVariantAsync(), "program_id")!;
-        Assert.StartsWith(first + "-", variant, StringComparison.Ordinal);
-        var (key, _) = await bench.StoreKeyAndLanguageAsync(variant);
-        await ProgramTools.CloseProgram(bench.Sessions, variant, ct: Ct);
+        var second = (string)ToolReply.Field(await bench.OpenSecondImportAsync(), "program_id")!;
+        Assert.StartsWith(first + "-", second, StringComparison.Ordinal);
+        var (key, _) = await bench.StoreKeyAndLanguageAsync(second);
+        await ProgramTools.CloseProgram(bench.Sessions, second, ct: Ct);
 
-        // A copy under the variant's own id is the project itself, read-only, and not a separate copy.
-        var snapshot = await bench.OpenVariantAsync(writable: false, snapshot: true);
-        Assert.Equal(variant, (string)ToolReply.Field(snapshot, "program_id")!);
+        // A copy under the second import's own id is the project itself, read-only, and not a separate copy.
+        var snapshot = await bench.OpenSecondImportAsync(writable: false, snapshot: true);
+        Assert.Equal(second, (string)ToolReply.Field(snapshot, "program_id")!);
         Assert.Null(ToolReply.Field(ToolReply.Field(snapshot, "snapshot")!, "separate_copy"));
-        await ProgramTools.CloseProgram(bench.Sessions, variant, ct: Ct);
+        await ProgramTools.CloseProgram(bench.Sessions, second, ct: Ct);
 
-        Assert.Equal(variant, (string)ToolReply.Field(await bench.OpenVariantAsync(), "program_id")!);
-        await bench.DefineFunctionAsync(variant, Caller);
-        await bench.AnalyzeAsync(variant);
+        Assert.Equal(second, (string)ToolReply.Field(await bench.OpenSecondImportAsync(), "program_id")!);
+        await bench.DefineFunctionAsync(second, Caller);
+        await bench.AnalyzeAsync(second);
         Assert.Single(await bench.Journal.ReadAsync(key, Ct), e => e.Kind == MarkupEntry.AnalyzeKind);
         Assert.DoesNotContain(await bench.Journal.ReadAsync(bench.Sha, Ct), e => e.Kind == MarkupEntry.AnalyzeKind);
 
-        var copy = (string)ToolReply.Field(await bench.OpenVariantAsync(writable: false, separateCopy: true), "program_id")!;
-        Assert.Equal(variant + "_copy1", copy);
-        Assert.Equal((key, VariantLanguage), await bench.StoreKeyAndLanguageAsync(copy));
+        var copy = (string)ToolReply.Field(await bench.OpenSecondImportAsync(writable: false, separateCopy: true), "program_id")!;
+        Assert.Equal(second + "_copy1", copy);
+        Assert.Equal((key, SecondImportLanguage), await bench.StoreKeyAndLanguageAsync(copy));
     }
 }

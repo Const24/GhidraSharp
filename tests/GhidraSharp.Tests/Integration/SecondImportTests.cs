@@ -10,21 +10,21 @@ using ModelContextProtocol.Protocol;
 namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
-/// One image under two placements side by side: the first import keeps its id and its folder, and another placement is a
-/// variant beside it, with an id of its own (D123).
+/// One image under two placements side by side: the first import keeps its id and its folder, and another placement is
+/// another import beside it, with an id of its own (D123).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]
-public sealed class PlacementVariantTests
+public sealed class SecondImportTests
 {
     private const string Sh2A = "SuperH:BE:32:SH-2A";
-    private const string Client = "variant-test-client 1.0";
+    private const string Client = "second-import-test-client 1.0";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private sealed class Bench : IAsyncDisposable
     {
-        private readonly string _work = Directory.CreateTempSubdirectory("ghs_variant_").FullName;
+        private readonly string _work = Directory.CreateTempSubdirectory("ghs_second_import_").FullName;
         private readonly GhidraServerOptions _options = ToolBench.RealEngine();
 
         public Bench(byte[]? image = null)
@@ -99,9 +99,9 @@ public sealed class PlacementVariantTests
         var other = await bench.OpenAsync(Sh2A);
 
         Assert.Equal("prog_" + bench.Sha[..16], Id(first));
-        Assert.Null(ToolReply.Field(first, "variant"));
+        Assert.Null(ToolReply.Field(first, "import_tag"));
         Assert.StartsWith(Id(first) + "-", Id(other), StringComparison.Ordinal);
-        Assert.Equal(Id(other)[(Id(first).Length + 1)..], ToolReply.Field(other, "variant"));
+        Assert.Equal(Id(other)[(Id(first).Length + 1)..], ToolReply.Field(other, "import_tag"));
         Assert.Equal(Sh2A, ToolReply.Field(other, "language"));
         // Both at once, each under its own language, and the first import's project where every store has kept it.
         var open = bench.Sessions.OpenSessions();
@@ -121,32 +121,32 @@ public sealed class PlacementVariantTests
     }
 
     [Fact]
-    public async Task A_variants_markup_is_journaled_apart_from_the_first_imports()
+    public async Task A_second_imports_markup_is_journaled_apart_from_the_first_imports()
     {
         // One journal for both would replay an edit made under one language onto the other, and count each as the other's.
         await using var bench = new Bench();
         var first = await bench.OpenAsync(Sh2Image.Language, writable: true);
         var other = await bench.OpenAsync(Sh2A, writable: true);
 
-        await AnnotationTools.Rename(bench.Sessions, bench.Journal, Id(other), Sh2Image.Entry, "only_in_the_variant", Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, Id(other), Sh2Image.Entry, "only_in_the_second_import", Ct);
         await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, Id(other), Ct);
 
         var history = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, Id(first), ct: Ct);
         Assert.DoesNotContain(history.Items, row => row.Kind == "rename");
         var mine = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, Id(other), ct: Ct);
         Assert.Single(mine.Items, row => row.Kind == "rename");
-        Assert.True(File.Exists(bench.Journal.PathFor(bench.Sha + "-" + ToolReply.Field(other, "variant"))));
+        Assert.True(File.Exists(bench.Journal.PathFor(bench.Sha + "-" + ToolReply.Field(other, "import_tag"))));
     }
 
-    // A wiped store has no folder to find a variant by, and its journal holds the variant's edits: the open stating its
+    // A wiped store has no folder to find a second import by, and its journal holds that import's edits: the open stating its
     // placement again went to the first import's key, under the first import's id, with the first import's journal.
     [Fact]
-    public async Task A_store_wiped_by_hand_gives_a_variant_its_id_and_its_journal_back()
+    public async Task A_store_wiped_by_hand_gives_a_second_import_its_id_and_its_journal_back()
     {
         await using var bench = new Bench();
         var first = await bench.OpenAsync(Sh2Image.Language);
         var other = await bench.OpenAsync(Sh2A, writable: true);
-        await AnnotationTools.Rename(bench.Sessions, bench.Journal, Id(other), Sh2Image.Entry, "only_in_the_variant", Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, Id(other), Sh2Image.Entry, "only_in_the_second_import", Ct);
 
         await bench.WipeStoreAsync();
         var again = await bench.OpenAsync(Sh2A);
@@ -168,15 +168,15 @@ public sealed class PlacementVariantTests
         var rows = ToolReply.Rows(ProgramTools.ListStore(bench.Sessions));
 
         Assert.Equal(2, rows.Count);
-        var variant = Assert.Single(rows, row => ToolReply.Field(row, "variant") is not null);
-        Assert.Equal(Id(other), ToolReply.Field(variant, "program_id"));
-        Assert.Equal(Sh2A, ToolReply.Field(variant, "language"));
-        Assert.Equal(Sh2Image.Entry, ToolReply.Field(variant, "entry_point"));
-        var by = ToolReply.Field(variant, "imported_by")!;
+        var second = Assert.Single(rows, row => ToolReply.Field(row, "import_tag") is not null);
+        Assert.Equal(Id(other), ToolReply.Field(second, "program_id"));
+        Assert.Equal(Sh2A, ToolReply.Field(second, "language"));
+        Assert.Equal(Sh2Image.Entry, ToolReply.Field(second, "entry_point"));
+        var by = ToolReply.Field(second, "imported_by")!;
         Assert.Equal(Client, ToolReply.Field(by, "client"));
         Assert.Equal(Environment.ProcessId, ToolReply.Field(by, "process"));
         Assert.Equal(true, ToolReply.Field(by, "this_process"));
-        Assert.NotNull(ToolReply.Field(variant, "imported_at"));
+        Assert.NotNull(ToolReply.Field(second, "imported_at"));
     }
 
     // list_store gives the base and entry the loader chose, and an agent states back what it read there. Compared with
@@ -228,7 +228,7 @@ public sealed class PlacementVariantTests
         var options = ToolBench.RealEngine();
         var dll = RepoLayout.McpServerDll;
         Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
-        var work = Directory.CreateTempSubdirectory("ghs_variant_client_").FullName;
+        var work = Directory.CreateTempSubdirectory("ghs_second_import_client_").FullName;
         var image = Path.Combine(work, "image.bin");
         await File.WriteAllBytesAsync(image, Sh2Image.Build(), Ct);
         var transport = new StdioClientTransport(new StdioClientTransportOptions

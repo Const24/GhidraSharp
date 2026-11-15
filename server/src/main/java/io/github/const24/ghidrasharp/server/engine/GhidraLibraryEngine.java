@@ -73,6 +73,7 @@ import ghidra.framework.HeadlessGhidraApplicationConfiguration;
 import ghidra.framework.model.DomainFile;
 import ghidra.framework.model.DomainFolder;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.listing.FlowOverride;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
@@ -573,9 +574,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // A jump to a function's entry that does not come back gets a flow override, and its reference the type of a call:
     // bra and jmp @rN read UNCONDITIONAL_CALL and COMPUTED_CALL, the types of a call. The prototype keeps the jump (B38).
+    // A jump overridden to a plain call is one its analyst says comes back, so it is no tail call (B42).
     private boolean madeByJump(Address from) {
         Instruction instruction = from.isMemoryAddress() ? program.getListing().getInstructionAt(from) : null;
         return instruction != null
+                && instruction.getFlowOverride() != FlowOverride.CALL
                 && instruction.getPrototype().getFlowType(instruction.getInstructionContext()).isJump();
     }
 

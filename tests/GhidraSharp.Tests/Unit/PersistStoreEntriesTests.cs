@@ -61,28 +61,28 @@ public sealed class PersistStoreEntriesTests
     }
 
     // Agents opening one image under two languages could not tell from the store which placement was there, nor that a
-    // second one was: the first import's row is unchanged, and the variant's has an id of its own.
+    // second one was: the first import's row is unchanged, and the second import's has an id of its own.
     [Fact]
-    public async Task A_variant_is_listed_beside_its_binarys_first_import_under_an_id_of_its_own()
+    public async Task A_second_import_is_listed_beside_its_binarys_first_import_under_an_id_of_its_own()
     {
         var root = Directory.CreateTempSubdirectory("ghs_store_entries_").FullName;
         var store = new PersistStore(root);
-        var variant = ShaA + "-0123abcd";
+        var second = ShaA + "-0123abcd";
         Import(store, ShaA);
         store.SaveProgramName(ShaA, "image.bin");
         store.SaveImport(ShaA, new PersistStore.ImportSpec("SuperH:BE:32:SH-2", "1000", null));
-        Import(store, variant);
-        store.SaveProgramName(variant, "image.bin");
-        store.SaveImport(variant, new PersistStore.ImportSpec("SuperH:BE:32:SH-2A", "1000", null));
+        Import(store, second);
+        store.SaveProgramName(second, "image.bin");
+        store.SaveImport(second, new PersistStore.ImportSpec("SuperH:BE:32:SH-2A", "1000", null));
 
         var rows = await ListStoreAsync(root);
 
         Assert.Equal(2, rows.Count);
         Assert.Equal("prog_" + ShaA[..16], ToolReply.Field(rows[0], "program_id"));
-        Assert.Null(ToolReply.Field(rows[0], "variant"));
+        Assert.Null(ToolReply.Field(rows[0], "import_tag"));
         Assert.Equal("SuperH:BE:32:SH-2", ToolReply.Field(rows[0], "language"));
         Assert.Equal("prog_" + ShaA[..16] + "-0123abcd", ToolReply.Field(rows[1], "program_id"));
-        Assert.Equal("0123abcd", ToolReply.Field(rows[1], "variant"));
+        Assert.Equal("0123abcd", ToolReply.Field(rows[1], "import_tag"));
         Assert.Equal(ShaA, ToolReply.Field(rows[1], "sha"));
         Assert.Equal("SuperH:BE:32:SH-2A", ToolReply.Field(rows[1], "language"));
     }

@@ -50,7 +50,7 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 | `--dangerously-allow-scripts` | see below                                                                                            |
 
 - `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
-- `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for a variant, and script sources under `scripts/`.
+- `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an import after the first, and script sources under `scripts/`.
 - `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
   on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
 - `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
@@ -166,7 +166,7 @@ to that it has none of. `SuperH:BE:32:SH-2` lacks the FPU instructions `SuperH:B
 row. The first call with a filter decodes those encodings under every language involved, about half a second for each SuperH
 language and seconds for ARM's.
 
-Three more things only you can know, all part of the import's identity, so one that differs opens a variant:
+Three more things only you can know, all part of the import's identity, so one that differs opens another import:
 
 - **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
   writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
@@ -177,7 +177,7 @@ Three more things only you can know, all part of the import's identity, so one t
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
   analysis
   and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv`
-  (`<sha>-<tag>.seeds.tsv` for a variant) beside the
+  (`<sha>-<tag>.seeds.tsv` for an import after the first) beside the
   journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. A name stated for
   a function
   analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of that something had
@@ -190,7 +190,7 @@ Three more things only you can know, all part of the import's identity, so one t
   names. A pointer with bit 0 set is Thumb code on ARM and is decoded as Thumb even under a language that starts in ARM.
   `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to.
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
-  `memoryPlan`, and it opens as a variant beside the first import (D123). Editing blocks by script and analyzing again keeps
+  `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
@@ -212,7 +212,8 @@ decode under some language too, so a count is a lead and not a verdict.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
-instruction in a delay slot starts with an underscore. Decode a sample under the variant
+instruction in a delay slot starts with an underscore. To read on, pass `stopped_at` back: after a walk started at an odd address
+on ARM, which is Thumb, it is odd too, while the rows carry the even addresses the instructions occupy. Decode a sample under the variant
 `decoded_by_variants` names to see the instruction the import lacked. `decompile` with `asEntry` decompiles code no function holds
 from its address, writing nothing, so it works on a program opened read-only; `define_function` makes the function when you want it
 kept.
@@ -230,8 +231,8 @@ holds until it ends.
 
 All three placement values are fixed by the import. They are recorded against the cached project and
 reported by `list_programs`. A later open naming a different one, or another `memoryPlan`,
-`analyzerOptions` or `seedFile`, opens a variant beside the first import: a program of its own, with its
-own `program_id` (the first import's, a dash and the variant's tag), markup and journal. Stating the same
+`analyzerOptions` or `seedFile`, opens another import beside the first: a program of its own, with its
+own `program_id` (the first import's, a dash and the `import_tag`), markup and journal. Stating the same
 placement again reopens it, and stating nothing opens the first import. A language, base or entry the import
 left to the container or the loader counts as what it came to, the value `list_store` gives, so stating that
 back reopens the program rather than importing a copy.
@@ -282,7 +283,8 @@ A few are worth knowing about before you need them:
 - **`find_values`** — the integers of a size in a value range, read from the bytes `find_bytes` walks whatever the
   listing holds on them: one constant, or with `max` every pointer into a region, in a literal pool, in data, or in code
   no analysis decoded. `code_unit` says whether an instruction, defined data or undefined bytes hold each match. A match
-  starts at a multiple of `alignment`, the size unless given.
+  starts at a multiple of `alignment`. 0, the default in `find_values` and `find_bytes` alike, is the natural alignment of
+  what is searched for: the size of a value, and any address for bytes.
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
@@ -362,7 +364,8 @@ goes on from there (D119).
 `applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
 before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
 what the store holds that the journal does not. With `dryRun` false it writes, and `save_program` keeps that. A second replay writes nothing.
-After a pass that stopped part way, the next `open_program` still counts `before_last_import`, and its note says a replay has to complete.
+The reply's `completed` is false for a pass that stopped part way, and it counts no line after the stop. After such a pass, the next
+`open_program` still counts `before_last_import`, and its note says a replay has to complete.
 
 - **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
   `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and

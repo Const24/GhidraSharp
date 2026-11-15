@@ -77,7 +77,12 @@ final class InstructionDecoder {
                 reason = "undecodable";
                 break;
             }
-            out.add(row(listing, at, decoded));
+            // Where the instruction is, which is not always where it was asked for: a language that keeps its instruction
+            // set in an address's low bit (ARM Thumb) decodes an odd address at the even one below it. The walk goes on
+            // from the address asked for, and stops at one in that form, since the bit is what keeps the next instruction
+            // in the same set, in this call and in the one that takes the address it stopped at.
+            Address where = at.getNewAddress(decoded.getAddress().getOffset());
+            out.add(row(listing, where, decoded));
             delaySlotsLeft = delaySlotsLeft > 0 ? delaySlotsLeft - 1 : decoded.getDelaySlotDepth();
             try {
                 at = at.addNoWrap(decoded.getLength());

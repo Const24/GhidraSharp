@@ -739,7 +739,7 @@ which no reply carried: the host would have parsed them out of C text. Decisions
 
 ## B40 — `Analyze` runs auto-analysis again on the open program, and changes no setting past the call
 
-**Proposed.** The bridge analyzed a program only in its import, so a client that decoded code afterwards had no call that
+**Accepted.** The bridge analyzed a program only in its import, so a client that decoded code afterwards had no call that
 followed it but a script. The MCP tool built on this is D138 in [`../mcp/decisions.md`](../mcp/decisions.md).
 
 - **`Analyze(analyzer_options, start, end)`** runs Ghidra's analysis manager over the whole program, or over start..end with
@@ -777,3 +777,41 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   could pass the message limit, or the heap first.
 - **A match without its bytes is refused in the client.** A server older than the field sends none and skips `alignment` as
   unknown, so its matches would read as aligned ones that hold nothing. With no match, the alignment changed nothing.
+
+## B42 — a seventh place finds an older server, and corrections to B28, B36, B37, B38, B40 and B41
+
+**Accepted.** Each point names the entry it adds to or corrects.
+
+- **`FindBytes` is the seventh place that throws `GhidraServerTooOldException` (adds to B34's six).** A match that comes
+  without its bytes is from a server older than B41, which also skipped `alignment`. It threw a plain `GhidraException`, the
+  case B34 was written to end.
+- **An `alignment` of 0 is the natural alignment of what is searched for (rewords B41's "0 or 1 is any address").** For
+  `FindBytes` that is 1, and for `FindValues` the size of the value, so the wire is unchanged. The client's `FindBytesAsync`
+  now defaults to 0 and refuses a negative alignment only (D145 in [`../mcp/decisions.md`](../mcp/decisions.md)).
+- **A match the alignment drops costs about 0.2 s per MiB at worst, and is not capped (adds to B41).** `09 00` over an image
+  of `00 09` matches at every odd address, all of which an alignment of 2 drops: 16 MiB took 3.1 to 3.4 s, against 4 to 10 ms
+  for the first hundred matches at an alignment of 1. That is the cost of any search that walks its range and finds nothing.
+- **What B37 costs is decided (adds to B37).** A script compiled alone does not see the classes of the other files in its
+  folder, and that stays: the change log lists it under what a caller has to change. The script still finds
+  `<name>.properties` beside its source, since its source file stays the one the caller named.
+- **A script whose extension is not `.java` in lower case is not copied (adds to B37).** Ghidra fails to load the class of a
+  `.JAVA` file with the copy and without it, so the comparison stays as it was.
+- **B38's "eleven patterns" counts patterns of whole hex digits.** A mask taken bit by bit covers 0x2050 to 0x20ff in three.
+  The reason for a search by value stands: the caller should not build the patterns.
+- **B40's reason for dropping queued work is reworded.** "The manager outlives the import" is wrong for a program opened from
+  a saved project, whose import ran in another JVM. A program's analysis manager, once made, lives as long as the program is
+  open, and decoding queues work in it: `DefineFunction` and the seeds of an import do. The drop stands.
+- **B40 is Accepted.** `AnalyzeIntegrationTests` and the service test ran in the full suite of the second wave.
+- **A pointer slot that holds 0 fails as `null_pointer` (adds to B28's reasons).** Zero is what an unused slot of a table
+  holds, and it was decoded as a pointer to address 0.
+- **A jump overridden to a plain call is no tail call (narrows B38).** Its reference is typed a call and its prototype is a
+  jump, as a tail call's are, but the override says control comes back.
+- **`DecodeInstructions` labels a row with the address the instruction is at (adds to B36).** Under a language that keeps its
+  instruction set in an address's low bit, an odd address decodes the instruction at the even one below it. The rows carried
+  the odd address, and the address the reply stopped at counted on from it.
+- **`stopped_at` is the address that decodes on, so it keeps the bit (adds to B36).** A walk asked for at an odd address
+  stops at an odd one, one above the even address the next instruction would occupy. The even address there was tried
+  and rejected: passed back, it reads on in the program's own instruction set, which on Thumb code under a language that
+  starts in ARM decodes other instructions or none, and nothing in the reply says the set changed. One field cannot be
+  both the place and the address to continue from, and a caller that wants the place clears the bit, while a caller that
+  continues cannot know to set it.

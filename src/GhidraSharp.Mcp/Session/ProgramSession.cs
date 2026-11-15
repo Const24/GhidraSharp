@@ -21,10 +21,10 @@ public sealed class ProgramSession
 
     /// <summary>
     /// The id of the program a store key names: sixteen hex digits of the binary's content, as an agent carries it on
-    /// every call and a collision needs some four billion binaries, and for a variant a dash and its tag (D123).
+    /// every call and a collision needs some four billion binaries, and for an import after the first a dash and its tag (D123).
     /// </summary>
     internal static string IdFor(string key) =>
-        "prog_" + key[..16] + (PersistStore.VariantOfKey(key) is { } variant ? "-" + variant : "");
+        "prog_" + key[..16] + (PersistStore.ImportTagOfKey(key) is { } tag ? "-" + tag : "");
 
     /// <summary>The id of the <paramref name="number"/>th separate copy this server took of the program a store key names.</summary>
     internal static string CopyIdFor(string key, int number) =>
@@ -48,11 +48,11 @@ public sealed class ProgramSession
     /// <summary>The content sha256 this program was imported from.</summary>
     public required string Sha256 { get; init; }
 
-    /// <summary>The variant's tag when this program is not its binary's first import, or <c>null</c> (D123).</summary>
-    public string? Variant { get; init; }
+    /// <summary>The import's tag when this program is not its binary's first import, or <c>null</c> (D123).</summary>
+    public string? ImportTag { get; init; }
 
-    /// <summary>What names this program's project and journal: <see cref="Sha256"/>, and the tag of a variant.</summary>
-    public string StoreKey => PersistStore.KeyFor(Sha256, Variant);
+    /// <summary>What names this program's project and journal: <see cref="Sha256"/>, and the tag of an import after the first.</summary>
+    public string StoreKey => PersistStore.KeyFor(Sha256, ImportTag);
 
     /// <summary>The source binary path (may be empty for a cached-only open).</summary>
     public required string SourcePath { get; init; }

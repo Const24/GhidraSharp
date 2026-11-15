@@ -82,6 +82,16 @@ public sealed class CallArgumentsToolsTests
     }
 
     [Fact]
+    public async Task Function_full_names_what_the_function_reads_at_entry()
+    {
+        await using var server = await FakeServer.StartAsync<CallSitesFake>();
+
+        var reply = await CodeTools.FunctionOf(server.Client, Stamp, "0x1040", full: true, offset: 0, decompile: true, Ct);
+
+        Assert.Equal(CallSitesFake.Inputs, (IEnumerable<string>)ToolReply.Field(reply, "inputs")!);
+    }
+
+    [Fact]
     public async Task Decompile_from_an_address_names_what_the_code_reads_at_entry()
     {
         await using var server = await FakeServer.StartAsync<CallSitesFake>();
@@ -104,6 +114,9 @@ internal sealed class CallSitesFake : ProtoSvc.GhidraSharpServiceBase
             Success = true,
             Function = new Protocol.FunctionDetail { Name = "log", EntryAddress = "00001040", Size = 8 },
         });
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
         Task.FromResult(new DecompileReply
