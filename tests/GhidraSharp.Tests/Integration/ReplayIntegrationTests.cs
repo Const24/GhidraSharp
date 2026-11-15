@@ -288,6 +288,24 @@ public sealed class ReplayIntegrationTests
         AssertAccountedFor(rest);
     }
 
+    // A function made inside another takes code out of it, and the notice said it "replaced" that function, which stays.
+    [Fact]
+    public async Task A_function_carved_out_of_another_says_where_it_took_its_code_from_when_the_journal_refuses_the_line()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "00002022", "carved", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+
+        var stopped = await ReplayOnReadOnlyJournalAsync(bench);
+
+        var notice = (string?)ToolReply.Field(stopped, "notice");
+        Assert.NotNull(notice);
+        Assert.Contains($"the define_function at 2022 took its code out of the function at {Sh2Image.LeafOne},", notice, StringComparison.Ordinal);
+        Assert.Equal("carved", await bench.PrimaryNameAsync("00002022"));
+    }
+
     [Fact]
     public async Task A_rename_to_the_name_a_symbol_already_has_makes_it_the_callers()
     {

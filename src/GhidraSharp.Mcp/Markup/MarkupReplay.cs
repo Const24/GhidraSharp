@@ -632,9 +632,13 @@ internal sealed class MarkupReplay(
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            // A function made inside another leaves that one standing, with less code.
+            var displaced = edit.Kind == MarkupEntry.DefineFunctionKind
+                ? $"took its code out of the function at {old}"
+                : $"replaced {old ?? "nothing"}";
             Unrecorded =
                 $"The journal did not take the line holding what this pass displaced ({e.Message}): the {edit.Kind} at {edit.Address} " +
-                $"replaced {old ?? "nothing"}, and this reply is the only record of that. The pass stopped there, so nothing after it " +
+                $"{displaced}, and this reply is the only record of that. The pass stopped there, so nothing after it " +
                 "was written; what was is counted above, is in this JVM, and save_program keeps it. A replay_markup once the journal " +
                 "takes lines finds that existing and goes on from there.";
         }
