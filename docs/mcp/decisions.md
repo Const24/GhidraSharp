@@ -2629,8 +2629,10 @@ addresses: `xrefs` took one address, so a table or a function's body cost a call
 - **`end` turns `address` into the first address of a range,** and `to` or `from` gives every reference into it or made from it,
   through `ListReferences`. The rows are the rows `xrefs` gives for one address, each naming its `from_function` from one
   function list per reply, paid for only when the page has a row (D101).
-- **Paged by `next_start`, passed as `address`,** not by `offset`. The server cuts a page between addresses, so an offset into
-  it would skip rows no later call shows; `offset` with `end` is refused, and so is `function`, which has no range to read.
+- **Paged by `next_start` and `next_offset`, passed as `address` and `offset`.** A page holds at most `limit` rows and can
+  end inside one address's references, as it must on a function's entry, which holds every call to the function. With
+  `end`, `offset` counts only `address`'s own references, the ones the page before gave of it, and not the rows of the
+  range. `function` with `end` is refused, since it has no range to read.
 - **The range answers only for its own addresses.** It does not add an import's stubs and local symbol as `to` on the import's
   `xref_address` does (D39, D80), and an empty page's `absence` says only what an empty point query's `scope` says, with the
   note that a range off the memory map is empty too: there is no one address to describe.
@@ -2640,8 +2642,9 @@ addresses: `xrefs` took one address, so a table or a function's body cost a call
 - Rejected: a new tool for the range. Its rows are `xrefs` rows, and a second name for them would leave the reader two
   descriptions of one row to keep apart.
 
-`ReferencesImageTests` holds the range both ways, the page cut between addresses and the flag on a bra, a jmp through a
-literal pool and a bsr, on Ghidra; `NavigationToolsTests` the refusals and `GraphToolsTests` the flag in `anchors`.
+`ReferencesImageTests` holds the range both ways, pages of two going on inside an address with five references, and the
+flag on a bra, a jmp through a literal pool and a bsr, on Ghidra; `NavigationToolsTests` the refusal and `GraphToolsTests`
+the flag in `anchors`.
 
 ## D133 — `list_data` reads a range of data, and a pointer names the function it points into
 

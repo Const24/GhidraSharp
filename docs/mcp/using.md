@@ -241,8 +241,8 @@ A few are worth knowing about before you need them:
   does not come back as a call, so a tail call by `bra` or `jmp @r1` reads `UNCONDITIONAL_CALL` or `COMPUTED_CALL`, the
   types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. With `end`, `address` and `end`
   bound a range, and `to` or `from` gives every reference into it or made from it, the reference graph of a region in
-  one call. That reply goes on by `next_start`, passed as `address`, and a page holds every reference of each address
-  it reaches.
+  one call. That reply holds at most `limit` rows and goes on from `next_start` and `next_offset`, passed as `address`
+  and `offset`: a page can end inside one address's references, as on a function's entry with many callers.
 - **`list_data`** — the data items of a range, each row as `data_at` gives it. Without `asType` it lists what the
   program defines; with one it reads the bytes one item after another as that type, writing nothing. A pointer's row
   names in `pointer_target_function` the function whose body holds the target, as `data_at` does, so a table of method

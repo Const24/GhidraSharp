@@ -86,11 +86,17 @@ public enum ReferenceDirection
 /// <summary>One page of the references over an address range, from <see cref="GhidraClient.ListReferencesAsync"/>.</summary>
 public sealed record ReferencePage
 {
-    /// <summary>The references, ordered by the end the range holds, every one of each address the page reaches.</summary>
+    /// <summary>The references, ordered by the end the range holds, at most the limit asked for.</summary>
     public required IReadOnlyList<GhidraReference> References { get; init; }
 
-    /// <summary>The first address with references this page did not reach, to pass as <c>start</c>, or <c>null</c>.</summary>
+    /// <summary>The address of the first reference this page did not hold, to pass as <c>start</c>, or <c>null</c>.</summary>
     public string? NextStart { get; init; }
+
+    /// <summary>
+    /// How many of <see cref="NextStart"/>'s references came before the next page, to pass as <c>skip</c>: a page can
+    /// end inside one address's references. 0 when it ended between addresses or nothing is left.
+    /// </summary>
+    public int NextSkip { get; init; }
 }
 
 /// <summary>

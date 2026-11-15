@@ -56,10 +56,10 @@ public interface GhidraEngine {
     ReferencesResult functionReferences(String address);
 
     /**
-     * References whose target ({@code "to"}) or source ({@code "from"}) lies in {@code [start, end]}, by address. A page
-     * stops before the address that would take it past {@code limit}, unless that address is its first.
+     * References whose target ({@code "to"}) or source ({@code "from"}) lies in {@code [start, end]}, by address, less
+     * the first {@code skip} of {@code start}'s own. A page holds at most {@code limit}, and can end inside an address.
      */
-    ReferencePage listReferences(String start, String end, String direction, int limit);
+    ReferencePage listReferences(String start, String end, String direction, int skip, int limit);
 
     /**
      * The data items over {@code [start, end]}: each one the program defines that starts there, or with {@code dataType}
@@ -338,11 +338,14 @@ public interface GhidraEngine {
         }
     }
 
-    /** One page of the references over a range; {@code nextStart} is empty when none is left. */
-    record ReferencePage(boolean success, String error, List<ReferenceSummary> references, String nextStart) {
+    /**
+     * One page of the references over a range; {@code nextStart} is empty when none is left, and {@code nextSkip} is how
+     * many of its references came before the next page, the {@code skip} that goes on from it.
+     */
+    record ReferencePage(boolean success, String error, List<ReferenceSummary> references, String nextStart, int nextSkip) {
 
         public static ReferencePage failure(String error) {
-            return new ReferencePage(false, error, List.of(), "");
+            return new ReferencePage(false, error, List.of(), "", 0);
         }
     }
 

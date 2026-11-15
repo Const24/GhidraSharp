@@ -162,7 +162,7 @@ class GhidraSharpServiceImplTest {
     @Test
     void listReferences_carries_the_range_and_maps_the_page() {
         ListReferencesReply r = stub.listReferences(ListReferencesRequest.newBuilder()
-                .setStart("00002000").setEnd("00002fff").setDirection("to").setLimit(7).build());
+                .setStart("00002000").setEnd("00002fff").setDirection("to").setSkip(3).setLimit(7).build());
         assertTrue(r.getSuccess());
         Reference ref = r.getReferences(0);
         assertEquals("00002000", ref.getFromAddress());
@@ -170,6 +170,7 @@ class GhidraSharpServiceImplTest {
         assertEquals("to", ref.getReferenceType());
         assertTrue(ref.getTailCall());
         assertEquals("7", r.getNextStart());
+        assertEquals(4, r.getNextSkip());
     }
 
     @Test

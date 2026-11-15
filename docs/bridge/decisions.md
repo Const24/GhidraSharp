@@ -598,10 +598,12 @@ table or every pointer a table holds, paid a round trip per address, and no RPC 
   source order. It reads what the manager holds at those addresses and nothing more: the references `GetReferencesTo`
   adds for an import, its stubs' and its local symbol's (D39, D80 in the MCP log), sit at addresses the range does not
   name.
-- **A page ends between two addresses.** It holds every reference of each address it reaches, so `limit` is passed only
-  when the first address alone holds more, and `next_start` is the first address left out. The address is the only
-  cursor, so a page cut inside one would leave the next page a start that repeats that address's references or skips
-  the rest of them.
+- **A page holds at most `limit` references, and can end inside one address's.** `next_start` is the address of the
+  first reference left out, and `next_skip` how many of that address's references came before it, which the next call
+  passes as `skip`. `skip` is a place in the order the reference manager gives one address's references, which holds
+  while the program does not change, as any row offset does.
+- **Rejected: ending a page only between addresses,** so that the address alone is the cursor. A function's entry holds
+  every call to the function, so a page that starts there would hold all of them whatever `limit` asked.
 - **`ListDataItems(start, end, data_type)`.** Without a type, the data the program defines from `start` to `end`, less
   an item that starts below `start`, which the listing's iterator also yields. With one, `ReadDataAs` at each address in
   turn, stepping by the length it read, writing nothing; an item that would run past `end` is not read. A reading

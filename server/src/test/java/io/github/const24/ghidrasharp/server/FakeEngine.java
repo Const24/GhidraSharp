@@ -105,10 +105,10 @@ final class FakeEngine implements GhidraEngine {
 
     // Each range call echoes what it was asked, so a test sees every request field reach the engine.
     @Override
-    public ReferencePage listReferences(String start, String end, String direction, int limit) {
+    public ReferencePage listReferences(String start, String end, String direction, int skip, int limit) {
         return new ReferencePage(true, "",
                 List.of(new ReferenceSummary(start, end, direction, true, false, false, 0, true, true)),
-                Integer.toString(limit));
+                Integer.toString(limit), skip + 1);
     }
 
     @Override

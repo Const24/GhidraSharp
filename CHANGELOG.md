@@ -257,13 +257,13 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
 - **`ListReferencesAsync(start, end, direction)`** gives every reference into an address range, in target order, or made from
-  one, in source order, as a `ReferencePage`. A page ends between two addresses and holds every reference of each address it
-  reaches; `NextStart` is where the next begins. **`ListDataItemsAsync(start, end, dataType)`** gives the data the program defines
-  that starts in a range, or with a type the bytes read one item after another as that type, writing nothing, as a
-  `DataItemPage`. **`FindValuesAsync(minValue, maxValue, valueSize, alignment)`** finds the integers of 1, 2, 4 or 8 bytes in a
-  value range in the memory `FindBytesAsync` walks, read in the program's byte order whatever the listing holds on them; each
-  `FoundValue` names its block, its function and the instruction, defined data or undefined bytes holding it, and the result
-  says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
+  one, in source order, as a `ReferencePage` of at most `limit` references. A page can end inside one address's references;
+  the next starts at `NextStart` with `NextSkip` passed as `skip`. **`ListDataItemsAsync(start, end, dataType)`** gives the
+  data the program defines that starts in a range, or with a type the bytes read one item after another as that type,
+  writing nothing, as a `DataItemPage`. **`FindValuesAsync(minValue, maxValue, valueSize, alignment)`** finds the integers
+  of 1, 2, 4 or 8 bytes in a value range in the memory `FindBytesAsync` walks, read in the program's byte order whatever the
+  listing holds on them; each `FoundValue` names its block, its function and the instruction, defined data or undefined
+  bytes holding it, and the result says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
 - **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
   does not come back; the reference keeps the type Ghidra gave it. False from an older server. ([B38](docs/bridge/decisions.md))
 
@@ -366,8 +366,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
 - **`xrefs` takes `end`:** with it, `to` or `from` gives every reference into the range from `address` to `end` or made from it,
-  in the rows `xrefs` gives for one address, paged by `next_start` passed as `address`. `offset` or `function` with `end` is
-  refused. ([D132](docs/mcp/decisions.md))
+  in the rows `xrefs` gives for one address, at most `limit` a page, going on from `next_start` and `next_offset` passed as
+  `address` and `offset`. `function` with `end` is refused. ([D132](docs/mcp/decisions.md))
 - **`xrefs` and `anchors` rows carry `tail_call`,** true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a
   call because it does not come back. ([D132](docs/mcp/decisions.md))
 - **`list_data`** lists the data a program defines in a range, or with `asType` reads its bytes one item after another as that

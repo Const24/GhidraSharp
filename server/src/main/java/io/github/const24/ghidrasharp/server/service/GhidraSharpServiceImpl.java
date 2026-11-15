@@ -284,11 +284,12 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     @Override
     public void listReferences(ListReferencesRequest request, StreamObserver<ListReferencesReply> responseObserver) {
         GhidraEngine.ReferencePage page = engine.listReferences(
-                request.getStart(), request.getEnd(), request.getDirection(), request.getLimit());
+                request.getStart(), request.getEnd(), request.getDirection(), request.getSkip(), request.getLimit());
         ListReferencesReply.Builder reply = ListReferencesReply.newBuilder()
                 .setSuccess(page.success())
                 .setError(nullToEmpty(page.error()))
-                .setNextStart(nullToEmpty(page.nextStart()));
+                .setNextStart(nullToEmpty(page.nextStart()))
+                .setNextSkip(page.nextSkip());
         for (GhidraEngine.ReferenceSummary ref : page.references()) {
             reply.addReferences(toProto(ref));
         }

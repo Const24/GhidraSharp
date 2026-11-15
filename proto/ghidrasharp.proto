@@ -49,7 +49,7 @@ service GhidraSharpService {
 
   // References into or out of an address range: direction "to" gives every reference whose target lies in
   // [start, end], in order of target, and "from" every reference made from an address in it, in order of source. A
-  // page ends at an address and holds every reference of each address it reaches; next_start is where the next begins.
+  // page holds at most limit references; next_start and next_skip are where the next begins, inside an address or not.
   rpc ListReferences(ListReferencesRequest) returns (ListReferencesReply);
 
   // List symbols (names) in the program, optionally filtered by name.
@@ -377,16 +377,18 @@ message ListReferencesRequest {
   string start = 1;      // hex; the first address of the range
   string end = 2;        // hex; the last address of the range, in start's address space
   string direction = 3;  // "to": references whose target is in the range; "from": references made from an address in it
-  // References per page (<= 0 = server default). A page goes past it only when its first address alone holds more,
-  // so that no address's references are split between pages.
+  // References per page (<= 0 = server default). A page holds no more, and can end inside one address's references.
   int32 limit = 4;
+  // How many of start's own references to pass over: the next_skip of the page before, which ended inside them.
+  int32 skip = 5;
 }
 
 message ListReferencesReply {
   bool success = 1;
   string error = 2;
   repeated Reference references = 3;
-  string next_start = 4;  // the first address with references this page did not reach; empty = none is left
+  string next_start = 4;  // the address of the first reference this page did not hold; empty = none is left
+  int32 next_skip = 5;    // how many of next_start's references came before the next page; pass it as skip
 }
 
 message ListSymbolsRequest {

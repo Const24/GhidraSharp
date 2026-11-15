@@ -145,10 +145,15 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
     public override Task<ReferencesReply> GetFunctionReferences(ReferencesRequest request, ServerCallContext context) =>
         Task.FromResult(Refs());
 
-    // The direction and limit come back as the continuation, so a test sees the request carried them.
+    // The direction, limit and skip come back as the continuation, so a test sees the request carried them.
     public override Task<ListReferencesReply> ListReferences(ListReferencesRequest request, ServerCallContext context)
     {
-        var reply = new ListReferencesReply { Success = true, NextStart = $"{request.Direction}:{request.Limit}" };
+        var reply = new ListReferencesReply
+        {
+            Success = true,
+            NextStart = $"{request.Direction}:{request.Limit}",
+            NextSkip = request.Skip + 1,
+        };
         reply.References.Add(Refs().References[0]);
         reply.References.Add(new Reference
         {

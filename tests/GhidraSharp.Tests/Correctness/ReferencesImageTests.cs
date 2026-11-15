@@ -133,23 +133,38 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
         Assert.All(ToolReply.Items(page), r => Assert.Equal("FUN_00002000", ToolReply.Field(r, "from_function")));
     }
 
-    // A page ends between two addresses, never inside one: the five references to the target arrive together on a
-    // page asked for one, because a reader going on from next_start would otherwise never see the rest of them.
+    // The target's five callers stand in for a function entry with thousands: a page of two holds two of them, and
+    // next_offset carries the reader through the rest of that one address, each reference once.
     [Fact]
-    public async Task A_range_page_ends_between_addresses_and_goes_on_from_next_start()
+    public async Task A_range_page_holds_at_most_limit_and_goes_on_inside_an_address()
     {
         var bench = await fixture.BenchAsync();
 
         var first = await NavigationTools.Xrefs(
             bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", limit: 3, end: ReferencesImage.Target, ct: Ct);
-        var next = (string)ToolReply.Field(first, "next_start")!;
-        var rest = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, next, "to", limit: 1, end: ReferencesImage.Target, ct: Ct);
-
         Assert.Equal(["00002002>00002020", "00002006>00002030", "00002030>00002038"], Edges(first));
-        Assert.Equal(ReferencesImage.Target, next);
-        Assert.Equal(5, Edges(rest).Count);
-        Assert.Null(ToolReply.Field(rest, "next_start"));
+        Assert.Equal(ReferencesImage.Target, ToolReply.Field(first, "next_start"));
+        Assert.Equal(0, ToolReply.Field(first, "next_offset"));
+
+        var pages = new List<List<string>>();
+        var offsets = new List<int>();
+        var next = first;
+        // Bounded, so a cursor that stops moving fails the counts below rather than looping.
+        while (ToolReply.Field(next, "next_start") is string start && pages.Count < 5)
+        {
+            var offset = (int)ToolReply.Field(next, "next_offset")!;
+            offsets.Add(offset);
+            next = await NavigationTools.Xrefs(
+                bench.Sessions, bench.ProgramId, start, "to", offset, limit: 2, end: ReferencesImage.Target, ct: Ct);
+            pages.Add(Edges(next));
+        }
+
+        Assert.Equal([0, 2, 4], offsets);
+        Assert.Equal([2, 2, 1], pages.Select(p => p.Count));
+        Assert.Equal(
+            ["0000200a>00002050", "00002022>00002050", "00002032>00002050", "00002038>00002050", "00002064>00002050"],
+            pages.SelectMany(p => p).Order(StringComparer.Ordinal));
+        Assert.Null(ToolReply.Field(next, "next_offset"));
     }
 
     [Fact]

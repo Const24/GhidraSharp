@@ -64,7 +64,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public ReferencePage listReferences(String start, String end, String direction, int limit) {
+    public ReferencePage listReferences(String start, String end, String direction, int skip, int limit) {
         return ReferencePage.failure("ListReferences not implemented yet (StubEngine)");
     }
 

@@ -525,7 +525,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public ReferencePage listReferences(String start, String end, String direction, int limit) {
+    public ReferencePage listReferences(String start, String end, String direction, int skip, int limit) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -549,6 +549,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (low.compareTo(high) > 0) {
                     return ReferencePage.failure("start " + low + " is past end " + high);
                 }
+                if (skip < 0) {
+                    return ReferencePage.failure("skip is negative: " + skip);
+                }
                 int capped = limit <= 0 ? DEFAULT_LIST_REFERENCES : Math.min(limit, MAX_LIST_REFERENCES);
                 ReferenceManager refs = program.getReferenceManager();
                 AddressSet range = new AddressSet(low, high);
@@ -558,14 +561,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 List<ReferenceSummary> out = new ArrayList<>();
                 while (addresses.hasNext()) {
                     Address at = addresses.next();
-                    List<ReferenceSummary> here = new ArrayList<>();
-                    addSummaries(to ? refs.getReferencesTo(at) : java.util.Arrays.asList(refs.getReferencesFrom(at)), here);
-                    if (!out.isEmpty() && out.size() + here.size() > capped) {
-                        return new ReferencePage(true, "", out, at.toString());
+                    List<Reference> here = new ArrayList<>();
+                    if (to) {
+                        refs.getReferencesTo(at).forEach(here::add);
+                    } else {
+                        here.addAll(java.util.Arrays.asList(refs.getReferencesFrom(at)));
                     }
-                    out.addAll(here);
+                    // A function's entry can hold thousands of callers, so a page ends inside an address as readily as
+                    // between two, and skip is a place in the manager's order of that address's references.
+                    int first = at.equals(low) ? Math.min(skip, here.size()) : 0;
+                    int last = Math.min(here.size(), first + capped - out.size());
+                    addSummaries(here.subList(first, last), out);
+                    if (last < here.size()) {
+                        return new ReferencePage(true, "", out, at.toString(), last);
+                    }
                 }
-                return new ReferencePage(true, "", out, "");
+                return new ReferencePage(true, "", out, "", 0);
             }
         } catch (Exception e) {
             return ReferencePage.failure(describe(e));

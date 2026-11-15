@@ -97,19 +97,21 @@ public sealed partial class GhidraClient
     /// The references into or out of an address range, in address order, one page at a time:
     /// <see cref="ReferenceDirection.To"/> gives every reference whose target lies in the range, ordered by target, and
     /// <see cref="ReferenceDirection.From"/> every reference made from an address in it, ordered by source. A page holds
-    /// every reference of each address it reaches.
+    /// at most <paramref name="limit"/>, and can end inside one address's references; the next page starts at
+    /// <see cref="ReferencePage.NextStart"/> with <see cref="ReferencePage.NextSkip"/> as <paramref name="skip"/>.
     /// </summary>
     /// <param name="start">The first address of the range (hex).</param>
     /// <param name="end">The last address of the range (hex), in the same address space.</param>
     /// <param name="direction">Whether the range holds the references' targets or their sources.</param>
-    /// <param name="limit">References per page, exceeded only by a first address that holds more; 0 or less takes the
-    /// server's default.</param>
+    /// <param name="limit">References per page; 0 or less takes the server's default.</param>
+    /// <param name="skip">How many of <paramref name="start"/>'s own references to pass over, the
+    /// <see cref="ReferencePage.NextSkip"/> of the page before.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, an address is invalid, or the range runs backwards or
-    /// across address spaces.</exception>
+    /// <exception cref="GhidraException">No program is open, an address is invalid, the range runs backwards or
+    /// across address spaces, or <paramref name="skip"/> is negative.</exception>
     /// <returns>One page, with where the next starts.</returns>
     public async Task<ReferencePage> ListReferencesAsync(
-        string start, string end, ReferenceDirection direction, int limit = 0, CancellationToken ct = default)
+        string start, string end, ReferenceDirection direction, int limit = 0, int skip = 0, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(start);
         ArgumentException.ThrowIfNullOrWhiteSpace(end);
@@ -120,6 +122,7 @@ public sealed partial class GhidraClient
                 End = end,
                 Direction = direction == ReferenceDirection.To ? "to" : "from",
                 Limit = limit,
+                Skip = skip,
             },
             cancellationToken: ct);
         if (!reply.Success)
@@ -130,6 +133,7 @@ public sealed partial class GhidraClient
         {
             References = [.. reply.References.Select(ToReference)],
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+            NextSkip = reply.NextSkip,
         };
     }
 

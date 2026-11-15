@@ -202,7 +202,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     [InlineData(ReferenceDirection.From, "from")]
     public async Task ListReferences_sends_the_range_and_maps_the_page(ReferenceDirection direction, string wire)
     {
-        var page = await Client.ListReferencesAsync("00002000", "00002fff", direction, 50, TestContext.Current.CancellationToken);
+        var page = await Client.ListReferencesAsync(
+            "00002000", "00002fff", direction, 50, 3, TestContext.Current.CancellationToken);
         Assert.Equal(2, page.References.Count);
         Assert.False(page.References[0].IsTailCall);
         var tail = page.References[1];
@@ -212,6 +213,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.True(tail.IsCall);
         Assert.True(tail.IsTailCall);
         Assert.Equal($"{wire}:50", page.NextStart);
+        Assert.Equal(4, page.NextSkip);
     }
 
     [Theory]

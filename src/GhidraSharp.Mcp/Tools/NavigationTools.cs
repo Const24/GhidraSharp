@@ -364,15 +364,17 @@ public sealed partial class NavigationTools
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
         "containing_function with its function_entry, where a reference to a function names that entry, and scope. " +
         "With end, address and end bound a range: 'to' gives every reference into it, in target order, and 'from' every " +
-        "reference made from it, in source order, the graph of a region in one call. That page is paginated by " +
-        "next_start, passed as address, and holds every reference of each address it reaches.")]
+        "reference made from it, in source order, the graph of a region in one call. That page holds at most limit rows " +
+        "and goes on from next_start and next_offset, passed as address and offset: it can end inside one address's " +
+        "references, as on a function's entry with many callers, and next_offset is how many of them came before.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("The address (hex) to look up references for, or the first address of the range with end.")] string address,
         [Description("'to', 'from', or 'function'; a range takes 'to' or 'from'."), AllowedValues("to", "from", "function")]
         string direction = "to",
-        [Description("Row offset to start the page at; a range goes on by next_start instead.")] int offset = 0,
+        [Description("Row offset to start the page at; with end, how many of address's own references to pass over, " +
+            "the next_offset of the page before.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         [Description("The last address of a range, hex, to list the references of every address from address to " +
             "here.")] string? end = null,
@@ -383,31 +385,24 @@ public sealed partial class NavigationTools
         {
             throw new McpException($"unknown direction '{direction}'; use to, from, or function");
         }
-        if (end is not null)
+        // Refused rather than read as the one address: a range of 'function' has no one answer.
+        if (end is not null && kind == "function")
         {
-            // Refused rather than read as the one address: a range of 'function' has no one answer, and an offset
-            // into a page the server cut by address would skip rows another call never shows.
-            if (kind == "function")
-            {
-                throw new McpException("a range takes direction 'to' or 'from'; 'function' lists one function's references");
-            }
-            if (offset != 0)
-            {
-                throw new McpException("a range goes on by next_start, passed as address, and takes no offset");
-            }
+            throw new McpException("a range takes direction 'to' or 'from'; 'function' lists one function's references");
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         return end is null
             ? await XrefsOf(lease.Session.Client, address, kind, offset, limit, ct).ConfigureAwait(false)
-            : await XrefsInRange(lease.Session.Client, address, end, kind, limit, ct).ConfigureAwait(false);
+            : await XrefsInRange(lease.Session.Client, address, end, kind, offset, limit, ct).ConfigureAwait(false);
     }
 
     internal static async Task<object> XrefsInRange(
-        GhidraClient client, string start, string end, string kind, int limit, CancellationToken ct)
+        GhidraClient client, string start, string end, string kind, int offset, int limit, CancellationToken ct)
     {
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var direction = kind == "to" ? ReferenceDirection.To : ReferenceDirection.From;
-        var page = await client.ListReferencesAsync(start, end, direction, limit, ct).ConfigureAwait(false);
+        var page = await client.ListReferencesAsync(start, end, direction, limit, Math.Max(0, offset), ct)
+            .ConfigureAwait(false);
         var functions = page.References.Count > 0
             ? FunctionIndex.Of(await client.ListFunctionsAsync(false, ct).ConfigureAwait(false))
             : null;
@@ -416,6 +411,7 @@ public sealed partial class NavigationTools
             items = page.References.Select(r => XrefRow(r, functions)).ToList(),
             limit,
             next_start = page.NextStart,
+            next_offset = page.NextStart is null ? (int?)null : page.NextSkip,
             absence = page.References.Count == 0 ? new { scope = RangeReferencesScope } : null,
         };
     }
