@@ -124,3 +124,25 @@ public sealed record GhidraBookmark
     /// <summary>Its comment text.</summary>
     public required string Comment { get; init; }
 }
+
+/// <summary>What a run of <see cref="GhidraClient.AnalyzeAsync"/> came to, counted before and after it.</summary>
+public sealed record AnalysisRun
+{
+    /// <summary>One row per analyzer the call switched, read back after the run, as an import reports them.</summary>
+    public required IReadOnlyList<AnalyzerOutcome> Analyzers { get; init; }
+
+    /// <summary>The functions the program defined before the run, as <see cref="GhidraClient.ListFunctionsAsync"/> lists them.</summary>
+    public required int FunctionsBefore { get; init; }
+
+    /// <summary>The functions it defines after the run.</summary>
+    public required int FunctionsAfter { get; init; }
+
+    /// <summary>The instructions the listing held before the run.</summary>
+    public required long InstructionsBefore { get; init; }
+
+    /// <summary>The instructions it holds after the run.</summary>
+    public required long InstructionsAfter { get; init; }
+
+    /// <summary>How long the run took in the server.</summary>
+    public required TimeSpan Elapsed { get; init; }
+}

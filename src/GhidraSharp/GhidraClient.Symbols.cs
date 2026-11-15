@@ -313,18 +313,19 @@ public sealed partial class GhidraClient
     /// <param name="limit">Maximum matches; 0 or less takes the server's default. A page also ends before its matches
     /// hold more than 16 MiB of bytes, with <see cref="ByteSearchResult.NextStart"/> at the match it left.</param>
     /// <param name="alignment">A match starts only at a byte offset in its address space that is a multiple of this;
-    /// 1 is any address. A page that <paramref name="limit"/> cuts short names the next aligned match.</param>
+    /// 0 is the natural alignment of what is searched for, which for bytes is 1, any address. A page that <paramref name="limit"/> cuts short names the next aligned match.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">The pattern is empty or all wildcard, or the mask's length is wrong; or a
-    /// match came without its bytes, as from a server older than them.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="alignment"/> is below 1.</exception>
+    /// <exception cref="GhidraException">The pattern is empty or all wildcard, or the mask's length is wrong.</exception>
+    /// <exception cref="GhidraServerTooOldException">A match came without its bytes, as from a server older than this
+    /// client, which ignores <paramref name="alignment"/> too.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="alignment"/> is negative.</exception>
     /// <returns>The matches in address order, each with the bytes it covers, and the coverage.</returns>
     public async Task<ByteSearchResult> FindBytesAsync(
-        byte[] pattern, byte[]? mask = null, string? start = null, string? end = null, int limit = 0, int alignment = 1,
+        byte[] pattern, byte[]? mask = null, string? start = null, string? end = null, int limit = 0, int alignment = 0,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(pattern);
-        ArgumentOutOfRangeException.ThrowIfLessThan(alignment, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(alignment);
         var reply = await _client.FindBytesAsync(
             new FindBytesRequest
             {
@@ -344,9 +345,9 @@ public sealed partial class GhidraClient
         // rather than read as one that holds nothing; with no match the alignment changed nothing (B41).
         if (reply.Matches.FirstOrDefault(m => m.Bytes.Length != pattern.Length) is { } bare)
         {
-            throw new GhidraException(
-                $"FindBytes: the match at {bare.Address} came with {bare.Bytes.Length} bytes for a pattern of {pattern.Length}; " +
-                "a server older than the bytes of a match sends none, and ignores alignment");
+            throw new GhidraServerTooOldException(
+                $"FindBytes: the match at {bare.Address} came with {bare.Bytes.Length} bytes for a pattern of {pattern.Length}: " +
+                "the server is older than this client, sends no bytes of a match and ignores alignment; update your server");
         }
         return new ByteSearchResult
         {
@@ -377,7 +378,8 @@ public sealed partial class GhidraClient
     /// <param name="maxValue">The highest value to match, which must fit in <paramref name="valueSize"/> bytes.</param>
     /// <param name="valueSize">Bytes in a value: 1, 2, 4 or 8.</param>
     /// <param name="alignment">A match starts at an address whose offset is a multiple of this; 0 is
-    /// <paramref name="valueSize"/>, and 1 finds a value at any address.</param>
+    /// the natural alignment of what is searched for, which for a value is <paramref name="valueSize"/>, and 1 finds a
+    /// value at any address.</param>
     /// <param name="start">Where to start; <c>null</c> is the lowest address.</param>
     /// <param name="end">The last address a match may start at; <c>null</c> is the highest address.</param>
     /// <param name="limit">Maximum matches; 0 or less takes the server's default.</param>

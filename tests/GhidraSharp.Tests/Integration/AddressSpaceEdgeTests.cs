@@ -101,7 +101,7 @@ public sealed class AddressSpaceEdgeTests
         Assert.Equal("end_of_memory", ToolReply.Field(reply, "stopped_by"));
     }
 
-    // 16,384 bytes on is word 0x2000. A caller told to add that count to the word's number lands past this image.
+    // 8,192 bytes on is word 0x1000. A caller told to add that count to the word's number reads on from word 0x2000, twice as far.
     [Fact]
     public async Task Next_address_is_where_the_bytes_go_on_where_addresses_count_words()
     {

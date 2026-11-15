@@ -43,6 +43,22 @@ public sealed class ScriptFailureTests
         Assert.Contains("On standard error:\nwarned first", told, StringComparison.Ordinal);
     }
 
+    // Frames that alternate do not fold into a count, and a deep recursion's stack alone went past what the host shows.
+    [Fact]
+    public void A_failure_with_a_long_stack_and_long_output_stays_under_the_hosts_ceiling()
+    {
+        var stack = string.Concat(Enumerable.Range(0, 2000).Select(i => $"    at Deep.{(i % 2 == 0 ? "ping" : "pong")}(Deep.java:{7 + (i % 2)})\n"));
+        var printed = string.Concat(Enumerable.Range(0, 5000).Select(i => $"row {i} of what it printed\n"));
+        var failed = new GhidraScriptFailedException("RunScript failed: java.lang.StackOverflowError", effects: null, printed, "", stack);
+
+        var told = ScriptTools.Failure(failed, writable: true, "", Folder).Message;
+
+        Assert.InRange(told.Length, 1, Const24.GhidraSharp.Mcp.Payload.Truncate.SoftCapChars);
+        Assert.Contains("Deep.ping(Deep.java:7)", told, StringComparison.Ordinal);
+        Assert.Contains($"of the stack's {stack.Length} characters", told, StringComparison.Ordinal);
+        Assert.Contains("row 0 of what it printed", told, StringComparison.Ordinal);
+    }
+
     private static string Folder => Path.Combine(Path.GetTempPath(), "ghs_script_failure_tests");
 }
 

@@ -365,10 +365,14 @@ public sealed class ImportPlanIntegrationTests
         await using var bench = new Bench(image);
 
         var import = Import(await bench.OpenAsync(
-            seedFile: bench.NamedSeedFile("0x10\tpointers\t1\n"), placement: ("ARM:LE:32:v7", "0x0")));
+            seedFile: bench.NamedSeedFile("0x10\tpointers\t2\n"), placement: ("ARM:LE:32:v7", "0x0")));
 
         Assert.Equal(1, ToolReply.Field(import, "seeded"));
         Assert.Contains("00000020", await bench.FunctionEntriesAsync());
+        // The slot after it holds 0, as an unused one does, and address 0 is the entry here: it read as a handler found there.
+        var unused = Assert.Single((IEnumerable<object>)ToolReply.Field(ToolReply.Field(import, "seeds")!, "failed")!);
+        Assert.Equal(("pointer", "00000014", "null_pointer"), (
+            ToolReply.Field(unused, "kind"), ToolReply.Field(unused, "address"), ToolReply.Field(unused, "reason")));
         var first = await bench.WithClientAsync(c => c.GetInstructionDetailAsync("00000020", Ct));
         Assert.Equal(("movs", 2), (first.Mnemonic, first.Length));
     }

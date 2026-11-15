@@ -370,6 +370,7 @@ public sealed class Sh2ImageTests
         await bench.OpenAsync([0x00, 0x09, 0xCA, 0xFE, 0xCA, 0xFE, 0x00, 0x09], entry: null, baseAddress: "0x1002");
 
         Assert.Equal(["00001004", "00001006"], Addresses(await bench.FindAsync("CA FE")));
+        Assert.Equal(["00001004", "00001006"], Addresses(await bench.FindAsync("CA FE", alignment: 0)));
         Assert.Equal(["00001004"], Addresses(await bench.FindAsync("CA FE", alignment: 4)));
     }
 
@@ -469,7 +470,7 @@ public sealed class Sh2ImageTests
 
         await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("?? ??"));
         await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("CA FE ?? ??", Sh2Image.MarkerThree, Sh2Image.MarkerTwo));
-        await Assert.ThrowsAsync<McpException>(() => bench.FindAsync("CA FE", alignment: 0));
+        await Assert.ThrowsAsync<McpException>(() => bench.FindAsync("CA FE", alignment: -1));
     }
 
     [Fact]
@@ -792,6 +793,63 @@ public sealed class Sh2ImageTests
 
         Assert.Equal(["ldrbmi r2,[r0,-r3]!"], Rows(ToolReply.Field(own, "instructions")!, "text"));
         Assert.Equal(["movs r0,#0x3", "bx lr"], Rows(ToolReply.Field(cortex, "instructions")!, "text"));
+
+        // A pointer read off a vector table has the Thumb bit set, and the rows it decodes are at the even addresses the
+        // instructions occupy: they were labeled with the odd one, and each next address counted on from it.
+        var odd = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1001", count: 2, ct: Ct);
+        Assert.Equal(["movs r0,#0x3", "bx lr"], Rows(ToolReply.Field(odd, "instructions")!, "text"));
+        Assert.Equal(["00001000", "00001002"], Rows(ToolReply.Field(odd, "instructions")!, "address"));
+        Assert.Equal("00001004", ToolReply.Field(odd, "stopped_at"));
+    }
+
+    // Ghidra types a jump to a function as a call, and the flag says it does not come back. A jump inside a function is
+    // no call at all, and one an analyst overrode to a plain call does come back.
+    [Fact]
+    public async Task A_jump_inside_a_function_and_a_jump_overridden_to_a_call_are_no_tail_calls()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(ReferencesImage.Build(), ReferencesImage.Caller, baseAddress: ReferencesImage.Base, writable: true);
+        byte[] local =
+        [
+            0xA0, 0x01,     // 2100: bra 0x2106
+            0x00, 0x09,     // 2102: nop, in its delay slot
+            0x00, 0x09,     // 2104: nop
+            0x00, 0x0B,     // 2106: rts
+            0x00, 0x09,     // 2108: nop
+        ];
+        await bench.ScriptAsync("JumpInside", $$"""
+            currentProgram.getMemory().createInitializedBlock("local", toAddr(0x2100),
+                new java.io.ByteArrayInputStream(new byte[] { {{string.Join(", ", local.Select(b => "(byte) " + b))}} }), {{local.Length}}, monitor, false);
+            """);
+        await bench.DefineAsync("0x2100");
+
+        Assert.Equal([("00002100", false)], await TailCallsAsync("00002106"));
+        Assert.Contains((ReferencesImage.Bra, true), await TailCallsAsync(ReferencesImage.Target));
+
+        await bench.ScriptAsync("OverrideToCall", """
+            getInstructionAt(toAddr(0x2022)).setFlowOverride(ghidra.program.model.listing.FlowOverride.CALL);
+            """);
+
+        Assert.Contains((ReferencesImage.Bra, false), await TailCallsAsync(ReferencesImage.Target));
+
+        async Task<List<(string From, bool TailCall)>> TailCallsAsync(string to) =>
+            [.. ((IEnumerable<object>)ToolReply.Field(await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, to, ct: Ct), "Items")!)
+                .Select(r => ((string)ToolReply.Field(r, "from")!, (bool)ToolReply.Field(r, "tail_call")!))];
+    }
+
+    // The program's byte order was proven on a big-endian image alone, and no value lay across two of the 64 KiB reads.
+    [Fact]
+    public async Task Find_values_reads_a_little_endian_value_that_lies_across_two_reads()
+    {
+        var image = new byte[0x10010];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(image, 0xE12FFF1E);                 // the entry: bx lr
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0xFFFE), 0x12345678);
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, "0x0", "ARM:LE:32:v7", "0x0");
+
+        var found = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x12345678", alignment: 2, ct: Ct);
+
+        Assert.Equal(["0000fffe"], Rows(ToolReply.Field(found, "matches")!, "address"));
     }
 
     [Fact]
@@ -880,8 +938,10 @@ public sealed class Sh2ImageTests
         public Task<object> DefineAsync(string address, string? name = null) =>
             AnnotationTools.DefineFunction(Sessions, Journal, ProgramId, address, name, Ct);
 
-        public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100, int alignment = 1) =>
-            NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, alignment: alignment, limit: limit, ct: Ct);
+        public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100, int? alignment = null) =>
+            alignment is { } stated
+                ? NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, alignment: stated, limit: limit, ct: Ct)
+                : NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, limit: limit, ct: Ct);
 
         public async ValueTask DisposeAsync()
         {

@@ -5,7 +5,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>
 /// Content-addressed cache of analyzed Ghidra projects, one <c>.gpr</c> per placement of an input: a binary's first
-/// import at <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;/prog.gpr</c>, and each variant beside it at
+/// import at <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;/prog.gpr</c>, and each other import beside it at
 /// <c>&lt;base&gt;/&lt;aa&gt;/&lt;sha&gt;-&lt;tag&gt;/prog.gpr</c> (D123). Regenerable in that deleting it re-imports,
 /// not in that nothing is lost: the journal says what was done, and only a project holds its result.
 /// </summary>
@@ -20,25 +20,25 @@ public sealed partial class PersistStore(string baseDir)
 
     /// <summary>
     /// The store key of one placement of a binary: its sha256 for the first import, and the sha256, a dash and the
-    /// variant's tag for a variant. Folders, journal files and program ids are named by it.
+    /// tag of any other import. Folders, journal files and program ids are named by it.
     /// </summary>
     /// <param name="sha256">The binary's content address.</param>
-    /// <param name="variant">The variant's tag, or <c>null</c> for the first import.</param>
-    public static string KeyFor(string sha256, string? variant) => variant is null ? sha256 : $"{sha256}-{variant}";
+    /// <param name="importTag">The import's tag, or <c>null</c> for the first import.</param>
+    public static string KeyFor(string sha256, string? importTag) => importTag is null ? sha256 : $"{sha256}-{importTag}";
 
     /// <summary>The binary a store key names: its content address, whatever placement the key is.</summary>
     public static string Sha256OfKey(string key) => key[..Sha256Length];
 
-    /// <summary>The variant's tag in a store key, or <c>null</c> for a binary's first import.</summary>
-    public static string? VariantOfKey(string key) => key.Length > Sha256Length ? key[(Sha256Length + 1)..] : null;
+    /// <summary>The import's tag in a store key, or <c>null</c> for a binary's first import.</summary>
+    public static string? ImportTagOfKey(string key) => key.Length > Sha256Length ? key[(Sha256Length + 1)..] : null;
 
     /// <summary>
-    /// The tag of a variant placed as <paramref name="stated"/> says: eight hex digits of the hash of what was stated, in
-    /// the one spelling each field compares in, so two spellings of one placement name one variant.
+    /// The tag of an import placed as <paramref name="stated"/> says: eight hex digits of the hash of what was stated, in
+    /// the one spelling each field compares in, so two spellings of one placement name one import.
     /// </summary>
     /// <param name="stated">The placement a caller stated.</param>
     /// <param name="statedSeeds">The sha256 of the seed file the caller named, or <c>null</c> if it named none.</param>
-    public static string NameVariant(ImportSpec stated, string? statedSeeds)
+    public static string ImportTagFor(ImportSpec stated, string? statedSeeds)
     {
         ArgumentNullException.ThrowIfNull(stated);
         var baseAddress = AddressForm.Normalize(stated.BaseAddress);
@@ -53,7 +53,7 @@ public sealed partial class PersistStore(string baseDir)
             ("seeds", statedSeeds),
         };
         var text = string.Join('\n', fields.Where(f => !string.IsNullOrEmpty(f.Value)).Select(f => $"{f.Name}={f.Value}"));
-        return Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..VariantLength];
+        return Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..ImportTagLength];
     }
 
     // A key is all that names a folder here, so a name of any other shape is no entry: the quarantine is beside them.
@@ -63,7 +63,7 @@ public sealed partial class PersistStore(string baseDir)
     private static partial System.Text.RegularExpressions.Regex KeyShape();
 
     private const int Sha256Length = 64;
-    private const int VariantLength = 8;
+    private const int ImportTagLength = 8;
 
     /// <summary>The directory a program's project lives in (<c>&lt;base&gt;/&lt;aa&gt;/&lt;key&gt;</c>).</summary>
     public string DirectoryFor(string key) => Path.Combine(baseDir, key[..2], key);
@@ -71,8 +71,8 @@ public sealed partial class PersistStore(string baseDir)
     /// <summary>The project location passed to the Ghidra client for this key.</summary>
     public string GprPathFor(string key) => Path.Combine(DirectoryFor(key), "prog.gpr");
 
-    /// <summary>The keys of a binary's variants that have a folder in the store, finished or not, in key order.</summary>
-    public IReadOnlyList<string> VariantKeys(string sha256)
+    /// <summary>The keys of a binary's imports after the first that have a folder in the store, finished or not, in key order.</summary>
+    public IReadOnlyList<string> OtherImportKeys(string sha256)
     {
         var fan = Path.Combine(baseDir, sha256[..2]);
         return !Directory.Exists(fan)
@@ -494,8 +494,8 @@ public sealed partial class PersistStore(string baseDir)
     /// <param name="AnalyzedByServer">The GhidraSharp server version that imported it, or <c>null</c> if that was not recorded.</param>
     public sealed record StoreEntry(string Sha256, string? ProgramName, ImportSpec Import, string? AnalyzedByServer)
     {
-        /// <summary>The variant's tag, or <c>null</c> for the binary's first import.</summary>
-        public string? Variant { get; init; }
+        /// <summary>The import's tag, or <c>null</c> for the binary's first import.</summary>
+        public string? ImportTag { get; init; }
 
         /// <summary>What the import came to, or <c>null</c> for an entry from before this was recorded.</summary>
         public ImportedPlacement? ImportedAs { get; init; }
@@ -504,7 +504,7 @@ public sealed partial class PersistStore(string baseDir)
         public ImportProvenance? ImportedBy { get; init; }
 
         /// <summary>The entry's store key.</summary>
-        public string Key => KeyFor(Sha256, Variant);
+        public string Key => KeyFor(Sha256, ImportTag);
     }
 
     /// <summary>Every placement of every binary in the cache. Nothing else can say: a session only knows what it opened.</summary>
@@ -526,14 +526,14 @@ public sealed partial class PersistStore(string baseDir)
                     var fields = ReadMarkerFields(key);
                     entries.Add(new StoreEntry(Sha256OfKey(key), ReadProgramName(key), ReadImport(key), fields.GetValueOrDefault(AnalyzedByServerKey))
                     {
-                        Variant = VariantOfKey(key),
+                        ImportTag = ImportTagOfKey(key),
                         ImportedAs = ImportedAsIn(fields),
                         ImportedBy = ImportedByIn(fields),
                     });
                 }
             }
         }
-        // A binary's first import sorts before its variants, as its key is theirs cut short.
+        // A binary's first import sorts before its other imports, as its key is theirs cut short.
         entries.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
         return entries;
     }

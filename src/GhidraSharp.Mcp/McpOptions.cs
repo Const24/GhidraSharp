@@ -69,7 +69,7 @@ public sealed record McpOptions
         };
     }
 
-    private static readonly (string Name, string? Value, string Meaning)[] Flags =
+    internal static readonly (string Name, string? Value, string Meaning)[] Flags =
     [
         ("--data-dir", "<dir>", "holds store/ and markup/ unless they are named apart; default: ghidrasharp-mcp in the user's local application data"),
         ("--store-dir", "<dir>", "the analyzed projects, a cache an import can rebuild"),

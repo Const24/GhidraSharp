@@ -66,6 +66,10 @@ final class PointerTables {
         } catch (MemoryAccessException e) {
             return new Pointed(slot.toString(), null, "no_bytes", "no initialized bytes hold a pointer at " + slot);
         }
+        // An unused slot of a vector or handler table, and where address 0 holds bytes it read as a handler found there.
+        if (value == 0) {
+            return new Pointed(slot.toString(), null, "null_pointer", "the pointer at " + slot + " is 0, an unused slot");
+        }
         AddressSpace space = p.getAddressFactory().getDefaultAddressSpace();
         Address target;
         try {

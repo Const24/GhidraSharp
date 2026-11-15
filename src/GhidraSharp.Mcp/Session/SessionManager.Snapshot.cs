@@ -124,7 +124,7 @@ public sealed partial class SessionManager
 
         while (true)
         {
-            // The copy is of the placement the call states: the first import, or a variant (D123).
+            // The copy is of the placement the call states: the first import, or another (D123).
             var key = KeyFor(sha, spec);
             RefuseImportChange(key, spec);
 
@@ -207,7 +207,8 @@ public sealed partial class SessionManager
         {
             // Before the import lock, whose taking makes the entry's folder.
             var notInStore = new McpException(
-                $"{Short(key)} has no project in the store to copy; open_program it without snapshot, which imports it");
+                $"{Short(key)} has no project in the store to copy; open_program it without {(copyId is null ? "snapshot" : "separateCopy")}, " +
+                "which imports it");
             if (!store.IsAnalyzed(key))
             {
                 throw notInStore;

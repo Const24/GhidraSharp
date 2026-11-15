@@ -62,7 +62,7 @@ public sealed partial class SessionManager(
                     throw new McpException(
                         $"no program '{programId}' is open; call open_program with its path or sha256 first (list_store lists " +
                         "every binary this server has imported, and a program_id is prog_ and the first sixteen hex digits of its " +
-                        "sha256, then for a variant a dash and its tag, which the placement it was opened with reopens; a separate " +
+                        "sha256, then for an import after the first a dash and its tag, which the placement it was opened with reopens; a separate " +
                         "copy's id goes with the copy)");
                 }
                 found.NoticeDeath();

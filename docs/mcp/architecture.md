@@ -42,7 +42,7 @@ durable handle onto a scarce process.
 - `MaxOpen` bounds resident JVMs (~1.1 GB each). Over that, the least-recently-used session is
   **suspended**, not closed: its `program_id` stays valid and the next call through it pays a few
   seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14). It comes from the binary's content, so one
-  kept over a restart means that program or nothing (D52), and a variant's from its placement too (D123).
+  kept over a restart means that program or nothing (D52), and that of an import after the first from its placement too (D123).
 - A dirty session is never evicted, because its markup is not yet on disk (D5). Nor is one running a script, with or
   without a caller, because that would end the script.
 - Calls hold a lease on their session for the duration; a session is only safe to evict, reopen or
@@ -61,9 +61,9 @@ durable handle onto a scarce process.
 ## Two stores, and only one of them is disposable
 
 **The persist store** (`--store-dir`) is a content-addressed cache of analyzed `.gpr` projects, keyed
-by the binary's sha, `<aa>/<sha>/`, for its first import. Another placement of the same binary is a variant beside it,
+by the binary's sha, `<aa>/<sha>/`, for its first import. Another placement of the same binary is another import beside it,
 `<aa>/<sha>-<tag>/`, the tag eight hex digits of the hash of what its caller stated, and an open goes to the first import
-or the variant that agrees with all it states (D123), a field its caller left to the loader agreeing as what the import
+or the later one that agrees with all it states (D123), a field its caller left to the loader agreeing as what the import
 came to (D125). It is regenerable in that the next open re-imports, though only a
 project holds what was saved in it. Beside each project sit three markers — `.program` for the domain-file name,
 `.import` for how the image was placed (what the caller stated, the compiler spec read back, and the language, base and
@@ -92,8 +92,8 @@ resumed first; a resume refused as held ends that session as `close_program` wou
 with any death of its JVM nobody has been told of. `separateCopy` takes the same copy beside a session this server has of the
 program, under `prog_<16 hex digits>_copy<n>`, which an open by content never finds, and leaves that session as it is (D139).
 
-**The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for a variant, in its
-own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
+**The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
+import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
 happened to the program through this server, and opens with `v`, `ts`, `kind` and `actor`:
 
 | `kind`            | adds                                                                                            |
@@ -173,17 +173,19 @@ moment's refusal from another server on the directory or a tool reading the file
 ## The tools
 
 Composed where composition saves the agent a turn, not mapped 1:1 onto the client (D7). Every read
-tool is declared `ReadOnly`; the markup tools and `close_program` are `Destructive`; `run_script`
-is additionally `OpenWorld`.
+tool is declared `ReadOnly`; `decompile_all` and `function_fingerprints`, which write a file under the export folder, are
+not, and say they destroy nothing and repeat safely (D146); the markup tools and `close_program` are `Destructive`;
+`run_script` is additionally `OpenWorld`.
 
 The tools, by group:
 
 - **Program**: `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`,
   `verify_image`, `server_info`
 - **Navigate**: `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`,
-  `find_values`, `read_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`
-- **Read code**: `decompile`, `function`, `listing`
-- **Reason over structure**: `call_graph`, `anchors`, `function_fingerprint`, `survey_program`
+  `find_values`, `read_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`, `decode`
+- **Read code**: `decompile`, `decompile_all`, `function`, `listing`
+- **Reason over structure**: `call_graph`, `call_arguments`, `anchors`, `function_fingerprint`, `function_fingerprints`,
+  `survey_program`
 - **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`
 - **Gated**: `run_script`
 
@@ -233,10 +235,11 @@ process's environment gives, since a client may start the server with only part 
 ## Configuration
 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
-the root and everything else defaults under it; `--store-dir`, `--journal-dir`, `--source-dir`,
-`--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--java`,
-`--dangerously-allow-scripts` override
-individually.
+the root, and the store, the journal and the export folder default under it; `--store-dir`, `--journal-dir`, `--export-dir`,
+`--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
+`--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override individually. The export folder
+holds what `decompile_all` and `function_fingerprints` write, a folder per program, and like the store it is rebuilt by
+asking again (D136).
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
 in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the

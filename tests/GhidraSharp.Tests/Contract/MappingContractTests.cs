@@ -467,6 +467,22 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(TimeSpan.FromMilliseconds(1234), run.Elapsed);
     }
 
+    // find_bytes and find_values read one rule: 0 is the natural alignment of what is searched for. For bytes that is any
+    // address, and the search left at its default was refused where 0 was written out (D145).
+    [Fact]
+    public async Task FindBytes_takes_alignment_0_as_any_address_and_refuses_a_negative_one()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Single((await server.Client.FindBytesAsync([1, 2], alignment: 0, ct: ct)).Matches);
+        Assert.Equal(0u, fake.AlignmentSearched);
+        await server.Client.FindBytesAsync([1, 2], ct: ct);
+        Assert.Equal(0u, fake.AlignmentSearched);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => server.Client.FindBytesAsync([1, 2], alignment: -1, ct: ct));
+    }
+
     [Fact]
     public async Task FindBytes_maps_matches_and_what_was_searched()
     {

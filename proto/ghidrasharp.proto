@@ -284,7 +284,7 @@ message SeedOutcome {
   string kind = 1;        // "function", "code" or "pointer"
   string address = 2;     // as stated; on pointer, where that pointer is
   string outcome = 3;     // "created", "decoded", "existing", "named" or "failed"
-  string reason = 4;      // on failed: define_function's refusal code, "bad_address", "undecodable" or, on pointer, "no_bytes"
+  string reason = 4;      // on failed: define_function's refusal code, "bad_address", "undecodable" or, on pointer, "no_bytes" or "null_pointer"
   string detail = 5;      // on failed: the same in words
   string name = 6;        // the function's name, on created, existing and named
   string carved_from = 7; // the function this one was cut out of, when it was
@@ -1073,7 +1073,8 @@ message FindBytesRequest {
   string end = 4;    // the last address a match may start at; empty = up to the highest address
   int32 limit = 5;   // max matches (<= 0 = server default)
 
-  // A match starts only at a byte offset in its address space that is a multiple of this; 0 or 1 = at any address.
+  // A match starts only at a byte offset in its address space that is a multiple of this; 0 = the natural alignment of
+  // what is searched for, which for bytes is 1, any address.
   uint32 alignment = 6;
 }
 
@@ -1113,7 +1114,7 @@ message FindValuesRequest {
   uint64 min_value = 1;
   uint64 max_value = 2;
   int32 value_size = 3;  // bytes in a value: 1, 2, 4 or 8; 0 = 4
-  int32 alignment = 4;   // a match starts at an address whose offset is a multiple of this; 0 = value_size
+  int32 alignment = 4;   // a match starts at an address whose offset is a multiple of this; 0 = the natural alignment, value_size
   string start = 5;      // empty = from the lowest address
   string end = 6;        // the last address a match may start at; empty = up to the highest address
   int32 limit = 7;       // max matches (<= 0 = server default)

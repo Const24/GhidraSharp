@@ -65,6 +65,32 @@ public sealed class WholeProgramToolsTests : IDisposable
         Assert.Empty(Directory.GetFiles(_folder, "*.partial"));
     }
 
+    // Rows are split back into names to match two releases, and a C++ name has commas of its own. No Ghidra name holds a space.
+    [Fact]
+    public async Task The_fingerprint_file_joins_named_callees_so_that_a_name_with_commas_splits_back()
+    {
+        await using var server = await FakeServer.StartAsync<TemplateCalleesFake>();
+        var path = Path.Combine(_folder, "fingerprints.tsv");
+
+        await GraphTools.FingerprintsToFileAsync(server.Client, path, Ct);
+
+        var fields = (await File.ReadAllLinesAsync(path, Ct))[1].Split('\t');
+        Assert.Equal(["helper", "pair<int,int>::first"], fields[7].Split(' '));
+    }
+
+    // The page's own notice was replaced by the note on reading a hash, so an offset past the end read as an empty program.
+    [Fact]
+    public async Task A_fingerprint_page_past_the_end_still_says_so()
+    {
+        await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
+
+        var page = (Page<object>)await GraphTools.FingerprintsOf(server.Client, 5, 100, Ct);
+
+        Assert.Empty(page.Items);
+        Assert.StartsWith("offset is past the end", page.Notice, StringComparison.Ordinal);
+        Assert.Contains("code_hash", page.Notice, StringComparison.Ordinal);
+    }
+
     // A sweep whose decompiler could not be brought back ends early, after one failure with no address, and every function
     // it did not reach is missing from the C with nothing in the stream about it. The failures file names each one.
     [Fact]
@@ -86,6 +112,30 @@ public sealed class WholeProgramToolsTests : IDisposable
         Assert.Equal(1, ToolReply.Field(reply, "decompiled"));
         Assert.Equal(2, ToolReply.Field(reply, "failed"));
     }
+}
+
+internal sealed class TemplateCalleesFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply
+        {
+            Success = true,
+            Instructions = { new Protocol.Instruction { Representation = "RET", MaskedRepresentation = "RET" } },
+        });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions =
+            {
+                new FunctionInfo
+                {
+                    Name = "fn", EntryAddress = "00001000",
+                    Calls = { "pair<int,int>::first", "helper" }, CallEntries = { "00002000", "00003000" },
+                },
+            },
+        });
 }
 
 // Three functions: the sweep decompiles the first, fails the second, and ends before the third, as a sweep does when its

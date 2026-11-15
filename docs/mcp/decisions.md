@@ -2651,7 +2651,7 @@ from it. It is `bench/GhidraSharp.HeldProjectView`, and `bench/README.md` says h
 
 ## D123 — another placement of one binary is a variant beside its first import, with an id of its own
 
-**Proposed (replaces the refusal D19, D20 and D85 give a reopen that states a placement the import was not made with;
+**Accepted (replaces the refusal D19, D20 and D85 give a reopen that states a placement the import was not made with;
 narrows D52: a variant's id comes from its placement too).** A store held one program per binary, placed as whoever imported
 it first said. An agent that wanted the same image under another processor, or at another base, beside the one it had,
 was refused, and a neighbor's import with other inputs was the only program there was: deleting it to import again would
@@ -2701,7 +2701,7 @@ journaled apart;
 
 ## D124 — `list_store` says what each import came to and who made it
 
-**Proposed (adds to D53's lines in `.import` outside `ImportSpec`).** `list_store` gave a program's language, base and entry
+**Accepted (adds to D53's lines in `.import` outside `ImportSpec`).** `list_store` gave a program's language, base and entry
 as its caller stated them, null for what the loader chose, and nothing of who imported it. With variants beside a first
 import (D123) an agent choosing among them, or finding a neighbor's, could not tell what each is placed as, nor whose it
 is.
@@ -2727,7 +2727,7 @@ server, and the client a handshake named.
 
 ## D125 — what an import came to agrees with an open that states it
 
-**Proposed (narrows D123: a field the import's caller left unstated agrees as what the import came to; and D124, whose
+**Accepted (narrows D123: a field the import's caller left unstated agrees as what the import came to; and D124, whose
 `imported_language`, `imported_base` and `imported_entry` take part in that).** D123 compared what an open states with what
 the import's caller stated, so a field left to the container or the loader disagreed with every value. `list_store` gives
 the language, base and entry an import came to (D124), and an agent that stated back what it read there, or named the
@@ -3137,7 +3137,7 @@ and `function` `full` gives the second. Decisions inside it:
 
 ## D138 — analysis runs again on a writable program as an edit, and the import still makes the cached project
 
-**Proposed (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb" on its analyze half, which D68 left
+**Accepted (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb" on its analyze half, which D68 left
 standing as "analysis still belongs to the import").** D20's reason was that a verb re-analyzing a cached project makes the
 artifact depend on call history rather than on the binary. Keeping the verb out did not keep re-analysis out. Code that
 `define_function` or a script decoded after the import has its calls and references followed by nothing, so what it calls stays
@@ -3170,7 +3170,7 @@ holds such a run only as a block of source.
 
 ## D139 — a separate copy of a program as saved, beside the session this server has open
 
-**Proposed (narrows D99's "A program this server has open is returned as it is", by a new option; D3 and `snapshot`
+**Accepted (narrows D99's "A program this server has open is returned as it is", by a new option; D3 and `snapshot`
 stand).** Agents on one server share its one session of a program, and its one JVM (D3). One agent's unsaved work, such as code
 a script decoded, is in the view of every other agent. The only way back to the program as saved was `close_program` with
 `force`, which discards that work for all of them. A field report: an agent could not see what the analysis had found before
@@ -3235,3 +3235,68 @@ that such a pass still leaves its line, with `completed` false, and that an open
   the real process. No file on disk takes one line and refuses the next within one call, so here the seam is the only way in.
 - **Rejected: an interface the journal writes through.** It would put a second shape on a sealed public class for one test's
   sake, where an internal delegate changes nothing a caller sees.
+
+## D144 — an import after the first is told apart by its `import_tag`, and "variant" is left to the language
+
+**Accepted (supersedes D123 and D125 on one word: the field `variant` of `open_program`, `list_programs` and `list_store`, and
+"variant" in their prose for an import beside the first).** "Variant" already had a meaning here, the one Ghidra gives it: the
+last part of a language id, in `decoded_by_variants` and in the `variant` of `list_languages` (D126). D123 used the same word for
+a second import of one binary under another placement, so one reply of `open_program` could say `variant` twice and mean two
+things.
+
+- **The second meaning is spelled "import".** The field is `import_tag` in the three replies, null for the first import. Prose
+  says "another import" or "an import after the first". The seeds file of such an import is `<sha>-<import_tag>.seeds.tsv`.
+  What the tag is made of, where the project lies and what the program id looks like are as D123 left them.
+- **The code follows:** `PersistStore.ImportTagFor`, `ImportTagOfKey` and `OtherImportKeys`, `ProgramSession.ImportTag`, and the
+  test class `SecondImportTests`.
+- **0.8.0 was not published with the old field,** so the entries of its change log are written with the new one and no reader
+  has anything to change.
+- **Rejected: "placement".** A placement is what the caller states, a base, an entry and a language, and the first import has
+  one too. What the field tells apart is the import.
+- **Rejected: "copy".** D99 and D139 use it for a project copied as saved, which shares the import it was copied from.
+
+## D145 — an `alignment` of 0 is the natural alignment of what is searched for, in `find_bytes` and `find_values` alike
+
+**Accepted (supersedes D141's "`alignment`, 1 when omitted, is refused below 1"; D134's default is kept under a new name).** The
+two searches took the same parameter under two rules. `find_values` read an omitted alignment as the size of the value, and
+`find_bytes` defaulted to 1 and refused 0, although the wire reads 0 as any address (B41).
+
+- **One rule:** 0, the default in both, is the natural alignment of what is searched for. For a value that is its size, as D134
+  had it. For bytes it is 1, any address. A caller that states nothing gets what it got before in both tools.
+- **Below 0 is refused in both,** in words that say what 0 means. The client's `FindBytesAsync` defaults to 0 too and throws
+  `ArgumentOutOfRangeException` on a negative alignment only.
+- **Rejected: keeping 0 an error in `find_bytes`, as D141 had it.** A caller that learned 0 from `find_values` would be
+  refused for asking for the default.
+
+## D146 — the third wave's review in the tools: hints, a match's bytes, the callee list, a long stack, a retried copy
+
+**Accepted.** Small corrections, each to an entry it names.
+
+- **`decompile_all` and `function_fingerprints` are not read-only (narrows D136).** Each writes a file under `--export-dir`, and
+  a host that trusts `readOnlyHint` would run them where it runs no writer. They declare `ReadOnly = false`,
+  `Destructive = false` and `Idempotent = true`: the file is new or the same text again, and the program is untouched.
+  `ToolsListTests` holds it, and holds that the architecture names every tool in a group and every flag of the command line,
+  where it compared the count alone.
+- **`find_bytes` gives `bytes_hex` only where the pattern leaves a bit open (narrows D141).** A mask bit or a letter matched in
+  either case is what a caller reads the value for. With neither, every match repeated the pattern, up to a thousand times a
+  page.
+- **The file `function_fingerprints` writes joins `named_callees` with a space (narrows D136).** A comma is part of a name
+  with template arguments, so a row did not split back into the names it was written from. Ghidra refuses a space in a
+  symbol's name, so a space separates.
+- **A script's stack is cut at a quarter of what a failure may print (narrows D130).** A stack of any length came back whole
+  with the printed output beside it, past the ceiling D131 measured. The cut says how many characters there were, and the
+  output takes what is left of the budget.
+- **A retried `open_program` with `separateCopy` takes another copy, and the server instructions say so (narrows D139).** The
+  instructions told a caller that calling `open_program` again after a timeout is safe. With `separateCopy` each call is a
+  copy on a JVM of its own, so they now send the caller to `list_programs` for the copy the first call left. Rejected: joining
+  the retry to the first call's copy. Two callers that each ask for a copy are indistinguishable from one that asks twice.
+- **A refusal that follows `separateCopy` names `separateCopy`,** where it named `snapshot` for both.
+- **D138's "counted as unsaved" means the session's flag.** The journal's summary counts runs of `analyze` as `analyses`,
+  apart from `unsaved` and `lost`, as it counts script runs.
+- **D138's "no call limit" has the gap B26 describes for any long call.** A call another agent sent before `analyze`, and that
+  waits on the engine behind it, is counted while it waits. Only a waiting `run_script` makes the watch ask the engine before
+  it kills (B27). Not built for `analyze`: no run has been lost this way.
+- **Known and not fixed: a run of `analyze` that fails after it started can leave changes behind a reply that says failed.**
+  The session then does not show an unsaved change. No input reaches that path on demand, so it has no test.
+- **D123, D124, D125, D138 and D139 are Accepted.** Their tests ran in the full suite of the second wave, 1102 tests with none
+  failed, and D123's word for an import beside the first is superseded by D144.

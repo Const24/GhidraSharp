@@ -214,7 +214,7 @@ public sealed partial class SessionManager
     // the first, it would go on believing it had what it named, since everything afterwards succeeds. What a caller leaves
     // unstated is "don't care", so the first import answers every open it agrees with, as it always has, and an agent
     // replaying its own recorded call after a restart reaches the program it had. A placement the first import does not
-    // agree with is a variant beside it, found again by the same rule, and made when no variant agrees.
+    // agree with is another import beside it, found again by the same rule, and made when none agrees.
     private string KeyFor(string sha, PersistStore.ImportSpec wanted)
     {
         if (wanted.IsEmpty)
@@ -231,26 +231,26 @@ public sealed partial class SessionManager
         {
             return sha;
         }
-        var agreeing = store.VariantKeys(sha)
+        var agreeing = store.OtherImportKeys(sha)
             .Where(key => store.IsImportFinished(key) && Disagreement(key, wanted, seeds.Value) is null)
             .ToList();
         if (agreeing.Count == 1)
         {
             return agreeing[0];
         }
-        var own = new Lazy<string>(() => PersistStore.KeyFor(sha, PersistStore.NameVariant(wanted, seeds.Value)));
+        var own = new Lazy<string>(() => PersistStore.KeyFor(sha, PersistStore.ImportTagFor(wanted, seeds.Value)));
         if (agreeing.Count > 1)
         {
             // The one made with exactly this, of several that leave something unstated.
             return agreeing.Contains(own.Value)
                 ? own.Value
                 : throw new McpException(
-                    $"{agreeing.Count} variants of {Short(sha)} agree with what this open states: " +
+                    $"{agreeing.Count} imports of {Short(sha)} agree with what this open states: " +
                     string.Join("; ", agreeing.Select(key => $"{ProgramSession.IdFor(key)} ({Placement(PlacedAs(key))})")) +
                     ". State what tells the one you mean apart; list_store lists how each was placed.");
         }
-        // A store wiped by hand keeps a variant only in its journal (D86), and the placement stated again reaches that
-        // variant's id and edits rather than the first import's.
+        // A store wiped by hand keeps an import after the first only in its journal (D86), and the placement stated again reaches that
+        // import's id and edits rather than the first import's.
         return firstTaken || File.Exists(journal.PathFor(own.Value)) ? own.Value : sha;
     }
 
@@ -268,7 +268,7 @@ public sealed partial class SessionManager
             return;
         }
         throw new McpException(
-            $"{ProgramSession.IdFor(key)} is already imported {differs}, and it is where this placement's variant goes, as the " +
+            $"{ProgramSession.IdFor(key)} is already imported {differs}, and it is where this placement's import goes, as the " +
             $"two placements' tags are the same. The processor, the base address, the entry point, the memory plan, the " +
             $"analyzer options and the seeds are all fixed by the import, so reopening cannot change any of them. Whether the " +
             $"program in {store.DirectoryFor(key)} may leave the store is for whoever owns it to decide: it may hold saved markup.");
@@ -302,7 +302,7 @@ public sealed partial class SessionManager
             };
     }
 
-    // How an import was placed, in the names open_program takes, for a caller choosing between variants.
+    // How an import was placed, in the names open_program takes, for a caller choosing between imports.
     private static string Placement(PersistStore.ImportSpec imported)
     {
         var fields = new (string Name, string? Value)[]
@@ -324,7 +324,7 @@ public sealed partial class SessionManager
             : $"with {name} {(imported is null ? whenAbsent : $"'{imported}'")}, not '{wanted.Trim()}'";
 
     // A language id is a literal and compares as one. Trimmed, as the import and the tag trim it: untrimmed, a padded id
-    // named a variant whose own record then disagreed with it, and every open of it was refused.
+    // named an import whose own record then disagreed with it, and every open of it was refused.
     private static bool SameLiteral(string? imported, string wanted) =>
         string.Equals(imported?.Trim(), wanted.Trim(), StringComparison.OrdinalIgnoreCase);
 

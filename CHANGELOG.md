@@ -47,9 +47,9 @@ against an older server, so update the server with the client.
   message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
 - **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
   one: an RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no
-  body, a read that does not say where it goes on, and a `ReadDataAsAsync` answered with what the program holds. A catch of
-  `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to change.
-  ([B34](docs/bridge/decisions.md))
+  body, a read that does not say where it goes on, a `ReadDataAsAsync` answered with what the program holds, and a `FindBytesAsync`
+  match that comes without its bytes. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException`
+  there has to change. ([B34, B42](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
   `GhidraFunction.CallEntries`, `ThunkTargetName`, `ThunkTargetEntry` and `Body`; `FunctionDetail.ThunkTargetEntry`;
@@ -93,21 +93,21 @@ against an older server, so update the server with the client.
 
 - **The command line is strict.** A flag it does not have, a flag with no value, and a number it cannot read stop it from starting,
   with a line on stderr and exit code 2. `--version` and `--help` print and exit. Check the arguments in your host's configuration.
-- **`program_id` is `prog_` and the first sixteen hex digits of the binary's sha256,** not `prog_<n>`, and a variant's adds a
+- **`program_id` is `prog_` and the first sixteen hex digits of the binary's sha256,** not `prog_<n>`, and an import after the first adds a
   dash and its tag (see below). Read it from `open_program`. An id this process has not opened is refused, and the refusal
   says how to find it in `list_store`. ([D52, D123](docs/mcp/decisions.md))
-- **An open stating another placement opens a variant instead of being refused.** A `languageId`, `baseAddress`,
+- **An open stating another placement opens another import instead of being refused.** A `languageId`, `baseAddress`,
   `entryPoint`, `memoryPlan`, `analyzerOptions` or `seedFile` the binary's first import was not made with imports a program
   beside it, `prog_<16 hex>-<tag>`, in `<aa>/<sha>-<tag>/` in the store, with its own journal `<sha>-<tag>.jsonl` and default
-  seed file `<sha>-<tag>.seeds.tsv`. `variant` in `open_program`, `list_programs` and `list_store` is the tag, null for the
+  seed file `<sha>-<tag>.seeds.tsv`. `import_tag` in `open_program`, `list_programs` and `list_store` is the tag, null for the
   first import. The first import keeps its id, its folder and its journal, an open stating nothing or what it agrees with
-  still opens it, and the same placement stated again reopens its variant. A language, base or entry the caller left to
+  still opens it, and the same placement stated again reopens its import. A language, base or entry the caller left to
   the container or the loader agrees as what the import came to, the value `list_store` gives, so stating that back
   reopens the program. Code that took the refusal as the answer gets a second program.
-  ([D123, D125](docs/mcp/decisions.md))
+  ([D123, D125, D144](docs/mcp/decisions.md))
 - **`PersistStore` and `MarkupJournal` take a store key where they took a sha256.** The key is the sha256 for a first import
-  and `<sha256>-<tag>` for a variant, so a sha passed as before still names the first import; a parameter named `sha256` is
-  named `key`, and a named argument has to change. `PersistStore.KeyFor`, `Sha256OfKey` and `VariantOfKey` convert, and
+  and `<sha256>-<tag>` for an import after the first, so a sha passed as before still names the first import; a parameter named `sha256` is
+  named `key`, and a named argument has to change. `PersistStore.KeyFor`, `Sha256OfKey` and `ImportTagOfKey` convert, and
   `ProgramSession.StoreKey` is a session's. `PersistStore.SaveImport` takes `importedAs` and `importedBy`, and the
   `SessionManager` constructor `client` after `environment`, all optional. ([D123, D124](docs/mcp/decisions.md))
 - **A program's JVM that answers nothing for 30 minutes while a call waits on it is killed,** and the reply says which call was
@@ -132,9 +132,8 @@ against an older server, so update the server with the client.
   be reached. ([D61](docs/mcp/decisions.md))
 - **`read_bytes` leaves `hex` out above 4,096 bytes,** with `hex_omitted` true. `dump` has every byte; read in pieces of 4,096 for
   the unbroken string. ([D63](docs/mcp/decisions.md))
-- **`read_bytes` gives at most 8,192 bytes a read, not 16,384:** a read of 16,384 came to over 82,000 characters, past the
-  50,000 Claude Code shows of a result. `stopped_by: "length_ceiling"` and `next_address` say where to read on.
-  ([D131](docs/mcp/decisions.md))
+- **`read_bytes` gives at most 8,192 bytes a read, not 16,384.** `stopped_by: "length_ceiling"` and `next_address` say where to
+  read on. ([D131](docs/mcp/decisions.md))
 - **`code_hash` is `v2:`, and a recorded `v1:` value cannot be compared with it.** It covers the whole body and masks what moves
   with the code, branch and call targets, other operands Ghidra prints as addresses, and values relative to the program counter,
   so the same function at another address hashes equal; `masked_operands` counts them, and `instruction_count` counts the whole
@@ -231,9 +230,12 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
-  its address space is a multiple of `alignment`, and a page the limit cuts names the next match it keeps. `Bytes` is what memory
-  holds where the pattern matched, one byte per pattern byte. A page also ends before its matches hold 16 MiB of bytes, and a
-  match that comes without its bytes, as from an older server, is refused. ([B41](docs/bridge/decisions.md))
+  its address space is a multiple of `alignment`, and a page the limit cuts names the next match it keeps. 0, the default, is
+  the natural alignment of what is searched for: any address here, and the size of the value in `FindValuesAsync`. `Bytes` is
+  what memory holds where the pattern matched, one byte per pattern byte. A page also ends before its matches hold 16 MiB of
+  bytes, and a match that comes without its bytes throws `GhidraServerTooOldException`. ([B41, B42](docs/bridge/decisions.md))
+- **`FunctionIndex.Holding(start, end)`** gives the functions whose body holds an address between two bounds, both included,
+  from an index already read, for bounds in the form the server prints. ([D135](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
   take, with nothing written. ([B29](docs/bridge/decisions.md))
 - **`GetFlowGapsAsync`** counts unresolved computed jumps, unresolved call sites and calls from code in no function, over the
@@ -248,11 +250,12 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`DecodeInstructionsAsync`** decodes the bytes at an address into instructions, in address order, under the program's
   language or another, writing nothing, and says for each what the listing holds there and where and why decoding stopped.
   **`DecompileFromAddressAsync`** decompiles from an address no function holds as if one started there, writing nothing, and
-  `Decompilation.NoFunction` says so. ([D127](docs/mcp/decisions.md), [B36](docs/bridge/decisions.md))
+  `Decompilation.NoFunction` says so. A row carries the address its instruction is at, the even one where a language keeps its
+  instruction set in the low bit of the address asked for. ([D127](docs/mcp/decisions.md), [B36, B42](docs/bridge/decisions.md))
 - **`ImportPlan.PointerTables`** reads tables of code pointers, such as a vector table, at import: each pointer is decoded
   before analysis and made a function after it, in the instruction set its low bit names where the language has one, as
-  ARM's Thumb. Each pointer is a `SeedOutcome` of kind `pointer`, with `Target`. ([D128](docs/mcp/decisions.md),
-  [B36](docs/bridge/decisions.md))
+  ARM's Thumb. Each pointer is a `SeedOutcome` of kind `pointer`, with `Target`, and a slot that holds 0 fails as
+  `null_pointer`. ([D128](docs/mcp/decisions.md), [B36, B42](docs/bridge/decisions.md))
 - **`GhidraServerOptions.CallLimit`** kills a server whose engine has answered nothing for that long while a call waits, off by
   default, and asks first whether a script holds the engine (`ServerInfo.ScriptRunning`). ([B22, B23, B27](docs/bridge/decisions.md))
 - **`BatchExtractor` writes `<name>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
@@ -345,8 +348,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`define_function`, `find_bytes`, `verify_image` and `list_store` are new tools:** make a function with no re-analysis and journal
   it, search memory without a script, check that a raw import still holds its image where it was recorded going, and list every
   binary in the cache. ([D68, D69, D71, D78](docs/mcp/decisions.md))
-- **`list_store` lists each placement and who made it:** a row per first import and per variant, with its `program_id` and
-  `variant`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
+- **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
+  `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
   `this_process`. A field an import from before this did not record is null. The language, base and entry a row gives
   reopen that row's program when an open states them. ([D123, D124, D125](docs/mcp/decisions.md))
@@ -412,9 +415,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `ignoreCase` matches its ASCII letters in either case and every other character exactly. It finds the text whether or not
   Ghidra defined it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding`
   or `ignoreCase` beside a hex `pattern` is refused. ([D103, D118](docs/mcp/decisions.md))
-- **`find_bytes` takes `alignment` and says what each match holds.** `alignment`, 1 when omitted and refused below 1, keeps the
-  matches that start at an address a multiple of it, and `bytes_hex` on each match gives the value of each wildcard.
-  ([D141](docs/mcp/decisions.md), [B41](docs/bridge/decisions.md))
+- **`find_bytes` takes `alignment` and says what each match holds.** `alignment` keeps the matches that start at an address a
+  multiple of it; 0, the default, is the natural alignment of what is searched for, which for bytes is any address, and a
+  negative one is refused. `bytes_hex` on a match gives the value of each wildcard, and is left out when the pattern leaves no
+  bit open. ([D141, D145, D146](docs/mcp/decisions.md), [B41](docs/bridge/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
   can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
@@ -449,7 +453,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([B31](docs/bridge/decisions.md))
 - **A `run_script` that throws says where and what it printed first:** its frames down to its own deepest one, a run of one
   frame folded to a count, and what it wrote to stdout and stderr before it threw. An inline snippet keeps its line numbers in
-  javac's errors and in the frames. ([D130](docs/mcp/decisions.md))
+  javac's errors and in the frames. A stack past 7,500 characters is cut there, with its length said.
+  ([D130, D146](docs/mcp/decisions.md))
 - **`run_script` output over 30,000 characters goes whole to a file** under the system temp folder: `stdout_file` and
   `stdout_chars`, and the `stderr_` pair, say where and how long, and `stdout` holds its head. A file goes after seven days.
   ([D130](docs/mcp/decisions.md))
@@ -457,15 +462,16 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   in the rows `xrefs` gives for one address, at most `limit` a page, going on from `next_start` and `next_offset` passed as
   `address` and `offset`. `function` with `end` is refused. ([D132](docs/mcp/decisions.md))
 - **`xrefs` and `anchors` rows carry `tail_call`,** true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a
-  call because it does not come back. ([D132](docs/mcp/decisions.md))
+  call because it does not come back. A jump overridden to a plain call is not one. ([D132](docs/mcp/decisions.md),
+  [B42](docs/bridge/decisions.md))
 - **`list_data`** lists the data a program defines in a range, or with `asType` reads its bytes one item after another as that
   type, writing nothing, paged by `next_start`. A pointer's row, there and in `data_at`, names `pointer_target_function` and
   `pointer_target_function_entry`, the function whose body holds the target, so a slot of a method table read as `pointer`
   names its method. ([D133](docs/mcp/decisions.md))
 - **`find_values`** finds the integers of 1, 2, 4 or 8 bytes from `min` to `max`, hex, at a multiple of `alignment`, in the
-  memory `find_bytes` walks, whatever the listing holds on those bytes. Each match gives its `value`, its function, and in
-  `code_unit` whether an instruction, defined data or undefined bytes hold it, and `searched` says what was covered.
-  ([D134](docs/mcp/decisions.md))
+  memory `find_bytes` walks, whatever the listing holds on those bytes. An `alignment` of 0, the default, is the size of the
+  value. Each match gives its `value`, its function, and in `code_unit` whether an instruction, defined data or undefined
+  bytes hold it, and `searched` says what was covered. ([D134, D145](docs/mcp/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.
@@ -474,10 +480,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`function` takes `decompile`:** with `detail` `full`, false gives parameters, locals and callers without running the
   decompiler. ([D135](docs/mcp/decisions.md))
 - **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
-  `toFile` all of them in one tab-separated file. A function with no instructions disassembled has a row and no `code_hash`.
-  ([D136](docs/mcp/decisions.md))
+  `toFile` all of them in one tab-separated file, whose `named_callees` are joined by a space. A function with no
+  instructions disassembled has a row and no `code_hash`. The tool is not declared read-only, since it writes that file.
+  ([D136, D146](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
-  beside it, and replies with their paths and counts. ([D136](docs/mcp/decisions.md))
+  beside it, and replies with their paths and counts. It is not declared read-only. ([D136, D146](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
   ([D136](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
@@ -492,7 +499,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`open_program` takes `separateCopy`,** a read-only copy of what the program's project last saved, on a JVM of its own and
   under a `program_id` ending in `_copy` and a number, beside the session this server has of the program. That session keeps
   its unsaved work, so the program as saved can be read without `close_program` with `force`. `list_programs` marks the copy
-  with `separate_copy`. ([D139](docs/mcp/decisions.md))
+  with `separate_copy`. Each call takes another copy, one repeated after a timeout too. ([D139, D146](docs/mcp/decisions.md))
 - **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
   has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
   and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
@@ -535,7 +542,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   folder is called a folder, and a missing file names the full path that was looked for.
 - A second caller joining an import already running for the same binary with another placement (`languageId`, `baseAddress`,
   `entryPoint`, `memoryPlan`, `analyzerOptions` or `seedFile`) was handed the first caller's program with no word of it. It
-  gets the variant its placement names, as a cached open naming another placement does, and so does an open on another
+  gets the import its placement names, as a cached open naming another placement does, and so does an open on another
   server that finds the first import made meanwhile. ([D123](docs/mcp/decisions.md))
 - `open_program` of a program already open waited behind any script running on it, for as long as the script ran. It answers
   without the counts (see What you have to change). ([D100](docs/mcp/decisions.md))

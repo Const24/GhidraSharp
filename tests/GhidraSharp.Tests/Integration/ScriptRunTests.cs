@@ -56,8 +56,8 @@ public sealed class ScriptRunTests
     [Fact]
     public async Task A_script_beside_a_file_that_does_not_compile_runs()
     {
-        // Ghidra builds the script's whole folder as one bundle, so a caller's folder of scripts in progress made
-        // every script in it hostage to the worst one.
+        // Reported from the field as a refusal and refuted when measured: Ghidra drops the files of a folder that fail and
+        // builds again, so this ran before a script was compiled alone too (B37). Kept so that it stays so.
         await using var run = await Run.OpenAsync(writable: false);
         var folder = Directory.CreateDirectory(Path.Combine(run.Root, "scripts")).FullName;
         await File.WriteAllTextAsync(Path.Combine(folder, "Broken.java"), """
