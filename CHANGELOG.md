@@ -71,9 +71,13 @@ against an older server, so update the server with the client.
   the same bytes are analyzed once and share their files, so `PoolProgress.Total` counts distinct binaries; a path that
   cannot be read has a row of the index, an empty `OutputStem` and no failures file. The first line of a `.c` names the
   hash. A binary whose bytes change between the start of the run and its import fails, as the hash would name other
-  bytes than were analyzed. A file given twice has one row, the later, and two spellings of a path that differ in case
-  alone are one file where its folder folds case. A `null` path throws `ArgumentException` before anything runs, and a
-  cancel that comes once every binary is done does not stop the run. ([B47, B50](docs/bridge/decisions.md))
+  bytes than were analyzed. A path given twice has one row, the later, and two spellings of a path that differ in case
+  alone are one path where its folder folds case; one file reached by two paths, as through a link, has a row for each.
+  A `null` path throws `ArgumentException` before anything runs, and a cancel that comes once every binary is done does
+  not stop the run. ([B47, B50](docs/bridge/decisions.md))
+- **`GhidraServerPool.ForEachAsync` checks its token before each item only,** so a cancel once the last item has started
+  reaches only the bodies still running, and a batch none of them throws for returns its results, where it threw
+  `OperationCanceledException`. ([B50](docs/bridge/decisions.md))
 - **`BatchExtractor.RunAsync` refuses a second run into an output folder a run is writing into,** with an `IOException`
   that names the folder, where the two used to lose each other's rows of `index.tsv`. Give each of two runs at once a
   folder of its own. A run leaves `.batch.lock` in the folder. ([B51](docs/bridge/decisions.md))

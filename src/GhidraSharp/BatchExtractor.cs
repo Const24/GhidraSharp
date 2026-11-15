@@ -203,8 +203,10 @@ public static partial class BatchExtractor
     /// Each binary's files are named by the SHA-256 of its bytes: <c>&lt;stem&gt;.c</c>, <c>.symbols.tsv</c>,
     /// <c>.anchors.tsv</c>, <c>.functions.tsv</c>, <c>.listing.tsv</c>, <c>.strings.tsv</c> and <c>.failures.tsv</c>.
     /// <c>index.tsv</c> gets a row for each input path, in input order, after the rows an earlier run left there for paths
-    /// this run was not given; a file given twice has one row, the later. A run that throws leaves there the rows of the
-    /// binaries it finished. The run holds <c>.batch.lock</c> there open from its start to its end, and leaves it.
+    /// this run was not given. A path given twice has one row, the later, and so do two spellings of it that differ in
+    /// case alone where its folder folds case; one file reached by two paths, as through a link, has a row for each. A
+    /// run that throws leaves there the rows of the binaries it finished. The run holds <c>.batch.lock</c> there open
+    /// from its start to its end, and leaves it.
     /// </param>
     /// <param name="options">What to emit; defaults to the C, the symbols and the default anchor set, with no cache.</param>
     /// <param name="progress">Optional progress reporter, fired as each distinct binary completes.</param>

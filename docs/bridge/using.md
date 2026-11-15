@@ -100,9 +100,11 @@ or `cached`) and `outcome` (`ok`, or `failed:` and the reason). The same bytes u
 have a row each. A path that could not be read has a row with no `sha256` and no files. Rows a former run wrote for
 other paths stay, so one folder can be filled over several runs. The index is written when the run ends, and when it
 throws: a canceled run leaves the rows of the binaries it finished, and a cancel that comes once every binary is done
-does not stop the run. A file given twice, in one run or in two, has one row, the later. Two spellings of a path that
-differ in case alone are one file where its folder folds case, as NTFS and APFS do by default, and two files with a row
-each where it does not, as on ext4 or in a folder Windows marked case-sensitive.
+does not stop the run. A path given twice, in one run or in two, has one row, the later. Two spellings of a path that
+differ in case alone are one path where its folder folds case, as NTFS and APFS do by default, and two files with a row
+each where it does not, as on ext4 or in a folder Windows marked case-sensitive. A row is the path's and not the
+file's: one file reached by two paths, as through a junction or a link, has a row for each, and a run under one path
+leaves the other's row as it was.
 
 **A binary that changes during the run fails.** Its bytes are hashed when the run begins and again once a server has
 analyzed it; if the two differ, what was analyzed is not what the stem names, so nothing is cached for it, nothing is
@@ -128,18 +130,22 @@ batch from the store. A project another process has open is not waited for: the 
 **`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
 `instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values are
 the same instruction text once what moves with the code is masked. Where a masked operand points is not compared, so
-two functions reading different globals can hash equal. Unequal values do not mean different functions: a compiler can
-fold an address into an immediate, and a relative value printed as a plain number is not masked.
+two functions reading different globals or branching differently can hash equal. Unequal values do not mean different
+functions: a compiler can fold an address into an immediate, and a relative value printed as a plain number is not
+masked.
 
 **`<stem>.listing.tsv`** has what the hash was made of: `function`, `address`, `bytes`, `mnemonic`, `operands`,
 `masked`, `operand_kinds` and `operand_texts`. A function's `code_hash` is `v2:` and the first 16 hex digits of the
 SHA-256 of its `masked` rows joined by a line feed. `operand_kinds` has a word for each operand: `plain`, or `address`,
-`pc_relative` and `target` joined by `+`. An operand is `address` or `pc_relative` exactly where `masked` changes its
-text, `pc_relative` where it names the program counter beside a number, so masking the operands these words name masks
-what the hash masked. The return `pop {pc}` only names the register, and is `plain`. `target` says analysis recorded a
-jump or a call from the operand, and masks nothing: a register a call goes through can have it and keeps its text.
-`operand_texts` is each operand's text as a JSON array, in the order of the words; read it with a JSON parser, since an
-operand's text can hold commas, as `sp!,{r4,lr}` does.
+`pc_relative` and `target` joined by `+`. An operand has `address`, `pc_relative` or both exactly where `masked`
+changes its text: `pc_relative` where it names the program counter beside a number, `address` where it prints an
+address or names no program counter, and both where it prints an address beside the program counter. The words name
+the operands the hash masked, and not how much of each: the mask can keep part of one, as in `qword ptr [ADDR]` and
+`@(ADDR,pc)`, so masking each named operand whole groups functions more coarsely than `code_hash`, and only the
+`masked` column gives the hash back. The return `pop {pc}` only names the register, and is `plain`. `target` says
+analysis recorded a jump or a call from the operand, and masks nothing: a register a call goes through can have it and
+keeps its text. `operand_texts` is each operand's text as a JSON array, in the order of the words; read it with a JSON
+parser, since an operand's text can hold commas, as `sp!,{r4,lr}` does.
 
 **`<stem>.strings.tsv`** has `address`, `charset`, `length`, `text` and `xrefs`. In `text` a backslash is `\\`, a
 tab `\t`, a line feed `\n`, a carriage return `\r`, another control character `\xNN`, and the line separators

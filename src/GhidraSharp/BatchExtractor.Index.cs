@@ -33,7 +33,7 @@ public static partial class BatchExtractor
     }
 
     // A row for each input path. Rows an earlier run wrote for other paths stay, so a folder filled over several runs
-    // still says which path each of its hashes is. A file given again, in this run or an earlier one, has one row, the later.
+    // still says which path each of its hashes is. A path given again, in this run or an earlier one, has one row, the later.
     private static async Task WriteIndexAsync(string outDir, IReadOnlyList<BinaryExtractSummary> summaries, CancellationToken ct)
     {
         var file = Path.Combine(outDir, IndexFileName);
@@ -92,10 +92,10 @@ public static partial class BatchExtractor
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
     }
 
-    // Which file each path names, as a key. Two spellings that differ in case alone are one file where the file system folds
-    // case, as NTFS and APFS do by default, and two where it does not, as ext4 does and as a folder Windows marked
+    // Which path each spelling names, as a key. Two spellings that differ in case alone are one path where the file system
+    // folds case, as NTFS and APFS do by default, and two where it does not, as ext4 does and as a folder Windows marked
     // case-sensitive does. That is a property of each folder and not of the operating system, so the names the folders
-    // store say which, and only paths that meet another spelling so are looked up.
+    // store say which, and only paths that meet another spelling so are looked up. No link is followed.
     private static Func<string, string> FileKeys(IReadOnlyList<string> paths)
     {
         var keys = new Dictionary<string, string>(StringComparer.Ordinal);

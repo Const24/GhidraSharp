@@ -131,8 +131,9 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `DescribeAddress` — what an address is: the block and the function holding it, and whether an instruction, defined data or
   undefined bytes are there, where none of them is an answer and not an error
 - `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked,
-  for each operand whether it prints an address, has a number beside the program counter or is a jump's or a call's target,
-  the stack variables its operands refer to, and the constants in them;
+  for each operand whether it prints an address, names the program counter beside a number or has a jump or a call analysis
+  recorded from it, what prints before it and its masked text, the stack variables its operands refer to, and the constants in
+  them;
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `DecodeInstructions` — the bytes at an address decoded into instructions in address order, under the program's language
