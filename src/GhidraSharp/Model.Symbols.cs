@@ -170,6 +170,9 @@ public sealed record FoundBytes
 
     /// <summary>That function's entry, or <c>null</c>.</summary>
     public string? FunctionEntry { get; init; }
+
+    /// <summary>What memory holds where the pattern matched, one byte per pattern byte: the value of each wildcard.</summary>
+    public required byte[] Bytes { get; init; }
 }
 
 /// <summary>A memory block, as a byte search accounts for it.</summary>

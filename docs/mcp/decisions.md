@@ -2618,3 +2618,12 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D141 — `find_bytes` takes `alignment` and says what each match holds
+
+**Accepted.** The tool's side of [B41](../bridge/decisions.md).
+
+- **`alignment`, 1 when omitted, is refused below 1,** where a `limit` of 0 takes the default: no caller means an alignment of
+  0, and the refusal says that 1 is any address, where the client would throw an argument error with no such words.
+- **`bytes_hex` on each match,** named and written as `instruction_detail` writes an instruction's bytes, so a wildcard's value
+  is read off the match.

@@ -283,9 +283,12 @@ class GhidraSharpServiceImplTest {
     void findBytes_maps_matches_and_what_was_searched() {
         FindBytesReply r = stub.findBytes(FindBytesRequest.newBuilder()
                 .setPattern(com.google.protobuf.ByteString.copyFrom(new byte[] {1, 2}))
+                .setAlignment(4)
                 .build());
         assertTrue(r.getSuccess());
+        assertEquals(4, engine.findBytesAlignment);
         assertEquals("main", r.getMatches(0).getFunctionName());
+        assertEquals(com.google.protobuf.ByteString.copyFrom(new byte[] {1, (byte) 0xAB}), r.getMatches(0).getBytes());
         assertEquals("00001010", r.getNextStart());
         assertEquals(16L, r.getSearchedBytes());
         assertEquals(".text", r.getSearchedBlocks(0).getName());

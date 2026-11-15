@@ -123,6 +123,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     private static final int DEFAULT_FIND_BYTES = 100;
     private static final int MAX_FIND_BYTES = 10_000;
+    // Each match carries the bytes it matched, so a long pattern times the cap could pass the message limit or the
+    // heap; a page that would hold more ends early, and its next start is the match it left (B41).
+    private static final long MAX_FOUND_BYTES_HELD = 16L * 1024 * 1024;
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
     private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
     private static final String DECOMPILER_UNAVAILABLE =
@@ -850,7 +853,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
+    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -904,12 +907,19 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         if (hit == null) {
                             break;
                         }
-                        if (matches.size() == capped) {
+                        // Before the cap, so the next start a full page names is a match the caller asked for.
+                        if (alignment > 1 && Long.remainderUnsigned(hit.getOffset(), alignment) != 0) {
+                            at = hit.next();
+                            continue;
+                        }
+                        boolean full = matches.size() == capped
+                                || (!matches.isEmpty() && (long) (matches.size() + 1) * pattern.length > MAX_FOUND_BYTES_HELD);
+                        if (full) {
                             stoppedAt = hit;
                             searchedBytes += hit.subtract(low);
                             break search;
                         }
-                        matches.add(matchAt(memory, hit));
+                        matches.add(matchAt(memory, hit, pattern.length));
                         at = hit.next();
                     }
                     searchedBytes += high.subtract(low) + 1;
@@ -972,14 +982,18 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return true;
     }
 
-    private ByteMatch matchAt(Memory memory, Address hit) {
+    // The bytes are read across the blocks the match runs over, as the search compared them.
+    private ByteMatch matchAt(Memory memory, Address hit, int length) throws MemoryAccessException {
         MemoryBlock block = memory.getBlock(hit);
         Function fn = program.getFunctionManager().getFunctionContaining(hit);
+        byte[] held = new byte[length];
+        int read = memory.getBytes(hit, held);
         return new ByteMatch(
                 hit.toString(),
                 block == null ? "" : block.getName(),
                 fn == null ? "" : fn.getName(),
-                fn == null ? "" : fn.getEntryPoint().toString());
+                fn == null ? "" : fn.getEntryPoint().toString(),
+                read == length ? held : java.util.Arrays.copyOf(held, read));
     }
 
     /**

@@ -79,7 +79,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
+    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
         return FindBytesResult.failure("FindBytes not implemented yet (StubEngine)");
     }
 

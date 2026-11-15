@@ -343,6 +343,58 @@ public sealed class Sh2ImageTests
         Assert.Equal([Sh2Image.MarkerTwo, Sh2Image.MarkerThree], Addresses(bounded));
     }
 
+    // MarkerTwo sits at 0x2054, a word but not a doubleword in: the wildcards are read off each match, and a page cut by
+    // the limit names the next match it would keep, not the next it would drop.
+    [Fact]
+    public async Task Find_bytes_keeps_aligned_matches_and_says_what_each_holds()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+
+        var any = ToolReply.Field(await bench.FindAsync("CA FE ?? ??"), "matches")!;
+        Assert.Equal(["CAFEBABE", "CAFE0001", "CAFEBABE"], Rows(any, "bytes_hex"));
+
+        Assert.Equal([Sh2Image.MarkerOne, Sh2Image.MarkerThree], Addresses(await bench.FindAsync("CA FE ?? ??", alignment: 8)));
+        var first = await bench.FindAsync("CA FE ?? ??", limit: 1, alignment: 8);
+        Assert.Equal(Sh2Image.MarkerOne, Addresses(first).Single());
+        Assert.Equal(Sh2Image.MarkerThree, ToolReply.Field(first, "next_start"));
+    }
+
+    // The image starts two bytes past a word, so a word's offset in its block and its address disagree: 0x1004 starts
+    // a word of the address space, and 0x1006 is four bytes into the block.
+    [Fact]
+    public async Task Find_bytes_aligns_by_address_not_by_offset_in_the_block()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync([0x00, 0x09, 0xCA, 0xFE, 0xCA, 0xFE, 0x00, 0x09], entry: null, baseAddress: "0x1002");
+
+        Assert.Equal(["00001004", "00001006"], Addresses(await bench.FindAsync("CA FE")));
+        Assert.Equal(["00001004"], Addresses(await bench.FindAsync("CA FE", alignment: 4)));
+    }
+
+    // Each match carries its bytes, so the server ends a page at 16 MiB of them: two matches of a pattern just over
+    // half that are two pages, and the first names the second as its next start. Both searches end at the second
+    // match, since one that went on past it ran for minutes, each later start matching nearly all of the pattern.
+    [Fact]
+    public async Task A_page_of_long_matches_ends_where_their_bytes_would_pass_the_budget()
+    {
+        const int half = (8 * 1024 * 1024) + 1;
+        const string second = "00002001";
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(new byte[half + 1], entry: null);
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+
+        var first = await lease.Session.Client.FindBytesAsync(new byte[half], end: second, limit: 10, ct: Ct);
+
+        var match = Assert.Single(first.Matches);
+        Assert.Equal("00002000", match.Address);
+        Assert.Equal(half, match.Bytes.Length);
+        Assert.Equal(second, first.NextStart);
+        var next = await lease.Session.Client.FindBytesAsync(new byte[half], start: second, end: second, limit: 10, ct: Ct);
+        Assert.Equal(second, Assert.Single(next.Matches).Address);
+        Assert.Null(next.NextStart);
+    }
+
     // An empty answer is only worth what it covered: the whole image, and it says so.
     [Fact]
     public async Task An_absent_pattern_reports_every_byte_of_the_image_as_searched()
@@ -372,7 +424,10 @@ public sealed class Sh2ImageTests
             memory.createInitializedBlock("next", toAddr(0x2100), new java.io.ByteArrayInputStream(new byte[] {0x33, 0x44}), 2, monitor, false);
             """);
 
-        Assert.Equal(["000020fe"], Addresses(await bench.FindAsync("11 22 33 44")));
+        var across = ToolReply.Field(await bench.FindAsync("11 22 ?? 44"), "matches")!;
+        Assert.Equal(["000020fe"], Rows(across, "address"));
+        // Read across the seam too, so the wildcard is the byte the next block holds.
+        Assert.Equal(["11223344"], Rows(across, "bytes_hex"));
 
         var reply = await bench.FindAsync("7A 7B 7C 7D");
         Assert.Empty(Addresses(reply));
@@ -413,6 +468,7 @@ public sealed class Sh2ImageTests
 
         await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("?? ??"));
         await Assert.ThrowsAsync<GhidraException>(() => bench.FindAsync("CA FE ?? ??", Sh2Image.MarkerThree, Sh2Image.MarkerTwo));
+        await Assert.ThrowsAsync<McpException>(() => bench.FindAsync("CA FE", alignment: 0));
     }
 
     [Fact]
@@ -681,8 +737,8 @@ public sealed class Sh2ImageTests
         public Task<object> DefineAsync(string address, string? name = null) =>
             AnnotationTools.DefineFunction(Sessions, Journal, ProgramId, address, name, Ct);
 
-        public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100) =>
-            NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, limit: limit, ct: Ct);
+        public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100, int alignment = 1) =>
+            NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, alignment: alignment, limit: limit, ct: Ct);
 
         public async ValueTask DisposeAsync()
         {

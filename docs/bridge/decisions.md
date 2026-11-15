@@ -586,3 +586,25 @@ project and got in the way of the holder's own deletes.
   holder, for as long as a list reads (a list through the view took about 12 ms in the first run).
   `ProjectProgramsTests` lists a held project 20 times and finds each list refused and none of the project's files
   changed, by name, size and time written.
+
+## B41 — `FindBytes` keeps the matches at an alignment, and each match carries the bytes it matched
+
+**Accepted.** A caller after a 32-bit word in code that keeps its words aligned got the matches that start inside a word
+too, and read the value of a wildcard with one `ReadBytes` per match.
+
+- **`alignment` on the request:** a match starts only at an address whose byte offset in its address space is a multiple of
+  it; 0 or 1 is any address. By the address and not by the offset in the block, because a program's words are aligned in the
+  address space it runs in, and a block can start off a word boundary. `Sh2ImageTests` opens an image two bytes past a word
+  and, at an alignment of 4, keeps the match at `0x1004` and drops the one four bytes into the block.
+- **Checked before the limit,** so a page the limit cut names as `next_start` the next match it keeps, and paging with the
+  same alignment reads no match it drops.
+- **Rejected: keeping the aligned matches in the client.** A page the server filled with matches the client then drops comes
+  back short or empty while `next_start` says there is more.
+- **`bytes` on every match:** what memory holds where the pattern matched, one byte per pattern byte, read across the seam
+  when a match runs across two adjacent blocks.
+- **A page ends before its matches hold more than 16 MiB of bytes,** with `next_start` at the match it left. It holds one
+  match at least, which is no longer than the pattern the request carried under the same 256 MiB message limit. Without the
+  budget, a long pattern that matches at many places, as one of zeros does in a zero fill, times the cap of 10,000 matches
+  could pass the message limit, or the heap first.
+- **A match without its bytes is refused in the client.** A server older than the field sends none and skips `alignment` as
+  unknown, so its matches would read as aligned ones that hold nothing. With no match, the alignment changed nothing.

@@ -198,6 +198,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
+- **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
+  its address space is a multiple of `alignment`, and a page the limit cuts names the next match it keeps. `Bytes` is what memory
+  holds where the pattern matched, one byte per pattern byte. A page also ends before its matches hold 16 MiB of bytes, and a
+  match that comes without its bytes, as from an older server, is refused. ([B41](docs/bridge/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
   take, with nothing written. ([B29](docs/bridge/decisions.md))
 - **`GetFlowGapsAsync`** counts unresolved computed jumps, unresolved call sites and calls from code in no function, over the
@@ -323,6 +327,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `ignoreCase` matches its ASCII letters in either case and every other character exactly. It finds the text whether or not
   Ghidra defined it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding`
   or `ignoreCase` beside a hex `pattern` is refused. ([D103, D118](docs/mcp/decisions.md))
+- **`find_bytes` takes `alignment` and says what each match holds.** `alignment`, 1 when omitted and refused below 1, keeps the
+  matches that start at an address a multiple of it, and `bytes_hex` on each match gives the value of each wildcard.
+  ([D141](docs/mcp/decisions.md), [B41](docs/bridge/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
   can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
