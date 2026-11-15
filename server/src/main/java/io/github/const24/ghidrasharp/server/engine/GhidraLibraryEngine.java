@@ -59,6 +59,7 @@ import ghidra.program.model.listing.Listing;
 import ghidra.program.model.data.StringDataInstance;
 import ghidra.program.util.DefinedDataIterator;
 import ghidra.program.model.listing.Data;
+import ghidra.program.model.listing.DataIterator;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.pcode.PcodeOp;
@@ -123,6 +124,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     private static final int DEFAULT_FIND_BYTES = 100;
     private static final int MAX_FIND_BYTES = 10_000;
+    // A range's pages hold one row per reference or item, so they are bounded as a byte search's are.
+    private static final int DEFAULT_LIST_REFERENCES = 1000;
+    private static final int MAX_LIST_REFERENCES = 10_000;
+    private static final int DEFAULT_LIST_DATA = 1000;
+    private static final int MAX_LIST_DATA = 10_000;
+    // How much memory a value search reads at once; a value that starts in one read and ends in the next is read again.
+    private static final int VALUE_SCAN_CHUNK = 1 << 16;
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
     private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
     private static final String DECOMPILER_UNAVAILABLE =
@@ -452,18 +460,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ReferenceManager refs = program.getReferenceManager();
                 List<ReferenceSummary> out = new ArrayList<>();
                 for (Address a : fn.getBody().getAddresses(true)) {
-                    for (Reference ref : refs.getReferencesFrom(a)) {
-                        RefType type = ref.getReferenceType();
-                        out.add(new ReferenceSummary(
-                                ref.getFromAddress().toString(),
-                                ref.getToAddress().toString(),
-                                type.getName(),
-                                type.isCall(),
-                                type.isJump(),
-                                type.isData(),
-                                ref.getOperandIndex(),
-                                ref.isPrimary()));
-                    }
+                    addSummaries(java.util.Arrays.asList(refs.getReferencesFrom(a)), out);
                 }
                 return new ReferencesResult(true, out, "");
             }
@@ -503,7 +500,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private static void addSummaries(Iterable<Reference> found, List<ReferenceSummary> out) {
+    private void addSummaries(Iterable<Reference> found, List<ReferenceSummary> out) {
         for (Reference ref : found) {
             RefType type = ref.getReferenceType();
             out.add(new ReferenceSummary(
@@ -514,7 +511,64 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     type.isJump(),
                     type.isData(),
                     ref.getOperandIndex(),
-                    ref.isPrimary()));
+                    ref.isPrimary(),
+                    type.isCall() && madeByJump(ref.getFromAddress())));
+        }
+    }
+
+    // A jump to a function's entry that does not come back gets a flow override, and its reference the type of a call:
+    // bra and jmp @rN read UNCONDITIONAL_CALL and COMPUTED_CALL, the types of a call. The prototype keeps the jump (B38).
+    private boolean madeByJump(Address from) {
+        Instruction instruction = from.isMemoryAddress() ? program.getListing().getInstructionAt(from) : null;
+        return instruction != null
+                && instruction.getPrototype().getFlowType(instruction.getInstructionContext()).isJump();
+    }
+
+    @Override
+    public ReferencePage listReferences(String start, String end, String direction, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return ReferencePage.failure("no program open; call OpenProgram first");
+                }
+                boolean to = "to".equals(direction);
+                if (!to && !"from".equals(direction)) {
+                    return ReferencePage.failure("direction is to or from, not '" + direction + "'");
+                }
+                Address low = parseAddress(start);
+                if (low == null) {
+                    return ReferencePage.failure("bad start: " + start);
+                }
+                Address high = parseAddress(end);
+                if (high == null) {
+                    return ReferencePage.failure("bad end: " + end);
+                }
+                if (!low.getAddressSpace().equals(high.getAddressSpace())) {
+                    return ReferencePage.failure("start " + low + " and end " + high + " are in different address spaces");
+                }
+                if (low.compareTo(high) > 0) {
+                    return ReferencePage.failure("start " + low + " is past end " + high);
+                }
+                int capped = limit <= 0 ? DEFAULT_LIST_REFERENCES : Math.min(limit, MAX_LIST_REFERENCES);
+                ReferenceManager refs = program.getReferenceManager();
+                AddressSet range = new AddressSet(low, high);
+                AddressIterator addresses = to
+                        ? refs.getReferenceDestinationIterator(range, true)
+                        : refs.getReferenceSourceIterator(range, true);
+                List<ReferenceSummary> out = new ArrayList<>();
+                while (addresses.hasNext()) {
+                    Address at = addresses.next();
+                    List<ReferenceSummary> here = new ArrayList<>();
+                    addSummaries(to ? refs.getReferencesTo(at) : java.util.Arrays.asList(refs.getReferencesFrom(at)), here);
+                    if (!out.isEmpty() && out.size() + here.size() > capped) {
+                        return new ReferencePage(true, "", out, at.toString());
+                    }
+                    out.addAll(here);
+                }
+                return new ReferencePage(true, "", out, "");
+            }
+        } catch (Exception e) {
+            return ReferencePage.failure(describe(e));
         }
     }
 
@@ -915,34 +969,169 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     searchedBytes += high.subtract(low) + 1;
                 }
 
-                List<BlockExtent> searched = new ArrayList<>();
-                List<BlockExtent> uninitialized = new ArrayList<>();
-                List<BlockExtent> notLoaded = new ArrayList<>();
-                List<BlockExtent> mapped = new ArrayList<>();
-                for (MemoryBlock block : memory.getBlocks()) {
-                    boolean inBounds = (from == null || block.getEnd().compareTo(from) >= 0)
-                            && (to == null || block.getStart().compareTo(to) <= 0);
-                    if (!inBounds) {
-                        continue;
-                    }
-                    BlockExtent extent = new BlockExtent(block.getName(), block.getStart().toString(), block.getSize());
-                    if (block.isMapped()) {
-                        mapped.add(extent);
-                    } else if (!block.isInitialized()) {
-                        uninitialized.add(extent);
-                    } else if (!block.isLoaded()) {
-                        notLoaded.add(extent);
-                    } else if (stoppedAt == null || block.getStart().compareTo(stoppedAt) <= 0) {
-                        searched.add(extent);
-                    }
-                }
+                Coverage covered = coverage(memory, from, to, stoppedAt);
                 return new FindBytesResult(
                         true, "", matches, stoppedAt == null ? "" : stoppedAt.toString(),
-                        searched, searchedBytes, uninitialized, notLoaded, mapped);
+                        covered.searched(), searchedBytes, covered.uninitialized(), covered.notLoaded(), covered.mapped());
             }
         } catch (Exception e) {
             return FindBytesResult.failure(describe(e));
         }
+    }
+
+    private record Coverage(
+            List<BlockExtent> searched, List<BlockExtent> uninitialized, List<BlockExtent> notLoaded, List<BlockExtent> mapped) {
+    }
+
+    // The blocks in [from, to] a search of walkedByFindBytes reached, and those it could not walk, by why.
+    private static Coverage coverage(Memory memory, Address from, Address to, Address stoppedAt) {
+        List<BlockExtent> searched = new ArrayList<>();
+        List<BlockExtent> uninitialized = new ArrayList<>();
+        List<BlockExtent> notLoaded = new ArrayList<>();
+        List<BlockExtent> mapped = new ArrayList<>();
+        for (MemoryBlock block : memory.getBlocks()) {
+            boolean inBounds = (from == null || block.getEnd().compareTo(from) >= 0)
+                    && (to == null || block.getStart().compareTo(to) <= 0);
+            if (!inBounds) {
+                continue;
+            }
+            BlockExtent extent = new BlockExtent(block.getName(), block.getStart().toString(), block.getSize());
+            if (block.isMapped()) {
+                mapped.add(extent);
+            } else if (!block.isInitialized()) {
+                uninitialized.add(extent);
+            } else if (!block.isLoaded()) {
+                notLoaded.add(extent);
+            } else if (stoppedAt == null || block.getStart().compareTo(stoppedAt) <= 0) {
+                searched.add(extent);
+            }
+        }
+        return new Coverage(searched, uninitialized, notLoaded, mapped);
+    }
+
+    @Override
+    public FindValuesResult findValues(
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FindValuesResult.failure("no program open; call OpenProgram first");
+                }
+                int size = valueSize == 0 ? 4 : valueSize;
+                if (size != 1 && size != 2 && size != 4 && size != 8) {
+                    return FindValuesResult.failure("value_size is 1, 2, 4 or 8 bytes, not " + valueSize);
+                }
+                int step = alignment == 0 ? size : alignment;
+                if (step < 0) {
+                    return FindValuesResult.failure("alignment " + alignment + " is not a positive number of bytes");
+                }
+                if (Long.compareUnsigned(minValue, maxValue) > 0) {
+                    return FindValuesResult.failure("min_value " + hex(minValue) + " is above max_value " + hex(maxValue));
+                }
+                if (size < 8 && Long.compareUnsigned(maxValue, (1L << (8 * size)) - 1) > 0) {
+                    return FindValuesResult.failure("max_value " + hex(maxValue) + " does not fit in " + size + " bytes");
+                }
+                Address from = null;
+                if (start != null && !start.isBlank()) {
+                    from = parseAddress(start);
+                    if (from == null) {
+                        return FindValuesResult.failure("bad start: " + start);
+                    }
+                }
+                Address to = null;
+                if (end != null && !end.isBlank()) {
+                    to = parseAddress(end);
+                    if (to == null) {
+                        return FindValuesResult.failure("bad end: " + end);
+                    }
+                }
+                if (from != null && to != null && from.compareTo(to) > 0) {
+                    return FindValuesResult.failure("start " + from + " is past end " + to);
+                }
+                int capped = limit <= 0 ? DEFAULT_FIND_BYTES : Math.min(limit, MAX_FIND_BYTES);
+
+                Memory memory = program.getMemory();
+                boolean bigEndian = memory.isBigEndian();
+                List<ValueMatch> matches = new ArrayList<>();
+                long searchedBytes = 0;
+                Address stoppedAt = null;
+                search:
+                for (AddressRange range : walkedByFindBytes(memory).getAddressRanges(true)) {
+                    Address low = from != null && from.compareTo(range.getMinAddress()) > 0 ? from : range.getMinAddress();
+                    Address high = to != null && to.compareTo(range.getMaxAddress()) < 0 ? to : range.getMaxAddress();
+                    if (low.compareTo(high) > 0) {
+                        continue;
+                    }
+                    long misaligned = Long.remainderUnsigned(low.getOffset(), step);
+                    long toAligned = misaligned == 0 ? 0 : step - misaligned;
+                    if (high.subtract(low) >= toAligned) {
+                        Address chunk = low.add(toAligned);
+                        chunks:
+                        while (true) {
+                            // A value may end past high, the last place one starts, but not past the bytes this range holds.
+                            long available = range.getMaxAddress().subtract(chunk) + 1;
+                            int length = (int) Math.min(VALUE_SCAN_CHUNK, available);
+                            byte[] bytes = new byte[length];
+                            int read = memory.getBytes(chunk, bytes);
+                            int at = 0;
+                            for (; at + size <= read; at += step) {
+                                Address here = chunk.add(at);
+                                if (here.compareTo(high) > 0) {
+                                    break chunks;
+                                }
+                                long value = valueAt(bytes, at, size, bigEndian);
+                                if (Long.compareUnsigned(value, minValue) >= 0 && Long.compareUnsigned(value, maxValue) <= 0) {
+                                    if (matches.size() == capped) {
+                                        stoppedAt = here;
+                                        searchedBytes += here.subtract(low);
+                                        break search;
+                                    }
+                                    matches.add(valueMatchAt(memory, here, value));
+                                }
+                            }
+                            if (length == available || at == 0 || at >= available) {
+                                break;
+                            }
+                            chunk = chunk.add(at);
+                        }
+                    }
+                    searchedBytes += high.subtract(low) + 1;
+                }
+                Coverage covered = coverage(memory, from, to, stoppedAt);
+                return new FindValuesResult(
+                        true, "", matches, stoppedAt == null ? "" : stoppedAt.toString(),
+                        covered.searched(), searchedBytes, covered.uninitialized(), covered.notLoaded(), covered.mapped());
+            }
+        } catch (Exception e) {
+            return FindValuesResult.failure(describe(e));
+        }
+    }
+
+    private static long valueAt(byte[] bytes, int at, int size, boolean bigEndian) {
+        long value = 0;
+        for (int i = 0; i < size; i++) {
+            int b = bytes[at + (bigEndian ? i : size - 1 - i)] & 0xFF;
+            value = (value << 8) | b;
+        }
+        return value;
+    }
+
+    private static String hex(long value) {
+        return "0x" + Long.toHexString(value);
+    }
+
+    private ValueMatch valueMatchAt(Memory memory, Address at, long value) {
+        MemoryBlock block = memory.getBlock(at);
+        Function fn = program.getFunctionManager().getFunctionContaining(at);
+        CodeUnit unit = program.getListing().getCodeUnitContaining(at);
+        return new ValueMatch(
+                at.toString(),
+                value,
+                block != null ? block.getName() : "",
+                fn != null ? fn.getName() : "",
+                fn != null ? fn.getEntryPoint().toString() : "",
+                codeUnitKind(unit),
+                unit != null ? unit.getMinAddress().toString() : "");
     }
 
     // The set counts a mapped block as initialized when what it maps is, though the block itself says it is not.
@@ -2048,6 +2237,71 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return DataResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public DataItemsPage listDataItems(String start, String end, String dataType, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DataItemsPage.failure("no program open; call OpenProgram first");
+                }
+                Address low = parseAddress(start);
+                if (low == null) {
+                    return DataItemsPage.failure("bad start: " + start);
+                }
+                Address high = parseAddress(end);
+                if (high == null) {
+                    return DataItemsPage.failure("bad end: " + end);
+                }
+                if (!low.getAddressSpace().equals(high.getAddressSpace())) {
+                    return DataItemsPage.failure("start " + low + " and end " + high + " are in different address spaces");
+                }
+                if (low.compareTo(high) > 0) {
+                    return DataItemsPage.failure("start " + low + " is past end " + high);
+                }
+                int capped = limit <= 0 ? DEFAULT_LIST_DATA : Math.min(limit, MAX_LIST_DATA);
+                List<DataItemInfo> out = new ArrayList<>();
+                if (dataType == null || dataType.isEmpty()) {
+                    DataIterator defined = program.getListing().getDefinedData(new AddressSet(low, high), true);
+                    while (defined.hasNext()) {
+                        Data data = defined.next();
+                        // The iterator also yields an item that starts below the range and runs into it.
+                        if (data.getAddress().compareTo(low) < 0) {
+                            continue;
+                        }
+                        if (out.size() == capped) {
+                            return new DataItemsPage(true, "", out, data.getAddress().toString());
+                        }
+                        out.add(toDataItem(data));
+                    }
+                    return new DataItemsPage(true, "", out, "");
+                }
+                Address at = low;
+                while (at.compareTo(high) <= 0) {
+                    DataResult read = readDataAs(at.toString(), dataType);
+                    if (!read.success()) {
+                        // Past the first item, a refusal ends the page there, and asking from there says why.
+                        return out.isEmpty() ? DataItemsPage.failure(read.error()) : new DataItemsPage(true, "", out, at.toString());
+                    }
+                    long length = read.data().length();
+                    if (high.subtract(at) < length - 1) {
+                        break;
+                    }
+                    if (out.size() == capped) {
+                        return new DataItemsPage(true, "", out, at.toString());
+                    }
+                    out.add(read.data());
+                    if (high.subtract(at) == length - 1) {
+                        break;
+                    }
+                    at = at.add(length);
+                }
+                return new DataItemsPage(true, "", out, "");
+            }
+        } catch (Exception e) {
+            return DataItemsPage.failure(describe(e));
         }
     }
 

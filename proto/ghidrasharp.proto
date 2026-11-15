@@ -47,6 +47,11 @@ service GhidraSharpService {
   // ordered by from-address. Use this for a function's ordinal table-references.
   rpc GetFunctionReferences(ReferencesRequest) returns (ReferencesReply);
 
+  // References into or out of an address range: direction "to" gives every reference whose target lies in
+  // [start, end], in order of target, and "from" every reference made from an address in it, in order of source. A
+  // page ends at an address and holds every reference of each address it reaches; next_start is where the next begins.
+  rpc ListReferences(ListReferencesRequest) returns (ListReferencesReply);
+
   // List symbols (names) in the program, optionally filtered by name.
   rpc ListSymbols(ListSymbolsRequest) returns (ListSymbolsReply);
 
@@ -83,6 +88,11 @@ service GhidraSharpService {
   rpc ApplyDataType(ApplyDataTypeRequest) returns (ApplyDataTypeReply);
   // What ApplyDataType would take at this address, with nothing written.
   rpc PreviewDataType(PreviewDataTypeRequest) returns (PreviewDataTypeReply);
+
+  // The data items over an address range, in address order. With no data_type, each item the program defines that
+  // starts in [start, end]; with one, the bytes from start read as consecutive items of that type, each wholly inside
+  // the range, with nothing written. next_start is where the next page begins.
+  rpc ListDataItems(ListDataItemsRequest) returns (ListDataItemsReply);
 
   // Escape hatch: run a GhidraScript against the current program and capture its
   // output. Untyped by design — for the long tail the typed RPCs do not cover.
@@ -126,6 +136,11 @@ service GhidraSharpService {
 
   // Search initialized, loaded memory for a byte pattern, and say what was searched and what could not be.
   rpc FindBytes(FindBytesRequest) returns (FindBytesReply);
+
+  // Search the memory FindBytes walks for numbers in a range: each place whose value_size bytes, read as an unsigned
+  // integer in the program's byte order, lie in [min_value, max_value], at an address that is a multiple of
+  // alignment. The bytes are read whatever the listing holds on them, and each match says what that is.
+  rpc FindValues(FindValuesRequest) returns (FindValuesReply);
 
   // Decode at an address and make a function there, with no re-analysis. An address or a name that cannot
   // take one is a normal reply naming the refusal, and the program stays as it was, except after not_a_function:
@@ -347,12 +362,31 @@ message Reference {
   bool is_data = 6;
   int32 operand_index = 7;    // operand the ref is on; -1 = mnemonic-level (CodeUnit.MNEMONIC)
   bool is_primary = 8;        // the primary reference from that from-address/operand
+  // A call made by a jump: the instruction at from_address is a jump by its encoding, and analysis typed the reference
+  // a call because the jump lands on a function's entry and does not come back, as a tail call does.
+  bool tail_call = 9;
 }
 
 message ReferencesReply {
   bool success = 1;
   repeated Reference references = 2;
   string error = 3;
+}
+
+message ListReferencesRequest {
+  string start = 1;      // hex; the first address of the range
+  string end = 2;        // hex; the last address of the range, in start's address space
+  string direction = 3;  // "to": references whose target is in the range; "from": references made from an address in it
+  // References per page (<= 0 = server default). A page goes past it only when its first address alone holds more,
+  // so that no address's references are split between pages.
+  int32 limit = 4;
+}
+
+message ListReferencesReply {
+  bool success = 1;
+  string error = 2;
+  repeated Reference references = 3;
+  string next_start = 4;  // the first address with references this page did not reach; empty = none is left
 }
 
 message ListSymbolsRequest {
@@ -527,6 +561,20 @@ message DataReply {
   bool success = 1;
   DataItem data = 2;
   string error = 3;
+}
+
+message ListDataItemsRequest {
+  string start = 1;      // hex
+  string end = 2;        // hex; the last address an item may hold
+  string data_type = 3;  // empty: the items the program defines; a type name or path: the bytes read as that type
+  int32 limit = 4;       // items per page (<= 0 = server default)
+}
+
+message ListDataItemsReply {
+  bool success = 1;
+  string error = 2;
+  repeated DataItem items = 3;
+  string next_start = 4;  // where the first item this page did not hold starts; empty = none is left
 }
 
 message DataTypesRequest {
@@ -952,6 +1000,41 @@ message FindBytesReply {
   repeated BlockExtent skipped_not_loaded = 8;
 
   // Views of bytes another block holds, so walking them would report each of those bytes twice.
+  repeated BlockExtent skipped_mapped = 9;
+}
+
+message FindValuesRequest {
+  uint64 min_value = 1;
+  uint64 max_value = 2;
+  int32 value_size = 3;  // bytes in a value: 1, 2, 4 or 8; 0 = 4
+  int32 alignment = 4;   // a match starts at an address whose offset is a multiple of this; 0 = value_size
+  string start = 5;      // empty = from the lowest address
+  string end = 6;        // the last address a match may start at; empty = up to the highest address
+  int32 limit = 7;       // max matches (<= 0 = server default)
+}
+
+message ValueMatch {
+  string address = 1;
+  uint64 value = 2;
+  string block = 3;
+  string function_name = 4;   // the function whose body holds it; empty if none does
+  string function_entry = 5;
+  // What the listing holds on the match's first byte: "instruction", "data" for defined data, or "undefined" for bytes
+  // nothing defines, which no analysis decoded.
+  string code_unit = 6;
+  string code_unit_start = 7;  // where that instruction or data item starts, below address when the match is inside it
+}
+
+// What FindValues found, and what it covered as FindBytesReply says it.
+message FindValuesReply {
+  bool success = 1;
+  string error = 2;
+  repeated ValueMatch matches = 3;
+  string next_start = 4;  // the first match not returned; pass it as start. Empty = no match is left.
+  repeated BlockExtent searched_blocks = 5;
+  uint64 searched_bytes = 6;
+  repeated BlockExtent skipped_uninitialized = 7;
+  repeated BlockExtent skipped_not_loaded = 8;
   repeated BlockExtent skipped_mapped = 9;
 }
 

@@ -242,6 +242,40 @@ public sealed class NavigationToolsTests
     public async Task An_xrefs_direction_it_does_not_know_is_refused_before_any_session_is_touched(string? direction) =>
         await Assert.ThrowsAsync<McpException>(
             () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", direction!, ct: Ct));
+
+    // Answered, either would be one address's references, or a page that skips rows another call never shows.
+    [Theory]
+    [InlineData("function", 0, "'to' or 'from'")]
+    [InlineData("to", 2, "next_start")]
+    public async Task An_xrefs_range_refuses_what_it_cannot_page_before_any_session_is_touched(
+        string direction, int offset, string named)
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", direction, offset, end: "0x1fff", ct: Ct));
+
+        Assert.Contains(named, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0x2050", 0x2050UL)]
+    [InlineData("2050", 0x2050UL)]
+    [InlineData(" 0XFFFFFFFFFFFFFFFF ", ulong.MaxValue)]
+    public void A_value_to_find_reads_as_hex_with_or_without_0x(string text, ulong value) =>
+        Assert.Equal(value, NavigationTools.HexValue(text, "min"));
+
+    // Refused rather than read some other way: a sign, a letter past f or a seventeenth digit names no value of 8 bytes.
+    [Theory]
+    [InlineData("")]
+    [InlineData("0x")]
+    [InlineData("12g")]
+    [InlineData("-1")]
+    [InlineData("0x10000000000000000")]
+    public void A_value_that_is_not_hex_of_at_most_16_digits_is_refused(string text)
+    {
+        var refused = Assert.Throws<McpException>(() => NavigationTools.HexValue(text, "max"));
+
+        Assert.Contains("max", refused.Message, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>27,000 bytes of three-byte characters and a terminator, readable from any offset, as memory is.</summary>

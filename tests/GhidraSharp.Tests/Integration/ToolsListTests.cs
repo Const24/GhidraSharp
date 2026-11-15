@@ -26,6 +26,10 @@ public sealed class ToolsListTests
         Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "read_string", "encoding"));
         Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "find_bytes", "encoding"));
         Assert.Equal(["Eol", "Pre", "Post", "Plate", "Repeatable"], Values(tools, "comment", "commentType"));
+        Assert.Equal(
+            [1, 2, 4, 8],
+            Properties(tools.Single(t => t.Name == "find_values")).GetProperty("size").GetProperty("enum")
+                .EnumerateArray().Select(v => v.GetInt32()));
     }
 
     [Fact]

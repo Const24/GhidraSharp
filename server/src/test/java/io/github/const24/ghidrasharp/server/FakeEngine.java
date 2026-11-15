@@ -100,7 +100,36 @@ final class FakeEngine implements GhidraEngine {
 
     private static ReferencesResult references() {
         return new ReferencesResult(true,
-                List.of(new ReferenceSummary("00001100", "00001000", "UNCONDITIONAL_CALL", true, false, false, 0, true)), "");
+                List.of(new ReferenceSummary("00001100", "00001000", "UNCONDITIONAL_CALL", true, false, false, 0, true, false)), "");
+    }
+
+    // Each range call echoes what it was asked, so a test sees every request field reach the engine.
+    @Override
+    public ReferencePage listReferences(String start, String end, String direction, int limit) {
+        return new ReferencePage(true, "",
+                List.of(new ReferenceSummary(start, end, direction, true, false, false, 0, true, true)),
+                Integer.toString(limit));
+    }
+
+    @Override
+    public DataItemsPage listDataItems(String start, String end, String dataType, int limit) {
+        return new DataItemsPage(true, "",
+                List.of(new DataItemInfo(start, dataType, limit, end, true, "00001000", false)), "00003010");
+    }
+
+    @Override
+    public FindValuesResult findValues(
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+        return new FindValuesResult(
+                true,
+                "",
+                List.of(new ValueMatch(start, maxValue, end, "w" + valueSize, "a" + alignment, "undefined", Long.toHexString(minValue))),
+                Integer.toString(limit),
+                List.of(new BlockExtent(".text", "00001000", 4096L)),
+                16L,
+                List.of(new BlockExtent(".bss", "00004000", 32L)),
+                List.of(new BlockExtent(".comment", "OTHER:00000000", 8L)),
+                List.of(new BlockExtent("view", "view:00000000", 4096L)));
     }
 
     @Override

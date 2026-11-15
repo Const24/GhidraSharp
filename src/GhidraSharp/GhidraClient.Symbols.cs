@@ -93,24 +93,67 @@ public sealed partial class GhidraClient
         return ToReferences(reply, "GetFunctionReferences");
     }
 
+    /// <summary>
+    /// The references into or out of an address range, in address order, one page at a time:
+    /// <see cref="ReferenceDirection.To"/> gives every reference whose target lies in the range, ordered by target, and
+    /// <see cref="ReferenceDirection.From"/> every reference made from an address in it, ordered by source. A page holds
+    /// every reference of each address it reaches.
+    /// </summary>
+    /// <param name="start">The first address of the range (hex).</param>
+    /// <param name="end">The last address of the range (hex), in the same address space.</param>
+    /// <param name="direction">Whether the range holds the references' targets or their sources.</param>
+    /// <param name="limit">References per page, exceeded only by a first address that holds more; 0 or less takes the
+    /// server's default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, an address is invalid, or the range runs backwards or
+    /// across address spaces.</exception>
+    /// <returns>One page, with where the next starts.</returns>
+    public async Task<ReferencePage> ListReferencesAsync(
+        string start, string end, ReferenceDirection direction, int limit = 0, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(start);
+        ArgumentException.ThrowIfNullOrWhiteSpace(end);
+        var reply = await _client.ListReferencesAsync(
+            new ListReferencesRequest
+            {
+                Start = start,
+                End = end,
+                Direction = direction == ReferenceDirection.To ? "to" : "from",
+                Limit = limit,
+            },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListReferences failed: {reply.Error}");
+        }
+        return new ReferencePage
+        {
+            References = [.. reply.References.Select(ToReference)],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+        };
+    }
+
     private static List<GhidraReference> ToReferences(ReferencesReply reply, string operation)
     {
         if (!reply.Success)
         {
             throw new GhidraException($"{operation} failed: {reply.Error}");
         }
-        return [.. reply.References.Select(r => new GhidraReference
-        {
-            FromAddress = r.FromAddress,
-            ToAddress = r.ToAddress,
-            ReferenceType = r.ReferenceType,
-            IsCall = r.IsCall,
-            IsJump = r.IsJump,
-            IsData = r.IsData,
-            OperandIndex = r.OperandIndex,
-            IsPrimary = r.IsPrimary,
-        })];
+        return [.. reply.References.Select(ToReference)];
     }
+
+    private static GhidraReference ToReference(Reference r) => new()
+    {
+        FromAddress = r.FromAddress,
+        ToAddress = r.ToAddress,
+        ReferenceType = r.ReferenceType,
+        IsCall = r.IsCall,
+        IsJump = r.IsJump,
+        IsData = r.IsData,
+        OperandIndex = r.OperandIndex,
+        IsPrimary = r.IsPrimary,
+        IsTailCall = r.TailCall,
+    };
 
     /// <summary>
     /// List the program's imported functions/symbols, each carrying the library/module it comes
@@ -293,6 +336,65 @@ public sealed partial class GhidraClient
                 Block = m.Block,
                 FunctionName = m.FunctionName.Length == 0 ? null : m.FunctionName,
                 FunctionEntry = m.FunctionEntry.Length == 0 ? null : m.FunctionEntry,
+            })],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+            SearchedBlocks = Extents(reply.SearchedBlocks),
+            SearchedBytes = reply.SearchedBytes,
+            SkippedUninitialized = Extents(reply.SkippedUninitialized),
+            SkippedNotLoaded = Extents(reply.SkippedNotLoaded),
+            SkippedMapped = Extents(reply.SkippedMapped),
+        };
+    }
+
+    /// <summary>
+    /// Search the memory <see cref="FindBytesAsync"/> walks for numbers in a range: each place whose
+    /// <paramref name="valueSize"/> bytes, read as an unsigned integer in the program's byte order, lie between
+    /// <paramref name="minValue"/> and <paramref name="maxValue"/>. The bytes are read whatever the listing holds on
+    /// them, so a literal in code no analysis decoded is found too, and each match says what holds it.
+    /// </summary>
+    /// <param name="minValue">The lowest value to match.</param>
+    /// <param name="maxValue">The highest value to match, which must fit in <paramref name="valueSize"/> bytes.</param>
+    /// <param name="valueSize">Bytes in a value: 1, 2, 4 or 8.</param>
+    /// <param name="alignment">A match starts at an address whose offset is a multiple of this; 0 is
+    /// <paramref name="valueSize"/>, and 1 finds a value at any address.</param>
+    /// <param name="start">Where to start; <c>null</c> is the lowest address.</param>
+    /// <param name="end">The last address a match may start at; <c>null</c> is the highest address.</param>
+    /// <param name="limit">Maximum matches; 0 or less takes the server's default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The size is not 1, 2, 4 or 8, <paramref name="minValue"/> is above
+    /// <paramref name="maxValue"/>, or <paramref name="maxValue"/> does not fit in the size.</exception>
+    /// <returns>The matches in address order, and the coverage.</returns>
+    public async Task<ValueSearchResult> FindValuesAsync(
+        ulong minValue, ulong maxValue, int valueSize = 4, int alignment = 0, string? start = null, string? end = null,
+        int limit = 0, CancellationToken ct = default)
+    {
+        var reply = await _client.FindValuesAsync(
+            new FindValuesRequest
+            {
+                MinValue = minValue,
+                MaxValue = maxValue,
+                ValueSize = valueSize,
+                Alignment = alignment,
+                Start = start ?? "",
+                End = end ?? "",
+                Limit = limit,
+            },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"FindValues failed: {reply.Error}");
+        }
+        return new ValueSearchResult
+        {
+            Matches = [.. reply.Matches.Select(m => new FoundValue
+            {
+                Address = m.Address,
+                Value = m.Value,
+                Block = m.Block,
+                FunctionName = m.FunctionName.Length == 0 ? null : m.FunctionName,
+                FunctionEntry = m.FunctionEntry.Length == 0 ? null : m.FunctionEntry,
+                CodeUnit = m.CodeUnit,
+                CodeUnitStart = m.CodeUnitStart.Length == 0 ? null : m.CodeUnitStart,
             })],
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
             SearchedBlocks = Extents(reply.SearchedBlocks),

@@ -156,6 +156,56 @@ class GhidraSharpServiceImplTest {
         assertEquals("00001100", ref.getFromAddress());
         assertEquals("00001000", ref.getToAddress());
         assertTrue(ref.getIsCall());
+        assertFalse(ref.getTailCall());
+    }
+
+    @Test
+    void listReferences_carries_the_range_and_maps_the_page() {
+        ListReferencesReply r = stub.listReferences(ListReferencesRequest.newBuilder()
+                .setStart("00002000").setEnd("00002fff").setDirection("to").setLimit(7).build());
+        assertTrue(r.getSuccess());
+        Reference ref = r.getReferences(0);
+        assertEquals("00002000", ref.getFromAddress());
+        assertEquals("00002fff", ref.getToAddress());
+        assertEquals("to", ref.getReferenceType());
+        assertTrue(ref.getTailCall());
+        assertEquals("7", r.getNextStart());
+    }
+
+    @Test
+    void listDataItems_carries_the_range_and_type() {
+        ListDataItemsReply r = stub.listDataItems(ListDataItemsRequest.newBuilder()
+                .setStart("00003000").setEnd("0000300f").setDataType("pointer").setLimit(4).build());
+        assertTrue(r.getSuccess());
+        DataItem item = r.getItems(0);
+        assertEquals("00003000", item.getAddress());
+        assertEquals("pointer", item.getDataType());
+        assertEquals("0000300f", item.getValue());
+        assertEquals(4, item.getLength());
+        assertEquals("00001000", item.getPointerTarget());
+        assertEquals("00003010", r.getNextStart());
+    }
+
+    @Test
+    void findValues_carries_the_search_and_maps_matches_and_coverage() {
+        FindValuesReply r = stub.findValues(FindValuesRequest.newBuilder()
+                .setMinValue(0xFFFF8000L).setMaxValue(0xFFFFBFFFL).setValueSize(4).setAlignment(2)
+                .setStart("00001000").setEnd("00001fff").setLimit(9).build());
+        assertTrue(r.getSuccess());
+        ValueMatch m = r.getMatches(0);
+        assertEquals("00001000", m.getAddress());
+        assertEquals(0xFFFFBFFFL, m.getValue());
+        assertEquals("00001fff", m.getBlock());
+        assertEquals("w4", m.getFunctionName());
+        assertEquals("a2", m.getFunctionEntry());
+        assertEquals("undefined", m.getCodeUnit());
+        assertEquals("ffff8000", m.getCodeUnitStart());
+        assertEquals("9", r.getNextStart());
+        assertEquals(16L, r.getSearchedBytes());
+        assertEquals(".text", r.getSearchedBlocks(0).getName());
+        assertEquals(".bss", r.getSkippedUninitialized(0).getName());
+        assertEquals(".comment", r.getSkippedNotLoaded(0).getName());
+        assertEquals("view", r.getSkippedMapped(0).getName());
     }
 
     @Test

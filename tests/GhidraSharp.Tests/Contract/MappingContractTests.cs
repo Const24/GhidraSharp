@@ -194,6 +194,66 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var r = Assert.Single(refs);
         Assert.Equal("00001100", r.FromAddress);
         Assert.True(r.IsCall);
+        Assert.False(r.IsTailCall);
+    }
+
+    [Theory]
+    [InlineData(ReferenceDirection.To, "to")]
+    [InlineData(ReferenceDirection.From, "from")]
+    public async Task ListReferences_sends_the_range_and_maps_the_page(ReferenceDirection direction, string wire)
+    {
+        var page = await Client.ListReferencesAsync("00002000", "00002fff", direction, 50, TestContext.Current.CancellationToken);
+        Assert.Equal(2, page.References.Count);
+        Assert.False(page.References[0].IsTailCall);
+        var tail = page.References[1];
+        Assert.Equal("00002000", tail.FromAddress);
+        Assert.Equal("00002fff", tail.ToAddress);
+        Assert.Equal("COMPUTED_CALL", tail.ReferenceType);
+        Assert.True(tail.IsCall);
+        Assert.True(tail.IsTailCall);
+        Assert.Equal($"{wire}:50", page.NextStart);
+    }
+
+    [Theory]
+    [InlineData(null, "pointer", true)]
+    [InlineData("pointer", "pointer", false)]
+    public async Task ListDataItems_sends_the_range_and_type_and_maps_the_items(string? asType, string type, bool defined)
+    {
+        var page = await Client.ListDataItemsAsync("00002038", "0000203f", asType, 7, TestContext.Current.CancellationToken);
+        var item = Assert.Single(page.Items);
+        Assert.Equal("00002038", item.Address);
+        Assert.Equal(type, item.DataType);
+        Assert.Equal("0000203f", item.Value);
+        Assert.True(item.IsPointer);
+        Assert.Equal("00001000", item.PointerTarget);
+        Assert.Equal(defined, item.Defined);
+        Assert.Equal("limit:7", page.NextStart);
+    }
+
+    [Fact]
+    public async Task FindValues_sends_the_search_and_maps_matches_and_coverage()
+    {
+        var r = await Client.FindValuesAsync(
+            0x2000, 0xFFFF_FFFF_0000_2fff, 8, 2, "00001000", ".data", 9, TestContext.Current.CancellationToken);
+        Assert.Equal(2, r.Matches.Count);
+        var m = r.Matches[0];
+        Assert.Equal("00001000", m.Address);
+        Assert.Equal(0xFFFF_FFFF_0000_2fffUL, m.Value);
+        Assert.Equal(".data", m.Block);
+        Assert.Equal("size8", m.FunctionName);
+        Assert.Equal("align2", m.FunctionEntry);
+        Assert.Equal("undefined", m.CodeUnit);
+        Assert.Equal("00002000", m.CodeUnitStart);
+        var second = r.Matches[1];
+        Assert.Null(second.FunctionName);
+        Assert.Null(second.FunctionEntry);
+        Assert.Equal("instruction", second.CodeUnit);
+        Assert.Equal("limit:9", r.NextStart);
+        Assert.Equal(16UL, r.SearchedBytes);
+        Assert.Equal(".text", Assert.Single(r.SearchedBlocks).Name);
+        Assert.Equal(".bss", Assert.Single(r.SkippedUninitialized).Name);
+        Assert.Equal(".comment", Assert.Single(r.SkippedNotLoaded).Name);
+        Assert.Equal("view", Assert.Single(r.SkippedMapped).Name);
     }
 
     [Fact]
