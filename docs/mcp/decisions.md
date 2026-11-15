@@ -2364,6 +2364,10 @@ error was the reply, so a pass that had written read as one that had not, and it
   journal that takes lines goes on from there. A write that displaces nothing needs no line of its own and does not stop it.
 - **A pass that wrote leaves its line, cut off or not.** The rule was `applied` above zero, which skipped a pass whose only writes
   were conflicts kept for the journal.
+- **An open reads `completed`.** Any `replay` line set `before_last_import` to zero, so a pass cut off after one write read as
+  having put back every edit, and the open no longer pointed at the replay that goes on from there. A line with `completed` false
+  leaves that count as it was, and the note says the pass stopped part way. `unsaved` and `replayed` count what a pass kept of the
+  journal's over a conflict with `keep_journal`, a write like any applied line; they counted only `applied`.
 
 `not_a_function` keeps the code decoding made (D113), and no line replays it:
 

@@ -277,6 +277,7 @@ goes on from there (D119).
 `applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
 before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
 what the store holds that the journal does not. With `dryRun` false it writes, and `save_program` keeps that. A second replay writes nothing.
+After a pass that stopped part way, the next `open_program` still counts `before_last_import`, and its note says a replay has to complete.
 
 - **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
   `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from

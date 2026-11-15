@@ -251,7 +251,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   difference. It defaults to a dry run, reports every line under a count, leaves script runs unexecuted, and answers `baseline`,
   comparing the functions and instructions of the last two imports. A dry run on a program carrying its journal is the check to run
   before deleting a store. A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal
-  lacks, and a refused line holding a displaced value stops the pass. ([D84, D86, D87, D119](docs/mcp/decisions.md))
+  lacks, and a refused line holding a displaced value stops the pass. After a pass cut off, `prior_markup` keeps
+  `before_last_import`, and `unsaved` and `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D86](docs/mcp/decisions.md))

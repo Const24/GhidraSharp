@@ -427,7 +427,7 @@ public sealed class AnnotationTools
 
     private const string SaveUnrecorded = "The save reached the project, but the journal will count the edits it covered as save_unknown, not as saved.";
 
-    // The replay line is what tells an open that the journal's edits are in this project again (MarkupSummary).
+    // The replay line is what tells an open what a pass wrote and, if it completed, that the journal's edits are in this project again (MarkupSummary).
     private const string ReplayUnrecorded =
         "What the pass wrote is in this JVM, and save_program keeps it, but open_program will not know the pass ran: after a new " +
         "import it still says the journal's edits are not in this project, and it counts none of what the pass wrote as unsaved. " +

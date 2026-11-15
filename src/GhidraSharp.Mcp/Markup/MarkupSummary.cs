@@ -16,8 +16,8 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Unsaved">Edits since the last writable open with no save after them.</param>
 /// <param name="Lost">Edits since the last import that no save reached before the next writable open.</param>
 /// <param name="SaveUnknown">Edits since the last import that no line says a save reached or missed: format 1 recorded no saves, and a save attempt with no save after it may have landed.</param>
-/// <param name="BeforeLastImport">Edits above the last import, which this project cannot hold.</param>
-/// <param name="Replayed">Edits replays have written into this project since its import; they count as unsaved until a save.</param>
+/// <param name="BeforeLastImport">Edits above the last import, which this project does not hold until a replay that completes puts them back.</param>
+/// <param name="Replayed">Edits replays have written into this project since its import, applied or kept over a conflict; they count as unsaved until a save.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
 /// <param name="Quarantined">Projects set aside as damaged whose folders are still there, each of which may hold saved markup.</param>
@@ -42,7 +42,7 @@ internal sealed record MarkupSummary(
     {
         int edits = 0, scripts = 0, damaged = 0, format1Edits = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
-        var imported = false;
+        bool imported = false, replayCutOff = false;
         string? last = null;
         List<PersistStore.QuarantinedEntry> quarantined = [];
 
@@ -104,18 +104,25 @@ internal sealed record MarkupSummary(
             }
             else if (entry.Kind == MarkupEntry.ReplayKind)
             {
-                // Those edits are in this project now, or in the row that said why not, and what it wrote is as unsaved as any edit.
-                var applied = entry.DetailCount("applied");
-                replayed += applied;
-                unsaved += applied;
-                beforeImport = 0;
+                // What it wrote is as unsaved as any edit, and keeping the journal's value over a conflict wrote it too.
+                var wrote = entry.DetailCount("applied")
+                    + (entry.Detail("onConflict") == "keep_journal" ? entry.DetailCount("conflicts") : 0);
+                replayed += wrote;
+                unsaved += wrote;
                 sinceImport++;
                 last = entry.Timestamp;
+                // A pass that completed left those edits in this project, or in the row that said why not; one cut off may have left any of them out.
+                replayCutOff = entry.DetailFlag("completed") == false;
+                if (!replayCutOff)
+                {
+                    beforeImport = 0;
+                }
             }
             else if (entry.Kind == MarkupEntry.ImportKind)
             {
                 imported = true;
                 beforeImport = edits;
+                replayCutOff = false;
                 replayed = 0;
                 sinceImport = 0;
                 unsaved = 0;
@@ -130,11 +137,11 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined.Count));
+            Describe(edits, format1Edits, scripts, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count));
     }
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, int replayed, bool fresh, int damaged, int quarantined)
+        int edits, int format1Edits, int scripts, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh, int damaged, int quarantined)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (edits > format1Edits)
@@ -152,7 +159,12 @@ internal sealed record MarkupSummary(
         }
         else if (beforeImport > 0)
         {
-            Count(note, "Edits from before the last import, which are not in this project until replay_markup puts them back", beforeImport);
+            Count(
+                note,
+                replayCutOff
+                    ? "Edits from before the last import, which the last replay_markup stopped part way through putting back, so some may not be in this project until a replay_markup completes"
+                    : "Edits from before the last import, which are not in this project until replay_markup puts them back",
+                beforeImport);
         }
         if (replayed > 0)
         {
