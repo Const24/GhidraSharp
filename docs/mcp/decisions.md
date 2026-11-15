@@ -685,15 +685,15 @@ lands in the context window" are reasons for a page size, and neither is a reaso
 
 The caps as of 2026-11-01:
 
-| Cap | Tool | Against the rule |
-|---|---|---|
-| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset |
-| `MaxDepth` 50 | `call_graph` | keeps it: clamped and echoed |
-| 16,384 bytes | `read_string`, `read_bytes` | keeps it: a read further on recovers the rest |
-| `NodeCap` 500 | `call_graph` | breaks it: no continuation |
-| `AnchorTargetCap` 200, `AnchorRowCap` 1000 | `anchors` | breaks it: says to narrow the fragments, not what was left out |
-| 1000 strings | `find_strings` | breaks it: `truncated` and no offset |
-| `DEFAULT_INSTRUCTIONS` 64 | `listing` outside a function | breaks it, silently |
+| Cap                                                      | Tool                           | Against the rule                                               |
+| -------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
+| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset                    |
+| `MaxDepth` 50                                            | `call_graph`                   | keeps it: clamped and echoed                                   |
+| 16,384 bytes                                             | `read_string`, `read_bytes`    | keeps it: a read further on recovers the rest                  |
+| `NodeCap` 500                                            | `call_graph`                   | breaks it: no continuation                                     |
+| `AnchorTargetCap` 200, `AnchorRowCap` 1000               | `anchors`                      | breaks it: says to narrow the fragments, not what was left out |
+| 1000 strings                                             | `find_strings`                 | breaks it: `truncated` and no offset                           |
+| `DEFAULT_INSTRUCTIONS` 64                                | `listing` outside a function   | breaks it, silently                                            |
 
 The four that break it change with their tools' replies, each of which also has a shape to fix. The sizes
 themselves are estimates. Nobody has measured the ceiling of the consumer's host, and the comment that called
@@ -808,10 +808,10 @@ removed from a PE, and `function_fingerprint` hashed the empty text of one with 
 Ghidra's own Linux `decompile`, with Ghidra 12.2 on 2026-11-01, by `analyzeHeadless` with a post-script over
 `getFunctions(true)` that reads `isThunk`, `getThunkedFunction(true).isExternal()` and the entry's block:
 
-| | Function records | Placeholders | Imported | PLT stubs |
-|---|---|---|---|---|
-| after analysis | 9,628 | 124 | 124 | 120 |
-| before analysis (`-noanalysis`) | 7,463 | 121 | 121 | 0 |
+|                                 | Function records | Placeholders | Imported | PLT stubs |
+| ------------------------------- | ---------------- | ------------ | -------- | --------- |
+| after analysis                  | 9,628            | 124          | 124      | 120       |
+| before analysis (`-noanalysis`) | 7,463            | 121          | 121      | 0         |
 
 The rows are left out, rather than kept with narrower wording. Kept, a caller would have to remember that `functions`
 holds each import once more on an ELF and not on a PE, and D13 says what a caller would have to remember belongs in the
@@ -884,11 +884,11 @@ import and returned no rows, which reads as nothing calling it.
 With Ghidra 12.2 on 2026-11-01, through a real server, feeding each `name` from `imports` to `anchors` and each
 `xref_address` to `xrefs`:
 
-| | `xrefs` has rows | `anchors` has rows |
-|---|---|---|
-| Linux `decompile`, before | 0 of 124 | 42 of 124 |
-| Linux `decompile`, after | 124 of 124 | 124 of 124 |
-| `decompile.exe`, after | 82 of 82 | 82 of 82 |
+|                           | `xrefs` has rows | `anchors` has rows |
+| ------------------------- | ---------------- | ------------------ |
+| Linux `decompile`, before | 0 of 124         | 42 of 124          |
+| Linux `decompile`, after  | 124 of 124       | 124 of 124         |
+| `decompile.exe`, after    | 82 of 82         | 82 of 82           |
 
 So the engine asks an imported function for `getFunctionThunkAddresses(true)` and adds the references to each. The wire
 format stays, and what D2 and those documents say becomes true. Each row keeps the address the reference names, the stub,
@@ -1266,7 +1266,8 @@ leaves a host believing it set one. `--max-open` and `--call-limit-seconds` stil
 
 **Accepted.** `Page` and `TextBlock` took the SDK's Web defaults, so a reply mixed `hasMore` with `is_call` and a caller
 had to remember which fields came from which layer. It is a break for no gain on its own, and this release already breaks
-what reads `call_graph`, so a caller migrates once. The record property names stay C#; `JsonPropertyName` holds the wire. A test reads the field names through `McpJsonUtilities.DefaultOptions`,
+what reads `call_graph`, so a caller migrates once. The record property names stay C#; `JsonPropertyName` holds the wire. A test reads the
+field names through `McpJsonUtilities.DefaultOptions`,
 which is what the SDK serializes a reply with.
 
 ## D56 — `call_graph` returns edges, keyed on entries, and says why it stopped
@@ -1385,7 +1386,8 @@ and 9 are refused, each one being 2 or 3 imports with one name. The cost is one 
 **Accepted (supersedes D21's "null for a reference outside any function, which is what the IAT slot is").** D21 measured three rows on a PE,
 where the one with no function was the table entry, and the description came to say that such a row is "not a caller". With B15 fixed, 251 of
 the 736 calls to `__cxa_throw` on Ghidra's own Linux `decompile` still have no function, and all 738 rows agree with `function` at their
-`call_site`, measured on 2026-11-01 with Ghidra 12.2 through the tools. Those 251 are real calls, from code no function covers, the part of a
+`call_site`, measured on 2026-11-01 with Ghidra 12.2 through the tools. Those 251 are real calls, from code no function covers, the part of
+a
 caller most likely to be its error path. An agent told to skip them loses a third of the answer.
 
 So a row says it came from outside every function, and `reference_type` says whether that is a table entry or a call.
@@ -1400,7 +1402,8 @@ promising the containing function. With a count, stopping at it and running out 
 `end_of_listing` or `default_window`, and `not_disassembled`, D56's word for it, when the function holding the address has no instructions.
 Telling `count` from `end_of_listing` takes one row past the bound, which is cheaper than the alternatives and costs nothing a caller sees.
 
-The window stays rather than being refused. Code no function holds is ordinary on a raw image, and there a caller asking "what is here" with no
+The window stays rather than being refused. Code no function holds is ordinary on a raw image, and there a caller asking "what is here" with
+no
 count has a good question. It breaks D31 no longer: it says it stopped, and a count reads on. The tool owns the 64 and always asks for its own
 bound, so what the engine does for a library caller with no count cannot change this reply.
 
@@ -1424,179 +1427,279 @@ so the description says so and `containing_function` names the import.
 **Accepted (supersedes D31's row for `find_strings`).** A limit of 1,000 with no offset put anything past the first 1,000 strings out of reach,
 short of guessing a narrower substring. On Ghidra's own Linux `decompile` that is 13,883 of its 14,883 defined strings.
 
-So `find_strings` takes `offset` and gives `next_offset`. It says `has_more` rather than `truncated`, because a paged reply says that everywhere else
-(D55). It has no `total`: the search stops at the first match past the page, and a total would walk every string on every page for a number nobody
+So `find_strings` takes `offset` and gives `next_offset`. It says `has_more` rather than `truncated`, because a paged reply says that
+everywhere else
+(D55). It has no `total`: the search stops at the first match past the page, and a total would walk every string on every page for a number
+nobody
 asked for.
 
 The engine checked its cap before its filter, so `truncated` came true if any defined string lay past the limit, matching or not, and a search
-that had found everything could say it was cut short. B6 promised the other thing, and the check now follows the filter. Paging leans on it, and so
+that had found everything could say it was cut short. B6 promised the other thing, and the check now follows the filter. Paging leans on it,
+and so
 does a library caller of `FindStringsAsync`.
 
-Paging stays in this layer with no proto change, because the proposal's worry about it did not survive a measurement. Each call walks from the start and
-reads the references of every row it then skips, and on that binary the pages of 1,000 took 88 ms for the first and at worst 444 ms, measured on
-2026-11-01 with Ghidra 12.2 by walking `next_offset` to the end through the tool. Rows can move if a script defines a string between pages, as they
+Paging stays in this layer with no proto change, because the proposal's worry about it did not survive a measurement. Each call walks from
+the start and
+reads the references of every row it then skips, and on that binary the pages of 1,000 took 88 ms for the first and at worst 444 ms,
+measured on
+2026-11-01 with Ghidra 12.2 by walking `next_offset` to the end through the tool. Rows can move if a script defines a string between pages,
+as they
 can in any list here.
 
-Per D31's second rule, `absence` carries the scope only when nothing matched, because that is where "not found" reads as "not in the program". An offset
+Per D31's second rule, `absence` carries the scope only when nothing matched, because that is where "not found" reads as "not in the
+program". An offset
 past matches that do exist says that instead, and not the scope, which would be false there.
 
 ## D62 — `anchors` accounts for every target, and none is out of reach
 
-**Accepted (supersedes D31's row for `AnchorTargetCap` and `AnchorRowCap`).** Three things read wrongly. `matched_targets` counted what was queried, so past
-200 the real number was unknown. A target with no references left no row, so "nothing calls it" looked like "nobody looked". The row cap cut one
+**Accepted (supersedes D31's row for `AnchorTargetCap` and `AnchorRowCap`).** Three things read wrongly. `matched_targets` counted what was
+queried, so past
+200 the real number was unknown. A target with no references left no row, so "nothing calls it" looked like "nobody looked". The row cap cut
+one
 target mid-list without naming it, lost every target after it, and offered only "narrow the fragments".
 
-`targets` has a row for each name a reply looked at, `targetOffset` and `next_target_offset` reach past 200 of them, and a target short of its references
-says how many it has and is paged with `xrefs`. The caps stay as how much one reply holds. Measured on Ghidra's own Linux `decompile` on 2026-11-01 with
-Ghidra 12.2, walking `next_target_offset` through the tool: the fragment `operator` matches 109 targets with 24,581 references. It takes 5 replies at
+`targets` has a row for each name a reply looked at, `targetOffset` and `next_target_offset` reach past 200 of them, and a target short of
+its references
+says how many it has and is paged with `xrefs`. The caps stay as how much one reply holds. Measured on Ghidra's own Linux `decompile` on
+2026-11-01 with
+Ghidra 12.2, walking `next_target_offset` through the tool: the fragment `operator` matches 109 targets with 24,581 references. It takes 5
+replies at
 under 500 ms each and returns 4,861 rows, and the 4 targets the row cap cut account for the rest.
 
 Where this departs from the proposal:
 
-- **`matched_targets` is the total, with no `targets_total` beside it.** Left as a page count it would keep reading as how many matched, which is the
+- **`matched_targets` is the total, with no `targets_total` beside it.** Left as a page count it would keep reading as how many matched,
+  which is the
   defect, and D31's third rule says a count must not read wider than it is. Where nothing was capped it is the number it always was.
-- **The ledger says `xref_address`, not `symbol_address`.** In a row, `symbol_address` is where that reference points, which can be a stub. In the ledger
+- **The ledger says `xref_address`, not `symbol_address`.** In a row, `symbol_address` is where that reference points, which can be a stub.
+  In the ledger
   the address is the one to feed `xrefs`, and D21 already named that.
-- **`references_listed_earlier` is new.** An import's references include its stub's, and each row appears once. On that binary 4 of the 6 targets for
-  `__cxa_throw` give all their references under an earlier name, 738 of them, and with no count each would read as cut off and send a caller paging
+- **`references_listed_earlier` is new.** An import's references include its stub's, and each row appears once. On that binary 4 of the 6
+  targets for
+  `__cxa_throw` give all their references under an earlier name, 738 of them, and with no count each would read as cut off and send a caller
+  paging
   for rows it has.
 
-The way on from a cut target is `xrefs`, whose rows do not name the calling function. That costs a caller more than a row offset per target would, and a
+The way on from a cut target is `xrefs`, whose rows do not name the calling function. That costs a caller more than a row offset per target
+would, and a
 target of that size is usually read for a sample first, so it is left there until someone needs the rest with names.
 
-The row cap's size is still an estimate. At 1,000 rows a reply runs to about 200,000 characters, five times `SoftCapChars`, and nothing has measured whether
+The row cap's size is still an estimate. At 1,000 rows a reply runs to about 200,000 characters, five times `SoftCapChars`, and nothing has
+measured whether
 the consumer's host takes that. Lowering it loses nothing now that the reply says what lies past it, and it should follow that measurement.
 
 ## D63 — `read_bytes` leaves hex out above 4,096 bytes, and says why a read came back short
 
-**Accepted.** A reply ran far past the budget the server sets itself for text. Measured on 2026-11-01 with Ghidra 12.2 through the tool, from the start of
+**Accepted.** A reply ran far past the budget the server sets itself for text. Measured on 2026-11-01 with Ghidra 12.2 through the tool,
+from the start of
 `.text` of Ghidra's own Linux `decompile`, as the length of the reply's text:
 
-| `length` | Before, `dump` and `hex` | Now |
-|---|---|---|
-| 256 | 1,866 | 1,889 |
-| 1,024 | 7,339 | 7,363 |
-| 4,096 | 29,318 | 29,342 |
-| 4,097 | | 21,368 |
-| 8,192 | 58,398 | 42,191 |
-| 16,384 | 115,946 | 83,356 |
+| `length` | Before, `dump` and `hex` | Now    |
+| -------- | ------------------------ | ------ |
+| 256      | 1,866                    | 1,889  |
+| 1,024    | 7,339                    | 7,363  |
+| 4,096    | 29,318                   | 29,342 |
+| 4,097    |                          | 21,368 |
+| 8,192    | 58,398                   | 42,191 |
+| 16,384   | 115,946                  | 83,356 |
 
 That is about 7 characters a byte: 5 for the dump, whose 16-byte line is 79 characters and an escaped newline, and 2 for hex.
 
-`hex` goes, because it repeats the bytes `dump` holds, and D13 needs the text column. It is not free to lose: it is the one unbroken form, for copying bytes exactly. So it stays while it fits. With both, a reply passes `SoftCapChars` at about 5,600 bytes, and 4,096 is the last round size under that, leaving room for what the reply carries beside them. The reply says hex was left out and how to get it, because a missing field reads as a server with no such field.
+`hex` goes, because it repeats the bytes `dump` holds, and D13 needs the text column. It is not free to lose: it is the one unbroken form,
+for copying bytes exactly. So it stays while it fits. With both, a reply passes `SoftCapChars` at about 5,600 bytes, and 4,096 is the last
+round size under that, leaving room for what the reply carries beside them. The reply says hex was left out and how to get it, because a
+missing field reads as a server with no such field.
 
-The dump alone still passes `SoftCapChars` at about 7,800 bytes, and a read at the ceiling is about twice it. The ceiling stays, because `SoftCapChars` is an estimate (D31) and the consumer's host has not been measured, so nothing says 83,356 characters is too many or that 40,000 is not. Lowering it loses nothing, since a read further on recovers the rest, and that measurement should decide it.
+The dump alone still passes `SoftCapChars` at about 7,800 bytes, and a read at the ceiling is about twice it. The ceiling stays, because
+`SoftCapChars` is an estimate (D31) and the consumer's host has not been measured, so nothing says 83,356 characters is too many or that
+40,000 is not. Lowering it loses nothing, since a read further on recovers the rest, and that measurement should decide it.
 
-A clamped read and a short one looked alike, a `length` smaller than what was asked. `requested_length` echoes the ask, and `stopped_by` says `length_ceiling` or `end_of_memory`, which is `read_string`'s word for it.
+A clamped read and a short one looked alike, a `length` smaller than what was asked. `requested_length` echoes the ask, and `stopped_by`
+says `length_ceiling` or `end_of_memory`, which is `read_string`'s word for it.
 
 ## D64 — an empty `xrefs` says how it read the address
 
-**Accepted (adds to D60).** A number with no space goes to the default space. On a Harvard target that may not be the space the caller meant, and `address_in_memory: false` then reads as off the map when it is off the map of the wrong space. `absence.address` gives it as the server read it, which `DescribeAddress` already returns.
+**Accepted (adds to D60).** A number with no space goes to the default space. On a Harvard target that may not be the space the caller
+meant, and `address_in_memory: false` then reads as off the map when it is off the map of the wrong space. `absence.address` gives it as the
+server read it, which `DescribeAddress` already returns.
 
-The same review of these replies was closed by checking, and three of its other claims went nowhere, recorded so they are not raised again. A function cannot have an empty body, so `FunctionIndex.Of` refusing one cannot refuse a current server: `FunctionManagerDB` throws `Function body must contain the entrypoint`. `find_strings` cannot skip a row at an engine cap, because the engine has no cap beyond the limit it is given, and `next_offset` equals the rows it returned whenever `has_more` is true. `read_bytes` reports `end_of_memory` only after a first read succeeded, since an unreadable address fails outright.
+The same review of these replies was closed by checking, and three of its other claims went nowhere, recorded so they are not raised again.
+A function cannot have an empty body, so `FunctionIndex.Of` refusing one cannot refuse a current server: `FunctionManagerDB` throws
+`Function body must contain the entrypoint`. `find_strings` cannot skip a row at an engine cap, because the engine has no cap beyond the
+limit it is given, and `next_offset` equals the rows it returned whenever `has_more` is true. `read_bytes` reports `end_of_memory` only
+after a first read succeeded, since an unreadable address fails outright.
 
 ## D65 — `listing` on an import says `imported`
 
-**Accepted (adds to D60).** D60's `not_disassembled` went to any function holding the address with no instructions, and the lookup by address also finds an import and an ELF loader's placeholder for one. A caller following `imports` to `listing` was told something is missing that could never exist, while `call_graph` gave the same address `imported`. `listing` now tells them apart the way `call_graph` does, by whether the list of what this program defines holds the entry, and only an empty read pays for that list.
+**Accepted (adds to D60).** D60's `not_disassembled` went to any function holding the address with no instructions, and the lookup by
+address also finds an import and an ELF loader's placeholder for one. A caller following `imports` to `listing` was told something is
+missing that could never exist, while `call_graph` gave the same address `imported`. `listing` now tells them apart the way `call_graph`
+does, by whether the list of what this program defines holds the entry, and only an empty read pays for that list.
 
 ## D66 — a row with no containing function is what its `reference_type` says
 
-**Accepted (supersedes D59's "`reference_type` says whether that is a table entry or a call").** The sentence named two kinds, and most rows are neither. Measured on 2026-11-01 with Ghidra 12.2 on Ghidra's own Linux `decompile`, walking `anchors` with `_ZTV`, `vtable` and `operator` along `next_target_offset`, 8 replies and 5,515 rows, and asking `DescribeAddress` for the block of each row with no function:
+**Accepted (supersedes D59's "`reference_type` says whether that is a table entry or a call").** The sentence named two kinds, and most rows
+are neither. Measured on 2026-11-01 with Ghidra 12.2 on Ghidra's own Linux `decompile`, walking `anchors` with `_ZTV`, `vtable` and
+`operator` along `next_target_offset`, 8 replies and 5,515 rows, and asking `DescribeAddress` for the block of each row with no function:
 
-| Block of `call_site` | `reference_type` | Rows |
-|---|---|---|
-| none: `call_site` is `Entry Point` | `EXTERNAL` | 680 |
-| `.text` | `UNCONDITIONAL_CALL` | 241 |
-| `.rodata` | `DATA` | 88 |
-| `.eh_frame_hdr` | `INDIRECTION` | 73 |
-| `.eh_frame` | `DATA` | 73 |
-| `.gcc_except_table` | `DATA` | 37 |
-| `.got.plt` | `DATA` | 24 |
-| `.text` | `UNCONDITIONAL_JUMP` | 9 |
-| `_elfSectionHeaders` | `DATA` | 1 |
+| Block of `call_site`               | `reference_type`     | Rows |
+| ---------------------------------- | -------------------- | ---- |
+| none: `call_site` is `Entry Point` | `EXTERNAL`           | 680  |
+| `.text`                            | `UNCONDITIONAL_CALL` | 241  |
+| `.rodata`                          | `DATA`               | 88   |
+| `.eh_frame_hdr`                    | `INDIRECTION`        | 73   |
+| `.eh_frame`                        | `DATA`               | 73   |
+| `.gcc_except_table`                | `DATA`               | 37   |
+| `.got.plt`                         | `DATA`               | 24   |
+| `.text`                            | `UNCONDITIONAL_JUMP` | 9    |
+| `_elfSectionHeaders`               | `DATA`               | 1    |
 
-Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost of that was specific: a stranger reads `DATA` as a table entry and dismisses a pointer in `.rodata` to a function that is not an import, which can be the only evidence of how that function is reached.
+Only the calls and the `.got.plt` rows fit it, so 961 of 1,226 did not. The cost of that was specific: a stranger reads `DATA` as a table
+entry and dismisses a pointer in `.rodata` to a function that is not an import, which can be the only evidence of how that function is
+reached.
 
-`Entry Point` is Ghidra's `Address.EXT_FROM_ADDRESS`, what a reference from outside the program comes from, and passing it to another tool fails as a bad address, so the description says it is no address. Those rows stay: that a target can be reached from outside is part of the answer, and `references_returned` would stop adding up to `references` without them.
+`Entry Point` is Ghidra's `Address.EXT_FROM_ADDRESS`, what a reference from outside the program comes from, and passing it to another tool
+fails as a bad address, so the description says it is no address. Those rows stay: that a target can be reached from outside is part of the
+answer, and `references_returned` would stop adding up to `references` without them.
 
 ## D67 — an import's entry is read back from the listing, and a stated one that decodes nothing refuses it
 
 **Accepted.** Narrows D20's "a raw import marks its block executable"; D20's default entry stands.
 
-`DisassembleCommand.applyTo` returns true with nothing decoded. On a 256-byte SH-2 image, an entry on words no instruction encodes, one on an odd address and one off the map all imported without a word while the check trusted that return value, and an image imported like that analyzes to nothing, which reads as a poor image or a wrong base. So the import asks the listing whether an instruction stands at the entry.
+`DisassembleCommand.applyTo` returns true with nothing decoded. On a 256-byte SH-2 image, an entry on words no instruction encodes, one on
+an odd address and one off the map all imported without a word while the check trusted that return value, and an image imported like that
+analyzes to nothing, which reads as a poor image or a wrong base. So the import asks the listing whether an instruction stands at the entry.
 
-- **A stated entry with no instruction refuses the import.** It is a fact the caller gave, and it is wrong. The refused import leaves nothing the next open trips on, so the same image opens with the right address.
+- **A stated entry with no instruction refuses the import.** It is a fact the caller gave, and it is wrong. The refused import leaves
+  nothing the next open trips on, so the same image opens with the right address.
 - **A defaulted entry only reports**, in `import.entry`, because a first look at an image of unknown layout has to stay possible (D19).
-- **No function on nothing.** `CreateFunctionCmd` made a function at an entry with no instruction, so an image opening with a vector table listed one function with no code. It now runs only on a decoded entry.
-- **A stated entry is an external entry point**, so `exports` lists it. A defaulted one is not: it is a guess, and `exports` reads as what the image says of itself.
-- **Only blocks holding file bytes are marked executable.** On AVR8 the four blocks the processor's definition adds to a raw import were all marked, so `memory_map` read as if they held code. `survey_program` keeps its filter on `executable_bytes`, because a project imported before this still has them marked.
-- **The compiler spec is read back and kept in `.import`** as `compiler=`, and `open_program` says it on every open. It is not compared at a later open, because no caller can ask for one yet.
+- **No function on nothing.** `CreateFunctionCmd` made a function at an entry with no instruction, so an image opening with a vector table
+  listed one function with no code. It now runs only on a decoded entry.
+- **A stated entry is an external entry point**, so `exports` lists it. A defaulted one is not: it is a guess, and `exports` reads as what
+  the image says of itself.
+- **Only blocks holding file bytes are marked executable.** On AVR8 the four blocks the processor's definition adds to a raw import were all
+  marked, so `memory_map` read as if they held code. `survey_program` keeps its filter on `executable_bytes`, because a project imported
+  before this still has them marked.
+- **The compiler spec is read back and kept in `.import`** as `compiler=`, and `open_program` says it on every open. It is not compared at a
+  later open, because no caller can ask for one yet.
 
 ## D68 — `define_function` is a journaled edit, and a refusal is an answer
 
-**Accepted (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb", on its disassemble half; analysis still belongs to the import).** D20's reason was that a verb re-analyzing a cached project makes the artifact depend on call history rather than on the binary. Making one function re-analyzes nothing. It is an edit like a rename: asked for, kept only on a save, and journaled, where a script doing the same is a block of source to read back. All of the consumer's mutating scripts made functions, disassembled, rebased or analyzed, and the import already covers the last two.
+**Accepted (supersedes D20's "Not built: a standalone `disassemble`/`analyze` verb", on its disassemble half; analysis still belongs to the
+import).** D20's reason was that a verb re-analyzing a cached project makes the artifact depend on call history rather than on the binary.
+Making one function re-analyzes nothing. It is an edit like a rename: asked for, kept only on a save, and journaled, where a script doing
+the same is a block of source to read back. All of the consumer's mutating scripts made functions, disassembled, rebased or analyzed, and
+the import already covers the last two.
 
-- **Nothing is re-analyzed**, so what the new function calls is decoded but not made a function. The tool's description says so, and the caller defines those too.
-- **A refusal is a normal reply with a code**: `not_in_memory`, `no_bytes`, `unaligned`, `already_a_function`, `defined_data`, `inside_instruction`, `undecodable`, `name_refused`, `not_a_function`. The caller branches on the code, and a failed call is left to mean the call itself failed.
-- **A refused call writes nothing.** The checks run before the first write, with a pseudo-disassembly for `undecodable`, because a failed disassembly leaves an error bookmark in the program the caller was told is unchanged.
-- **Inside another function's body it carves.** Measured on SH-2 with Ghidra 12.2, a start at the second instruction of a three-instruction leaf left the holder with the one instruction before it and gave the new function the rest. `carved_from` names the holder and the journal keeps it as `old` (D22), because afterwards the address is no longer in that body and nothing else says what was displaced.
+- **Nothing is re-analyzed**, so what the new function calls is decoded but not made a function. The tool's description says so, and the
+  caller defines those too.
+- **A refusal is a normal reply with a code**: `not_in_memory`, `no_bytes`, `unaligned`, `already_a_function`, `defined_data`,
+  `inside_instruction`, `undecodable`, `name_refused`, `not_a_function`. The caller branches on the code, and a failed call is left to mean
+  the call itself failed.
+- **A refused call writes nothing.** The checks run before the first write, with a pseudo-disassembly for `undecodable`, because a failed
+  disassembly leaves an error bookmark in the program the caller was told is unchanged.
+- **Inside another function's body it carves.** Measured on SH-2 with Ghidra 12.2, a start at the second instruction of a three-instruction
+  leaf left the holder with the one instruction before it and gave the new function the rest. `carved_from` names the holder and the journal
+  keeps it as `old` (D22), because afterwards the address is no longer in that body and nothing else says what was displaced.
 
 ## D69 — `find_bytes` says what it covered
 
-**Accepted.** Bytes a search did not look at are the difference between "not in the program" and "not in what was searched", and `find_strings` has already had to spell that out (D59). So the reply always carries `searched`: the blocks walked, the bytes looked at, and the blocks that could not be. An uninitialized block holds no bytes to compare, and a block that is not loaded lies outside the running program's address space, so both are named rather than left out.
+**Accepted.** Bytes a search did not look at are the difference between "not in the program" and "not in what was searched", and
+`find_strings` has already had to spell that out (D59). So the reply always carries `searched`: the blocks walked, the bytes looked at, and
+the blocks that could not be. An uninitialized block holds no bytes to compare, and a block that is not loaded lies outside the running
+program's address space, so both are named rather than left out.
 
-Demand for this was thin, one of the consumer's 26 scripts, and the study behind it advised waiting. It is built because the owner asked for it with this step.
+Demand for this was thin, one of the consumer's 26 scripts, and the study behind it advised waiting. It is built because the owner asked for
+it with this step.
 
-- **`next_start` is the first match not returned.** The server says it, because a number added to an address lands elsewhere where addresses count words (B16, B17). On a page that stops early, `searched` covers what came before it.
-- **`end` bounds where a match starts**, so a match may run past it. That needs no arithmetic on an address, and it is what `Memory.findBytes` measured as doing.
-- **Memory is walked as ranges of the loaded, initialized set**, in which adjacent blocks merge, so a pattern can run across a boundary between them.
+- **`next_start` is the first match not returned.** The server says it, because a number added to an address lands elsewhere where addresses
+  count words (B16, B17). On a page that stops early, `searched` covers what came before it.
+- **`end` bounds where a match starts**, so a match may run past it. That needs no arithmetic on an address, and it is what
+  `Memory.findBytes` measured as doing.
+- **Memory is walked as ranges of the loaded, initialized set**, in which adjacent blocks merge, so a pattern can run across a boundary
+  between them.
 - **A pattern of nothing but wildcards is refused.** It matches every address and says nothing.
 
 ## D70 — `unaligned` goes by what the language declares
 
-**Accepted.** A function's start is refused as `unaligned` when the language's `getInstructionAlignment()` says it cannot be one. Measured on Ghidra 12.2: ARM v7, AVR8, PowerPC and MIPS declare 2, and `SuperH:BE:32:SH-2` declares 1. So on SH-2 a start at an odd address whose bytes happen to decode is defined, as a nop at `0x2071` was with one instruction. No table of our own corrects this: a list of processors here would drift from the definitions that ship with Ghidra. The tool's description says so, and the fix belongs in Ghidra's language.
+**Accepted.** A function's start is refused as `unaligned` when the language's `getInstructionAlignment()` says it cannot be one. Measured
+on Ghidra 12.2: ARM v7, AVR8, PowerPC and MIPS declare 2, and `SuperH:BE:32:SH-2` declares 1. So on SH-2 a start at an odd address whose
+bytes happen to decode is defined, as a nop at `0x2071` was with one instruction. No table of our own corrects this: a list of processors
+here would drift from the definitions that ship with Ghidra. The tool's description says so, and the fix belongs in Ghidra's language.
 
 ## D71 — `verify_image` says the bytes are where the import put them, and no more
 
-**Accepted.** A project is keyed by the image's sha256, and nothing since the import has checked that the program still holds those bytes where `.import` says. A script can patch them or move them, and so could a later engine. `verify_image` is read-only and needs no new RPC beyond `loaded` and `overlay` on a memory block.
+**Accepted.** A project is keyed by the image's sha256, and nothing since the import has checked that the program still holds those bytes
+where `.import` says. A script can patch them or move them, and so could a later engine. `verify_image` is read-only and needs no new RPC
+beyond `loaded` and `overlay` on a memory block.
 
-- **Scope is a raw import.** A program a container placed, or file blocks that do not run on from one another, is `not_applicable`, because the file does not map to memory end to end.
-- **Three checks.** The first file block starts at the recorded base, compared by the number denoted. The file blocks' bytes hash to the program's sha256. And the entry's outcome is reported on every call, where `import.entry` reports it only on the open that imported (D67).
-- **A patched byte is reported, not excused.** With the source file still there and unchanged, `differences` names each range with its file offset and address. The address comes from the server, because adding to one is wrong where addresses count words (B16, B17). The list stops at 32 ranges and says so.
-- **`matched` means placed as recorded, not that the base is right.** An image imported at a wrong base verifies just as well. The tool's description says this, because the word invites the stronger reading.
+- **Scope is a raw import.** A program a container placed, or file blocks that do not run on from one another, is `not_applicable`, because
+  the file does not map to memory end to end.
+- **Three checks.** The first file block starts at the recorded base, compared by the number denoted. The file blocks' bytes hash to the
+  program's sha256. And the entry's outcome is reported on every call, where `import.entry` reports it only on the open that imported (D67).
+- **A patched byte is reported, not excused.** With the source file still there and unchanged, `differences` names each range with its file
+  offset and address. The address comes from the server, because adding to one is wrong where addresses count words (B16, B17). The list
+  stops at 32 ranges and says so.
+- **`matched` means placed as recorded, not that the base is right.** An image imported at a wrong base verifies just as well. The tool's
+  description says this, because the word invites the stronger reading.
 - **The language is not compared.** No RPC reports it after the open, and nothing short of a script can change it.
 
 ## D72 — D69's citation of D59 should read D61
 
-**Accepted (corrects D69's "`find_strings` has already had to spell that out (D59)").** D59 is about `xrefs` rows with no containing function. What D69 means is D61's last paragraph, where `absence` carries a search's scope when nothing matched. The reasoning of D69 stands.
+**Accepted (corrects D69's "`find_strings` has already had to spell that out (D59)").** D59 is about `xrefs` rows with no containing
+function. What D69 means is D61's last paragraph, where `absence` carries a search's scope when nothing matched. The reasoning of D69
+stands.
 
 ## D73 — `find_bytes` walks no mapped block, and names each one
 
-**Accepted (adds to D69).** D69 walks the loaded, initialized set, and that set holds a mapped block when what it maps is initialized, though `MemoryBlock.isInitialized()` says false for the block itself. On a raw AVR8 import the processor's definition adds such a block, `codebyte`, over the image. So one patched byte came back as two matches, a 256-byte image as `searched.bytes` 512, and `codebyte` was filed under `skipped_uninitialized` while being searched.
+**Accepted (adds to D69).** D69 walks the loaded, initialized set, and that set holds a mapped block when what it maps is initialized,
+though `MemoryBlock.isInitialized()` says false for the block itself. On a raw AVR8 import the processor's definition adds such a block,
+`codebyte`, over the image. So one patched byte came back as two matches, a 256-byte image as `searched.bytes` 512, and `codebyte` was filed
+under `skipped_uninitialized` while being searched.
 
-- **A mapped block is not walked.** Its bytes are another block's, so a match there says nothing a match in that block does not, and the count of bytes looked at would stop meaning anything.
-- **It is named in `skipped_mapped`**, not left out, because `absence.scope` says the blocks under `searched` are all that was covered, and the name is what stops a stranger from taking the view for a block that was forgotten.
+- **A mapped block is not walked.** Its bytes are another block's, so a match there says nothing a match in that block does not, and the
+  count of bytes looked at would stop meaning anything.
+- **It is named in `skipped_mapped`**, not left out, because `absence.scope` says the blocks under `searched` are all that was covered, and
+  the name is what stops a stranger from taking the view for a block that was forgotten.
 
 ## D74 — a start whose instruction runs into the listing is `conflict`
 
-**Accepted (adds to D68).** D68's pre-check decoded one instruction and stopped there, so it passed bytes that decode and that the listing then refuses because the instruction, or its delay slot, runs over code or defined data. The write left an Error bookmark, and the fallback said `undecodable` about bytes that decode, in a refusal promising nothing was written. Measured on x86 with a `mov` running over a `ret`, and on SH-2 with an `rts` whose delay slot holds a defined word.
+**Accepted (adds to D68).** D68's pre-check decoded one instruction and stopped there, so it passed bytes that decode and that the listing
+then refuses because the instruction, or its delay slot, runs over code or defined data. The write left an Error bookmark, and the fallback
+said `undecodable` about bytes that decode, in a refusal promising nothing was written. Measured on x86 with a `mov` running over a `ret`,
+and on SH-2 with an `rts` whose delay slot holds a defined word.
 
-- **`conflict` is asked before the write**, from the same pseudo-disassembly, which holds the delay slot too. A caller told `undecodable` would conclude the bytes are not code. Told `conflict`, it knows they may be, and that something already defined disagrees.
-- **It is a copy of the listing's rule, because Ghidra's own check is private and runs only as it writes.** So it copies the exception too: an instruction of the same length where a delay slot falls is taken over by the write, and refusing that would be false. A branch whose delay slot was reached by another flow is ordinary.
-- **Only the first instruction counts.** A conflict further along the flow stops decoding there and leaves a bookmark, and the function is still made from what was reached. That is a defined function, not a refusal.
-- **Decoding that leaves no instruction after the checks passed is now a failed call**, not a refusal. Nothing is known to reach it, and it is the one place the program may have been written to, so it must not carry a promise that it was not.
+- **`conflict` is asked before the write**, from the same pseudo-disassembly, which holds the delay slot too. A caller told `undecodable`
+  would conclude the bytes are not code. Told `conflict`, it knows they may be, and that something already defined disagrees.
+- **It is a copy of the listing's rule, because Ghidra's own check is private and runs only as it writes.** So it copies the exception too:
+  an instruction of the same length where a delay slot falls is taken over by the write, and refusing that would be false. A branch whose
+  delay slot was reached by another flow is ordinary.
+- **Only the first instruction counts.** A conflict further along the flow stops decoding there and leaves a bookmark, and the function is
+  still made from what was reached. That is a defined function, not a refusal.
+- **Decoding that leaves no instruction after the checks passed is now a failed call**, not a refusal. Nothing is known to reach it, and it
+  is the one place the program may have been written to, so it must not carry a promise that it was not.
 
 ## D75 — a raw import is one the raw loader placed, not one with a stated language
 
-**Accepted (corrects D67 and D71 on what they took a raw import to be).** Both took a stated language to mean raw, and `ProgramLoader.builder().language(id)` picks the file's own loader regardless, so an ELF opened with its language named went through the ELF loader and was then treated as a headerless image. `verify_image` said `differs` on an untouched program, because the recorded base was null and read as 0, against the `00400000` the ELF chose. `import.entry` reported the image base as a defaulted entry on a file that states its own, and D67's preparation marked its blocks executable and tried to decode there.
+**Accepted (corrects D67 and D71 on what they took a raw import to be).** Both took a stated language to mean raw, and
+`ProgramLoader.builder().language(id)` picks the file's own loader regardless, so an ELF opened with its language named went through the ELF
+loader and was then treated as a headerless image. `verify_image` said `differs` on an untouched program, because the recorded base was null
+and read as 0, against the `00400000` the ELF chose. `import.entry` reported the image base as a defaulted entry on a file that states its
+own, and D67's preparation marked its blocks executable and tried to decode there.
 
-The program says which loader ran: `getExecutableFormat()` is `BinaryLoader.BINARY_NAME` on a raw import and the format's own name otherwise. `OpenProgramReply.raw_image` reads it on every open, so a project imported before this still answers correctly, and it needs no new line in `.import`. It is a boolean rather than the format's name because the literal stays on the side that links Ghidra.
+The program says which loader ran: `getExecutableFormat()` is `BinaryLoader.BINARY_NAME` on a raw import and the format's own name
+otherwise. `OpenProgramReply.raw_image` reads it on every open, so a project imported before this still answers correctly, and it needs no
+new line in `.import`. It is a boolean rather than the format's name because the literal stays on the side that links Ghidra.
 
 ## D76 — `verify_image` compares bases as the server prints them
 
-**Accepted (supersedes D71's "compared by the number denoted").** There is no one number in a segmented address. Keeping what follows the last `:` read `1000:0000` as 0, so on `x86:LE:16:Real Mode` a fresh image at `0x10000` said `differs`, and one moved from `1000:0000` to `2000:0000` said `matched` with both values printed beside it.
+**Accepted (supersedes D71's "compared by the number denoted").** There is no one number in a segmented address. Keeping what follows the
+last `:` read `1000:0000` as 0, so on `x86:LE:16:Real Mode` a fresh image at `0x10000` said `differs`, and one moved from `1000:0000` to
+`2000:0000` said `matched` with both values printed beside it.
 
-So the server reads the recorded base as it read it at the import, and that text is compared with the first block's start. Ghidra refuses a segmented base with a non-zero offset, so one place cannot reach this in two spellings. Where addresses count words, the printed form was already the only one a client could trust (B16, B17).
+So the server reads the recorded base as it read it at the import, and that text is compared with the first block's start. Ghidra refuses a
+segmented base with a non-zero offset, so one place cannot reach this in two spellings. Where addresses count words, the printed form was
+already the only one a client could trust (B16, B17).
 
 ## D77 — a forced close waits for a save its caller is waiting on
 
@@ -1709,7 +1812,8 @@ holds and, with `dryRun` false, writes the difference.
 is ever rewritten, so the journal still only grows. There is no materialized file either: the fold is computed from the lines on each call,
 since a second copy of the same facts would be one more thing to go stale.
 
-**Everything is compared before anything is written, by one rule.** A place holding what the journal wants is `existing`, with no write and no
+**Everything is compared before anything is written, by one rule.** A place holding what the journal wants is `existing`, with no write and
+no
 line. A place that is empty, holds a placeholder, or holds a value the journal itself once replaced is written. Anything else is `conflict`.
 So a second replay finds nothing to do, and a dry run on a program that already carries its journal has to find everything `existing`, which
 is the positive control to run before deleting a store. Bare bytes count as empty: `data_at` answers them with a type called `undefined`,
@@ -1719,7 +1823,8 @@ which a real-engine run showed, and which said nothing anyone chose.
 journal's value writes a line with actor `replay` holding what it displaced, since that value is on record nowhere else. A later fold skips
 that actor, so a replay never mistakes its own line for intent.
 
-**Script runs are refused and never executed.** A script is a record of something that ran and not of what it changed, and running code out of
+**Script runs are refused and never executed.** A script is a record of something that ran and not of what it changed, and running code out
+of
 a log again is not something a report can make safe. The reply counts them under `refused`, and the `note` says so where a caller reading
 only counts will see it. A row gives the text's hash, how the run ended and the calls its text names, which is a hint and proves nothing
 when empty.
@@ -1727,14 +1832,16 @@ when empty.
 **A journal is keyed by address, so a fold is good for one placement.** An edit written under an import at another image base fails with
 `other_base` instead of landing on the wrong bytes. Nothing maps addresses across two versions of a program here.
 
-- **A name with no symbol to take it becomes a label,** which needed a `CreateLabel` RPC because a rename needs a symbol. `function_missing` on
+- **A name with no symbol to take it becomes a label,** which needed a `CreateLabel` RPC because a rename needs a symbol. `function_missing`
+  on
   the row says the line replaced a default function name, as a label cannot bring that function back. Those are the seeds for the next import.
 - **A rename to the name a symbol already has now sets its source to `USER_DEFINED`,** where Ghidra used to leave it as it was. Analysis can
   reach the same name as the journal, and a name someone stated is one later analysis must not take back (D27). Replay counts it `existing`
   with no line, as nothing a reader compares has changed.
 - **Format 1 comments have no slot.** Finding the text in a slot recovers it, on a row saying `slot_recovered`. Otherwise it goes on `Eol` with
   `assumed` true, so the guess can be told from a fact.
-- **Name clashes needed no retry.** Measured, a function and a label at different addresses may share a name, so a name in use elsewhere is not a
+- **Name clashes needed no retry.** Measured, a function and a label at different addresses may share a name, so a name in use elsewhere is
+  not a
   clash here. `duplicate_name` remains for a refusal the engine might still make, with no retry behind it.
 - **`define_function` goes first and highest first,** because a body stops at the next function's entry, then types, names, comments and
   bookmarks. Types precede names since applying a type over code can remove what a name would have stood on.
@@ -1747,7 +1854,8 @@ running a recorded script.
 ## D85 — an import states what only the caller knows, and what a run cannot show is counted
 
 **Accepted.** Eleven questions were measured on headerless SH-2 images against Ghidra 12.2, outside the journal, before this was designed: four
-related 1 MB images, eight program variants, and a ground truth read from the bytes independently of Ghidra. This entry says what became of each.
+related 1 MB images, eight program variants, and a ground truth read from the bytes independently of Ghidra. This entry says what became of
+each.
 It supersedes D20 where D20 has a raw import only mark its block executable, and closes two items D40 left unbuilt: reading the placement back
 from an import line, and `changed` on `script_result`.
 
@@ -1766,17 +1874,24 @@ among them), added 2,303 instructions and 52 functions with none lost, took anal
   pointer-shaped: 462,620 bytes typed as pointers, against 7,724 for a block ending 16 bytes short.
 - **A register-context seed stays unbuilt.** It was not measured and nothing asks for it.
 
-**Analyzer options: built here, on and off only.** The gate was an analyzer beating pointer-sweep seeds, and one did: Aggressive Instruction Finder
-added 8,523 instructions and 64 functions with one more error bookmark, and 79% of its gains were confirmed independently. A pointer sweep at base
+**Analyzer options: built here, on and off only.** The gate was an analyzer beating pointer-sweep seeds, and one did: Aggressive Instruction
+Finder
+added 8,523 instructions and 64 functions with one more error bookmark, and 79% of its gains were confirmed independently. A pointer sweep
+at base
 0 added 14,078 instructions and 2,948 functions, 3.3% with a typical prologue against 55% at baseline, and 2,974 error bookmarks. Ghidra's `Options`
-take an unknown name in silence, so the import lists what is registered, refuses what is not, reports `not_applicable` for what is registered but
-does not apply to this program, and reads each value back after analysis. Part of the import's identity. An analyzer turned off in `Options` was
+take an unknown name in silence, so the import lists what is registered, refuses what is not, reports `not_applicable` for what is
+registered but
+does not apply to this program, and reads each value back after analysis. Part of the import's identity. An analyzer turned off in `Options`
+was
 confirmed here to stay off through `GhidraProject.analyze`, which the measurement had assumed. No list of analyzers to disable ships with it.
 
-**Seeds: built here, and not in one slot.** The first design had one step before analysis. Measured, 200 targets seeded before analysis added 207
-functions, lost 15 existing ones and lost 588 real instructions, while the same targets after analysis made 199 functions and lost nothing, taking
+**Seeds: built here, and not in one slot.** The first design had one step before analysis. Measured, 200 targets seeded before analysis
+added 207
+functions, lost 15 existing ones and lost 588 real instructions, while the same targets after analysis made 199 functions and lost nothing,
+taking
 call sites outside any function from 495 to 28 and instructions outside any function from 19,374 to 1,286. So a function seed goes after analysis,
-highest first because a body stops at the next function's entry, and a code seed for what analysis would not reach goes before it. Both stay inside
+highest first because a body stops at the next function's entry, and a code seed for what analysis would not reach goes before it. Both stay
+inside
 the import, so the cached project does not depend on what was called later, and `import.seeds` counts them apart from what analysis found.
 
 - **The file is `address<TAB>function[<TAB>name]` or `address<TAB>code`, `#` for a comment, and anything else refuses with its line.** It is
@@ -1784,101 +1899,138 @@ the import, so the cached project does not depend on what was called later, and 
   happens and not compared on a reopen, since adding to it is how a later import gets better. A named file that differs is refused, as the caller
   has asked for something the store does not hold.
 - **Labels and entries are not kinds.** A journal replay already puts labels back, and `entryPoint` already names an entry.
-- **What goes in the file is the caller's.** Comparing an older store's functions with a fresh import is a judgment about two versions, and a
+- **What goes in the file is the caller's.** Comparing an older store's functions with a fresh import is a judgment about two versions, and
+  a
   name-only comparison misses what a script did on the side.
 
 **A wiped store comes back under the placement it had.** The journal's import line now holds the placement, with the counts below. Opened with
 nothing stated, a program with no store takes that placement instead of asking, and says so in `placement_from_journal`. What the caller states
 wins. A format 1 journal has no such line, and an old store's placement cannot be recovered from it.
 
-**A rebuild is compared with the last one: built here.** Repeated imports gave byte-identical function and instruction sets, and up to 2 of 128,264
-references differing on a writable block. So the import line records `instructions` and a `function_entries` digest, and `replay_markup` answers a
+**A rebuild is compared with the last one: built here.** Repeated imports gave byte-identical function and instruction sets, and up to 2 of
+128,264
+references differing on a writable block. So the import line records `instructions` and a `function_entries` digest, and `replay_markup`
+answers a
 `baseline` comparing the last two import lines exactly on those. References are not compared, as they would report noise as drift.
 
-**Call coverage: built here, as counts, largest hole first.** Indirect call sites with no reference were 16 of 4,280 (0.4%), but 495 (11.6%) sat
-outside any function, and 491 of those had a call reference the graph could not attach to a caller. An empty callers list was wrong in 248 of 249
+**Call coverage: built here, as counts, largest hole first.** Indirect call sites with no reference were 16 of 4,280 (0.4%), but 495 (11.6%)
+sat
+outside any function, and 491 of those had a call reference the graph could not attach to a caller. An empty callers list was wrong in 248
+of 249
 functions. So `function` and `call_graph` answer `unattributed_call_refs` and then `unresolved_call_sites`, from a new `GetFlowGaps` RPC. A
-whole-program walk took 79-429 ms and a per-function one 59-120 ms, which gives no reason for a request flag. Zero does not mean complete, and the
+whole-program walk took 79-429 ms and a per-function one 59-120 ms, which gives no reason for a request flag. Zero does not mean complete,
+and the
 description says so: nothing here can count a call nobody has found.
 
 **Jump tables: no verb, a count.** On a writable block the decompiler recovered 0 of 4 real switch tables and left 65 of 88 case targets undecoded,
 spending 32 of 41 s of analysis on it, and read-only code recovered them all, so the repair is the memory plan. `survey_program` answers
 `unresolved_computed_jumps`, and when it is above zero a note names a writable block as the first suspect.
 
-**What a script did: built here, as a report and never as intent.** Renames, comments in all five slots, labels and references carry address, old and
+**What a script did: built here, as a report and never as intent.** Renames, comments in all five slots, labels and references carry
+address, old and
 new in their change records. No record carries an actor: 20 intended functions gave 169 records, and analysis in response added 526 more. So
 `run_script` listens around the script and answers `effects`, also on its `script_result` line, which now fills `changed`: counts by event type,
-exact rows for renames, comments, labels and functions, and signatures read back at the end, as a signature change takes several records and none
-holds a value. A rollback, an undo, a script with events off and a new block all leave only `RESTORED`, so `effects_complete` is false whenever it
+exact rows for renames, comments, labels and functions, and signatures read back at the end, as a signature change takes several records and
+none
+holds a value. A rollback, an undo, a script with events off and a new block all leave only `RESTORED`, so `effects_complete` is false
+whenever it
 appears, and the rows may name edits that did not stand and miss some that did. Replay does not read these lines as intent, and D84's refusal
 stands until a later decision says otherwise.
 
-- **It departs from the measured design on one point.** The measurement proposed buffering until the transaction ends and discarding on abort. A
+- **It departs from the measured design on one point.** The measurement proposed buffering until the transaction ends and discarding on
+  abort. A
   program opened for writing here holds one transaction for its whole lifetime and nothing opens another around a script, so there is no
   end to wait for, and a script that throws leaves its edits standing. The rows of a failed script are therefore kept, on
   `GhidraScriptFailedException.Effects` and on the line, and the journal says the run ended in `error`.
 
 **Rejected or closed, each with its measurement.**
 
-- **No no-return repair.** On 8 program variants, 0 functions were flagged no-return and 0 flagged functions held a RETURN p-code op; a planted flag
+- **No no-return repair.** On 8 program variants, 0 functions were flagged no-return and 0 flagged functions held a RETURN p-code op; a
+  planted flag
   was counted, proving the counter sees one, and disabling the analyzer changed nothing. No verb, no import step, no survey count. Another processor
   would need its own count before reopening this.
 - **No Version Tracking and no address map.** Automatic Version Tracking carried planted markup for 1,462 of 1,611 functions in 7 s, 1,423 right
-  against the ground truth, 0 wrong and 39 unjudged. It needs two programs open in one JVM, which D3 does not offer, so a later surface needs its own
+  against the ground truth, 0 wrong and 39 unjudged. It needs two programs open in one JVM, which D3 does not offer, so a later surface
+  needs its own
   lifecycle decision. Replay stays keyed by content hash and address and grows no matcher. D84's fold is already pure, so a map could be applied
   before it.
 - **Nothing on Function ID or BSim.** Neither answered a question this project has.
-- **`code_hash` needed nothing further.** A mask over PC-relative operands and flow targets kept 1,201 of 1,205 moved functions equal where the older
-  mask kept 26: D57 built it. The measurement left open whether literal values should enter the hash, and D57 had settled that without measuring it,
+- **`code_hash` needed nothing further.** A mask over PC-relative operands and flow targets kept 1,201 of 1,205 moved functions equal where
+  the older
+  mask kept 26: D57 built it. The measurement left open whether literal values should enter the hash, and D57 had settled that without
+  measuring it,
   as a literal load's value was never in the text.
 - **Nothing on network behavior.** Three new tools were checked before they saw data, and that is a practice and not a feature.
 
 ## D86 — where a reply read clean and the program was wrong
 
-**Accepted (supersedes D84's "Otherwise it goes on `Eol`" where a later comment names a slot, and D85's "The seeds ... `import.seeds` counts them" where
-a seed's name landed on a function analysis also found).** An independent attack on D84 and D85, over the wire on small real images, found five places
+**Accepted (supersedes D84's "Otherwise it goes on `Eol`" where a later comment names a slot, and D85's "The seeds ... `import.seeds` counts
+them" where
+a seed's name landed on a function analysis also found).** An independent attack on D84 and D85, over the wire on small real images, found
+five places
 where a dry run or an open answered clean and the program said otherwise. Each now has a test seen red first.
 
-**A format 1 comment and a later comment at one address were two places.** The key held the slot and format 1 has none, so a replay wrote the old words
-into a guessed slot beside the new ones. The later line's `old` is the only evidence left. Holding those words proves its slot was their place, so
-they are superseded like any replaced value. Anything else may mean another slot or a store rebuilt in between, and no line tells those apart. Such a
+**A format 1 comment and a later comment at one address were two places.** The key held the slot and format 1 has none, so a replay wrote
+the old words
+into a guessed slot beside the new ones. The later line's `old` is the only evidence left. Holding those words proves its slot was their
+place, so
+they are superseded like any replaced value. Anything else may mean another slot or a store rebuilt in between, and no line tells those
+apart. Such a
 line stays contested: a slot holding its words still recovers it, and with its words in no slot it is a `failed` row with reason `slot_ambiguous`,
 and nothing is written.
 
 - **Letting any later slotted line replace it was rejected,** as a format 1 comment in another slot would then leave a rebuild without a word.
-- **The attack expected `existing` on that row, and that stayed refused.** A program holding none of a line's words does not carry its journal, and
+- **The attack expected `existing` on that row, and that stayed refused.** A program holding none of a line's words does not carry its
+  journal, and
   `existing` would say it did. A `comment` call stating the words in a slot settles the row.
-- **The guessed slot was not compared either.** It overwrote words nobody had recorded, against D84's one rule, and is now a conflict like any other.
+- **The guessed slot was not compared either.** It overwrote words nobody had recorded, against D84's one rule, and is now a conflict like
+  any other.
 
-**A named function seed on a function analysis also found kept analysis's name.** The reply counted it `existing` with no row. A name in the seed file is the
-caller's word on what a function is called, whoever found the function, so it is applied and counted `named`. A name something had chosen gets a row in
+**A named function seed on a function analysis also found kept analysis's name.** The reply counted it `existing` with no row. A name in the
+seed file is the
+caller's word on what a function is called, whoever found the function, so it is applied and counted `named`. A name something had chosen
+gets a row in
 `replaced_names`, as nothing else records it. A placeholder gets only the count, or a long seed file would fill the reply.
 
-**A type's bytes run past its first one.** Replay looked for an instruction at the type's address, so `uint` two bytes before a function's entry predicted
-a clean write and the real run took the entry with no row. `PreviewDataType` (B29) reads the whole range, and the row names the lowest instruction. Defined data
-past the first byte is the same case, with reason `data_in_range`. Both stay D84's conflict: the journal wins by default and `keep_program` leaves them. The
+**A type's bytes run past its first one.** Replay looked for an instruction at the type's address, so `uint` two bytes before a function's
+entry predicted
+a clean write and the real run took the entry with no row. `PreviewDataType` (B29) reads the whole range, and the row names the lowest
+instruction. Defined data
+past the first byte is the same case, with reason `data_in_range`. Both stay D84's conflict: the journal wins by default and `keep_program`
+leaves them. The
 dry run now also fails a type that cannot be resolved, which D84's note left to the real run.
 
-**A default name can hold the address's space.** `FUN_code_0020` missed the fold's pattern and read as stated, so a dry run said `applied` and the real run was
-refused as a placeholder name. The fold now compares the name with the line's address. A wider pattern was rejected: `FUN_other_0020` is a legal name that
+**A default name can hold the address's space.** `FUN_code_0020` missed the fold's pattern and read as stated, so a dry run said `applied`
+and the real run was
+refused as a placeholder name. The fold now compares the name with the line's address. A wider pattern was rejected: `FUN_other_0020` is a
+legal name that
 someone chose.
 
-**A wiped store rebuilt without its named seed file.** The journal's line held only the digest, and the open that read it back overwrote that with null, so
-a different program came with a reply reading as a faithful rebuild. The line now holds the full path as well. A rebuild with nothing stated reads that file
-again, and a file that is gone or changed refuses the open with its path and digest. Nobody asked for another program, and everything after a wrong import
+**A wiped store rebuilt without its named seed file.** The journal's line held only the digest, and the open that read it back overwrote
+that with null, so
+a different program came with a reply reading as a faithful rebuild. The line now holds the full path as well. A rebuild with nothing stated
+reads that file
+again, and a file that is gone or changed refuses the open with its path and digest. Nobody asked for another program, and everything after
+a wrong import
 succeeds. Stating the placement is the way out, as that is a request of its own.
 
 - **Rebuilding anyway with a warning was rejected for a named file,** since the store would stay wrong and every later open would be quiet.
-- **A default file keeps D85's rule** that adding to it is how a later import gets better, so it opens, and `import.warnings` says the digest moved.
+- **A default file keeps D85's rule** that adding to it is how a later import gets better, so it opens, and `import.warnings` says the
+  digest moved.
 
 ## D87 — of two types in one journal that overlap, the later line stands and no conflict is reported
 
-**Accepted (narrows D86's "Defined data past the first byte is the same case").** D86 compared what a type takes with the program alone, so a journal
-holding `ushort` at A+2 and then `dword` at A read its own first line as someone else's data on a rebuild. The dry run said `applied`, the real run said
-`conflict`, and `keep_program` left the journal's last word out. A replay after that was not quiet either, as the `ushort` line then found the `dword` in its way.
+**Accepted (narrows D86's "Defined data past the first byte is the same case").** D86 compared what a type takes with the program alone, so
+a journal
+holding `ushort` at A+2 and then `dword` at A read its own first line as someone else's data on a rebuild. The dry run said `applied`, the
+real run said
+`conflict`, and `keep_program` left the journal's last word out. A replay after that was not quiet either, as the `ushort` line then found
+the `dword` in its way.
 
-What a type takes is now looked up among the journal's own `set_type` places, by type and address. A place later in the pass is what took this one, so this
-one counts `existing`. A place earlier in the pass is the line this one followed, so the write goes with no row. Data the journal did not place stays
+What a type takes is now looked up among the journal's own `set_type` places, by type and address. A place later in the pass is what took
+this one, so this
+one counts `existing`. A place earlier in the pass is the line this one followed, so the write goes with no row. Data the journal did not
+place stays
 `data_in_range`, and that includes another type at one of its addresses.
 
 ## D88 — an import's references follow only the stubs analysis made thunks of it

@@ -32,20 +32,20 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 `JAVA_HOME`, else as the first java on `PATH`. An MCP client may hand the server neither variable: see
 [a client that passes on only part of your environment](#a-client-that-passes-on-only-part-of-your-environment).
 
-| flag | |
-|---|---|
-| `--server-dir` | the unzipped server folder, or `ghidrasharp-server/` in a copy you published; or `--argfile` for a source build or that copy |
-| `--ghidra` | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set |
-| `--java` | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH` |
-| `--data-dir` | root for everything below; each can be set individually |
-| `--store-dir` | the cache of analyzed projects. The next open re-imports what is gone from it, but what was saved in a project is only there |
-| `--journal-dir` | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it |
-| `--source-dir` | a content-addressed tree of source binaries, so `open_program(sha)` can find one |
-| `--max-open` | how many programs hold a JVM at once (default 4) |
-| `--call-limit-seconds` | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. A script being waited on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)) |
-| `--jvm-max-heap-mb` | the ceiling of each program's JVM heap, default 8192. On a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native decompiler |
-| `--startup-timeout-seconds` | how long a JVM may take to listen and load Ghidra, default 120 |
-| `--dangerously-allow-scripts` | see below |
+| flag                          |                                                                                                                                                                                                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--server-dir`                | the unzipped server folder, or `ghidrasharp-server/` in a copy you published; or `--argfile` for a source build or that copy                                                                                                                             |
+| `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                                                                                                                                                                                   |
+| `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`                                                                                                                                                            |
+| `--data-dir`                  | root for everything below; each can be set individually                                                                                                                                                                                                  |
+| `--store-dir`                 | the cache of analyzed projects. The next open re-imports what is gone from it, but what was saved in a project is only there                                                                                                                             |
+| `--journal-dir`               | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it                                                                                                                                    |
+| `--source-dir`                | a content-addressed tree of source binaries, so `open_program(sha)` can find one                                                                                                                                                                         |
+| `--max-open`                  | how many programs hold a JVM at once (default 4)                                                                                                                                                                                                         |
+| `--call-limit-seconds`        | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. A script being waited on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)) |
+| `--jvm-max-heap-mb`           | the ceiling of each program's JVM heap, default 8192. On a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native decompiler                                                                                               |
+| `--startup-timeout-seconds`   | how long a JVM may take to listen and load Ghidra, default 120                                                                                                                                                                                           |
+| `--dangerously-allow-scripts` | see below                                                                                                                                                                                                                                                |
 
 At start the server prints to stderr which Ghidra server it will run, what made that one win, what it passed
 over, and any check that fails. `server_info` says the same and more, with no JVM: each check is `ok`, `failed`
@@ -153,14 +153,21 @@ the base unless `entryPoint` says otherwise, and a raw block is marked executabl
 Three more things only you can know, all part of the import's identity, so a store is refused when one differs:
 
 - **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
-  writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will. Read-only is your
+  writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
+  Read-only is your
   claim: bytes that differ between builds of the same code, marked read-only, become constants in the decompiled text. Leave those `rw`.
-- **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each came to.
-- **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after analysis
-  and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv` beside the
-  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. A name stated for a function
-  analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of that something had chosen. Reopening
-  a wiped store with nothing stated reads a named file again from the path on the journal's import line. If it is gone or changed the open is refused until
+- **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
+  came to.
+- **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
+  analysis
+  and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv`
+  beside the
+  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. A name stated for
+  a function
+  analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of that something had
+  chosen. Reopening
+  a wiped store with nothing stated reads a named file again from the path on the journal's import line. If it is gone or changed the open
+  is refused until
   you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
@@ -169,7 +176,8 @@ say where the loader put the program, which for a container is nothing to state,
 journal kept it, states nothing. To give such a binary its placement back, append a line like
 `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0x1000"}}`.
 
-`function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, and `unresolved_call_sites`, their calls with
+`function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, and `unresolved_call_sites`, their
+calls with
 no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.
 `survey_program` answers `unresolved_computed_jumps`: each may hide code behind it, and on a raw image a writable block is the first suspect.
 
@@ -190,14 +198,14 @@ ignored.
 
 ## The tools
 
-| | |
-|---|---|
-| program | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store` `verify_image` `server_info` |
-| navigate | `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
-| read code | `decompile` `function` `listing` |
-| structure | `survey_program` `call_graph` `anchors` `function_fingerprint` |
-| mark up | `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup` |
-| gated | `run_script` |
+|           |                                                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| program   | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store` `verify_image` `server_info`                                     |
+| navigate  | `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
+| read code | `decompile` `function` `listing`                                                                                                                                          |
+| structure | `survey_program` `call_graph` `anchors` `function_fingerprint`                                                                                                            |
+| mark up   | `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`                                                                               |
+| gated     | `run_script`                                                                                                                                                              |
 
 A few are worth knowing about before you need them:
 
@@ -269,12 +277,14 @@ Every rename, comment, type and bookmark is appended to a journal in its own dir
 the regenerable project cache, with the value it replaced. So is each script run and how it ended for its
 caller, each import with where the image was placed, each writable JVM taking the project from disk, and each save,
 which speaks for the edits since that last line. Together they separate edits that reached the project from edits
-that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds a script's text. No tool rewrites it;
+that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds
+a script's text. No tool rewrites it;
 reverting is a human operation on the file.
 
 An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
-written is not sent at all, and its error begins `Nothing was saved`, because the journal has to know a save may have landed before one can (D49).
+written is not sent at all, and its error begins `Nothing was saved`, because the journal has to know a save may have landed before one can
+(D49).
 A replay answers with its report, and `notice` says what the journal lacks. It stops at a refused line holding a value it displaced,
 since the reply is then that value's only record: what it wrote up to there is counted, and a replay once the journal takes lines
 goes on from there (D119).
@@ -286,17 +296,22 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
 After a pass that stopped part way, the next `open_program` still counts `before_last_import`, and its note says a replay has to complete.
 
 - **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
-  `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
-  where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no conflict, and
+  `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and
+  `detail` says from
+  where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
+  conflict, and
   the later of the two lines stands.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
-- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on `Eol`. A later
-  comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with `slot_ambiguous` when
-  no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a slot settles it.
+- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on
+  `Eol`. A later
+  comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with
+  `slot_ambiguous` when
+  no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a
+  slot settles it.
   So does a line appended by whoever learned the slot, from a store that still showed it, say:
   `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
   such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `address` is the
@@ -313,11 +328,13 @@ call through its id reopens the program from that save and fails once, saying ho
 makes sense. `open_program` and `close_program` say the same in their reply, and `list_programs` keeps it under
 `last_jvm_death`. With nothing unsaved, the program just comes back. A call that never returns ends the same way: once the JVM
 has answered nothing for `--call-limit-seconds`, however many callers gave up and retried in that time, the server kills it and
-says which call was waiting. A queue of short calls does not add up to that, because each answer starts the count again. If a save was on its way when the JVM went,
+says which call was waiting. A queue of short calls does not add up to that, because each answer starts the count again. If a save was on
+its way when the JVM went,
 it may have landed, so the counts come as `edits_unknown` and `scripts_unknown` instead, and the edits are the thing to read.
 
 A project with part of its structure missing, as a killed import leaves one, is not deleted if it holds a program. It
-moves to `quarantine/` in the store, the next open re-imports, and `prior_markup` names the folder and why on every open until you take the folder away. An open that cannot
+moves to `quarantine/` in the store, the next open re-imports, and `prior_markup` names the folder and why on every open until you take the
+folder away. An open that cannot
 re-import, because the binary is not to hand or it has no header, names it in its error instead. Getting anything
 back out of it is a job for Ghidra itself. A project whose structure is whole but whose database Ghidra cannot read is
 not moved: every open fails with Ghidra's own error, such as `Unrecognized file format`, followed by the entry's folder, until

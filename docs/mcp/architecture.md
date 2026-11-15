@@ -32,8 +32,10 @@ durable handle onto a scarce process.
 - `open_program` resolves its argument to a content sha — a path is hashed, a 64-hex string is taken
   as a sha and nothing else, because that value lands in filesystem paths and a model can be steered
   into passing a path fragment by the very binary it is reading.
-- An import's order is fixed, and all of it happens inside one call, so the cached project does not depend on what was called later: rebase, raw
-  execute bits, memory plan, entry decode, code seeds, analyzer options, analysis, reading the options back, function seeds highest first, save (D85).
+- An import's order is fixed, and all of it happens inside one call, so the cached project does not depend on what was called later: rebase,
+  raw
+  execute bits, memory plan, entry decode, code seeds, analyzer options, analysis, reading the options back, function seeds highest first,
+  save (D85).
 - The first open of an uncached binary imports and analyzes it, which takes minutes and blocks. That
   work happens **outside** the manager's gate, so it never blocks a read on another program; only the
   registration at the end retakes the gate.
@@ -69,8 +71,11 @@ an unfinished import (D114). Ghidra's own lock file names a user, a host and a t
 so an open refused because another process holds the project reads `.holder` to name that process and say whether
 it still runs. `Heal` runs under the import lock before the cache is
 trusted, clearing a lock whose owner is gone and clearing away an entry too damaged to open, so one crash cannot make a
-binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to `quarantine/` in the store, reported in the journal
-and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import leaves, is deleted (D43). So is one an import left that this server saw end before its markers, whatever it holds, canceled imports among them (D81).
+binary permanently unopenable. A lock counts as an owner only if it stays held for five seconds (D48). An entry holding a program goes to
+`quarantine/` in the store, reported in the journal
+and on every open while it is there, in `prior_markup` or, if the open fails, in its error. One holding none, which is what a failed import
+leaves, is deleted (D43). So is one an import left that this server saw end before its markers, whatever it holds, canceled imports among
+them (D81).
 
 A held project can still be read as a copy: `open_program` with `snapshot` copies the `.gpr` and `.rep` under the import
 lock into `snapshots/<sha prefix>.<server pid>.<time>` in the store and opens the copy read-only, under the program's
@@ -85,23 +90,23 @@ with any death of its JVM nobody has been told of.
 own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
 happened to the program through this server, and opens with `v`, `ts`, `kind` and `actor`:
 
-| `kind` | adds |
-|---|---|
-| `rename` | `address`, `old`, `new` |
-| `comment` | `address`, `slot`, `old`, `new` |
-| `bookmark` | `address`, `type`, `category`, `old`, `new` |
-| `set_type` | `address`, `resolved`, `displaced`, `old`, `new` |
-| `define_function` | `address`, `old` (the function it took its body from), `new` |
-| `run_script` | `source`, `scriptPath`, `args` |
-| `script_result` | `source`, `outcome`, `changed`, `effects_complete`, `effects`: what the program's change events said, and no record of intent (D85), `stdoutBytes`, `stderr`, `error` |
-| `import` | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions`, `instructions`, `function_entries` (the sha256 of the sorted entries), `placement`: what the caller stated, which a later open of a wiped store takes back, and absent when the container said it all |
-| `writable_open` | nothing: a new writable JVM took the project from disk |
-| `save_attempt` | nothing: a save was sent, and until a `save` follows nobody knows how it ended |
-| `save` | `engineVersion` |
-| `jvm_death` | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it |
-| `quarantine` | `path`, `reason`: a damaged project moved out of the store, which the next line replaces |
-| `replay` | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`: a `replay_markup` that wrote to the program |
-| `correction` | `of`, `address`, `slot`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot, named in the server's spelling whatever the case, and a `slot` that is no `CommentType` name settles nothing |
+| `kind`            | adds                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rename`          | `address`, `old`, `new`                                                                                                                                                                                                                                                                                                                              |
+| `comment`         | `address`, `slot`, `old`, `new`                                                                                                                                                                                                                                                                                                                      |
+| `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                                                                                                                                                                                                                                                                          |
+| `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`                                                                                                                                                                                                                                                                                                     |
+| `define_function` | `address`, `old` (the function it took its body from), `new`                                                                                                                                                                                                                                                                                         |
+| `run_script`      | `source`, `scriptPath`, `args`                                                                                                                                                                                                                                                                                                                       |
+| `script_result`   | `source`, `outcome`, `changed`, `effects_complete`, `effects`: what the program's change events said, and no record of intent (D85), `stdoutBytes`, `stderr`, `error`                                                                                                                                                                                |
+| `import`          | `engineVersion`, `sha256`, `program`, `processor`, `compiler`, `base`, `entry`, `functions`, `instructions`, `function_entries` (the sha256 of the sorted entries), `placement`: what the caller stated, which a later open of a wiped store takes back, and absent when the container said it all                                                   |
+| `writable_open`   | nothing: a new writable JVM took the project from disk                                                                                                                                                                                                                                                                                               |
+| `save_attempt`    | nothing: a save was sent, and until a `save` follows nobody knows how it ended                                                                                                                                                                                                                                                                       |
+| `save`            | `engineVersion`                                                                                                                                                                                                                                                                                                                                      |
+| `jvm_death`       | `exitCode`, `killedFor`, `edits`, `scripts`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it                                                                                                                                                                                              |
+| `quarantine`      | `path`, `reason`: a damaged project moved out of the store, which the next line replaces                                                                                                                                                                                                                                                             |
+| `replay`          | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`: a `replay_markup` that wrote to the program                                                                                                                                                                                                                      |
+| `correction`      | `of`, `address`, `slot`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot, named in the server's spelling whatever the case, and a `slot` that is no `CommentType` name settles nothing |
 
 A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`), and a format 1
 `address` that does not read as one, such as a symbol name a caller passed, is left as it was written.
@@ -145,14 +150,14 @@ Composed where composition saves the agent a turn, not mapped 1:1 onto the clien
 tool is declared `ReadOnly`; the markup tools and `close_program` are `Destructive`; `run_script`
 is additionally `OpenWorld`.
 
-| Group | Tools |
-|---|---|
-| Program | `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`, `verify_image`, `server_info` |
-| Navigate | `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`, `read_bytes`, `read_string`, `data_at`, `data_type`, `instruction_detail` |
-| Read code | `decompile`, `function`, `listing` |
-| Reason over structure | `call_graph`, `anchors`, `function_fingerprint`, `survey_program` |
-| Mark up | `rename`, `define_function`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup` |
-| Gated | `run_script` |
+| Group                 | Tools                                                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Program               | `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`, `verify_image`, `server_info`                                         |
+| Navigate              | `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`, `read_bytes`, `read_string`, `data_at`, `data_type`, `instruction_detail` |
+| Read code             | `decompile`, `function`, `listing`                                                                                                                                                    |
+| Reason over structure | `call_graph`, `anchors`, `function_fingerprint`, `survey_program`                                                                                                                     |
+| Mark up               | `rename`, `define_function`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`                                                                                     |
+| Gated                 | `run_script`                                                                                                                                                                          |
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is
 expressed in the return value instead: a truncated list says so, a paginated one carries its window,
@@ -201,7 +206,8 @@ process's environment gives, since a client may start the server with only part 
 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
 the root and everything else defaults under it; `--store-dir`, `--journal-dir`, `--source-dir`,
-`--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override
+`--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`, `--server-dir` / `--argfile` / `--ghidra`, `--java`,
+`--dangerously-allow-scripts` override
 individually.
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one

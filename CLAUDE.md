@@ -4,25 +4,25 @@ Rules for anyone, human or agent, maintaining GhidraSharp: a typed C# client for
 gRPC bridge, and an MCP server over that client. `README.md` owns what a consumer needs; this file
 holds what every change needs, and the rest sits beside the files it is about:
 
-| | holds |
-|---|---|
-| this file | the three artifacts, build and test, settled decisions, hygiene |
-| [`server/CLAUDE.md`](server/CLAUDE.md) | the Java server: building and running it, pool memory, Ghidra traps |
-| [`.claude/rules/docs.md`](.claude/rules/docs.md) | which document a thing goes in |
-| [`.claude/rules/build.md`](.claude/rules/build.md) | the root build files, and the conventions they do not enforce |
-| [`.claude/skills/add-rpc/`](.claude/skills/add-rpc/SKILL.md) | adding an RPC, every layer in order |
-| [`.claude/skills/release/`](.claude/skills/release/SKILL.md) | publishing a release |
+|                                                              | holds                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- |
+| this file                                                    | the three artifacts, build and test, settled decisions, hygiene     |
+| [`server/CLAUDE.md`](server/CLAUDE.md)                       | the Java server: building and running it, pool memory, Ghidra traps |
+| [`.claude/rules/docs.md`](.claude/rules/docs.md)             | which document a thing goes in                                      |
+| [`.claude/rules/build.md`](.claude/rules/build.md)           | the root build files, and the conventions they do not enforce       |
+| [`.claude/skills/add-rpc/`](.claude/skills/add-rpc/SKILL.md) | adding an RPC, every layer in order                                 |
+| [`.claude/skills/release/`](.claude/skills/release/SKILL.md) | publishing a release                                                |
 
 An agent reads this file at every start, and the others when it touches what they cover or calls the
 skill, so a rule that every change needs belongs here and nowhere else.
 
 ## Three artifacts that move together
 
-| Artifact | Built from | Ships as |
-|---|---|---|
-| C# client | `src/GhidraSharp/` (`net10.0`) | NuGet `Const24.GhidraSharp` |
-| Java server | `server/` (Gradle, Ghidra as a library) | NuGet `Const24.GhidraSharp.Server` and a GitHub Release zip |
-| MCP server | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp` |
+| Artifact    | Built from                                      | Ships as                                                    |
+| ----------- | ----------------------------------------------- | ----------------------------------------------------------- |
+| C# client   | `src/GhidraSharp/` (`net10.0`)                  | NuGet `Const24.GhidraSharp`                                 |
+| Java server | `server/` (Gradle, Ghidra as a library)         | NuGet `Const24.GhidraSharp.Server` and a GitHub Release zip |
+| MCP server  | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp`                 |
 
 `proto/ghidrasharp.proto` is the one source of the wire contract: both sides generate from it, and
 nobody hand-writes a DTO. On the C# side the generated types are `Access="Internal"` and reach the tests

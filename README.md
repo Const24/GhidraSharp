@@ -171,12 +171,12 @@ raw PCode (no `HighFunction`), and in-process scripting semantics.
 
 Links are absolute so they work from nuget.org as well as from the repository.
 
-| | |
-|---|---|
+|                                                 |                                                                                               |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | A whole corpus, or your own long-running server | [docs/bridge/using.md](https://github.com/Const24/GhidraSharp/blob/main/docs/bridge/using.md) |
-| Driving Ghidra from an LLM agent | [docs/mcp/using.md](https://github.com/Const24/GhidraSharp/blob/main/docs/mcp/using.md) |
-| What changed, and what to fix when upgrading | [CHANGELOG.md](https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md) |
-| How it is built, and why | [docs/](https://github.com/Const24/GhidraSharp/tree/main/docs) |
+| Driving Ghidra from an LLM agent                | [docs/mcp/using.md](https://github.com/Const24/GhidraSharp/blob/main/docs/mcp/using.md)       |
+| What changed, and what to fix when upgrading    | [CHANGELOG.md](https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md)                 |
+| How it is built, and why                        | [docs/](https://github.com/Const24/GhidraSharp/tree/main/docs)                                |
 
 ## For agents
 

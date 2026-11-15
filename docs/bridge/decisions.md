@@ -247,34 +247,49 @@ So `FunctionInfo.body` carries the runs. Decisions inside it:
 
 ## B16 — where addresses count words, an address is a word and a byte in it
 
-**Accepted (corrects B15's "nothing here has been measured on a Harvard target").** Ghidra prints an address in a space whose unit is wider than a
+**Accepted (corrects B15's "nothing here has been measured on a Harvard target").** Ghidra prints an address in a space whose unit is wider
+than a
 byte as the word, then the byte in it after a dot if that is not the first: `code:0002.1`. So where a language's code counts 16-bit words, every
-body ends in that form. `AddressText` had no such shape, `FunctionIndex.Of` dropped each run it could not read, and `Body.Count` above zero meant its
-refusal did not fire. On `avr8:LE:16:default` every function had no runs, and `anchors` named no caller, where before B15 it named them all. Its
+body ends in that form. `AddressText` had no such shape, `FunctionIndex.Of` dropped each run it could not read, and `Body.Count` above zero
+meant its
+refusal did not fire. On `avr8:LE:16:default` every function had no runs, and `anchors` named no caller, where before B15 it named them all.
+Its
 description said such a row is a call from code no function covers, which was false.
 
-So the text reads as two parts, the number and the byte in the word, compared in that order. They stay apart because the text does not say how many bytes make
-a word, so nothing here could add them into one number. And a run the client cannot read is now refused, as a list with no bodies is, because dropping it
+So the text reads as two parts, the number and the byte in the word, compared in that order. They stay apart because the text does not say
+how many bytes make
+a word, so nothing here could add them into one number. And a run the client cannot read is now refused, as a list with no bodies is,
+because dropping it
 gives the same false answer one run at a time.
 
-Measured on 2026-11-01 with Ghidra 12.2, through `anchors` on a written fixture (`Anchors_names_the_caller_where_addresses_count_words`). `.anchors.tsv` goes
+Measured on 2026-11-01 with Ghidra 12.2, through `anchors` on a written fixture (`Anchors_names_the_caller_where_addresses_count_words`).
+`.anchors.tsv` goes
 through the same index and was not run on such a target, as `BatchExtractor` takes no language and it would need an ELF for that processor.
 
 ## B17 — the server says where a read goes on
 
-**Accepted (changes how B6 stitches).** The client went on from the address the server echoed plus the bytes it got. Where addresses count words that adds a
-byte count to a word number. A read of 200 bytes from `code:0000`, with 128 bytes there, a gap, and a block at word 0x80, asked next at word 0x80 rather
-than 0x40, found that block, spliced it on as if contiguous, and reported `end_of_memory` after the total, measured on 2026-11-01 with Ghidra 12.2 on `avr8:LE:16:default`
+**Accepted (changes how B6 stitches).** The client went on from the address the server echoed plus the bytes it got. Where addresses count
+words that adds a
+byte count to a word number. A read of 200 bytes from `code:0000`, with 128 bytes there, a gap, and a block at word 0x80, asked next at word
+0x80 rather
+than 0x40, found that block, spliced it on as if contiguous, and reported `end_of_memory` after the total, measured on 2026-11-01 with
+Ghidra 12.2 on `avr8:LE:16:default`
 (`A_read_where_addresses_count_words_ends_at_a_gap`). Nothing in the address text says how wide a word is, so no parsing could fix this.
 
-So `ReadBytesReply.next_address` carries the address just past the data, worked out by the engine with `addNoWrap`, and the client goes on from that. Decisions inside it:
+So `ReadBytesReply.next_address` carries the address just past the data, worked out by the engine with `addNoWrap`, and the client goes on
+from that. Decisions inside it:
 
-- **`optional` in the proto, set on every success, so its absence means an older server.** The top of an address space also has nothing past it, and is ordinary
-  for a target with its vectors there, so an empty string alone would not tell those apart. A read that has to go on and cannot is refused rather than cut short,
+- **`optional` in the proto, set on every success, so its absence means an older server.** The top of an address space also has nothing past
+  it, and is ordinary
+  for a target with its vectors there, so an empty string alone would not tell those apart. A read that has to go on and cannot is refused
+  rather than cut short,
   which would read as memory ending. A read the first reply satisfied still works against an older server.
-- **`ReadMemoryAsync` is new, returning `MemoryRead`, and `ReadBytesAsync` stays.** Its bytes are what most callers want, and the tools need the address.
-- **`next_address` in `read_bytes` is on every read that came back whole**, not only at `length_ceiling`. A caller paging its own reads has the same trap below the
-  ceiling, and it costs about 30 characters in a reply of thousands. `read_string` has it at its ceiling, the one place it says to read on from an address.
+- **`ReadMemoryAsync` is new, returning `MemoryRead`, and `ReadBytesAsync` stays.** Its bytes are what most callers want, and the tools need
+  the address.
+- **`next_address` in `read_bytes` is on every read that came back whole**, not only at `length_ceiling`. A caller paging its own reads has
+  the same trap below the
+  ceiling, and it costs about 30 characters in a reply of thousands. `read_string` has it at its ceiling, the one place it says to read on
+  from an address.
 - **`AddressText.Advance` is gone**, and with it the check for a 64-bit wrap, which `addNoWrap` now does in the one place that knows the space
   (`A_read_reaching_the_top_of_the_address_space_keeps_its_bytes_and_goes_no_further`).
 
@@ -406,7 +421,8 @@ oldest call waiting and is no script, so the count ticks through the script, and
 work with it. The conditions are one read in flight as the script is sent, losing that race, and one script past the limit: at the default,
 1800 seconds. Measured 2026-11-02 at scaled limits on a healthy JVM, with reader loops of 0.55 s decompiles: once in 46 script sends.
 
-Not built: the engine saying so. `Ping` is off the lock, so a `script_running` field on its reply could tell a script holding the lock from a
+Not built: the engine saying so. `Ping` is off the lock, so a `script_running` field on its reply could tell a script holding the lock from
+a
 stuck read holding it, and a watch could ask before it kills. That is a wire field and a probe for a case nobody has met at the default, and
 the cost of the case is said out loud where a caller reads about the limit.
 
@@ -459,11 +475,13 @@ failed. The exception says how far the run got, and those binaries have no file,
 
 **Accepted.** A caller deciding whether a write costs anything had no way to ask. `replaced` and `displaced` come back only once the clear has
 run, and a client cannot work the range out for itself: a string's length is in the bytes it lands on, and on a word-addressed space only the
-server can add to an address (B16, B17). The replay's dry run looked for an instruction at the type's first byte, so `uint` two bytes before a
+server can add to an address (B16, B17). The replay's dry run looked for an instruction at the type's first byte, so `uint` two bytes before
+a
 function's entry predicted a clean write and the real run took the entry with it.
 
 It runs the checks `ApplyDataType` runs before clearing and the same walk of what the clear takes, so the two cannot disagree. A type's own
-refusal comes back as `ApplyDataType` would give it. `first_instruction` is the lowest instruction in the range, which is what a caller has to name
+refusal comes back as `ApplyDataType` would give it. `first_instruction` is the lowest instruction in the range, which is what a caller has
+to name
 when it warns about one.
 
 ## B30 — a call is bounded by how long the engine answers nothing, not by how long it takes

@@ -8,11 +8,11 @@ Run on 2026-11-02, commit `41de0f02d787`, Ghidra 12.2, pyghidra 3.1.0, Windows A
 
 **Verdict: OK — identical to pyghidra everywhere**
 
-| Target | Result | Notes |
-| --- | --- | --- |
-| jvm | 8/8 identical |  |
-| x86-64 | 8/8 identical |  |
-| aarch64 | 8/8 identical |  |
-| arm | 8/8 identical |  |
-| riscv64 | 8/8 identical |  |
-| x86-32 | 8/8 identical |  |
+| Target  | Result        | Notes |
+| ------- | ------------- | ----- |
+| jvm     | 8/8 identical |       |
+| x86-64  | 8/8 identical |       |
+| aarch64 | 8/8 identical |       |
+| arm     | 8/8 identical |       |
+| riscv64 | 8/8 identical |       |
+| x86-32  | 8/8 identical |       |

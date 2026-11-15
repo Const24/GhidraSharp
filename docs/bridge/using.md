@@ -84,11 +84,11 @@ var summaries = await BatchExtractor.RunAsync(pool, binaryPaths, outDir: "out");
 **Read `<name>.failures.tsv` before trusting the other three.** Its columns are `kind`, `address`, `name` and
 `reason`, and a row is about one of these:
 
-| `kind` | what failed | what it leaves |
-|---|---|---|
-| `function` | the decompiler refused it, or the sweep ended before it | no C for it in `<name>.c` |
-| `symbol` | the server refused to give the references of an anchor, a symbol or an import under the name the import list gives it | none of its call sites in `<name>.anchors.tsv` |
-| `binary` | the whole binary, with no address or name | whatever was written before it failed |
+| `kind`     | what failed                                                                                                           | what it leaves                                 |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `function` | the decompiler refused it, or the sweep ended before it                                                               | no C for it in `<name>.c`                      |
+| `symbol`   | the server refused to give the references of an anchor, a symbol or an import under the name the import list gives it | none of its call sites in `<name>.anchors.tsv` |
+| `binary`   | the whole binary, with no address or name                                                                             | whatever was written before it failed          |
 
 A file with only its header means nothing failed. No file means the run did not finish that binary, as when
 `RunAsync` throws on cancellation or on a broken environment. `BinaryExtractSummary.Failures` holds the same rows, each
