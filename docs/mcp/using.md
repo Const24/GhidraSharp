@@ -323,7 +323,8 @@ A few are worth knowing about before you need them:
   holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function
   the program defines, a page at a time, decompiling each (D150, D151). A pointer that moves in a loop has no `base`, so a
   search by base leaves it out: read that function with no base to see it under `variable`. A base matches by its text, and
-  `ECX` in two functions is one object only if their callers pass one. Memory at a fixed address is not here: `xrefs` has it.
+  `ECX` in two functions is one object only if their callers pass one. Memory at a fixed address is not here, nor a table
+  at one under an index: `xrefs` has it.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

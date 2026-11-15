@@ -33,8 +33,9 @@ public sealed partial class GraphTools
         "text: ECX in two functions is one object only if their callers pass one. indexed says a term that is no constant " +
         "was added too, as an array index is, and base_may_have_changed that the base came through a value a call or a " +
         "store between may have changed. With neither a base nor a fieldOffset, an address row is given only where the " +
-        "decompiler types the value a pointer. Not here: memory at a fixed address, whose reads and writes xrefs lists; a " +
-        "local, which function 'full' lists; and an access the decompiler dropped as unused.")]
+        "decompiler types the value a pointer. Not here: memory at a fixed address, alone or as a table under an index, " +
+        "whose reads and writes xrefs lists; a local, which function 'full' lists; and an access the decompiler dropped " +
+        "as unused.")]
     public static async Task<object> FieldAccess(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

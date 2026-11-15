@@ -126,7 +126,7 @@ final class DecompiledFieldAccess {
     // decompiler holds it as a location, and names the operation that uses the value, not the instruction that read it (D151).
     private void through(Address at, String kind, Varnode address, int size) {
         Origin origin = originOf(address, 0);
-        if (origin.root.isConstant()) {
+        if (origin.root.isConstant() || origin.delta != 0 && isIndex(origin.root)) {
             return;
         }
         add(at, kind, baseOf(origin.root, 0), nameOf(origin.root), origin.delta, size, origin);
@@ -280,6 +280,21 @@ final class DecompiledFieldAccess {
             }
         }
         return false;
+    }
+
+    // A product, a shift or a value widened from a byte or two is a number and points nowhere, so a constant added to one is
+    // where the memory is and the number its index: a table at a fixed address, which is no row as that memory is none.
+    // A wider value widened is left alone, as a pointer kept in half a register is one.
+    private boolean isIndex(Varnode root) {
+        PcodeOp def = root.getDef();
+        if (def == null) {
+            return false;
+        }
+        return switch (def.getOpcode()) {
+            case PcodeOp.INT_MULT, PcodeOp.INT_LEFT -> true;
+            case PcodeOp.INT_ZEXT, PcodeOp.INT_SEXT -> def.getInput(0).getSize() < Math.min(4, program.getDefaultPointerSize());
+            default -> false;
+        };
     }
 
     // Empty where the value is made in a way no base stands for.

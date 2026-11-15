@@ -3301,6 +3301,17 @@ followed back through copies, casts, added and subtracted constants and pointer 
   read and write of a fixed address as a reference, which `xrefs` lists. The first cut gave them rows. The decompiler holds
   such memory as a location and not as a `LOAD`, and names the operation that uses the value: a read was a row at the
   instruction that consumed it, and a write at the function's return.
+- **A table at a fixed address under an index is that memory too, and has no row.** Where a constant is added to a product,
+  a shift or a value widened from one or two bytes, the constant is where the memory is and the other term a number that
+  points nowhere. Without the rule such an access was a row with no base, the table's address as its `offset` and `indexed`
+  unset: 46 of the 359 rows of the Thumb sample, a device's registers among them, and 3 of 14537 in the first 1000 functions
+  of the x86 one. `FieldAccessIntegrationTests` has `MOV [EDX*4+0x40006000],EAX` and a byte table under `MOVZX EAX,CL` with
+  no row, beside `MOV EAX,[EDX+ECX*4+8]` as `EDX`, `0x8`, `indexed`. Where the other term is not visibly a number, as a
+  displacement read from memory or an index neither scaled nor widened, the p-code does not say which term is the address,
+  and the row has that term as `base` and the address as `offset`: with an offset past `0x10000`, 4 of the 14534 rows left
+  on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table) and none of the 313 on Thumb. `xrefs` lists a table the
+  program has memory for at the instruction that names it. An address outside the program's memory has no reference, so a
+  device's registers the program has no memory for are in neither.
 - **Not rows:** a local on the stack, which `function` `full` lists, and an access the decompiler dropped as unused.
 
 ## D152 — `field_access` pages by function, and an empty match says what it read

@@ -233,4 +233,67 @@ public sealed class FieldAccessIntegrationTests
         Assert.Empty(ToolReply.Items(nothing));
         Assert.Contains("in the 7 functions read", (string)ToolReply.Field(nothing, "notice")!, StringComparison.Ordinal);
     }
+
+    // Three functions that index: a table at a fixed address by a scaled register, read in the image and written outside
+    // it, where a device's registers are; a byte table at a fixed address by a register widened from a byte; and, the
+    // control, an array at EDX+8 by a scaled register.
+    private static byte[] TableImage()
+    {
+        var image = new byte[0x4000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0x8B, 0x04, 0x8D, 0x00, 0x40, 0x40, 0x00);   // MOV EAX,[ECX*4+0x404000]
+        Put(0x07, 0x89, 0x04, 0x95, 0x00, 0x60, 0x00, 0x40);   // MOV [EDX*4+0x40006000],EAX
+        Put(0x0E, 0xC3);                                       // RET
+
+        Put(0x20, 0x0F, 0xB6, 0xC1);                           // MOVZX EAX,CL
+        Put(0x23, 0x8A, 0x80, 0x00, 0x41, 0x40, 0x00);         // MOV AL,[EAX+0x404100]
+        Put(0x29, 0xC3);                                       // RET
+
+        Put(0x40, 0x8B, 0x44, 0x8A, 0x08);                     // MOV EAX,[EDX+ECX*4+8]
+        Put(0x44, 0xC3);                                       // RET
+        return image;
+    }
+
+    private const string DefineTables = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.data.IntegerDataType;
+        import ghidra.program.model.listing.Function;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class DefineTables extends GhidraScript {
+            @Override protected void run() throws Exception {
+                long[] entries = { 0x401000L, 0x401020L, 0x401040L };
+                String[] names = { "indexes_a_table", "indexes_a_byte_table", "indexes_an_array" };
+                for (int i = 0; i < entries.length; i++) {
+                    disassemble(toAddr(entries[i]));
+                    Function f = getFunctionAt(toAddr(entries[i]));
+                    if (f == null) {
+                        f = createFunction(toAddr(entries[i]), names[i]);
+                    } else {
+                        f.setName(names[i], SourceType.USER_DEFINED);
+                    }
+                    f.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
+                }
+            }
+        }
+        """;
+
+    // [EDX*4+0x40006000] is a table at a fixed address and EDX its index: 0x40006000 is where the memory is, not how far
+    // a field is from anything, so it is no row, as memory at a fixed address is none; the same of a byte table under an
+    // index widened from CL. The table inside the image is in the references. An index into an array a register points
+    // at is a row on that register, and says it is indexed.
+    [Fact]
+    public async Task A_table_at_a_fixed_address_is_no_row_under_its_index_and_an_array_at_a_base_is_an_indexed_one()
+    {
+        await using var bench = await ToolBench.OpenAsync(TableImage(), writable: true);
+        await bench.RunScriptAsync("DefineTables", DefineTables);
+
+        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(ct: Ct));
+        var named = await bench.ClientCallAsync(c => c.GetReferencesToAsync("00404000", Ct));
+
+        Assert.Equal(3, read.FunctionsRead);
+        Assert.Empty(read.Failures);
+        Assert.Equal(["00401040 Read EDX 0x8 4 indexed"], read.Accesses.Select(Row));
+        Assert.Equal(["00401000"], named.Select(r => r.FromAddress));
+    }
 }
