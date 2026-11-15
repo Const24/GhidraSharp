@@ -835,9 +835,12 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   nothing in the bytes says a slot is one, yet a count can end a walk on its branch and hand the slot back as
   `stopped_at`, which then read unmarked and `other_instruction` where the listing holds that very instruction. Until the
   walk reads an instruction outside a slot, the program's own language asks the listing whether the instruction at the
-  address, the even one for an odd address under a low-bit code mode, is in a slot, and parses it as one if so. A named
-  language does not ask: the listing's slots come from the program's language, whose flow need not be that one's. So a
-  walk started in a slot still reads it unmarked under a `language_id`, or where the listing holds no instruction there.
+  address, the even one for an odd address under a low-bit code mode, is in a slot, and parses it as one if so. Another
+  language does not ask: the listing's slots come from the program's language, whose flow need not be that one's. A
+  `language_id` that names the program's own language takes the program's path, and asks. So a walk started in a slot
+  still reads it unmarked under a `language_id` of another language, or where the listing holds no instruction there.
+  Past its first instruction outside a slot a walk reads slots only after the branches it read itself, so one started
+  inside an instruction can reach a slot the listing holds and read it unmarked.
 
 ## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
 
@@ -876,9 +879,10 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   sits there. `merged_with` names the other instructions the decompiler reads or writes with it as one
   value, and `wider_than_instruction` says the row keeps the decompiler's wider offset and size. Both are empty from a
   server older than the fields, whose rows are the decompiler's.
-- **A row with no base whose address started as a constant has that address in its `offset`,** plus the field's, as a
-  search gives it: on a 32-bit target `0xffff8000` plus `0x10` is `0xffff8010`, where the start read as signed made it
-  `-0x7ff0`.
+- **A row with no base whose address started as a constant other than null has that address in its `offset`,** plus the
+  field's, as a search gives it: on a 32-bit target `0xffff8000` plus `0x10` is `0xffff8010`, where the start read as signed
+  made it `-0x7ff0`. From a null start the offset is the field's, counted from the null, and keeps its sign: a read four
+  bytes before it is `-0x4`, not `0xfffffffc`.
 - **The filter runs in the server,** so a page that reads 500 functions returns the rows asked for and not every access in
   them.
 - **A function that does not decompile is a row of `failures`,** not a failed call. A base that is a fixed address fails the

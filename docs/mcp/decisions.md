@@ -3326,7 +3326,8 @@ script.
 - **Unequal hashes are `unmatched`, and no weaker match is tried.** A function whose code changed is the one a reader most
   wants found, and a guess at it is the one most likely to be wrong. Its row says its markup stayed behind.
 - **Every source function is counted under one of the six,** `matched` among them, and one that carries a real name or a comment
-  and is not matched has a row. So what a pass left behind is a list and not a difference of two counts.
+  and is not matched has a row. So what a pass left behind is a list and not a difference of two counts. A pass a journal
+  stopped among the functions counts none after the stop, and the six then add up to less than `total` (D156).
 - **Two programs in any two languages are compared, and no pair is refused.** A variant changes which words decode, not how a
   word both decode is printed, and a wrong-variant import is a case `survey_program` names. The first field of a language id
   does not tell two instruction sets apart either: it is Ghidra's name for a language module, and one instruction family can
@@ -3364,7 +3365,8 @@ script.
   counts the source comments this leaves, one per comment type at an address, as every other count does.
 - **Every name and comment of a source function is counted once,** under `applied`, `existing`, `conflict`, `failed`,
   `unmapped` or `not_carried`, by kind, and all but `existing` have a row: an `applied` row is how a caller checks a match
-  before relying on the name.
+  before relying on the name. A journal that stops a pass among the functions leaves what follows the refused write in
+  the source's order uncounted, and a name waiting for the end of the pass is counted either way (D156).
 - **`dryRun` is true when omitted,** as `replay_markup`'s is: the report is what to read before the write.
 
 ## D149 — a transferred name or comment is journaled as the target's own edit, with where it came from
@@ -3489,8 +3491,10 @@ added and subtracted constants and pointer arithmetic to a root.
   4 rows of ucrtbase's first 1000 functions and 4 of the x86-64 build went that way that the round before had. A number
   a call may have replaced is no index either, and its row has the constants alone as its offset: 3 reads on x86-64 were
   taken for a table, one of them through a string's pointer that starts as a byte widened and that a call sets through
-  its address. What memory holds at such a start, or at any load past it, is no base either, and the row is flagged: one
-  level past an out-parameter the first cut gave `*(0x0)`, as if the pointer were kept at address 0. On the samples 4
+  its address. What memory holds at such a start, or at a load past it within the three loads deep a base is followed, is
+  no base either, and the row is flagged: one level past an out-parameter the first cut gave `*(0x0)`, as if the pointer
+  were kept at address 0. A fourth load past it is deeper than a base is followed, and its row has neither a base nor the
+  flag. On the samples 4
   reads on x86 and 4 on x86-64 lost the base `*(0x1008a068)` or `*(0x1800920c0)`, a pointer that starts at a global and
   that a call may have replaced, and 4 `address` rows on x86, a count kept beside it less one, are gone. A start that is
   no null is an address as a search gives it: on a 32-bit target `0xffff8000` plus `0x10` is `0xffff8010`, where read
@@ -3624,11 +3628,15 @@ by name refuses to choose between.
   would have renamed: the match of a source function after the stop, or of a name still waiting. Read at the stop, the
   holders gave the first a `name_taken` row that named no function holding the name. A pass run again once the journal
   takes lines settles them.
-- **Where no such write could free it, the name is `name_taken` at the stop, with `name_held_by`,** as at the end of a pass.
-  Under `keep_target` that is every name still held: a name a source function waits for is a real one, and a write over its
-  holder is a conflict the target keeps. Under `keep_source` it is a name none of whose holders a write the pass did not
-  make would have renamed, such as a holder no source function matches. Giving every waiting name `pass_stopped` withheld
-  a holder the pass knew to be final.
+- **Where no holder of the name is one such a write would have renamed, the name is `name_taken` at the stop, with
+  `name_held_by`,** as at the end of a pass. Under `keep_target` that is every name still held: a name a source function
+  waits for is a real one, and a write over its holder is a conflict the target keeps. Under `keep_source` it is a name
+  none of whose holders a write the pass did not make would have renamed, such as a holder no source function matches.
+  Giving every waiting name `pass_stopped` withheld a holder the pass knew to be final. Two cases still withhold one. A
+  name with two holders, one such a write would have renamed and one none would, is `pass_stopped`, though no write could
+  free it: the rule gives `pass_stopped` where any holder is such a function. And the match of a name still waiting is
+  counted as renamed even where the same reply settles that name as `name_taken`, so a name held by that match is
+  `pass_stopped` too.
 - **Rejected: settling them at the stop by the rule the end of a pass uses.** A name held there by a function that a write
   the pass never reached would have renamed would read as `name_taken`, though that write could have freed it, and a free
   one could not be written, since a pass that stopped writes nothing more.
