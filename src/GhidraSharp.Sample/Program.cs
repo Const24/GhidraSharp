@@ -11,8 +11,8 @@ if (args.Length == 0 || opts.ContainsKey("help"))
     return 0;
 }
 
-// --batch: fan a set of binaries across a GhidraServerPool, emitting per-binary
-// <name>.c + <name>.symbols.tsv + <name>.anchors.tsv. Owns its own pool; returns early.
+// --batch: fan a set of binaries across a GhidraServerPool, writing each one's files under the
+// SHA-256 of its bytes, and index.tsv beside them. Owns its own pool; returns early.
 if (opts.ContainsKey("batch"))
 {
     return await RunBatch(opts);
@@ -67,8 +67,11 @@ static void PrintUsage() =>
                    --set-comment <a> [--comment-type <t>] [--comment-text <s>]
                    --set-bookmark <a> [--bookmark-text <s>]
         Scripts:   --run-script <path>
-        Batch:     --batch --paths <file|dir> [--out <dir>] [--pool N]
-                   (a directory picks up *.dll and *.exe only; a file lists one path per line)
+        Batch:     --batch --paths <file|dir> [--out <dir>] [--pool N] [--cache <dir>]
+                   [--functions] [--listing] [--strings] [--no-decompile] [--no-symbols] [--no-anchors]
+                   (a directory picks up *.dll and *.exe only; a file lists one path per line;
+                   files are named by the SHA-256 of the binary, and index.tsv says which path that is;
+                   --cache keeps each analysis in a store, where a later run and the MCP server open it)
 
         --spawn starts (and stops) its own Java server; otherwise it connects to --server.
         """);
@@ -97,12 +100,29 @@ static async Task<int> RunBatch(Dictionary<string, string> opts)
     Console.Error.WriteLine($"[batch] {paths.Count} binaries · pool={poolN} · out={outDir}");
     await using var pool = await GhidraServerPool.StartAsync(poolN, SpawnOptions(opts));
     var progress = new Progress<PoolProgress>(p => Console.Error.WriteLine($"[batch] {p.Done}/{p.Total} done · {p.Failed} failed"));
-    var results = await BatchExtractor.RunAsync(pool, paths, outDir, progress: progress);
+    var options = new BatchExtractorOptions
+    {
+        Decompile = new DecompileOptions { Enabled = !opts.ContainsKey("no-decompile") },
+        Symbols = !opts.ContainsKey("no-symbols"),
+        Anchors = new AnchorOptions { Enabled = !opts.ContainsKey("no-anchors") },
+        Functions = opts.ContainsKey("functions"),
+        Listing = opts.ContainsKey("listing"),
+        Strings = opts.ContainsKey("strings"),
+        CacheDirectory = opts.GetValueOrDefault("cache"),
+    };
+    var results = await BatchExtractor.RunAsync(pool, paths, outDir, options, progress);
 
-    Console.WriteLine("stem\tlang\tfunctions\tdecompiled\tsymbols\tanchors\tfailures\terror");
+    Console.WriteLine("stem\tpath\tlang\tanalysis\tfunctions\tdecompiled\tsymbols\tanchors\tinstructions\tstrings\tfailures\terror");
     foreach (var r in results)
     {
-        Console.WriteLine($"{r.OutputStem}\t{r.LanguageId}\t{r.FunctionCount}\t{r.DecompiledOk}\t{r.SymbolCount}\t{r.AnchorHits}\t{r.Failures.Count}\t{r.Error}");
+        var analysis = r.LanguageId.Length == 0 ? "" : r.FromCache ? "cached" : "analyzed";
+        Console.WriteLine(
+            $"{r.OutputStem}\t{r.Path}\t{r.LanguageId}\t{analysis}\t{r.FunctionCount}\t{r.DecompiledOk}\t{r.SymbolCount}\t{r.AnchorHits}\t"
+            + $"{r.ListedInstructions}\t{r.StringCount}\t{r.Failures.Count}\t{r.Error}");
+        if (r.CacheNote is not null)
+        {
+            Console.Error.WriteLine($"[batch] {r.OutputStem}: {r.CacheNote}");
+        }
     }
 
     Console.Error.WriteLine($"[batch] complete · {results.Count(r => r.Error is null)}/{results.Count} ok");

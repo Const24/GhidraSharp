@@ -41,6 +41,8 @@ public static partial class BatchExtractor
         functions?.WriteLine(CodeFingerprint.TsvHeader);
         listing?.WriteLine(ListingHeader);
         var instructionRows = 0;
+        var operandsPrinted = false;
+        var operandsDescribed = false;
         var line = new StringBuilder();
         foreach (var function in funcs)
         {
@@ -63,17 +65,26 @@ public static partial class BatchExtractor
             }
             foreach (var instruction in instructions)
             {
+                var operands = OperandsOf(instruction);
+                operandsPrinted |= operands.Length > 0;
+                operandsDescribed |= instruction.Operands.Count > 0;
                 line.Clear()
                     .Append(function.EntryPoint).Append('\t')
                     .Append(instruction.Address).Append('\t')
                     .Append(Convert.ToHexStringLower(instruction.Bytes)).Append('\t')
                     .Append(instruction.Mnemonic).Append('\t')
-                    .Append(OneLine(OperandsOf(instruction))).Append('\t')
+                    .Append(OneLine(operands)).Append('\t')
                     .Append(OneLine(CodeFingerprint.MaskedText(instruction))).Append('\t')
                     .AppendJoin(' ', instruction.Operands.Select(KindOf));
                 listing.WriteLine(line.ToString());
                 instructionRows++;
             }
+        }
+        // An older server describes no operand, and each row would read as an instruction that has none.
+        if (operandsPrinted && !operandsDescribed)
+        {
+            throw new GhidraServerTooOldException(
+                "the server gave instructions and said nothing of their operands: it is older than this client; update your server");
         }
         if (functions is not null)
         {

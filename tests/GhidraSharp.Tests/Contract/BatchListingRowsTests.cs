@@ -89,6 +89,20 @@ public sealed class BatchListingRowsTests : IDisposable
         Assert.Equal(0, summary.DecompiledFailed);
     }
 
+    // The server before this one sends no operands, and its listing would say every instruction has none.
+    [Fact]
+    public async Task A_listing_from_a_server_that_says_nothing_of_operands_is_refused_and_not_written()
+    {
+        var server = new ScriptedServer { SaysNothingOfOperands = true };
+
+        await Assert.ThrowsAsync<GhidraServerTooOldException>(() => ExtractAsync(server));
+
+        Assert.Empty(Directory.GetFiles(_outDir, "*.listing.tsv*"));
+        // The fingerprints need only the masked text, which that server sends.
+        var summary = await ExtractAsync(server, OnlyTheNewFiles with { Listing = false });
+        Assert.Equal(2, summary.FingerprintedFunctions);
+    }
+
     [Fact]
     public async Task A_string_is_a_row_on_one_line_whatever_its_text_holds()
     {
@@ -178,6 +192,8 @@ public sealed class BatchListingRowsTests : IDisposable
         public string? ListingRefusedAt { get; init; }
 
         public bool ImportFails { get; init; }
+
+        public bool SaysNothingOfOperands { get; init; }
 
         public bool ProjectIsHeld { get; set; }
 
@@ -284,6 +300,13 @@ public sealed class BatchListingRowsTests : IDisposable
                     Length = 2,
                     Operands = { new ListingOperand { Text = "@(0x1028,pc)", PcRelative = true }, new ListingOperand { Text = "r1" } },
                 });
+            }
+            if (SaysNothingOfOperands)
+            {
+                foreach (var instruction in reply.Instructions)
+                {
+                    instruction.Operands.Clear();
+                }
             }
             return Task.FromResult(reply);
         }
