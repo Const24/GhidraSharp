@@ -3327,8 +3327,11 @@ script.
   wants found, and a guess at it is the one most likely to be wrong. Its row says its markup stayed behind.
 - **Every source function is counted under one of the six,** `matched` among them, and one that carries a real name or a comment
   and is not matched has a row. So what a pass left behind is a list and not a difference of two counts.
-- **Refused: two programs of different processors.** Their instruction text never hashes equal, and saying so costs nothing
-  where finding it out costs a listing read per function.
+- **Refused: two programs of different processors,** told apart by the first field of the language id. They do not share
+  instruction text, and saying so costs nothing where finding it out costs a listing read per function. Two languages of one
+  processor are compared: a variant changes which words decode, not how a word both decode is printed, and two builds written
+  for the test, one opened as `SuperH:BE:32:SH-1` and one as `SuperH:BE:32:SH-2`, matched as the same two under one language
+  did. A wrong-variant import is a case `survey_program` names, so a refusal on the whole id kept such a pair apart for nothing.
 - **Rejected: pairing the functions of an ambiguous group in address order.** A linker keeps the order often and not always,
   and the reply could not say which pairs it guessed.
 - **Rejected for now: matching the callees of a matched pair by the position of the call.** The nth call of two matched
@@ -3352,7 +3355,7 @@ script.
   through a match that is evidence and not proof.
 - **Not carried: labels, data and its types, bookmarks, and comments outside functions.** A label or a datum has no function
   whose text places it, and where a masked operand points is exactly what the hash does not compare. `comments_outside_functions`
-  counts the source comments this leaves.
+  counts the source comments this leaves, one per comment type at an address, as every other count does.
 - **Every name and comment of a source function is counted once,** under `applied`, `existing`, `conflict`, `failed`,
   `unmapped` or `not_carried`, by kind, and all but `existing` have a row: an `applied` row is how a caller checks a match
   before relying on the name.
@@ -3373,6 +3376,9 @@ lost with the project.
 - **Nothing is written to the source's journal.** The source is only read, and may be open read-only or as a copy.
 - **The pass holds the target's one write turn from before its first read,** as a replay does (D42), since it writes on what
   it compared. With `dryRun` it takes none.
+- **Both programs hold a program slot for the whole pass,** since the nth instruction is read on both sides as the comments
+  go. Under `--max-open 1` the second can never be resident beside the first, so the tool refuses by the number of slots
+  before it leases either: the refusal a full pool gives advises `save_program` or `close_program`, and neither makes a slot.
 - **A journal that refuses a line stops the pass,** with `completed` false and `notice` saying what the journal lacks, as D119
   stops a replay: the write it could not record is in the program, and going on would add more of them.
 - **The comments of both programs are read with `ListComments`** ([B43](../bridge/decisions.md)), a page at a time, and not
@@ -3492,3 +3498,23 @@ The sweep now takes the lock a function at a time ([B45](../bridge/decisions.md)
   own reason.
 - **The tool still drains the stream into memory before it writes,** so it is never the slow reader B45 waits for. Its
   memory is in this process and bounded by the C it writes.
+
+## D156 — a name another function of the target already holds is not carried, under either `onConflict`
+
+**Accepted.** D148 called a conflict what the matched function itself holds. A name can also be held by a different function of
+the target: somebody named it there, or it came across earlier through another match. The first `transfer_markup` wrote the
+source's name over it regardless and counted it `applied`, and the target then had two functions of one name, which `rename`
+by name refuses to choose between.
+
+- **Such a name has a `not_carried` row of kind `rename`, with reason `name_taken`,** the matched function's entry as `target`,
+  and `name_held_by`, the entries of the target functions that hold the name. It is counted under `not_carried`.
+- **It is not written under `keep_source` either.** `onConflict` chooses between two values for one place. Here the place is
+  free and the name is not, and writing it settles nothing: the name on two functions no longer says which. Either the match
+  is wrong or the earlier name is, and the row gives the caller both addresses to look at.
+- **Rejected: counting it as a `conflict`.** A conflict row is written under `keep_source`, so the bucket would hold rows that
+  setting writes and rows it does not.
+- **The match stands for the rest.** The function is still counted `matched` and its comments go, since the name is evidence
+  about the name and the hash is evidence about the code.
+- **The name the matched function already has is `existing`,** whoever else holds it: nothing would be written.
+- **Only the target's functions as the pass read them are looked at.** A label or a datum of that name is not, as the pass
+  lists no symbols; and two source functions that share a name both carry it, which copies what the source holds.

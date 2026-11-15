@@ -43,6 +43,9 @@ internal sealed record TransferRow
     /// <summary>The entries of the target functions that hold the code hash.</summary>
     [JsonPropertyName("target_candidates")] public IReadOnlyList<string>? TargetCandidates { get; init; }
 
+    /// <summary>The entries of the other target functions that hold the name already, where that kept it from being written.</summary>
+    [JsonPropertyName("name_held_by")] public IReadOnlyList<string>? NameHeldBy { get; init; }
+
     /// <summary>What the engine said, on a failure.</summary>
     [JsonPropertyName("error")] public string? Error { get; init; }
 }
@@ -64,6 +67,9 @@ internal static class TransferReason
 
     /// <summary>The source function has no instructions disassembled, so no hash.</summary>
     public const string NoCodeHash = "no_code_hash";
+
+    /// <summary>The function is matched, and another function of the target holds the name already (D156).</summary>
+    public const string NameTaken = "name_taken";
 
     /// <summary>The comment is in a matched function's body, at an address none of its instructions starts at.</summary>
     public const string NotAnInstruction = "not_an_instruction";
@@ -126,6 +132,7 @@ internal sealed class MarkupTransfer(
         IReadOnlyList<Printed> Functions,
         IReadOnlyDictionary<string, List<Printed>> ByHash,
         IReadOnlyDictionary<string, GhidraComments> Comments,
+        ILookup<string, string> EntriesByName,
         int WithoutCodeHash);
 
     private static async Task<Side> ReadAsync(GhidraClient client, CancellationToken ct)
@@ -148,7 +155,8 @@ internal sealed class MarkupTransfer(
             }
         }
         var comments = (await client.ListAllCommentsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Address, c => c.Comments, StringComparer.Ordinal);
-        return new Side(printed, byHash, comments, printed.Count(p => p.Print.CodeHash is null));
+        var entriesByName = printed.ToLookup(p => p.Function.Name, p => p.Function.EntryPoint, StringComparer.Ordinal);
+        return new Side(printed, byHash, comments, entriesByName, printed.Count(p => p.Print.CodeHash is null));
     }
 
     /// <summary>Compare, and unless this is a dry run, write. False when the journal refused a line and the pass stopped there.</summary>
@@ -164,7 +172,7 @@ internal sealed class MarkupTransfer(
         {
             if (index.Containing(address) is not { } holder)
             {
-                _commentsOutsideFunctions++;
+                _commentsOutsideFunctions += Slots(_source.Comments[address]).Count();
                 continue;
             }
             if (!commentsOf.TryGetValue(holder.EntryPoint, out var held))
@@ -266,6 +274,21 @@ internal sealed class MarkupTransfer(
         if (holds == name)
         {
             Count(Existing, RenameKind);
+            return true;
+        }
+        // Written, the name would stand for two functions of the target, and neither side winning a conflict settles
+        // which of the two is meant: the row names both places and the caller decides (D156).
+        var heldBy = _target!.EntriesByName[name].Where(entry => entry != to.Function.EntryPoint).ToList();
+        if (heldBy.Count > 0)
+        {
+            Count(NotCarried, RenameKind);
+            _rows.Add(row with
+            {
+                Outcome = NotCarried,
+                Reason = TransferReason.NameTaken,
+                TargetHolds = GraphTools.IsRealName(holds) ? holds : null,
+                NameHeldBy = heldBy,
+            });
             return true;
         }
         // A name analysis gave says nothing, so the source's goes over it; a name somebody gave is a second opinion.
@@ -428,6 +451,9 @@ internal sealed class MarkupTransfer(
         + "the applied rows before relying on a name. Every source function is counted once under source_functions, and "
         + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
         + "the candidates where there are any: carry those by hand with rename and comment once you know which is which. "
+        + "A not_carried row of kind rename with reason name_taken is a matched function whose name another function of the "
+        + "target already holds, at name_held_by: it is not written under either on_conflict, since a name on two functions "
+        + "no longer says which, and either the match or the earlier name is wrong. "
         + "conflict means the target holds another real name or another comment there; "
         + (!keepSource ? "the target's stayed. "
             : dryRun ? "with dryRun false the source's goes over it. "

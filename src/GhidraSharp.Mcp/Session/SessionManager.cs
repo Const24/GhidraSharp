@@ -27,6 +27,9 @@ public sealed partial class SessionManager(
     Func<string?>? client = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>How many programs may hold a JVM at once.</summary>
+    public int MaxOpen => maxOpen;
     private readonly Dictionary<string, ProgramSession> _byId = [];
     // Both by store key, so each placement of one binary is a program of its own (D123).
     private readonly Dictionary<string, string> _keyToId = [];

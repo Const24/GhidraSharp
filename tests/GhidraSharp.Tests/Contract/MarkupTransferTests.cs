@@ -228,7 +228,8 @@ public sealed class MarkupTransferTests : IDisposable
     [Fact]
     public async Task A_comment_inside_an_instruction_is_unmapped_and_one_outside_every_function_is_counted()
     {
-        var source = new BuildFake().With("FUN_00001000", "00001000", Checksum).Comment("00001003", eol: "mid instruction").Comment("00008000", eol: "on data");
+        var source = new BuildFake().With("FUN_00001000", "00001000", Checksum).Comment("00001003", eol: "mid instruction");
+        source.Comment("00008000", eol: "on data").Comment("00008000", pre: "and before it");
         var target = new BuildFake().With("FUN_00005000", "00005000", Checksum);
         await using var pass = await BetweenAsync(source, target);
 
@@ -237,7 +238,76 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Empty(target.CommentsSet);
         var row = Assert.Single(Rows(report));
         Assert.Equal((MarkupTransfer.Unmapped, TransferReason.NotAnInstruction, "00001003"), (row.Outcome, row.Reason, row.Source));
-        Assert.Equal(1, ToolReply.Field(report, "comments_outside_functions"));
+        // One per comment, as every other count is, and not one per commented address.
+        Assert.Equal(2, ToolReply.Field(report, "comments_outside_functions"));
+    }
+
+    // Written, the name would be held by two functions of the target, and a name two functions hold no longer says which.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_name_another_target_function_holds_is_not_written_whoever_wins_a_conflict(bool dryRun, bool keepSource)
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).Comment("00001002", eol: "from the source");
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("checksum_block", "00006000", ParserRebuilt);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(dryRun: dryRun, keepSource: keepSource);
+
+        Assert.Empty(target.Renames);
+        var row = Assert.Single(Rows(report), r => r.Kind == "rename");
+        Assert.Equal(
+            (MarkupTransfer.NotCarried, TransferReason.NameTaken, "00001000", "00005000", "checksum_block"),
+            (row.Outcome, row.Reason, row.Source, row.Target, row.Value));
+        Assert.Equal(["00006000"], row.NameHeldBy);
+        Assert.Equal(1, Count(report, MarkupTransfer.NotCarried, "rename"));
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(0, Count(report, MarkupTransfer.Conflict, "rename"));
+        // The match stands, so the function's comment goes as it would.
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "comment"));
+        Assert.Equal(1, Functions(report, "matched"));
+    }
+
+    // The control: the same name on the matched function itself is the name already carried, however many others hold it.
+    [Fact]
+    public async Task A_name_the_matched_function_already_has_is_existing_though_another_function_has_it_too()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum);
+        var target = new BuildFake().With("checksum_block", "00005000", Checksum).With("checksum_block", "00006000", ParserRebuilt);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Empty(Rows(report));
+        Assert.Equal(1, Count(report, MarkupTransfer.Existing, "rename"));
+    }
+
+    // A server whose page names its own start as the next would be asked for that page without end.
+    [Fact]
+    public async Task A_page_of_comments_whose_next_start_is_its_own_is_refused_and_not_asked_for_again()
+    {
+        var looping = new SamePageAgain();
+        await using var server = await FakeServer.StartAsync(looping);
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(() => server.Client.ListAllCommentsAsync(Ct));
+
+        Assert.Contains("the page that starts at 00001000 says the next one starts there too", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(2, looping.Asked);
+    }
+
+    // After the page that repeats, this one ends, so a reader with no guard returns instead of hanging the test.
+    private sealed class SamePageAgain : ProtoSvc.GhidraSharpServiceBase
+    {
+        public int Asked { get; private set; }
+
+        public override Task<ListCommentsReply> ListComments(ListCommentsRequest request, ServerCallContext context)
+        {
+            Asked++;
+            var reply = new ListCommentsReply { Success = true, NextStart = Asked < 4 ? "00001000" : "" };
+            reply.Comments.Add(new AddressComments { Address = "00001000", Eol = "again" });
+            return Task.FromResult(reply);
+        }
     }
 
     [Fact]

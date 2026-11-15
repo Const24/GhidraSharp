@@ -84,11 +84,11 @@ public sealed class TransferIntegrationTests
 
         public SessionManager Sessions { get; }
 
-        public async Task<string> OpenAsync(string name, byte[] image, bool writable)
+        public async Task<string> OpenAsync(string name, byte[] image, bool writable, string language = Sh2Image.Language)
         {
             var path = Path.Combine(_work, name);
             await File.WriteAllBytesAsync(path, image, Ct);
-            var opened = await ProgramTools.OpenProgram(Sessions, Journal, path, writable, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, ct: Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, path, writable, language, Sh2Image.Base, Sh2Image.Base, ct: Ct);
             return (string)ToolReply.Field(opened, "program_id")!;
         }
 
@@ -203,6 +203,55 @@ public sealed class TransferIntegrationTests
         // A dry run only reads, so a read-only target takes it.
         var dry = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, ct: Ct);
         Assert.Equal(1, Count(dry, MarkupTransfer.Applied, "rename"));
+    }
+
+    // On a real engine the name written a second time is taken, and rename by that name then refuses to choose.
+    [Fact]
+    public async Task A_name_another_function_of_the_target_holds_stays_the_only_one_of_its_name()
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: true);
+        await bench.MarkUpAsync(old);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, rebuilt, "0x" + NewFormula, "sum_three", Ct);
+
+        var report = await AnnotationTools.TransferMarkup(
+            bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, onConflict: "keep_source", ct: Ct);
+
+        Assert.Equal("FUN_" + NewSumThree, await bench.NameAsync(rebuilt, NewSumThree));
+        Assert.Equal("sum_three", await bench.NameAsync(rebuilt, NewFormula));
+        var row = Assert.Single(Rows(report), r => r.Kind == "rename");
+        Assert.Equal((MarkupTransfer.NotCarried, TransferReason.NameTaken, NewSumThree), (row.Outcome, row.Reason, row.Target));
+        Assert.Equal([NewFormula], row.NameHeldBy);
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(2, Count(report, MarkupTransfer.Applied, "comment"));
+        // The name still says which function: the call that the doubled name made fail goes through.
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, rebuilt, "sum_three", "sum_of_three", Ct);
+        Assert.Equal("sum_of_three", await bench.NameAsync(rebuilt, NewFormula));
+    }
+
+    // The words SH-1 and SH-2 share print alike, so their functions hash alike: only another processor's text does not.
+    [Fact]
+    public async Task Two_variants_of_one_processor_are_matched_and_another_processor_is_refused()
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true, language: "SuperH:BE:32:SH-1");
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: false);
+        await bench.MarkUpAsync(old);
+
+        var dry = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, ct: Ct);
+
+        Assert.Equal(1, Count(dry, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(2, Count(dry, MarkupTransfer.Applied, "comment"));
+        Assert.Equal(NewSumThree, Assert.Single(Rows(dry), r => r.Kind == "rename").Target);
+
+        // The same bytes read as another processor's: whatever they decode to, its text is not this one's.
+        var foreign = await bench.OpenAsync("foreign.bin", NewBuild(), writable: false, language: "x86:LE:32:default");
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, foreign, ct: Ct));
+        Assert.Contains("SuperH:BE:32:SH-1", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("x86:LE:32:default", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("two processors", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
