@@ -208,33 +208,45 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     @Override
     public void decompileFunctions(DecompileFunctionsRequest request, StreamObserver<DecompileReply> responseObserver) {
         ServerCallStreamObserver<DecompileReply> observer = (ServerCallStreamObserver<DecompileReply>) responseObserver;
+        // An interrupted handler cannot wait for the reader, so the sweep stops there. Nothing shipped interrupts one;
+        // an executor that does must not end the stream as if every function were in it.
+        boolean[] interrupted = {false};
         // The engine calls the sink with its lock released, so the wait in it holds up this sweep alone (B45).
         engine.decompileMany(
                 request.getAddressesList(),
                 request.getAll(),
                 request.getTimeoutSeconds(),
-                () -> hasLeft(observer),
+                () -> observer.isCancelled() || (interrupted[0] |= Thread.currentThread().isInterrupted()),
                 result -> {
                     if (awaitReady(observer)) {
                         observer.onNext(toReply(result));
+                    } else {
+                        interrupted[0] |= !observer.isCancelled();
                     }
                 });
-        if (!observer.isCancelled()) {
-            observer.onCompleted();
+        if (observer.isCancelled()) {
+            return;
         }
+        if (interrupted[0]) {
+            // Not held for the reader, which this thread can no longer wait for: one message more in the heap.
+            observer.onNext(toReply(GhidraEngine.DecompileResult.failure(
+                    "the server's thread was interrupted while the decompile sweep ran; ended it early with partial results")));
+        }
+        observer.onCompleted();
     }
 
     private static final long READY_POLL_MIN_MS = 1;
     private static final long READY_POLL_MAX_MS = 50;
 
     /**
-     * Holds a stream's producer until the transport can take another message; false when the client has left.
+     * Holds a stream's producer until the transport can take another message; false when the client has left, or
+     * when this thread was interrupted and cannot wait.
      * grpc-java never blocks {@code onNext}: what the client has not read piles up in this JVM's heap. It polls
      * because the handler runs on the thread that would deliver an {@code onReadyHandler} (B45).
      */
     private static boolean awaitReady(ServerCallStreamObserver<?> call) {
         long pause = READY_POLL_MIN_MS;
-        while (!hasLeft(call)) {
+        while (!call.isCancelled()) {
             if (call.isReady()) {
                 return true;
             }
@@ -247,11 +259,6 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
             pause = Math.min(pause * 2, READY_POLL_MAX_MS);
         }
         return false;
-    }
-
-    // An interrupted handler thread is a server shutting down: nobody is left to read either.
-    private static boolean hasLeft(ServerCallStreamObserver<?> call) {
-        return call.isCancelled() || Thread.currentThread().isInterrupted();
     }
 
     private static DecompileReply toReply(GhidraEngine.DecompileResult r) {

@@ -22,10 +22,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -121,6 +123,59 @@ class DecompileStreamBackpressureTest {
         assertTrue(taken.get() < FUNCTIONS, "the sweep ran to its end: " + taken.get());
     }
 
+    // No shipped path interrupts a handler, and an executor that did would otherwise end the stream as if it were whole.
+    @Test
+    void a_sweep_cut_short_by_an_interrupt_ends_with_a_failure_that_names_no_function() throws Exception {
+        start(new FakeEngine() {
+            @Override
+            public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
+                                      BooleanSupplier canceled, Consumer<DecompileResult> sink) {
+                for (int i = 0; i < FUNCTIONS && !canceled.getAsBoolean(); i++) {
+                    sink.accept(new DecompileResult(true, "c", "void f(void)", String.format("%08x", i), ""));
+                    if (i == 1) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
+        });
+        List<DecompileReply> all = new ArrayList<>();
+        GhidraSharpServiceGrpc.newBlockingStub(channel)
+                .decompileFunctions(DecompileFunctionsRequest.newBuilder().setAll(true).build())
+                .forEachRemaining(all::add);
+
+        assertEquals(3, all.size());
+        DecompileReply last = all.get(2);
+        assertFalse(last.getSuccess());
+        assertEquals("", last.getEntryAddress());
+        assertTrue(last.getError().contains("interrupted"), last.getError());
+    }
+
+    @Test
+    void an_interrupt_while_the_sweep_waits_for_its_reader_ends_the_same_way() throws Exception {
+        AtomicReference<Thread> handler = new AtomicReference<>();
+        start(new FakeEngine() {
+            @Override
+            public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
+                                      BooleanSupplier canceled, Consumer<DecompileResult> sink) {
+                handler.set(Thread.currentThread());
+                countingEngine().decompileMany(addresses, all, timeoutSeconds, canceled, sink);
+            }
+        });
+        PacedClient client = open();
+        client.call.request(1);
+        assertTrue(client.received(1), "the first reply did not arrive");
+        Thread.sleep(SETTLE_MS);
+
+        handler.get().interrupt();
+        assertTrue(sweepReturned.await(10, TimeUnit.SECONDS), "the sweep still waits after the interrupt");
+        client.call.request(FUNCTIONS);
+
+        assertTrue(client.completed.await(10, TimeUnit.SECONDS), "the stream did not complete");
+        assertTrue(client.replies.get() < FUNCTIONS, "the sweep ran to its end: " + client.replies.get());
+        assertFalse(client.last.get().getSuccess(), "the stream ended as whole with functions missing");
+        assertEquals("", client.last.get().getEntryAddress());
+    }
+
     private PacedClient open() {
         PacedClient client = new PacedClient();
         GhidraSharpServiceGrpc.newStub(channel)
@@ -132,6 +187,7 @@ class DecompileStreamBackpressureTest {
     private static final class PacedClient implements ClientResponseObserver<DecompileFunctionsRequest, DecompileReply> {
         final AtomicInteger replies = new AtomicInteger();
         final CountDownLatch completed = new CountDownLatch(1);
+        final AtomicReference<DecompileReply> last = new AtomicReference<>();
         ClientCallStreamObserver<DecompileFunctionsRequest> call;
 
         @Override
@@ -142,6 +198,7 @@ class DecompileStreamBackpressureTest {
 
         @Override
         public void onNext(DecompileReply reply) {
+            last.set(reply);
             replies.incrementAndGet();
         }
 

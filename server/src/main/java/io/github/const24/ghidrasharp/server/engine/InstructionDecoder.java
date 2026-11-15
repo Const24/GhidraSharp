@@ -12,6 +12,8 @@ import ghidra.program.model.lang.Language;
 import ghidra.program.model.lang.LanguageID;
 import ghidra.program.model.lang.LanguageNotFoundException;
 import ghidra.program.model.lang.ProcessorContextImpl;
+import ghidra.program.model.lang.Register;
+import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.lang.UnknownContextException;
 import ghidra.program.model.lang.UnknownInstructionException;
 import ghidra.program.model.listing.Instruction;
@@ -23,6 +25,7 @@ import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.util.DefaultLanguageService;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DecodeResult;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DecodedInstruction;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -161,24 +164,37 @@ final class InstructionDecoder {
     // Another language has none of the program's context, and its own address space: the same offsets, and the context a
     // program imported under it would start with.
     private static final class OtherLanguage implements Under {
+        // The context bit Ghidra's languages give the low bit of a code address, where they give it one: ARM for
+        // Thumb, MIPS for its 16-bit sets. PseudoDisassembler keeps the name private.
+        private static final String LOW_BIT_CODE_MODE = "LowBitCodeMode";
+
         private final Program program;
         private final Language language;
         private final DefaultContext defaults;
+        private final Register lowBitCodeMode;
 
         OtherLanguage(Program program, Language language) {
             this.program = program;
             this.language = language;
             this.defaults = new DefaultContext(language);
+            this.lowBitCodeMode = language.getRegister(LOW_BIT_CODE_MODE);
         }
 
         @Override
         public Instruction decode(Address at, boolean inDelaySlot) throws InsufficientBytesException,
                 UnknownInstructionException, UnknownContextException, MemoryAccessException, AddressOverflowException {
+            // What PseudoDisassembler.setTargetContextForDisassembly does for the program's own language: an odd
+            // address is the even one below it with that bit set, and an even one keeps the context it had.
+            boolean lowBit = lowBitCodeMode != null && (at.getOffset() & 1) == 1;
+            long offset = lowBit ? at.getOffset() & ~1L : at.getOffset();
             byte[] buffer = new byte[MOST_BYTES];
-            int read = program.getMemory().getBytes(at, buffer);
-            Address there = language.getDefaultSpace().getAddress(at.getOffset());
+            int read = program.getMemory().getBytes(at.getNewAddress(offset), buffer);
+            Address there = language.getDefaultSpace().getAddress(offset);
             ByteMemBufferImpl bytes = new ByteMemBufferImpl(there, Arrays.copyOf(buffer, Math.max(read, 0)), language.isBigEndian());
             ProcessorContextImpl context = defaults.at(there);
+            if (lowBit) {
+                context.setRegisterValue(new RegisterValue(lowBitCodeMode, BigInteger.ONE));
+            }
             InstructionPrototype prototype = language.parse(bytes, context, inDelaySlot);
             return new PseudoInstruction(language.getAddressFactory(), there, prototype, bytes, context);
         }

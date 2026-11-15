@@ -815,6 +815,14 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   starts in ARM decodes other instructions or none, and nothing in the reply says the set changed. One field cannot be
   both the place and the address to continue from, and a caller that wants the place clears the bit, while a caller that
   continues cannot know to set it.
+- **A named language reads the low bit as the program's own does (adds to B36).** The own-language path goes through
+  Ghidra's `PseudoDisassembler`, which turns an odd address into the even one below it with the language's
+  `LowBitCodeMode` context bit set, where the language has that bit, and leaves an even address the context it had. The
+  path for a language named in the call parsed the bytes at the odd offset as given: Thumb code at an odd address came back
+  `undecodable` under the very variants that start in Thumb, and under one that starts in ARM the bit said nothing. It now
+  does what `PseudoDisassembler` does, on the default context of that language, so an odd `stopped_at` passed back with a
+  `language_id` reads on. Measured on ARM Thumb under a variant that starts in ARM and one that starts in Thumb; MIPS, the
+  other language Ghidra 12.2 ships with that bit, takes the same path and was not run.
 
 ## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
 
@@ -888,5 +896,13 @@ stopped every other call on that server.
   waiting. `DecompileStreamPacingTests` reads one reply from a real engine and stands still for twice the sweep's own
   length: a rename of the last function is answered meanwhile and shows in that function's C, and a close ends the stream
   with the failure above. With the lock held across the sink both calls time out; with no wait the rename comes too late.
+  There too, a function removed ahead of a standing sweep has its failure at the entry `ListFunctions` gave, and a rename
+  made beside the MCP server's `decompile_all` shows in the C it writes.
+- **An interrupted handler ends the sweep with a failure that names no function.** The wait for the reader cannot go on
+  in an interrupted thread, so the sweep stops, and it used to stop as a client's leaving does, with nothing sent: the
+  stream then completed, and a reader saw a clean end with functions missing. Nothing shipped interrupts a handler: the
+  server runs on grpc's shared executor, whose release never interrupts. The failure is sent without waiting for the
+  reader, one message more in the heap, and `DecompileStreamBackpressureTest` interrupts a handler both between two
+  functions and inside the wait.
 - **Narrows B38 in one remark.** Its reads stay unary and paged. That a stream "would have no backpressure either" is no
   longer among the reasons.

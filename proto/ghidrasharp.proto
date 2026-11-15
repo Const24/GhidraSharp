@@ -553,7 +553,8 @@ message DecodeInstructionsReply {
   // Where the next instruction would have started, and why none was decoded there: "count", as many as asked;
   // "undecodable", the bytes encode no instruction of the language; "no_bytes", no initialized memory, or too
   // few bytes left for an instruction. It is the address that decodes on: where the low bit of an address names
-  // the instruction set, a walk asked for at an odd address stops at an odd one, and its rows are at even ones.
+  // the instruction set, a walk asked for at an odd address stops at an odd one, and its rows are at even ones,
+  // under language_id as under the program's own language.
   string stopped_at = 5;
   string stop_reason = 6;
 }
