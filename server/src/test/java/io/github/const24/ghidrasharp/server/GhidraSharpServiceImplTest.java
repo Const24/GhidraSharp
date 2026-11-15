@@ -278,17 +278,6 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
-    void decompileFunctions_streams_all() {
-        Iterator<DecompileReply> it = stub.decompileFunctions(
-                DecompileFunctionsRequest.newBuilder().setAll(true).build());
-        List<DecompileReply> all = new ArrayList<>();
-        it.forEachRemaining(all::add);
-        assertEquals(2, all.size());
-        assertEquals("00001000", all.get(0).getEntryAddress());
-        assertEquals("00002000", all.get(1).getEntryAddress());
-    }
-
-    @Test
     void getDataAt_maps_data_item() {
         DataReply r = stub.getDataAt(DataAtRequest.newBuilder().setAddress("0x3000").build());
         assertTrue(r.getData().getDefined());

@@ -3235,3 +3235,23 @@ that such a pass still leaves its line, with `completed` false, and that an open
   the real process. No file on disk takes one line and refuses the next within one call, so here the seam is the only way in.
 - **Rejected: an interface the journal writes through.** It would put a second shape on a sealed public class for one test's
   sake, where an internal delegate changes nothing a caller sees.
+
+## D153 — `decompile_all` no longer holds up the other calls on its program
+
+**Accepted.** D136's tool said of a large program that "other calls on it wait": the sweep held the engine's lock for its
+whole length, and a lease on a program is shared, so every other call on that program queued behind hours of decompiling.
+The sweep now takes the lock a function at a time ([B45](../bridge/decisions.md)).
+
+- **The description says what a caller sees now:** other calls on the program are answered meanwhile, each after the
+  function then being decompiled, and an edit made meanwhile shows only in the functions decompiled after it. The file is
+  therefore not a snapshot of one state when the program is edited during the call, and the description is where a caller
+  learns that.
+- **Nothing serializes edits against the sweep.** Making `decompile_all` take the session's write turn would give a
+  snapshot back and bring the hours-long wait back with it, for every edit. A caller who wants one state does not edit
+  until the call returns.
+- **The failures file already says what a cut-short sweep left out.** A program closed under the sweep ends it with a
+  failure that names no function, and `decompile_all` gives that reason to every function the stream did not answer for,
+  as it does for a decompiler that could not be recycled (D136). A function removed meanwhile has a row with the server's
+  own reason.
+- **The tool still drains the stream into memory before it writes,** so it is never the slow reader B45 waits for. Its
+  memory is in this process and bounded by the C it writes.

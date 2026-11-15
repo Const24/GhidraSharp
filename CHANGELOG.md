@@ -88,6 +88,11 @@ against an older server, so update the server with the client.
   `scriptPath`. A class it took from another `.java` file beside it is refused with `cannot find symbol`: move that class into
   the script's own file. A `META-INF/MANIFEST.MF` in the folder no longer applies to it. A `.properties` file beside it still
   answers its `ask` calls, and `getSourceFile()` still names it. ([B37](docs/bridge/decisions.md))
+- **A decompile sweep no longer keeps the server to itself.** `DecompileManyAsync` holds the engine for one function at a
+  time, so other calls on that server are answered between two functions, an edit or a close among them. A sweep whose
+  program is closed under it ends with a failure that has no `EntryPoint`, and a function removed meanwhile has a failure
+  at its entry; one renamed meanwhile is decompiled under its new name. Do not close or reopen the program until the sweep
+  has ended, and edit during one only if a mixed result is acceptable. ([B45](docs/bridge/decisions.md))
 
 #### The MCP server
 
@@ -477,7 +482,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `toFile` all of them in one tab-separated file. A function with no instructions disassembled has a row and no `code_hash`.
   ([D136](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
-  beside it, and replies with their paths and counts. ([D136](docs/mcp/decisions.md))
+  beside it, and replies with their paths and counts. Other calls on the program are answered while it runs, and an edit made
+  meanwhile shows only in the functions decompiled after it. ([D136, D153](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
   ([D136](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
@@ -499,6 +505,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 ### Fixed
 
+- `DecompileManyAsync` read slower than the decompiler produced left the rest of the sweep's output in the server's heap. The
+  server decompiles the next function once the reader can take it. ([B45](docs/bridge/decisions.md))
 - `ReadBytesAsync` on a target whose addresses count words could splice a later block onto a read stopped by a gap.
   ([B17](docs/bridge/decisions.md))
 - `ApplyDataType` cleared the listing before refusing a type that ran past memory or had no length, and a type whose length the

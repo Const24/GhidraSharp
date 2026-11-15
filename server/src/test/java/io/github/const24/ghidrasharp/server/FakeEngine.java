@@ -8,7 +8,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** A {@link GhidraEngine} returning known, canned data — lets the service mapping be tested with no Ghidra. */
-final class FakeEngine implements GhidraEngine {
+class FakeEngine implements GhidraEngine {
     boolean scriptRunning;
 
 
