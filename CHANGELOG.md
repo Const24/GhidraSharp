@@ -444,6 +444,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients. ([D90](docs/mcp/decisions.md))
 - grpc-java 1.85 with Netty 4.2, protobuf 4.36 / 3.36, Grpc.* 2.85, Gradle 9.8.2.
+- `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
+  a `bin/` folder, and this dist keeps its launchers at its root.
 
 ## 0.7.0 — 2026-08-04
 
