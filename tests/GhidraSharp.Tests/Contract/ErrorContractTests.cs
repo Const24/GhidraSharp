@@ -9,7 +9,6 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     public static TheoryData<string, Func<GhidraClient, Task>> ThrowingCalls => new()
     {
         { "OpenProgram", c => c.OpenProgramAsync("x") },
-        { "OpenProgram", c => c.OpenProgramBySha256Async("p.gpr", "ab") },
         { "CreateProject", c => c.CreateProjectAsync("bin", "loc", "name") },
         { "SaveProgram", c => c.SaveProgramAsync() },
         { "CloseProgram", c => c.CloseProgramAsync() },
@@ -49,7 +48,15 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
     [Theory]
     [MemberData(nameof(ThrowingCalls))]
     public async Task Every_throwing_RPC_names_its_operation_and_carries_the_server_error(
-        string operation, Func<GhidraClient, Task> call)
+        string operation, Func<GhidraClient, Task> call) =>
+        await NamesItsOperationAsync(operation, call);
+
+    // A second method over the same RPC, kept out of the rows above, where a failure is told apart by the operation alone.
+    [Fact]
+    public async Task OpenProgram_by_hash_names_its_operation_and_carries_the_server_error() =>
+        await NamesItsOperationAsync("OpenProgram", c => c.OpenProgramBySha256Async("p.gpr", "ab"));
+
+    private async Task NamesItsOperationAsync(string operation, Func<GhidraClient, Task> call)
     {
         var ex = await Assert.ThrowsAnyAsync<GhidraException>(() => call(Client));
         Assert.StartsWith($"{operation} failed: ", ex.Message, StringComparison.Ordinal);
