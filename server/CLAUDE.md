@@ -97,3 +97,6 @@ Each was invisible from the call site and expensive to find.
 - **Where addresses count words, the printed number is not a byte offset.** AVR8's code space prints byte 5
   as `code:0002.1`, and every function body ends in that form. The text does not say how wide a word is,
   so the client can order such addresses and only the server can add to one (B16, B17).
+- **`PseudoDisassembler.disassemble(address, context, isInDelaySlot)` never reads its flag** (Ghidra 12.2). An instruction
+  read through it in a delay slot comes back unmarked, `nop` where the listing writes `_nop`, so `DecodeInstructions`
+  parses a slot itself with `Language.parse(..., true)` after `setTargetContextForDisassembly` (B42).

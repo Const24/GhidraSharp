@@ -823,6 +823,13 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   does what `PseudoDisassembler` does, on the default context of that language, so an odd `stopped_at` passed back with a
   `language_id` reads on. Measured on ARM Thumb under a variant that starts in ARM and one that starts in Thumb; MIPS, the
   other language Ghidra 12.2 ships with that bit, takes the same path and was not run.
+- **Under the program's own language an instruction in a delay slot is decoded as one (adds to B36).** Ghidra 12.2's
+  `PseudoDisassembler.disassemble(address, context, isInDelaySlot)` never reads its flag, so the slot after a branch came
+  back unmarked, `nop` where the listing holds `_nop`, and `in_listing` said `other_instruction` at every delay slot a walk
+  passed. The own-language path now parses a slot itself, with the context that call would have set, as the path for a
+  named language already did. Measured on SH-2, MIPS in both byte orders and SPARC; PA-RISC's listing prints no mark on the
+  instruction after `BV`, and its rows agreed before and after. A walk started in the slot has no branch before it, so it
+  reads the slot unmarked, and says `other_instruction` there; nothing in the bytes says a slot is one.
 
 ## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
 
@@ -906,7 +913,8 @@ stopped every other call on that server.
   in an interrupted thread, so the sweep stops, and it used to stop as a client's leaving does, with nothing sent: the
   stream then completed, and a reader saw a clean end with functions missing. Nothing shipped interrupts a handler: the
   server runs on grpc's shared executor, whose release never interrupts. The failure is sent without waiting for the
-  reader, one message more in the heap, and `DecompileStreamBackpressureTest` interrupts a handler both between two
-  functions and inside the wait.
+  reader, one message more in the heap, and `DecompileStreamBackpressureTest` interrupts a handler between two
+  functions, inside the wait, and inside the wait for the last row, which no check of the sweep's follows, so there the
+  sink alone says the row was not handed over.
 - **Narrows B38 in one remark.** Its reads stay unary and paged. That a stream "would have no backpressure either" is no
   longer among the reasons.

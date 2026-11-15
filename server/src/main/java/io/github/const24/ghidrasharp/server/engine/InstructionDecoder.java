@@ -20,6 +20,8 @@ import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.ByteMemBufferImpl;
+import ghidra.program.model.mem.DumbMemBufferImpl;
+import ghidra.program.model.mem.MemBuffer;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.util.DefaultLanguageService;
@@ -155,9 +157,19 @@ final class InstructionDecoder {
         }
 
         @Override
-        public Instruction decode(Address at, boolean inDelaySlot)
-                throws InsufficientBytesException, UnknownInstructionException, UnknownContextException {
-            return decoder.disassemble(at, new PseudoDisassemblerContext(program.getProgramContext()), inDelaySlot);
+        public Instruction decode(Address at, boolean inDelaySlot) throws InsufficientBytesException,
+                UnknownInstructionException, UnknownContextException, AddressOverflowException {
+            PseudoDisassemblerContext context = new PseudoDisassemblerContext(program.getProgramContext());
+            if (!inDelaySlot) {
+                return decoder.disassemble(at, context, false);
+            }
+            // PseudoDisassembler.disassemble takes a delay-slot flag and never reads it, so a slot read through it lost
+            // the mark the listing gives one. The slot is parsed here, with the context that call would have set.
+            Address there = PseudoDisassembler.setTargetContextForDisassembly(context, at);
+            context.flowStart(there);
+            MemBuffer bytes = new DumbMemBufferImpl(program.getMemory(), there);
+            InstructionPrototype prototype = program.getLanguage().parse(bytes, context, true);
+            return new PseudoInstruction(program, there, prototype, bytes, context);
         }
     }
 

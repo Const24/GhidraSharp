@@ -14,7 +14,8 @@ public sealed partial class NavigationTools
         "Decode the bytes at an address into instructions, in address order, writing nothing to the program: code " +
         "analysis never reached, on a program opened read-only too, or the same bytes under another language. Each " +
         "row says in in_listing what the listing holds there: same, other_instruction, inside_instruction, data or " +
-        "undefined. Decoding goes on past a return or a jump, as bytes do, and stops after count instructions, at " +
+        "undefined. text reads as the listing writes it: an instruction in the delay slot of a branch the walk passed " +
+        "has a leading underscore, _nop for nop. Decoding goes on past a return or a jump, as bytes do, and stops after count instructions, at " +
         "bytes that encode no instruction (stop_reason undecodable), or where initialized memory or the bytes run " +
         "out (no_bytes); stopped_at is where, and is the address that reads on. Where the low bit of an address names " +
         "the instruction set (ARM Thumb), rows carry the even address and stopped_at keeps the bit, under languageId too. languageId " +

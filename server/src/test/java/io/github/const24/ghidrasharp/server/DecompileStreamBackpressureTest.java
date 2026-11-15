@@ -176,6 +176,48 @@ class DecompileStreamBackpressureTest {
         assertEquals("", client.last.get().getEntryAddress());
     }
 
+    // No check of the sweep's own follows its last row, so only the sink can say that row was never handed over.
+    @Test
+    void an_interrupt_while_the_last_row_waits_for_its_reader_ends_with_the_failure_and_not_the_row() throws Exception {
+        int rows = 2;
+        AtomicReference<Thread> handler = new AtomicReference<>();
+        CountDownLatch atLastRow = new CountDownLatch(1);
+        start(new FakeEngine() {
+            @Override
+            public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
+                                      BooleanSupplier canceled, Consumer<DecompileResult> sink) {
+                handler.set(Thread.currentThread());
+                try {
+                    for (int i = 0; i < rows && !canceled.getAsBoolean(); i++) {
+                        if (i == rows - 1) {
+                            atLastRow.countDown();
+                        }
+                        sink.accept(new DecompileResult(true, "c", "void f(void)", String.format("%08x", i), ""));
+                    }
+                } finally {
+                    sweepReturned.countDown();
+                }
+            }
+        });
+        PacedClient client = open();
+        client.call.request(rows - 1);
+        assertTrue(client.received(rows - 1), "the rows before the last did not arrive");
+        assertTrue(atLastRow.await(10, TimeUnit.SECONDS), "the sweep did not reach its last row");
+        Thread.sleep(SETTLE_MS);
+        assertEquals(1, sweepReturned.getCount(), "the last row went to a client that had not asked for it");
+
+        handler.get().interrupt();
+        assertTrue(sweepReturned.await(10, TimeUnit.SECONDS), "the sweep still waits after the interrupt");
+        client.call.request(rows + 1);
+
+        assertTrue(client.completed.await(10, TimeUnit.SECONDS), "the stream did not complete");
+        // The rows before the last, then the failure.
+        assertEquals(rows, client.replies.get());
+        assertFalse(client.last.get().getSuccess(), "the stream ended as whole without its last row");
+        assertEquals("", client.last.get().getEntryAddress());
+        assertTrue(client.last.get().getError().contains("interrupted"), client.last.get().getError());
+    }
+
     private PacedClient open() {
         PacedClient client = new PacedClient();
         GhidraSharpServiceGrpc.newStub(channel)
