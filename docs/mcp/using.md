@@ -202,6 +202,13 @@ decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`
 processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
 decode under some language too, so a count is a lead and not a verdict.
 
+`decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
+`languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
+instruction in a delay slot starts with an underscore. Decode a sample under the variant
+`decoded_by_variants` names to see the instruction the import lacked. `decompile` with `asEntry` decompiles code no function holds
+from its address, writing nothing, so it works on a program opened read-only; `define_function` makes the function when you want it
+kept.
+
 The reply says what the import did — `functions`, and whether analysis is what found them. On a wrong
 base the import still succeeds; `functions_before_analysis` equal to `functions_after_analysis` is how
 you see that the analyzer added nothing.
@@ -223,7 +230,7 @@ ignored.
   `verify_image` `server_info`
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `read_bytes` `read_string` `data_at` `data_type` `instruction_detail`
-- **read code**: `decompile` `function` `listing`
+- **read code**: `decompile` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `anchors` `function_fingerprint`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`
 - **gated**: `run_script`

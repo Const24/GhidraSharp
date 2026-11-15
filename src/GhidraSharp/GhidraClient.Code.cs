@@ -27,6 +27,19 @@ public sealed partial class GhidraClient
         return DecompileAsync(new DecompileRequest { Name = name, TimeoutSeconds = timeoutSeconds }, ct);
     }
 
+    /// <summary>
+    /// Decompile from <paramref name="address"/> as if a function started there, when no function holds it, writing
+    /// nothing; <see cref="Decompilation.NoFunction"/> says so. An address a function holds decompiles that function.
+    /// </summary>
+    /// <param name="address">Where the code starts (hex), in initialized memory, not inside an instruction or defined data.</param>
+    /// <param name="timeoutSeconds">Decompiler timeout; 0 uses the server default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<Decompilation> DecompileFromAddressAsync(string address, int timeoutSeconds = 0, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        return DecompileAsync(new DecompileRequest { Address = address, TimeoutSeconds = timeoutSeconds, AsEntry = true }, ct);
+    }
+
     private async Task<Decompilation> DecompileAsync(DecompileRequest request, CancellationToken ct)
     {
         var reply = await _client.DecompileFunctionAsync(request, cancellationToken: ct);
@@ -82,6 +95,7 @@ public sealed partial class GhidraClient
         Signature = r.Signature,
         CCode = r.CCode,
         Error = r.Error,
+        NoFunction = r.NoFunction,
     };
 
     /// <summary>
@@ -260,6 +274,47 @@ public sealed partial class GhidraClient
                 Constants = [.. i.Constants],
             })],
             SkippedBytes = reply.HasSkippedBytes ? reply.SkippedBytes : null,
+        };
+    }
+
+    /// <summary>
+    /// Decode the bytes at <paramref name="address"/> into instructions, in address order, writing nothing to the
+    /// program, and say for each what the listing holds there. Decoding stops at <paramref name="count"/>
+    /// instructions, at bytes that encode none, or where the bytes end.
+    /// </summary>
+    /// <param name="address">Where the first instruction starts (hex).</param>
+    /// <param name="count">How many instructions at most, up to 256; 0 decodes 16.</param>
+    /// <param name="languageId">
+    /// Another language to decode under, which reads the bytes at the same offsets with its default context; <c>null</c>
+    /// decodes under the program's language with the context the program records.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, the address is invalid, the count is out of range, or no language has the id.</exception>
+    public async Task<InstructionDecoding> DecodeInstructionsAsync(
+        string address, int count = 0, string? languageId = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        var reply = await _client.DecodeInstructionsAsync(
+            new DecodeInstructionsRequest { Address = address, Count = (uint)count, LanguageId = languageId ?? "" }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"DecodeInstructions failed: {reply.Error}");
+        }
+        return new InstructionDecoding
+        {
+            LanguageId = reply.LanguageId,
+            Instructions = [.. reply.Instructions.Select(i => new DecodedInstruction
+            {
+                Address = i.Address,
+                Mnemonic = i.Mnemonic,
+                Representation = i.Representation,
+                Bytes = i.RawBytes.ToByteArray(),
+                Flow = i.Flow,
+                InListing = i.InListing,
+            })],
+            StoppedAt = reply.StoppedAt,
+            StopReason = reply.StopReason,
         };
     }
 

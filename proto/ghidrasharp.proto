@@ -66,6 +66,10 @@ service GhidraSharpService {
   // Read the disassembled instructions Ghidra has at an address (the listing).
   rpc GetInstructions(InstructionsRequest) returns (InstructionsReply);
 
+  // Decode the bytes at an address into instructions, in address order, writing nothing to the program, and say
+  // for each what the listing holds there.
+  rpc DecodeInstructions(DecodeInstructionsRequest) returns (DecodeInstructionsReply);
+
   // Full detail for one function: typed signature, parameters, locals, callers.
   rpc GetFunction(FunctionRequest) returns (FunctionDetailReply);
 
@@ -281,6 +285,10 @@ message DecompileRequest {
 
   // Decompiler timeout. 0 => server default.
   int32 timeout_seconds = 3;
+
+  // With an address no function holds, decompile the code from it as if a function started there, writing
+  // nothing. An address a function holds decompiles that function, as without it. Needs an address, not a name.
+  bool as_entry = 4;
 }
 
 message DecompileReply {
@@ -290,6 +298,8 @@ message DecompileReply {
   string entry_address = 4;
   string error = 5;
   repeated string ambiguous_entries = 6;  // the name asked for belongs to each of these; none was chosen
+  // No function holds the entry: the code was decompiled from it as asked by as_entry, and nothing was written.
+  bool no_function = 7;
 }
 
 message DecompileFunctionsRequest {
@@ -452,6 +462,39 @@ message InstructionsReply {
   // starts there. Unset when nothing was read, and in a read of a whole function, whose first row can lie below.
   // Worked out by the engine, as where addresses count words the printed numbers do not subtract to it.
   optional uint64 skipped_bytes = 4;
+}
+
+message DecodeInstructionsRequest {
+  string address = 1;  // where the first instruction starts (hex)
+  // How many instructions at most. 0 => 16; more than 256 is refused.
+  uint32 count = 2;
+  // Empty: the program's language, with the context the program records at each address. A language id: that
+  // language reads the bytes at the same offsets of its default space, with its default context.
+  string language_id = 3;
+}
+
+message DecodedInstruction {
+  string address = 1;
+  string mnemonic = 2;
+  string representation = 3;  // full instruction text, as the listing writes it
+  bytes raw_bytes = 4;
+  // Ghidra's flow type name: FALL_THROUGH, CONDITIONAL_JUMP, UNCONDITIONAL_CALL, TERMINATOR, ...
+  string flow = 5;
+  // What the listing holds at the address: "same", this instruction; "other_instruction", another one starting
+  // there; "inside_instruction", one that starts earlier; "data", defined data; "undefined", nothing.
+  string in_listing = 6;
+}
+
+message DecodeInstructionsReply {
+  bool success = 1;
+  string error = 2;
+  string language_id = 3;  // the language the bytes were decoded under
+  repeated DecodedInstruction instructions = 4;
+  // Where the next instruction would have started, and why none was decoded there: "count", as many as asked;
+  // "undecodable", the bytes encode no instruction of the language; "no_bytes", no initialized memory, or too
+  // few bytes left for an instruction.
+  string stopped_at = 5;
+  string stop_reason = 6;
 }
 
 message FunctionRequest {

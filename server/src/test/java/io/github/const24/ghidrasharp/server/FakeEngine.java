@@ -70,6 +70,18 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
+    public DecompileResult decompileAsEntry(String address, int timeoutSeconds) {
+        return new DecompileResult(true, "int f(void) { return 1; }", "int f(void)", address, "").withoutFunction();
+    }
+
+    @Override
+    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+        return new DecodeResult(true, "", languageId.isBlank() ? "SuperH:BE:32:SH-2" : languageId,
+                List.of(new DecodedInstruction(address, "mov", "mov #0x1,r0", new byte[] {(byte) 0xE0, 0x01}, "FALL_THROUGH", "undefined")),
+                "00001002", count == 1 ? "count" : "undecodable");
+    }
+
+    @Override
     public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
                               BooleanSupplier canceled, Consumer<DecompileResult> sink) {
         sink.accept(new DecompileResult(true, "a", "void a(void)", "00001000", ""));

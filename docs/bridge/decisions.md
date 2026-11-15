@@ -589,7 +589,7 @@ project and got in the way of the holder's own deletes.
 
 ## B36 — the wire says what a language does not decode
 
-**Accepted (adds fields, and changes no meaning an older peer reads).** The fields behind D126:
+**Accepted (adds an RPC and fields, and changes no meaning an older peer reads).** The wire behind D126 and D127:
 
 - **`FlowGapsReply` gains `undecodable_flow_targets`, `undecodable_flow_samples` and `decoded_by_variants`,** the last a
   `VariantDecodes` per other language, `{language_id, flow_targets}`.
@@ -602,3 +602,13 @@ project and got in the way of the holder's own deletes.
   fails the start (B24), so only a build from between releases answers that way.
 - **`mnemonics` is the whole list, in order.** The client and the wire carry what the server found, most encodings first;
   the MCP layer is where the reply is cut to fit a reader (D126).
+- **`DecodeInstructions`, a new RPC:** `{address, count, language_id}` in, `{language_id, instructions, stopped_at,
+  stop_reason}` out, a `DecodedInstruction` per row, `{address, mnemonic, representation, raw_bytes, flow, in_listing}`.
+  Its own message, not `Instruction`: that one's masked text, stack variables and constants come from the listing and the
+  analysis behind it, which a decoded row has none of, and empty fields there would read as none found. The server takes the
+  count limit, 256, so that the engine's lock is held for a bounded read.
+- **`DecompileRequest.as_entry` and `DecompileReply.no_function`,** with their own client call,
+  `DecompileFromAddressAsync`, beside `DecompileAtAsync`: a caller that passes an address and expects a function keeps
+  getting a refusal where none is. `as_entry` with a name and no address fails, since a name that matches no function has
+  no address to start from. An older server skips `as_entry` and refuses as before, so the old answer is a refusal and not
+  wrong C.

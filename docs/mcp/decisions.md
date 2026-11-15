@@ -2665,3 +2665,42 @@ counts read as a small program, and `list_languages` gave an id and a descriptio
 `Sh2ImageTests` imports a hand-written SH-2 image holding `fadd fr2,fr1`, and finds it counted on the import and in
 `survey_program`, with SH-2A naming it, and nothing counted under SH-2A; it also reads the SH-2 row of a filtered list for SH-2A's
 `fadd`. `GraphToolsTests` and `LanguagesContractTests` hold the replies' shape.
+
+## D127 — bytes decode with nothing written, and code no function holds decompiles from its address
+
+**Accepted (narrows D104 for `decompile`).** Two reads needed a program a caller could write. What bytes decode to where
+analysis never decoded them: `listing` reads only what the listing holds, and `define_function` writes. And the C of code no
+function holds: `decompile` refuses with what is there (D104), and the way past it, `define_function`, refuses a program
+opened read-only. On a raw image that analysis stopped short of, both are the next question, and opening read-only is how a
+caller keeps a store from changing while it reads.
+
+- **`decode`, a read-only tool, from `DecodeInstructions`.** From an address, in address order, up to `count` instructions,
+  16 unless asked, at most 256, decoded by Ghidra's `PseudoDisassembler` under the program's language with the context the
+  program records at each address. An instruction in a delay slot is decoded as one. It stops at `count`, at bytes that
+  encode no instruction (`undecodable`), or where initialized memory or the bytes run out (`no_bytes`), and `stopped_at`
+  says where.
+- **Linear, past returns and jumps,** as the bytes lie. Following flow is what decoding at import and `define_function` do,
+  and both write; a read in address order is what the listing cannot give where it holds nothing.
+- **Each row says what the listing holds there:** `same`, this instruction; `other_instruction`; `inside_instruction`;
+  `data`; or `undefined`. A row tells code analysis missed from code it decoded otherwise.
+- **`languageId` decodes under another language,** with the bytes at the same offsets and that language's default context,
+  so a variant `decoded_by_variants` names (D126) can be read instruction by instruction without another import. On the
+  image `Sh2ImageTests` uses, SH-2 decodes `mov #0x1,r0` and stops at the next word as `undecodable`; SH-2A decodes
+  `fadd fr2,fr1`, `rts` and `nop` after it, which the listing does not hold.
+- **`decompile` takes `asEntry`.** At an address no function holds, the decompiler runs on Ghidra's `UndefinedFunction`
+  there, an object the program does not hold, and decodes from the entry itself; the reply says `no_function` and a note
+  points at `define_function`. A probe on an SH-2 program with no instruction decoded gave `return param_1 + 1;` from
+  `mov #1,r0; add r4,r0; rts; nop`, with the program's modification number unchanged and no instruction or function made.
+  An instruction the language lacks reads as `halt_baddata()`, with the decompiler's warning that it truncated control flow
+  there.
+- **D104's refusal stays the default.** Without `asEntry` an address no function holds is still refused with what is there,
+  so a caller who asked for a function learns there is none before reading C no function stands behind. With it, an address
+  a function holds decompiles that function, and one in no initialized memory, inside an instruction or in defined data is
+  refused with that reason.
+- **Rejected: `define_function` on a read-only program as an unsaved edit,** the other shape the request offered. The
+  function would stand in the program for every later call and be gone at close, and a journal line for it would replay a
+  change the caller could not save.
+
+`Sh2ImageTests` decompiles the island of its SH-2 image on a program opened read-only, refused without `asEntry`, to
+`return 3;` with it, and finds the functions and the modification number unchanged; it decodes the FPU image under both
+languages. `DecodeContractTests`, `ErrorContractTests` and `GhidraSharpServiceImplTest` hold the wire.

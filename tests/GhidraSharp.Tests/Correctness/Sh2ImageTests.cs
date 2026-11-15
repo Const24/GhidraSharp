@@ -1,4 +1,5 @@
 using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Integration;
@@ -655,6 +656,59 @@ public sealed class Sh2ImageTests
         Assert.Contains("fadd", (IEnumerable<string>)ToolReply.Field(gap, "mnemonics")!);
         // SH-2A decodes everything SH-2 and SH-1 do.
         Assert.Null(ToolReply.Field(rows[Sh2Image.Sh2A], "not_decoded"));
+    }
+
+    // Code no function holds, on a program opened read-only, could be neither decompiled nor defined (D127).
+    [Fact]
+    public async Task Code_no_function_holds_decompiles_from_its_address_on_a_read_only_program_and_nothing_is_written()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.Build(), Sh2Image.Base);
+        var functions = await bench.FunctionEntriesAsync();
+        const string Changes = "println(currentProgram.getModificationNumber() + \" \" + currentProgram.getListing().getNumInstructions());";
+        var before = await bench.ScriptAsync("ChangesBefore", Changes);
+
+        await Assert.ThrowsAsync<McpException>(() => CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.Island, ct: Ct));
+        var decompiled = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.Island, asEntry: true, ct: Ct);
+
+        Assert.Equal(true, ToolReply.Field(decompiled, "is_success"));
+        Assert.Equal(true, ToolReply.Field(decompiled, "no_function"));
+        Assert.Equal(Sh2Image.Island, ToolReply.Field(decompiled, "entry"));
+        Assert.Contains("return 3;", ((TextBlock)ToolReply.Field(decompiled, "code")!).Text, StringComparison.Ordinal);
+        Assert.Equal(functions, await bench.FunctionEntriesAsync());
+        Assert.Equal(before, await bench.ScriptAsync("ChangesAfter", Changes));
+
+        // A function that holds the address is decompiled as it is.
+        var held = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.LeafOne, asEntry: true, ct: Ct);
+        Assert.Null(ToolReply.Field(held, "no_function"));
+        Assert.Equal(Sh2Image.LeafOne, ToolReply.Field(held, "entry"));
+    }
+
+    [Fact]
+    public async Task Decoding_reads_bytes_the_listing_lacks_under_the_program_language_or_another_and_says_where_it_stopped()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.WithAnInstructionSh2Lacks(), Sh2Image.Base);
+        var instructions = await bench.ScriptAsync("Count", "println(\"\" + currentProgram.getListing().getNumInstructions());");
+
+        var own = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x2000", ct: Ct);
+
+        Assert.Equal(Sh2Image.Language, ToolReply.Field(own, "language"));
+        var row = Assert.Single((IEnumerable<object>)ToolReply.Field(own, "instructions")!);
+        Assert.Equal(("mov #0x1,r0", "same"), ((string)ToolReply.Field(row, "text")!, (string)ToolReply.Field(row, "in_listing")!));
+        Assert.Equal((Sh2Image.FpuWord, "undecodable"), ((string)ToolReply.Field(own, "stopped_at")!, (string)ToolReply.Field(own, "stop_reason")!));
+
+        var other = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x2000", count: 4, languageId: Sh2Image.Sh2A, ct: Ct);
+
+        Assert.Equal(Sh2Image.Sh2A, ToolReply.Field(other, "language"));
+        var rows = ((IEnumerable<object>)ToolReply.Field(other, "instructions")!).ToList();
+        // The underscore is how Ghidra marks an instruction decoded in a delay slot, as its listing does.
+        Assert.Equal(
+            ["mov #0x1,r0 same", "fadd fr2,fr1 undefined", "rts undefined", "_nop undefined"],
+            rows.Select(r => $"{ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+        Assert.Equal("F120", ToolReply.Field(rows[1], "bytes_hex"));
+        Assert.Equal(("00002008", "count"), ((string)ToolReply.Field(other, "stopped_at")!, (string)ToolReply.Field(other, "stop_reason")!));
+        Assert.Equal(instructions, await bench.ScriptAsync("CountAfter", "println(\"\" + currentProgram.getListing().getNumInstructions());"));
     }
 
     private static object EntryReport(object opened) =>

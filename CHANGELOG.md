@@ -209,6 +209,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   the same processor, byte order and size, how many of 65,536 encodings tried it decodes and this one does not, and the
   mnemonics they decode to that this one has none of, most encodings first. ([D126](docs/mcp/decisions.md),
   [B36](docs/bridge/decisions.md))
+- **`DecodeInstructionsAsync`** decodes the bytes at an address into instructions, in address order, under the program's
+  language or another, writing nothing, and says for each what the listing holds there and where and why decoding stopped.
+  **`DecompileFromAddressAsync`** decompiles from an address no function holds as if one started there, writing nothing, and
+  `Decompilation.NoFunction` says so. ([D127](docs/mcp/decisions.md), [B36](docs/bridge/decisions.md))
 - **`GhidraServerOptions.CallLimit`** kills a server whose engine has answered nothing for that long while a call waits, off by
   default, and asks first whether a script holds the engine (`ServerInfo.ScriptRunning`). ([B22, B23, B27](docs/bridge/decisions.md))
 - **`BatchExtractor` writes `<name>.failures.tsv` for every binary it finishes, and `BinaryExtractSummary.Failures`** holds the same
@@ -295,6 +299,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   does not decode, and above zero `undecodable`, with the lowest ten and `decoded_by_variants`, the other languages of the
   processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
+- **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
+  `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
+  `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
+  with `no_function` in the reply. ([D127](docs/mcp/decisions.md))
 - **`run_script` answers `effects`,** what the program's change events said, and the journal's `script_result` line keeps every row.
   It gives the compiler's diagnostic for a script that does not compile. ([D85](docs/mcp/decisions.md))
 - **`run_script` answers `writable`,** and on a program opened read-only a `notice` that what the script changed will not be

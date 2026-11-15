@@ -53,13 +53,56 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
         });
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
-        Task.FromResult(new DecompileReply
+        Task.FromResult(request.AsEntry
+            ? new DecompileReply
+            {
+                Success = true,
+                CCode = "int f(void) { return 1; }\n",
+                Signature = "int f(void)",
+                EntryAddress = request.Address,
+                NoFunction = true,
+            }
+            : new DecompileReply
+            {
+                Success = true,
+                CCode = "void fn(void) { return; }\n",
+                Signature = "void fn(void)",
+                EntryAddress = "00001000",
+            });
+
+    /// <summary>The last decode as it was sent.</summary>
+    public DecodeInstructionsRequest? Decoded { get; private set; }
+
+    public override Task<DecodeInstructionsReply> DecodeInstructions(DecodeInstructionsRequest request, ServerCallContext context)
+    {
+        Decoded = request;
+        var reply = new DecodeInstructionsReply
         {
             Success = true,
-            CCode = "void fn(void) { return; }\n",
-            Signature = "void fn(void)",
-            EntryAddress = "00001000",
+            LanguageId = request.LanguageId.Length > 0 ? request.LanguageId : "SuperH:BE:32:SH-2",
+            StoppedAt = "00001004",
+            StopReason = "undecodable",
+        };
+        reply.Instructions.Add(new Protocol.DecodedInstruction
+        {
+            Address = request.Address,
+            Mnemonic = "mov",
+            Representation = "mov #0x1,r0",
+            RawBytes = ByteString.CopyFrom(0xE0, 0x01),
+            Flow = "FALL_THROUGH",
+            InListing = "same",
         });
+        reply.Instructions.Add(new Protocol.DecodedInstruction
+        {
+            Address = "00001002",
+            Mnemonic = "fadd",
+            Representation = "fadd fr2,fr1",
+            RawBytes = ByteString.CopyFrom(0xF1, 0x20),
+            Flow = "FALL_THROUGH",
+            InListing = "undefined",
+        });
+        return Task.FromResult(reply);
+    }
 
     public override async Task DecompileFunctions(DecompileFunctionsRequest request,
         IServerStreamWriter<DecompileReply> responseStream, ServerCallContext context)
@@ -677,6 +720,9 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
         Task.FromResult(new InstructionsReply { Success = false, Error = Boom });
+
+    public override Task<DecodeInstructionsReply> DecodeInstructions(DecodeInstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new DecodeInstructionsReply { Success = false, Error = Boom });
 
     public override Task<InstructionDetailReply> GetInstructionDetail(InstructionDetailRequest request, ServerCallContext context) =>
         Task.FromResult(new InstructionDetailReply { Success = false, Error = Boom });

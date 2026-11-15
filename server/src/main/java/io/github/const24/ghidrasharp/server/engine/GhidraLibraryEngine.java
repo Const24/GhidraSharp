@@ -85,6 +85,7 @@ import ghidra.program.model.symbol.StackReference;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.symbol.SymbolUtilities;
+import ghidra.util.UndefinedFunction;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 import ghidra.util.task.TaskMonitorAdapter;
@@ -304,6 +305,41 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (AmbiguousNameException e) {
             return DecompileResult.ambiguous(e.getMessage(), e.entries());
+        } catch (Exception e) {
+            return DecompileResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public DecompileResult decompileAsEntry(String address, int timeoutSeconds) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DecompileResult.failure("no program open; call OpenProgram first");
+                }
+                if (decomp == null) {
+                    return DecompileResult.failure(DECOMPILER_UNAVAILABLE);
+                }
+                Address at = parseAddress(address);
+                if (at == null) {
+                    return DecompileResult.failure("bad address: " + address);
+                }
+                Function fn = program.getFunctionManager().getFunctionContaining(at);
+                DecompileResult result;
+                if (fn != null) {
+                    result = decompileOne(fn, timeoutSeconds);
+                } else {
+                    String refusal = InstructionDecoder.whyNotAnEntry(program, at);
+                    if (refusal != null) {
+                        return DecompileResult.failureAt(at.toString(), refusal);
+                    }
+                    // A function the program does not hold: the decompiler decodes from its entry on its own and
+                    // writes nothing (D127).
+                    result = decompileOne(new UndefinedFunction(program, at), timeoutSeconds).withoutFunction();
+                }
+                countAndMaybeRecycle();
+                return result;
+            }
         } catch (Exception e) {
             return DecompileResult.failure(describe(e));
         }
@@ -1139,6 +1175,24 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return InstructionsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DecodeResult.failure("no program open; call OpenProgram first");
+                }
+                Address at = parseAddress(address);
+                if (at == null) {
+                    return DecodeResult.failure("bad address: " + address);
+                }
+                return InstructionDecoder.decode(program, at, count, languageId);
+            }
+        } catch (Exception e) {
+            return DecodeResult.failure(describe(e));
         }
     }
 

@@ -167,6 +167,43 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void decompileFunction_as_an_entry_goes_to_its_own_call_and_says_no_function_holds_it() {
+        DecompileReply plain = stub.decompileFunction(DecompileRequest.newBuilder().setAddress("0x1000").build());
+        assertFalse(plain.getNoFunction());
+
+        DecompileReply r = stub.decompileFunction(DecompileRequest.newBuilder().setAddress("00003000").setAsEntry(true).build());
+        assertTrue(r.getSuccess());
+        assertEquals("int f(void)", r.getSignature());
+        assertEquals("00003000", r.getEntryAddress());
+        assertTrue(r.getNoFunction());
+
+        DecompileReply named = stub.decompileFunction(DecompileRequest.newBuilder().setName("f").setAsEntry(true).build());
+        assertFalse(named.getSuccess());
+        assertTrue(named.getError().contains("as_entry"), named.getError());
+    }
+
+    @Test
+    void decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop() {
+        DecodeInstructionsReply r = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder()
+                .setAddress("00001000").setCount(1).setLanguageId("SuperH:BE:32:SH-2A").build());
+        assertTrue(r.getSuccess());
+        assertEquals("SuperH:BE:32:SH-2A", r.getLanguageId());
+        assertEquals("00001002", r.getStoppedAt());
+        assertEquals("count", r.getStopReason());
+        DecodedInstruction row = r.getInstructions(0);
+        assertEquals("00001000", row.getAddress());
+        assertEquals("mov", row.getMnemonic());
+        assertEquals("mov #0x1,r0", row.getRepresentation());
+        assertEquals(2, row.getRawBytes().size());
+        assertEquals("FALL_THROUGH", row.getFlow());
+        assertEquals("undefined", row.getInListing());
+
+        DecodeInstructionsReply own = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder().setAddress("00001000").build());
+        assertEquals("SuperH:BE:32:SH-2", own.getLanguageId());
+        assertEquals("undecodable", own.getStopReason());
+    }
+
+    @Test
     void decompileFunctions_streams_all() {
         Iterator<DecompileReply> it = stub.decompileFunctions(
                 DecompileFunctionsRequest.newBuilder().setAll(true).build());

@@ -20,16 +20,42 @@ public sealed class CodeTools
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
     [McpServerTool(Name = "decompile", ReadOnly = true)]
-    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. The reply names the language and compiler spec it was decompiled under.")]
+    [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. With asEntry, an address no function holds is decompiled from as if a function started there, writing nothing, so on a program opened read-only too; no_function says so. The reply names the language and compiler spec it was decompiled under.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("A function name (e.g. FUN_00401000) or an address in it (e.g. 0x401000). A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
         [Description("Character offset to resume a previously truncated decompilation.")] int offset = 0,
+        [Description("Where no function holds the address, decompile from it as an entry instead of refusing; takes an address, not a name.")] bool asEntry = false,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await DecompileOf(lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, offset, ct).ConfigureAwait(false);
+        var stamp = new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec);
+        return asEntry
+            ? await DecompileFromAddressOf(lease.Session.Client, stamp, nameOrAddress, offset, ct).ConfigureAwait(false)
+            : await DecompileOf(lease.Session.Client, stamp, nameOrAddress, offset, ct).ConfigureAwait(false);
+    }
+
+    internal const string NoFunctionNote =
+        "No function holds this address: the code was decompiled from it as if one started there, and nothing was " +
+        "written. define_function makes the function, on a program opened writable.";
+
+    // D127: what the decompiler makes of the code from an address, where D104 refuses for want of a function.
+    private static async Task<object> DecompileFromAddressOf(GhidraClient client, ProgramStamp stamp, string address, int offset, CancellationToken ct)
+    {
+        var d = await client.DecompileFromAddressAsync(address, ct: ct).ConfigureAwait(false);
+        return new
+        {
+            signature = d.Signature,
+            entry = d.EntryPoint,
+            is_success = d.IsSuccess,
+            error = d.Error,
+            no_function = d.NoFunction ? true : (bool?)null,
+            note = d.NoFunction ? NoFunctionNote : null,
+            language = stamp.Language,
+            compiler_spec = stamp.CompilerSpec,
+            code = Truncate.Text(d.CCode, offset),
+        };
     }
 
     internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)

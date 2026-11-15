@@ -32,6 +32,16 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public DecompileResult decompileAsEntry(String address, int timeoutSeconds) {
+        return DecompileResult.failure("DecompileFunction not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+        return DecodeResult.failure("DecodeInstructions not implemented yet (StubEngine)");
+    }
+
+    @Override
     public ListResult listFunctions(boolean includeCalls) {
         return ListResult.failure("ListFunctions not implemented yet (StubEngine)");
     }

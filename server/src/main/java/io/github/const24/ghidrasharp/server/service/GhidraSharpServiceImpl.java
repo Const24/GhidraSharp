@@ -14,6 +14,9 @@ import io.github.const24.ghidrasharp.proto.DescribeAddressReply;
 import io.github.const24.ghidrasharp.proto.DescribeAddressRequest;
 import io.github.const24.ghidrasharp.proto.DecompileReply;
 import io.github.const24.ghidrasharp.proto.DecompileRequest;
+import io.github.const24.ghidrasharp.proto.DecodeInstructionsReply;
+import io.github.const24.ghidrasharp.proto.DecodeInstructionsRequest;
+import io.github.const24.ghidrasharp.proto.DecodedInstruction;
 import io.github.const24.ghidrasharp.proto.FunctionInfo;
 import io.github.const24.ghidrasharp.proto.GhidraSharpServiceGrpc;
 import io.github.const24.ghidrasharp.proto.ListFunctionsReply;
@@ -169,10 +172,14 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void decompileFunction(DecompileRequest request, StreamObserver<DecompileReply> responseObserver) {
-        GhidraEngine.DecompileResult r = engine.decompile(
-                request.getAddress(),
-                request.getName(),
-                request.getTimeoutSeconds());
+        GhidraEngine.DecompileResult r;
+        if (!request.getAsEntry()) {
+            r = engine.decompile(request.getAddress(), request.getName(), request.getTimeoutSeconds());
+        } else if (request.getAddress().isBlank()) {
+            r = GhidraEngine.DecompileResult.failure("as_entry decompiles from an address, and none was given");
+        } else {
+            r = engine.decompileAsEntry(request.getAddress(), request.getTimeoutSeconds());
+        }
 
         responseObserver.onNext(toReply(r));
         responseObserver.onCompleted();
@@ -202,6 +209,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setEntryAddress(nullToEmpty(r.entryAddress()))
                 .setError(nullToEmpty(r.error()))
                 .addAllAmbiguousEntries(r.ambiguousEntries())
+                .setNoFunction(r.noFunction())
                 .build();
     }
 
@@ -428,6 +436,31 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
                     .addAllStackVariables(i.stackVariables())
                     .addAllConstants(i.constants())
+                    .build());
+        }
+
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void decodeInstructions(DecodeInstructionsRequest request, StreamObserver<DecodeInstructionsReply> responseObserver) {
+        GhidraEngine.DecodeResult r = engine.decodeInstructions(request.getAddress(), request.getCount(), request.getLanguageId());
+
+        DecodeInstructionsReply.Builder reply = DecodeInstructionsReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setLanguageId(nullToEmpty(r.languageId()))
+                .setStoppedAt(nullToEmpty(r.stoppedAt()))
+                .setStopReason(nullToEmpty(r.stopReason()));
+        for (GhidraEngine.DecodedInstruction i : r.instructions()) {
+            reply.addInstructions(DecodedInstruction.newBuilder()
+                    .setAddress(nullToEmpty(i.address()))
+                    .setMnemonic(nullToEmpty(i.mnemonic()))
+                    .setRepresentation(nullToEmpty(i.representation()))
+                    .setRawBytes(ByteString.copyFrom(i.rawBytes()))
+                    .setFlow(nullToEmpty(i.flow()))
+                    .setInListing(nullToEmpty(i.inListing()))
                     .build());
         }
 

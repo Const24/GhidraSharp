@@ -34,6 +34,12 @@ public interface GhidraEngine {
     DecompileResult decompile(String address, String name, int timeoutSeconds);
 
     /**
+     * Decompile from an address no function holds as if a function started there, writing nothing; an address a
+     * function holds decompiles that function (D127).
+     */
+    DecompileResult decompileAsEntry(String address, int timeoutSeconds);
+
+    /**
      * Batch decompile, pushing each result to {@code sink} as it is produced (so
      * the caller can stream them). When {@code all} is true the whole program is
      * swept; otherwise {@code addresses} (hex entry points) are decompiled. The
@@ -78,6 +84,12 @@ public interface GhidraEngine {
 
     /** Read disassembled instructions from {@code address} ({@code maxInstructions} <= 0 = whole containing function). */
     InstructionsResult instructionsAt(String address, int maxInstructions);
+
+    /**
+     * Decode up to {@code count} instructions in address order from {@code address}, writing nothing. An empty
+     * {@code languageId} is the program's language with its context; another reads the bytes at the same offsets.
+     */
+    DecodeResult decodeInstructions(String address, int count, String languageId);
 
     /** Full detail for one function (by entry address or name): typed signature, params, locals, callers. */
     FunctionDetailResult getFunction(String address, String name, boolean includeCallers);
@@ -253,10 +265,21 @@ public interface GhidraEngine {
             String signature,
             String entryAddress,
             String error,
-            List<String> ambiguousEntries) {
+            List<String> ambiguousEntries,
+            boolean noFunction) {
 
         public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error) {
-            this(success, cCode, signature, entryAddress, error, List.of());
+            this(success, cCode, signature, entryAddress, error, List.of(), false);
+        }
+
+        public DecompileResult(boolean success, String cCode, String signature, String entryAddress, String error,
+                               List<String> ambiguousEntries) {
+            this(success, cCode, signature, entryAddress, error, ambiguousEntries, false);
+        }
+
+        /** The same result, decompiled from an address no function holds. */
+        public DecompileResult withoutFunction() {
+            return new DecompileResult(success, cCode, signature, entryAddress, error, ambiguousEntries, true);
         }
 
         /** Asked for by a name several functions have, so none was decompiled. */
@@ -443,6 +466,25 @@ public interface GhidraEngine {
 
         public static InstructionsResult failure(String error) {
             return new InstructionsResult(false, List.of(), error);
+        }
+    }
+
+    /** One instruction decoded from bytes, and what the listing holds where it starts. */
+    record DecodedInstruction(
+            String address, String mnemonic, String representation, byte[] rawBytes, String flow, String inListing) {
+    }
+
+    /** Instructions decoded in address order, and where and why decoding stopped. */
+    record DecodeResult(
+            boolean success,
+            String error,
+            String languageId,
+            List<DecodedInstruction> instructions,
+            String stoppedAt,
+            String stopReason) {
+
+        public static DecodeResult failure(String error) {
+            return new DecodeResult(false, error, "", List.of(), "", "");
         }
     }
 
