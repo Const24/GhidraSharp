@@ -59,7 +59,8 @@ nondeterministic, so running pyghidra twice on the same program disagrees with i
 
 - [`GhidraSharp.Parity`](GhidraSharp.Parity/) — extract canonical dumps via the **bridge**
 - [`pyghidra_extract.py`](pyghidra_extract.py) — the same dumps via **pyghidra**
-- [`compare.py`](compare.py) — diff one target's two dumps, and print each side's timings. Only the
+- [`compare.py`](compare.py) — diff one target's two dumps, which `verify.py` leaves in `out/<target>`, and write
+  each side's timings to a `REPORT.md` beside them. Only the
   single-call operations (functions, symbols, the batched decompile) compare speed like for like: the
   per-function loops make one call per function, to prove parity rather than to be called that way
 
