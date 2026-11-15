@@ -253,9 +253,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   SHA-256 of the file it was imported from. It reads the project under its lock, which it lets go before it returns; a project
   another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names.
   The project the server has open it reads from that open, under any spelling of its path that names the same folder, in
-  another case on Windows or by a short name ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a path in the project**, one that starts with `/`, as
-  `ListProjectProgramsAsync` gives it, and so opens a program in a folder, which no bare name reached. A path that holds no
-  program fails and says to ask `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
+  another case on Windows or by a short name ([B33](docs/bridge/decisions.md)). **`OpenProgramAsync` takes a path in the
+  project**, one that starts with `/`, as `ListProjectProgramsAsync` gives it, and so opens a program in a folder, which no bare
+  name reached. A path that holds no program fails and says to ask `ListProjectPrograms`. ([B32](docs/bridge/decisions.md))
 - **`OpenProgramBySha256Async(projectPath, sha256)`** opens the program in a project that records that SHA-256 of the file it was
   imported from, in whichever folder it sits. It takes the project's lock before it reads any program, so a project another
   process holds fails as any open of it does. None or several programs recording the hash fail, naming each with the hash it
@@ -269,8 +269,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   difference. It defaults to a dry run, reports every line under a count, leaves script runs unexecuted, and answers `baseline`,
   comparing the functions and instructions of the last two imports. A dry run on a program carrying its journal is the check to run
   before deleting a store. A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal
-  lacks, and a refused line holding a displaced value stops the pass. After a pass cut off, `prior_markup` keeps
-  `before_last_import`, and `unsaved` and `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119](docs/mcp/decisions.md))
+  lacks, and a refused line holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped,
+  which counts no line after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
+  `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119, D120](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D86](docs/mcp/decisions.md))

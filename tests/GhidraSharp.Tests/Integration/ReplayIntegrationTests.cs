@@ -109,6 +109,7 @@ public sealed class ReplayIntegrationTests
 
     private static void AssertAccountedFor(object report)
     {
+        Assert.True((bool)ToolReply.Field(report, "completed")!);
         var journal = ToolReply.Field(report, "journal")!;
         Assert.Equal(
             (int)ToolReply.Field(journal, "entries")!,
@@ -267,6 +268,8 @@ public sealed class ReplayIntegrationTests
         var stopped = await ReplayOnReadOnlyJournalAsync(bench);
 
         // The rename went in, and the comment after it, which would have gone in too, waits for a journal that takes lines.
+        // The reply says so, as the description's "every line is counted" holds only for a pass that went to the end.
+        Assert.False((bool)ToolReply.Field(stopped, "completed")!);
         Assert.Equal(1, Count(stopped, "conflict", "rename"));
         Assert.Equal(0, Total(stopped, "applied"));
         var notice = (string?)ToolReply.Field(stopped, "notice");
@@ -282,6 +285,7 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(1, Count(rest, "existing", "rename"));
         Assert.Equal(1, Count(rest, "applied", "comment"));
         Assert.Null(ToolReply.Field(rest, "notice"));
+        AssertAccountedFor(rest);
     }
 
     [Fact]

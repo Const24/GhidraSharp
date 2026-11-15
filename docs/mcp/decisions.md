@@ -2616,3 +2616,17 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D120 — a replay's reply says whether the pass went to the end
+
+**Accepted (adds to D119 on the reply of a pass that stopped).** A pass the journal stopped left `completed` false on its
+`replay` line, and its reply had no such field. The tool's description said every line is counted under a bucket, which holds
+only for a pass that reached the end: the lines after the stop are in none, and the reply alone did not say so.
+
+- **The reply carries `completed`,** true for a pass, dry or not, that went through every line. False only where a refused line
+  stopped it, since a caller who leaves gets no reply.
+- **It stands beside `report_sha256`, outside what that digest covers,** as `notice` and `baseline` do. The `replay` line
+  records `completed` beside the digest already, and a pass that went to the end keeps the digest it had.
+- **The description counts every line for a pass with `completed` true,** and says a pass that stops counts no line after it.
+  `ReplayIntegrationTests` checks `completed` wherever it checks that every line is accounted for, and reads it false on the
+  pass the journal stops.

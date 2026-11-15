@@ -139,8 +139,12 @@ internal sealed class MarkupReplay(
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
+        Completed = true;
         return true;
     }
+
+    /// <summary>Whether the pass reached the end of the fold, so that every line of the journal is counted somewhere.</summary>
+    public bool Completed { get; private set; }
 
     /// <summary>Whether this pass wrote to the program, so that a pass cut off still has a line to leave.</summary>
     public bool Wrote { get; private set; }
@@ -183,6 +187,8 @@ internal sealed class MarkupReplay(
             body.sha256,
             body.image_base,
             body.dry_run,
+            // Beside the digest, as on the pass's replay line: a pass that stopped counts no line after the stop (D120).
+            completed = Completed,
             body.on_conflict,
             body.journal,
             body.applied,
