@@ -96,7 +96,9 @@ defaults to 50080 and `GhidraServer` normally picks a free one per process.
 Messages are capped at 256 MiB inbound. Large reads are paged rather than streamed in one message:
 `ReadBytes` answers from at most 1 MiB per request and the client stitches, asking until the caller's
 byte count is satisfied, so a short result means only what it says (B6). Each reply names the address to
-go on from, because the client cannot work it out where addresses count words (B17).
+go on from, because the client cannot work it out where addresses count words (B17). The reads over an address range,
+`ListReferences`, `ListDataItems` and `FindValues`, page the same way by `next_start`, and a page of references holds
+every reference of each address it reaches (B38).
 
 Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
 `Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
@@ -127,6 +129,3 @@ Streaming backpressure. `DecompileFunctions` writes without consulting `isReady(
 slower than the decompiler accumulates output in server heap. Doing it properly means moving
 production out from under the engine lock. Deferred, and recorded in B11 so it is not rediscovered as
 a mystery OOM.
-
-Typed data items in bulk, and an address-keyed xref graph. Neither is built, and both wait for a
-consumer that needs them.

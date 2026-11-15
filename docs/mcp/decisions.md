@@ -2618,3 +2618,72 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D132 — `xrefs` takes a range, and a row says when a call is a tail call
+
+**Accepted (adds to D101; the wire is B38 in the bridge log).** A field report asked for every reference into a range of
+addresses: `xrefs` took one address, so a table or a function's body cost a call per address. And a tail call read as a call:
+`bra` and `jmp @r1` to a function's entry come back typed `UNCONDITIONAL_CALL` and `COMPUTED_CALL`, the types of a call, as
+`bsr`'s is, so a reader working out where control returns took a jump that never comes back for a call that does.
+
+- **`end` turns `address` into the first address of a range,** and `to` or `from` gives every reference into it or made from it,
+  through `ListReferences`. The rows are the rows `xrefs` gives for one address, each naming its `from_function` from one
+  function list per reply, paid for only when the page has a row (D101).
+- **Paged by `next_start`, passed as `address`,** not by `offset`. The server cuts a page between addresses, so an offset into
+  it would skip rows no later call shows; `offset` with `end` is refused, and so is `function`, which has no range to read.
+- **The range answers only for its own addresses.** It does not add an import's stubs and local symbol as `to` on the import's
+  `xref_address` does (D39, D80), and an empty page's `absence` says only what an empty point query's `scope` says, with the
+  note that a range off the memory map is empty too: there is no one address to describe.
+- **`tail_call` on every row, `xrefs` and `anchors` alike,** true for a call made by a jump. The reference type stays as Ghidra
+  recorded it, so a reader that follows calls still reaches the target; the flag is what says control does not come back to
+  the call site.
+- Rejected: a new tool for the range. Its rows are `xrefs` rows, and a second name for them would leave the reader two
+  descriptions of one row to keep apart.
+
+`ReferencesImageTests` holds the range both ways, the page cut between addresses and the flag on a bra, a jmp through a
+literal pool and a bsr, on Ghidra; `NavigationToolsTests` the refusals and `GraphToolsTests` the flag in `anchors`.
+
+## D133 — `list_data` reads a range of data, and a pointer names the function it points into
+
+**Accepted (adds to D101; the wire is B38 in the bridge log).** Two items asked for data over a range. A backlog entry waited
+for a consumer of typed data in bulk, and a field report asked for one call to say what sits in a method table's slot at an
+offset, which took `data_at` with a type to get the pointer and a second call to learn what function it reaches.
+
+- **`list_data(start, end, asType?)`.** Without `asType` it lists the items the program defines that start in the range; with
+  one it reads the bytes one item after another as that type, writing nothing, so `defined` is false on every row. An item that
+  would run past `end` is not read. Each row is the row `data_at` gives.
+- **A pointer's row names `pointer_target_function` and `pointer_target_function_entry`,** the function whose body holds the
+  target. A slot that points into a function rather than at its entry names that function, and the entry beside the target is
+  what says it is not one. `list_data` takes them from one function list per page, paid for only when the page holds a pointer
+  (D101); `data_at`, which has one row, from one `DescribeAddress` of the target, and a target the server cannot read as an
+  address names no function rather than failing the read the caller asked for.
+- **The slot of a method table is a read, not a tool of its own.** `data_at` at the table's address plus the offset, with
+  `asType` `pointer`, gives the method in one call, and `list_data` over the table gives every slot. Finding the table of a
+  class, from run-time type data or a constructor, is a separate and larger piece and is not built.
+- **Paged by `next_start`, passed as `start`.** A reading the server refuses past the first item ends its page there, so a call
+  from that `next_start` returns the refusal, which says why.
+- Rejected: `defined` items and a reading in one call, the reading only where nothing is defined. A row would then be a reading
+  or the program's data by where it falls, and the caller asked for one or the other.
+
+`ReferencesImageTests` holds both readings, the function named for a slot at an entry and one inside a function, `data_at`'s,
+and the page, on Ghidra.
+
+## D134 — `find_values` finds numbers in a value range, in bytes nothing decoded too
+
+**Accepted (the wire is B38 in the bridge log).** Finding every place a 32-bit constant, or any pointer into a region, is
+written took `find_bytes` with the bytes in the program's order, one pattern per value, and the listing knows only what analysis
+defined, so a literal in code no analysis decoded was found only by that work.
+
+- **`find_values(min, max?, size, alignment?)`.** `min` and `max` are hex, with or without `0x`, so a value reads as it is
+  written everywhere else here; `max` omitted is `min`, one constant. A spelling that is not hex of at most 16 digits is
+  refused rather than read as decimal, which would find another number. `size` is 1, 2, 4 or 8, and a match starts at a
+  multiple of `alignment`, the size unless given, so 1 finds a value at any address.
+- **Every match says what holds it:** `code_unit` `instruction`, `data` or `undefined`, with `code_unit_start` where that
+  unit starts, and the function holding it, as a `find_bytes` match names it. A value inside an instruction is found at its
+  bytes; an immediate packed into some of an instruction's bits is no value in bytes, and the description says so.
+- **`value` comes back as hex, padded to the size,** because a JSON number past 2^53 loses digits on the way.
+- **Coverage as `find_bytes` gives it** (D69, D73): the same memory is walked, so `searched` and `absence` say the same
+  things, and a match is in address order with `next_start` to go on.
+
+`ReferencesImageTests` holds a value found in defined data and in undefined bytes, a range of pointers, a finer alignment, a
+value inside two instructions and the page, on Ghidra; `NavigationToolsTests` how `min` and `max` are read.

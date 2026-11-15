@@ -209,7 +209,7 @@ ignored.
 - **program**: `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store`
   `verify_image` `server_info`
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
-  `read_bytes` `read_string` `data_at` `data_type` `instruction_detail`
+  `find_values` `read_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
 - **read code**: `decompile` `function` `listing`
 - **structure**: `survey_program` `call_graph` `anchors` `function_fingerprint`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`
@@ -237,7 +237,20 @@ A few are worth knowing about before you need them:
   `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, in any case and with or without the hyphen, with `utf-16`
   alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
-  find it. A row without one comes from outside every function, as a pointer in data does.
+  find it. A row without one comes from outside every function, as a pointer in data does. Ghidra types a jump that
+  does not come back as a call, so a tail call by `bra` or `jmp @r1` reads `UNCONDITIONAL_CALL` or `COMPUTED_CALL`, the
+  types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. With `end`, `address` and `end`
+  bound a range, and `to` or `from` gives every reference into it or made from it, the reference graph of a region in
+  one call. That reply goes on by `next_start`, passed as `address`, and a page holds every reference of each address
+  it reaches.
+- **`list_data`** — the data items of a range, each row as `data_at` gives it. Without `asType` it lists what the
+  program defines; with one it reads the bytes one item after another as that type, writing nothing. A pointer's row
+  names in `pointer_target_function` the function whose body holds the target, as `data_at` does, so a table of method
+  pointers read as `pointer` names the method in every slot, and one slot is `data_at` at the table plus its offset.
+- **`find_values`** — the integers of a size in a value range, read from the bytes `find_bytes` walks whatever the
+  listing holds on them: one constant, or with `max` every pointer into a region, in a literal pool, in data, or in code
+  no analysis decoded. `code_unit` says whether an instruction, defined data or undefined bytes hold each match. A match
+  starts at a multiple of `alignment`, the size unless given.
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can

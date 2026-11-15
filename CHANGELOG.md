@@ -256,6 +256,16 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   records. Against a server older than this client, which skips the hash and opens the first program in the root folder, it
   fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
+- **`ListReferencesAsync(start, end, direction)`** gives every reference into an address range, in target order, or made from
+  one, in source order, as a `ReferencePage`. A page ends between two addresses and holds every reference of each address it
+  reaches; `NextStart` is where the next begins. **`ListDataItemsAsync(start, end, dataType)`** gives the data the program defines
+  that starts in a range, or with a type the bytes read one item after another as that type, writing nothing, as a
+  `DataItemPage`. **`FindValuesAsync(minValue, maxValue, valueSize, alignment)`** finds the integers of 1, 2, 4 or 8 bytes in a
+  value range in the memory `FindBytesAsync` walks, read in the program's byte order whatever the listing holds on them; each
+  `FoundValue` names its block, its function and the instruction, defined data or undefined bytes holding it, and the result
+  says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
+- **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
+  does not come back; the reference keeps the type Ghidra gave it. False from an older server. ([B38](docs/bridge/decisions.md))
 
 #### New in the MCP server
 
@@ -355,6 +365,19 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
   version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
   ([B31](docs/bridge/decisions.md))
+- **`xrefs` takes `end`:** with it, `to` or `from` gives every reference into the range from `address` to `end` or made from it,
+  in the rows `xrefs` gives for one address, paged by `next_start` passed as `address`. `offset` or `function` with `end` is
+  refused. ([D132](docs/mcp/decisions.md))
+- **`xrefs` and `anchors` rows carry `tail_call`,** true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a
+  call because it does not come back. ([D132](docs/mcp/decisions.md))
+- **`list_data`** lists the data a program defines in a range, or with `asType` reads its bytes one item after another as that
+  type, writing nothing, paged by `next_start`. A pointer's row, there and in `data_at`, names `pointer_target_function` and
+  `pointer_target_function_entry`, the function whose body holds the target, so a slot of a method table read as `pointer`
+  names its method. ([D133](docs/mcp/decisions.md))
+- **`find_values`** finds the integers of 1, 2, 4 or 8 bytes from `min` to `max`, hex, at a multiple of `alignment`, in the
+  memory `find_bytes` walks, whatever the listing holds on those bytes. Each match gives its `value`, its function, and in
+  `code_unit` whether an instruction, defined data or undefined bytes hold it, and `searched` says what was covered.
+  ([D134](docs/mcp/decisions.md))
 
 ### Fixed
 
