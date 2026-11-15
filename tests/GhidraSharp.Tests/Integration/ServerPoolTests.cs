@@ -297,6 +297,38 @@ public sealed class ServerPoolTests
         }
     }
 
+    // Files named by their bytes let two output folders be merged without a clash, and their indexes by putting one after
+    // the other: a path both folders had then has two rows, and a run not given that path kept both.
+    [Fact]
+    public async Task BatchExtractor_keeps_one_row_of_a_path_an_earlier_index_has_twice()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var second = Binary(outDir, "second.bin", 2);
+            string older = new('a', 64), newer = new('b', 64);
+            File.WriteAllText(
+                Path.Combine(outDir, BatchExtractor.IndexFileName),
+                $"{BatchExtractor.IndexHeader}\n{older}\t{first}\t4\t\t\tok\n{newer}\t{first}\t4\t\t\tok\n");
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            await BatchExtractor.RunAsync(pool, [second], outDir, ct: ct);
+
+            Assert.Equal([first, second], IndexedPaths(outDir));
+            Assert.StartsWith(newer + "\t", File.ReadAllLines(Path.Combine(outDir, BatchExtractor.IndexFileName))[1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
     // A file system that folds case, as NTFS and APFS do by default, opens one file under either spelling: two rows would be
     // one file twice, and after an edit run under one spelling the other row would keep a hash and a size the file no longer has.
     [Fact]
@@ -324,6 +356,34 @@ public sealed class ServerPoolTests
             var oneRun = Path.Combine(outDir, "one run");
             await BatchExtractor.RunAsync(pool, [first, shouted], oneRun, ct: ct);
             Assert.Equal([shouted], IndexedPaths(oneRun));
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    // A folder lists its entries, and no folder lists the drive it is on, so the stored names cannot spell a drive letter.
+    [Fact]
+    public async Task BatchExtractor_gives_a_file_one_row_of_the_index_under_either_case_of_its_drive_letter()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows names a volume by a drive letter");
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(outDir, "first.bin", 1);
+            var lowered = char.ToLowerInvariant(first[0]) + first[1..];
+            var raised = char.ToUpperInvariant(first[0]) + first[1..];
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+
+            await BatchExtractor.RunAsync(pool, [raised, lowered], outDir, ct: ct);
+
+            Assert.Equal([lowered], IndexedPaths(outDir));
         }
         finally
         {
@@ -426,11 +486,47 @@ public sealed class ServerPoolTests
                 }
                 catch (OperationCanceledException)
                 {
-                    // A cancel the pool saw throws; one after it does not. Either way the index says which path each hash is.
+                    // Not what this asserts: the test below holds the run to returning. Thrown or not, the index says which path
+                    // each hash is.
                 }
                 withoutIndex += File.Exists(Path.Combine(outDir, BatchExtractor.IndexFileName)) ? 0 : 1;
             }
             Assert.Equal(0, withoutIndex);
+        }
+        finally
+        {
+            Directory.Delete(work, recursive: true);
+        }
+    }
+
+    // A reporter that does not post cancels before the pool returns, and the pool checked the token again after its last
+    // item: the run threw, with every binary done, and took all their summaries with it.
+    [Fact]
+    public async Task BatchExtractor_returns_the_summaries_of_a_run_canceled_on_its_last_report()
+    {
+        var (ok, reason, argFile) = Gate();
+        Prerequisite.Require(ok, reason);
+        using var _ = StubEngine();
+
+        var work = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
+        try
+        {
+            var first = Binary(work, "first.bin", 1);
+            var ct = TestContext.Current.CancellationToken;
+            await using var pool = await GhidraServerPool.StartAsync(1, new GhidraServerOptions { ArgFile = argFile }, ct);
+            using var cancel = new CancellationTokenSource();
+            var onLast = new Calls(p =>
+            {
+                if (p.Done == p.Total)
+                {
+                    cancel.Cancel();
+                }
+            });
+
+            var summaries = await BatchExtractor.RunAsync(pool, [first], Path.Combine(work, "out"), progress: onLast, ct: cancel.Token);
+
+            Assert.True(cancel.IsCancellationRequested);
+            Assert.Equal([first], summaries.Select(s => s.Path));
         }
         finally
         {
