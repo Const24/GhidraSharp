@@ -394,6 +394,29 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task A_page_of_comments_maps_with_where_the_next_starts()
+    {
+        var page = await Client.ListCommentsAsync(end: "00001fff", ct: TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(page.Addresses);
+        Assert.Equal("00001000", row.Address);
+        Assert.Equal("end of line", row.Comments.Eol);
+        Assert.Equal("before", row.Comments.Pre);
+        Assert.Equal("after 00001fff", row.Comments.Post);
+        Assert.Equal("", row.Comments.Plate);
+        Assert.Equal("00002000", page.NextStart);
+    }
+
+    [Fact]
+    public async Task Every_page_of_comments_is_read_to_the_end()
+    {
+        var all = await Client.ListAllCommentsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["00001000", "00002000"], all.Select(c => c.Address));
+        Assert.Equal("the second page", all[1].Comments.Plate);
+    }
+
+    [Fact]
     public async Task Bookmarks_map()
     {
         var b = Assert.Single(await Client.GetBookmarksAsync("0x1000", TestContext.Current.CancellationToken));

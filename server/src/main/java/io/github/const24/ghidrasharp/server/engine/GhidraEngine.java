@@ -169,6 +169,12 @@ public interface GhidraEngine {
     /** All comment types at an address. */
     CommentsResult getComments(String address);
 
+    /**
+     * Each address in memory that holds a comment, from {@code start} to {@code end}, in address order; an empty bound
+     * is the lowest or the highest address there is. A page holds at most {@code limit} addresses.
+     */
+    CommentsPage listComments(String start, String end, int limit);
+
     /** Set (or clear) a comment of {@code type} at an address; needs a writable program. */
     MarkupAckResult setComment(String address, String type, String comment);
 
@@ -863,6 +869,14 @@ public interface GhidraEngine {
 
         public static CommentsResult failure(String error) {
             return new CommentsResult(false, null, error);
+        }
+    }
+
+    /** One page of commented addresses; {@code nextStart} is empty when none is left. */
+    record CommentsPage(boolean success, String error, List<CommentsInfo> comments, String nextStart) {
+
+        public static CommentsPage failure(String error) {
+            return new CommentsPage(false, error, List.of(), "");
         }
     }
 

@@ -13,6 +13,9 @@ import io.github.const24.ghidrasharp.proto.FindValuesReply;
 import io.github.const24.ghidrasharp.proto.FindValuesRequest;
 import io.github.const24.ghidrasharp.proto.ListDataItemsReply;
 import io.github.const24.ghidrasharp.proto.ListDataItemsRequest;
+import io.github.const24.ghidrasharp.proto.AddressComments;
+import io.github.const24.ghidrasharp.proto.ListCommentsReply;
+import io.github.const24.ghidrasharp.proto.ListCommentsRequest;
 import io.github.const24.ghidrasharp.proto.ListReferencesReply;
 import io.github.const24.ghidrasharp.proto.ListReferencesRequest;
 import io.github.const24.ghidrasharp.proto.ValueMatch;
@@ -1091,6 +1094,27 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     public void closeProgram(CloseProgramRequest request, StreamObserver<AckReply> responseObserver) {
         engine.closeProgram();
         responseObserver.onNext(AckReply.newBuilder().setSuccess(true).build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listComments(ListCommentsRequest request, StreamObserver<ListCommentsReply> responseObserver) {
+        GhidraEngine.CommentsPage page = engine.listComments(request.getStart(), request.getEnd(), request.getLimit());
+        ListCommentsReply.Builder reply = ListCommentsReply.newBuilder()
+                .setSuccess(page.success())
+                .setError(nullToEmpty(page.error()))
+                .setNextStart(nullToEmpty(page.nextStart()));
+        for (GhidraEngine.CommentsInfo c : page.comments()) {
+            reply.addComments(AddressComments.newBuilder()
+                    .setAddress(nullToEmpty(c.address()))
+                    .setEol(nullToEmpty(c.eol()))
+                    .setPre(nullToEmpty(c.pre()))
+                    .setPost(nullToEmpty(c.post()))
+                    .setPlate(nullToEmpty(c.plate()))
+                    .setRepeatable(nullToEmpty(c.repeatable()))
+                    .build());
+        }
+        responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
     }
 

@@ -1,0 +1,390 @@
+using System.Globalization;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Protocol;
+using Grpc.Core;
+using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
+
+namespace Const24.GhidraSharp.Tests.Contract;
+
+/// <summary>
+/// <c>transfer_markup</c> between two builds written here function by function: what counts as a match, what is
+/// written on one, and that everything else is named and left alone.
+/// </summary>
+public sealed class MarkupTransferTests : IDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("ghidrasharp-transfer-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private static readonly string[] Checksum = ["PUSH EBP", "MOV EAX,0x10", "ADD EAX,0x20", "XOR EAX,0x30", "CALL ADDR", "RET"];
+    private static readonly string[] Parser = ["PUSH EBP", "MOV EAX,0x11", "ADD EAX,0x21", "XOR EAX,0x31", "POP EBP", "RET"];
+    private static readonly string[] ParserRebuilt = ["PUSH EBP", "MOV EAX,0x11", "ADD EAX,0x99", "XOR EAX,0x31", "POP EBP", "RET"];
+    private static readonly string[] Getter = ["MOV EAX,[ADDR]", "RET"];
+
+    private sealed class Pass(BuildFake source, BuildFake target, FakeServer sourceServer, FakeServer targetServer) : IAsyncDisposable
+    {
+        public BuildFake Source => source;
+
+        public BuildFake Target => target;
+
+        public async Task<(MarkupTransfer Transfer, object Report)> RunAsync(
+            bool dryRun = false, bool keepSource = false, int minInstructions = 5, Func<TransferWrite, Task<string?>>? record = null)
+        {
+            var transfer = new MarkupTransfer(sourceServer.Client, targetServer.Client, dryRun, keepSource, minInstructions, record, Ct);
+            await transfer.RunAsync(Ct);
+            return (transfer, transfer.Report("source", "target", keepSource ? "keep_source" : "keep_target", 0, 100));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await sourceServer.DisposeAsync();
+            await targetServer.DisposeAsync();
+        }
+    }
+
+    private static async Task<Pass> BetweenAsync(BuildFake source, BuildFake target) =>
+        new(source, target, await FakeServer.StartAsync(source), await FakeServer.StartAsync(target));
+
+    private static int Count(object report, string bucket, string kind) =>
+        ((IReadOnlyDictionary<string, int>)ToolReply.Field(report, bucket)!).GetValueOrDefault(kind);
+
+    private static IReadOnlyList<TransferRow> Rows(object report) => ((Page<TransferRow>)ToolReply.Field(report, "rows")!).Items;
+
+    private static int Functions(object report, string match) =>
+        (int)ToolReply.Field(ToolReply.Field(report, "source_functions")!, match)!;
+
+    [Fact]
+    public async Task A_name_and_a_comment_go_to_the_one_function_with_the_same_code_at_its_new_address()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("FUN_00002000", "00002000", Parser);
+        source.Comment("00001004", eol: "adds the second word").Comment("00001000", plate: "sums a block");
+        var target = new BuildFake().With("FUN_00007000", "00007000", Parser).With("FUN_00005000", "00005000", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal([("00005000", "checksum_block")], target.Renames);
+        Assert.Equal([("00005000", "Plate", "sums a block"), ("00005004", "Eol", "adds the second word")], target.CommentsSet);
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(2, Count(report, MarkupTransfer.Applied, "comment"));
+        Assert.Equal(2, Functions(report, "matched"));
+        Assert.True((bool)ToolReply.Field(report, "completed")!);
+        var rename = Assert.Single(Rows(report), r => r.Kind == "rename");
+        Assert.Equal(("00001000", "00005000", "checksum_block"), (rename.Source, rename.Target, rename.Value));
+        Assert.Empty(source.Renames);
+        Assert.Empty(source.CommentsSet);
+    }
+
+    [Fact]
+    public async Task A_dry_run_counts_what_it_would_write_and_writes_nothing()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).Comment("00001004", eol: "adds the second word");
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (transfer, report) = await pass.RunAsync(dryRun: true);
+
+        Assert.Empty(target.Renames);
+        Assert.Empty(target.CommentsSet);
+        Assert.False(transfer.Wrote);
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "comment"));
+    }
+
+    // Two functions with one code hash say nothing of which is which, on whichever side they are: the measured pair
+    // of builds had 222 such functions in 1,621, and carrying a name to the first of them would be a guess.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_code_hash_two_functions_share_carries_nothing_and_names_the_candidates(bool sharedInSource)
+    {
+        var source = new BuildFake().With("read_first", "00001000", Checksum);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum);
+        (sharedInSource ? source : target).With("FUN_00009000", "00009000", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Empty(target.Renames);
+        var row = Assert.Single(Rows(report));
+        Assert.Equal(("function", MarkupTransfer.NotCarried, TransferReason.Ambiguous, "00001000"), (row.Kind, row.Outcome, row.Reason, row.Source));
+        string[]? sharing = sharedInSource ? ["00001000", "00009000"] : null;
+        string[] holding = sharedInSource ? ["00005000"] : ["00005000", "00009000"];
+        Assert.Equal(sharing, row.SourceCandidates);
+        Assert.Equal(holding, row.TargetCandidates);
+        Assert.Equal(1, Count(report, MarkupTransfer.NotCarried, "rename"));
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
+    }
+
+    [Fact]
+    public async Task A_function_whose_code_changed_is_unmatched_and_its_markup_stays_behind()
+    {
+        var source = new BuildFake().With("parse_header", "00001000", Parser).Comment("00001002", pre: "the length").Comment("00001002", eol: "in words");
+        var target = new BuildFake().With("FUN_00005000", "00005000", ParserRebuilt);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Empty(target.Renames);
+        Assert.Empty(target.CommentsSet);
+        var row = Assert.Single(Rows(report));
+        Assert.Equal((TransferReason.Unmatched, 3), (row.Reason, row.LeftBehind));
+        Assert.Null(row.TargetCandidates);
+        Assert.Equal(2, Count(report, MarkupTransfer.NotCarried, "comment"));
+    }
+
+    // A function of two instructions is mostly its masked operand: one on each side can be the only getter of its
+    // shape and read different things.
+    [Fact]
+    public async Task A_match_shorter_than_the_floor_is_named_and_not_written_until_the_caller_lowers_it()
+    {
+        var source = new BuildFake().With("get_mode", "00001000", Getter);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Getter);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, held) = await pass.RunAsync();
+
+        Assert.Empty(target.Renames);
+        var row = Assert.Single(Rows(held));
+        Assert.Equal((TransferReason.TooShort, "00005000"), (row.Reason, Assert.Single(row.TargetCandidates!)));
+
+        var (_, lowered) = await pass.RunAsync(minInstructions: 2);
+
+        Assert.Equal([("00005000", "get_mode")], target.Renames);
+        Assert.Equal(1, Functions(lowered, "matched"));
+    }
+
+    [Fact]
+    public async Task One_function_on_each_side_that_call_a_different_number_of_functions_is_not_a_match()
+    {
+        var source = new BuildFake().With("dispatch", "00001000", Checksum, calls: ["FUN_00003000"]);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum, calls: ["FUN_00003000", "FUN_00004000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Empty(target.Renames);
+        Assert.Equal(TransferReason.ShapeDiffers, Assert.Single(Rows(report)).Reason);
+        Assert.Equal(1, Functions(report, "shape_differs"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Another_real_name_or_comment_in_the_target_is_a_conflict_that_on_conflict_decides(bool keepSource)
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).Comment("00001002", eol: "from the source");
+        var target = new BuildFake().With("crc_of_block", "00005000", Checksum).Comment("00005002", eol: "from the target");
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(keepSource: keepSource);
+
+        Assert.Equal(keepSource ? [("00005000", "checksum_block")] : [], target.Renames);
+        Assert.Equal(keepSource ? [("00005002", "Eol", "from the source")] : [], target.CommentsSet);
+        Assert.Equal(1, Count(report, MarkupTransfer.Conflict, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.Conflict, "comment"));
+        Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Equal(["crc_of_block", "from the target"], Rows(report).Select(r => r.TargetHolds));
+    }
+
+    [Fact]
+    public async Task What_the_target_already_holds_is_existing_and_is_not_written_again()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).Comment("00001002", eol: "the same");
+        var target = new BuildFake().With("checksum_block", "00005000", Checksum).Comment("00005002", eol: "the same");
+        await using var pass = await BetweenAsync(source, target);
+
+        var (transfer, report) = await pass.RunAsync();
+
+        Assert.False(transfer.Wrote);
+        Assert.Empty(Rows(report));
+        Assert.Equal(1, Count(report, MarkupTransfer.Existing, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.Existing, "comment"));
+    }
+
+    // Only the address an instruction starts at has an nth instruction to go to.
+    [Fact]
+    public async Task A_comment_inside_an_instruction_is_unmapped_and_one_outside_every_function_is_counted()
+    {
+        var source = new BuildFake().With("FUN_00001000", "00001000", Checksum).Comment("00001003", eol: "mid instruction").Comment("00008000", eol: "on data");
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Empty(target.CommentsSet);
+        var row = Assert.Single(Rows(report));
+        Assert.Equal((MarkupTransfer.Unmapped, TransferReason.NotAnInstruction, "00001003"), (row.Outcome, row.Reason, row.Source));
+        Assert.Equal(1, ToolReply.Field(report, "comments_outside_functions"));
+    }
+
+    [Fact]
+    public async Task A_write_the_engine_refuses_is_a_failed_row_and_the_pass_goes_on()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("parse_header", "00002000", Parser);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("FUN_00006000", "00006000", Parser);
+        target.RefuseRenameAt = "00005000";
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal([("00006000", "parse_header")], target.Renames);
+        Assert.Equal(1, Count(report, MarkupTransfer.Failed, "rename"));
+        Assert.Equal(1, Count(report, MarkupTransfer.Applied, "rename"));
+        Assert.Contains("name refused", Assert.Single(Rows(report), r => r.Outcome == MarkupTransfer.Failed).Error, StringComparison.Ordinal);
+    }
+
+    // Each write is a rename or comment line like a hand edit's, so a replay folds it, and it names where the value was.
+    [Fact]
+    public async Task Each_write_is_journaled_in_the_target_with_what_it_replaced_and_where_it_came_from()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).Comment("00001004", eol: "adds the second word");
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+        using var journal = new MarkupJournal(_folder);
+
+        await pass.RunAsync(record: async write =>
+        {
+            await journal.AppendTransferredAsync("target-key", write, "source-key");
+            return null;
+        });
+
+        var lines = await journal.ReadAsync("target-key", Ct);
+        Assert.Equal(["rename", "comment"], lines.Select(l => l.Kind));
+        Assert.All(lines, l => Assert.Equal((MarkupEntry.Agent, "source-key"), (l.Actor, l.Detail("from_program"))));
+        Assert.Equal(("5000", "FUN_00005000", "checksum_block", "1000"), (lines[0].Address, lines[0].Old, lines[0].New, lines[0].Detail("from_address")));
+        Assert.Equal(("5004", "Eol", "adds the second word", "1004"), (lines[1].Address, lines[1].Detail("slot"), lines[1].New, lines[1].Detail("from_address")));
+    }
+
+    [Fact]
+    public async Task A_journal_that_refuses_a_line_stops_the_pass_at_the_write_it_could_not_record()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("parse_header", "00002000", Parser);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("FUN_00006000", "00006000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (transfer, report) = await pass.RunAsync(record: _ => Task.FromResult<string?>("the journal is full"));
+
+        Assert.Equal([("00005000", "checksum_block")], target.Renames);
+        Assert.False((bool)ToolReply.Field(report, "completed")!);
+        Assert.Equal("the journal is full", transfer.Unrecorded);
+    }
+
+    // A count nobody can add up hides what a pass skipped: every name and comment of the source's functions is in one bucket.
+    [Fact]
+    public async Task Every_name_and_comment_in_a_source_function_is_counted_once()
+    {
+        var source = new BuildFake()
+            .With("checksum_block", "00001000", Checksum)
+            .With("parse_header", "00002000", Parser)
+            .With("get_mode", "00003000", Getter)
+            .With("FUN_00004000", "00004000", ParserRebuilt);
+        source.Comment("00001002", eol: "one").Comment("00001003", pre: "two").Comment("00002000", plate: "three").Comment("00004002", post: "four");
+        var target = new BuildFake()
+            .With("checksum_block", "00005000", Checksum)
+            .With("FUN_00006000", "00006000", ParserRebuilt)
+            .With("FUN_00007000", "00007000", Getter);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        string[] buckets = [MarkupTransfer.Applied, MarkupTransfer.Existing, MarkupTransfer.Conflict, MarkupTransfer.Failed, MarkupTransfer.Unmapped, MarkupTransfer.NotCarried];
+        Assert.Equal(3, buckets.Sum(b => Count(report, b, "rename")));
+        Assert.Equal(4, buckets.Sum(b => Count(report, b, "comment")));
+        string[] matches = ["matched", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
+        Assert.Equal(4, matches.Sum(m => Functions(report, m)));
+        Assert.Equal(4, ToolReply.Field(ToolReply.Field(report, "source_functions")!, "carrying_markup"));
+    }
+}
+
+/// <summary>One build of a program: its functions, their instruction text two bytes apart, and its comments; it keeps what is written to it.</summary>
+internal sealed class BuildFake : ProtoSvc.GhidraSharpServiceBase
+{
+    private sealed record Function(string Name, string Entry, string[] Text, string[] Calls);
+
+    private readonly List<Function> _functions = [];
+    private readonly SortedDictionary<string, AddressComments> _comments = new(StringComparer.Ordinal);
+
+    public List<(string Address, string Name)> Renames { get; } = [];
+
+    public List<(string Address, string Type, string Text)> CommentsSet { get; } = [];
+
+    public string? RefuseRenameAt { get; set; }
+
+    public BuildFake With(string name, string entry, string[] text, string[]? calls = null)
+    {
+        _functions.Add(new Function(name, entry, text, calls ?? []));
+        return this;
+    }
+
+    public BuildFake Comment(string address, string eol = "", string pre = "", string post = "", string plate = "")
+    {
+        if (!_comments.TryGetValue(address, out var held))
+        {
+            _comments[address] = held = new AddressComments { Address = address };
+        }
+        held.Eol += eol;
+        held.Pre += pre;
+        held.Post += post;
+        held.Plate += plate;
+        return this;
+    }
+
+    private static string At(string entry, int bytes) =>
+        (int.Parse(entry, NumberStyles.HexNumber, CultureInfo.InvariantCulture) + bytes).ToString("x8", CultureInfo.InvariantCulture);
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
+    {
+        var reply = new ListFunctionsReply { Success = true };
+        foreach (var f in _functions)
+        {
+            var info = new FunctionInfo { Name = f.Name, EntryAddress = f.Entry, Size = (ulong)(f.Text.Length * 2) };
+            info.Body.Add(new Protocol.AddressRange { Start = f.Entry, End = At(f.Entry, (f.Text.Length * 2) - 1) });
+            info.Calls.Add(f.Calls);
+            info.CallEntries.Add(f.Calls.Select(c => c[^8..]));
+            reply.Functions.Add(info);
+        }
+        return Task.FromResult(reply);
+    }
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context)
+    {
+        var f = _functions.Single(f => f.Entry == request.Address);
+        var reply = new InstructionsReply { Success = true };
+        reply.Instructions.Add(f.Text.Select((text, n) =>
+            new Protocol.Instruction { Address = At(f.Entry, n * 2), Representation = text, MaskedRepresentation = text, Length = 2 }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<ListCommentsReply> ListComments(ListCommentsRequest request, ServerCallContext context)
+    {
+        var reply = new ListCommentsReply { Success = true };
+        reply.Comments.Add(_comments.Values);
+        return Task.FromResult(reply);
+    }
+
+    public override Task<RenameSymbolReply> RenameSymbol(RenameSymbolRequest request, ServerCallContext context)
+    {
+        if (request.Address == RefuseRenameAt)
+        {
+            return Task.FromResult(new RenameSymbolReply { Success = false, Error = "name refused" });
+        }
+        Renames.Add((request.Address, request.NewName));
+        return Task.FromResult(new RenameSymbolReply
+        {
+            Success = true,
+            Address = request.Address,
+            NewName = request.NewName,
+            Replaced = _functions.Single(f => f.Entry == request.Address).Name,
+        });
+    }
+
+    public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context)
+    {
+        CommentsSet.Add((request.Address, request.Type, request.Comment));
+        return Task.FromResult(new MarkupAckReply { Success = true });
+    }
+}

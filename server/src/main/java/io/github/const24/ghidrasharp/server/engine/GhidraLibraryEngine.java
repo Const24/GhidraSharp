@@ -136,6 +136,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // A range's pages hold one row per reference or item, so they are bounded as a byte search's are.
     private static final int DEFAULT_LIST_REFERENCES = 1000;
     private static final int MAX_LIST_REFERENCES = 10_000;
+    private static final int DEFAULT_LIST_COMMENTS = 1000;
+    private static final int MAX_LIST_COMMENTS = 10_000;
     private static final int DEFAULT_LIST_DATA = 1000;
     private static final int MAX_LIST_DATA = 10_000;
     // How much memory a value search reads at once; a value that starts in one read and ends in the next is read again.
@@ -1843,6 +1845,60 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
         } catch (Exception e) {
             return CommentsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public CommentsPage listComments(String start, String end, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return CommentsPage.failure("no program open; call OpenProgram first");
+                }
+                boolean fromLowest = start == null || start.isBlank();
+                Address low = fromLowest ? null : parseAddress(start);
+                if (low == null && !fromLowest) {
+                    return CommentsPage.failure("bad start: " + start);
+                }
+                boolean toHighest = end == null || end.isBlank();
+                Address high = toHighest ? null : parseAddress(end);
+                if (high == null && !toHighest) {
+                    return CommentsPage.failure("bad end: " + end);
+                }
+                if (low != null && high != null && low.compareTo(high) > 0) {
+                    return CommentsPage.failure("start " + low + " is past end " + high);
+                }
+                // Clipped a range at a time: one range of an address set stays in one address space, and the bounds
+                // order across spaces as the set does.
+                AddressSet within = new AddressSet();
+                for (AddressRange range : program.getMemory()) {
+                    Address from = low != null && low.compareTo(range.getMinAddress()) > 0 ? low : range.getMinAddress();
+                    Address to = high != null && high.compareTo(range.getMaxAddress()) < 0 ? high : range.getMaxAddress();
+                    if (from.compareTo(to) <= 0) {
+                        within.add(from, to);
+                    }
+                }
+                int capped = limit <= 0 ? DEFAULT_LIST_COMMENTS : Math.min(limit, MAX_LIST_COMMENTS);
+                var listing = program.getListing();
+                AddressIterator addresses = listing.getCommentAddressIterator(within, true);
+                List<CommentsInfo> out = new ArrayList<>();
+                while (addresses.hasNext()) {
+                    Address at = addresses.next();
+                    if (out.size() == capped) {
+                        return new CommentsPage(true, "", out, at.toString());
+                    }
+                    out.add(new CommentsInfo(
+                            at.toString(),
+                            nz(listing.getComment(CommentType.EOL, at)),
+                            nz(listing.getComment(CommentType.PRE, at)),
+                            nz(listing.getComment(CommentType.POST, at)),
+                            nz(listing.getComment(CommentType.PLATE, at)),
+                            nz(listing.getComment(CommentType.REPEATABLE, at))));
+                }
+                return new CommentsPage(true, "", out, "");
+            }
+        } catch (Exception e) {
+            return CommentsPage.failure(describe(e));
         }
     }
 

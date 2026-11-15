@@ -89,6 +89,26 @@ public sealed record GhidraComments
     public required string Repeatable { get; init; }
 }
 
+/// <summary>One address that holds a comment, and what it holds, from <see cref="GhidraClient.ListCommentsAsync"/>.</summary>
+public sealed record CommentedAddress
+{
+    /// <summary>The address, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Its comments; a type with none there is empty.</summary>
+    public required GhidraComments Comments { get; init; }
+}
+
+/// <summary>One page of the commented addresses of a program or a range, in address order.</summary>
+public sealed record CommentPage
+{
+    /// <summary>The addresses, at most the limit asked for.</summary>
+    public required IReadOnlyList<CommentedAddress> Addresses { get; init; }
+
+    /// <summary>The first commented address this page did not hold, to pass as <c>start</c>, or <c>null</c>.</summary>
+    public string? NextStart { get; init; }
+}
+
 /// <summary>The kind of bookmark, matching Ghidra's built-in bookmark types.</summary>
 // Member names travel verbatim as the wire value (SetBookmarkRequest.Type) — see CommentType.
 public enum BookmarkType

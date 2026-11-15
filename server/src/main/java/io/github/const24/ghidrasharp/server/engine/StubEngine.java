@@ -190,6 +190,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public CommentsPage listComments(String start, String end, int limit) {
+        return CommentsPage.failure("ListComments not implemented yet (StubEngine)");
+    }
+
+    @Override
     public MarkupAckResult setComment(String address, String type, String comment) {
         return MarkupAckResult.failure("SetComment not implemented yet (StubEngine)");
     }

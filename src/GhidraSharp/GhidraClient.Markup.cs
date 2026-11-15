@@ -99,6 +99,64 @@ public sealed partial class GhidraClient
         };
     }
 
+    /// <summary>
+    /// Every address in memory that holds a comment, with its comments of all five types, in address order and one
+    /// page at a time: over the whole program, or from <paramref name="start"/> to <paramref name="end"/>. The next
+    /// page starts at <see cref="CommentPage.NextStart"/>.
+    /// </summary>
+    /// <param name="start">The first address to look at (hex), or <c>null</c> for the lowest in memory.</param>
+    /// <param name="end">The last address to look at (hex), or <c>null</c> for the highest in memory.</param>
+    /// <param name="limit">Addresses per page; 0 or less takes the server's default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, an address is invalid, or the range runs backwards.</exception>
+    /// <returns>One page, with where the next starts.</returns>
+    public async Task<CommentPage> ListCommentsAsync(
+        string? start = null, string? end = null, int limit = 0, CancellationToken ct = default)
+    {
+        var reply = await _client.ListCommentsAsync(
+            new ListCommentsRequest { Start = start ?? "", End = end ?? "", Limit = limit }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"ListComments failed: {reply.Error}");
+        }
+        return new CommentPage
+        {
+            Addresses = [.. reply.Comments.Select(c => new CommentedAddress
+            {
+                Address = c.Address,
+                Comments = new GhidraComments { Eol = c.Eol, Pre = c.Pre, Post = c.Post, Plate = c.Plate, Repeatable = c.Repeatable },
+            })],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+        };
+    }
+
+    /// <summary>
+    /// Every page of <see cref="ListCommentsAsync(string?, string?, int, CancellationToken)"/> over the whole
+    /// program, read to the end.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or a page went on from where it started.</exception>
+    public async Task<IReadOnlyList<CommentedAddress>> ListAllCommentsAsync(CancellationToken ct = default)
+    {
+        var all = new List<CommentedAddress>();
+        string? start = null;
+        while (true)
+        {
+            var page = await ListCommentsAsync(start, null, 0, ct).ConfigureAwait(false);
+            all.AddRange(page.Addresses);
+            if (page.NextStart is null)
+            {
+                return all;
+            }
+            // A page that starts where the last one did would be asked for again without end.
+            if (page.NextStart == start)
+            {
+                throw new GhidraException($"ListComments failed: the page that starts at {start} says the next one starts there too");
+            }
+            start = page.NextStart;
+        }
+    }
+
     /// <summary>All comment types at <paramref name="address"/> (hex). Empty strings where there's no comment.</summary>
     /// <param name="address">The address to read.</param>
     /// <param name="ct">Cancellation token.</param>

@@ -31,6 +31,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "PreviewDataType", c => c.PreviewDataTypeAsync("0x1000", "int") },
         { "ListDataTypes", c => c.ListDataTypesAsync() },
         { "GetComments", c => c.GetCommentsAsync("0x1000") },
+        { "ListComments", c => c.ListCommentsAsync() },
         { "SetComment", c => c.SetCommentAsync("0x1000", CommentType.Eol, "n") },
         { "GetBookmarks", c => c.GetBookmarksAsync("0x1000") },
         { "SetBookmark", c => c.SetBookmarkAsync("0x1000", "n") },

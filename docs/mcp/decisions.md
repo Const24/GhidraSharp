@@ -3235,3 +3235,79 @@ that such a pass still leaves its line, with `completed` false, and that an open
   the real process. No file on disk takes one line and refuses the next within one call, so here the seam is the only way in.
 - **Rejected: an interface the journal writes through.** It would put a second shape on a sealed public class for one test's
   sake, where an internal delegate changes nothing a caller sees.
+
+## D147 — `transfer_markup` matches a function by a code hash that one function holds on each side
+
+**Accepted.** `replay_markup` carries markup by address, which holds inside one binary. Between two builds the addresses move, and
+D136 left matching the rows of `function_fingerprints` to the caller, who then carried each name with a `rename` call, or with a
+script.
+
+- **Measured on 2026-11-15** on two builds of one firmware image, 1,642 and 1,767 functions, of which 1,621 and 1,739 have a
+  `code_hash`: 1,116 of the first build's hashes are held by one function there and one in the second build. 222 functions share
+  their hash with another function on either side, in 80 groups, and 283 have no equal hash in the second build. Of the 1,116
+  pairs, 4 call a different number of functions on the two sides, and 16 have fewer than five instructions.
+- **A match is a hash one function holds in the source and one in the target,** with the same `callee_count`, over at least
+  `minInstructions` instructions, 5 when omitted. Only a match is written on.
+- **A hash that more than one function holds is `ambiguous`, on whichever side they are, and nothing is written.** Which of
+  two identical functions is which is not in their text. The row names the entries on both sides, so the caller who knows carries
+  the name with `rename`.
+- **A different `callee_count` is `shape_differs`.** D57 says the hash does not compare where a masked operand points, and the
+  number of callees is the part of the shape that comes with the fingerprint and does not depend on names, which the target
+  does not have yet.
+- **A match shorter than the floor is `too_short`.** A function of two or three instructions is mostly its masked operands, so
+  the only function of its text on each side can be two unrelated ones. The floor is the caller's to move, since it trades
+  names carried for names carried wrongly, and 5 leaves out 16 of the 1,116 pairs measured.
+- **Unequal hashes are `unmatched`, and no weaker match is tried.** A function whose code changed is the one a reader most
+  wants found, and a guess at it is the one most likely to be wrong. Its row says its markup stayed behind.
+- **Every source function is counted under one of the six,** `matched` among them, and one that carries a real name or a comment
+  and is not matched has a row. So what a pass left behind is a list and not a difference of two counts.
+- **Refused: two programs of different processors.** Their instruction text never hashes equal, and saying so costs nothing
+  where finding it out costs a listing read per function.
+- **Rejected: pairing the functions of an ambiguous group in address order.** A linker keeps the order often and not always,
+  and the reply could not say which pairs it guessed.
+- **Rejected for now: matching the callees of a matched pair by the position of the call.** The nth call of two matched
+  functions very likely reaches the same function, which would find changed and duplicated ones. It is a second kind of
+  evidence, weaker than equal text, and needs a call's target per instruction, which the listing gives only as text. Left for
+  when a caller reports the unmatched share as the cost.
+
+## D148 — a transfer carries function names and the comments on a function's instructions, and a conflict keeps the target's
+
+**Accepted.** What goes across on a match of D147, and what does not.
+
+- **A name goes when the source's is a real one,** by the rule `named_callees` uses: not `FUN_`, `LAB_`, `DAT_`, `SUB_`, with or
+  without `thunk_`. Over a name analysis gave it is `applied`. The same name is `existing`.
+- **A comment goes from the nth instruction of the source function to the nth of its match,** all five types. Equal hashes are
+  equal instruction texts in the same order, so the two functions have the same instructions at the same positions, and the
+  position is the only address the two builds share. A comment at an address none of the function's instructions starts at is
+  `unmapped`, with reason `not_an_instruction`.
+- **Another real name, or another comment in that slot, is a `conflict`, and `onConflict` says whose stands:** `keep_target`
+  when omitted, or `keep_source`. `replay_markup` defaults the other way, to the journal, because a journal is the record of
+  one program's own markup. Here the target's value was put there by somebody looking at the target, and the source's comes
+  through a match that is evidence and not proof.
+- **Not carried: labels, data and its types, bookmarks, and comments outside functions.** A label or a datum has no function
+  whose text places it, and where a masked operand points is exactly what the hash does not compare. `comments_outside_functions`
+  counts the source comments this leaves.
+- **Every name and comment of a source function is counted once,** under `applied`, `existing`, `conflict`, `failed`,
+  `unmapped` or `not_carried`, by kind, and all but `existing` have a row: an `applied` row is how a caller checks a match
+  before relying on the name.
+- **`dryRun` is true when omitted,** as `replay_markup`'s is: the report is what to read before the write.
+
+## D149 — a transferred name or comment is journaled as the target's own edit, with where it came from
+
+**Accepted.** The target's journal is what puts its markup back after a rebuild (D84), so a write that left no line there would be
+lost with the project.
+
+- **Each write leaves a `rename` or `comment` line in the target's journal,** of actor `agent`, with what it replaced, as a
+  `rename` or `comment` call leaves. So `markup_history` lists it, `prior_markup` counts it, and `replay_markup` folds it and
+  puts it back.
+- **The line adds `from_program`, the source's store key, and `from_address`,** the function's entry or the comment's address
+  there. A reader of the journal can tell a name somebody gave from one that came through a match, and go back to where it was.
+- **No line of a kind of its own for the pass.** `replay` has one because a replay's line tells an open that the journal's edits
+  are in the project again (D120). A transfer changes nothing about what the journal's other lines mean.
+- **Nothing is written to the source's journal.** The source is only read, and may be open read-only or as a copy.
+- **The pass holds the target's one write turn from before its first read,** as a replay does (D42), since it writes on what
+  it compared. With `dryRun` it takes none.
+- **A journal that refuses a line stops the pass,** with `completed` false and `notice` saying what the journal lacks, as D119
+  stops a replay: the write it could not record is in the program, and going on would add more of them.
+- **The comments of both programs are read with `ListComments`** ([B43](../bridge/decisions.md)), a page at a time, and not
+  with one `GetComments` per instruction.

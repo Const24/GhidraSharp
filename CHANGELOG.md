@@ -312,6 +312,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`GhidraScriptFailedException` carries `Stdout`, `Stderr` and `ScriptStack`** for a script that threw once it had started:
   what it printed, and its frames down to its own deepest one. `RunScriptReply` has `stack`, and `stdout` and `stderr` on a
   failure too. ([B37](docs/bridge/decisions.md))
+- **`ListCommentsAsync(start, end, limit)`** gives every address that holds a comment, with its comments of all five types, in
+  address order, as a `CommentPage` of at most `limit` addresses whose `NextStart` is where the next page starts; with no
+  bounds it covers the whole program. `ListAllCommentsAsync` reads every page. ([B43](docs/bridge/decisions.md))
 - **`ListReferencesAsync(start, end, direction)`** gives every reference into an address range, in target order, or made from
   one, in source order, as a `ReferencePage` of at most `limit` references. A page can end inside one address's references;
   the next starts at `NextStart` with `NextSkip` passed as `skip`. **`ListDataItemsAsync(start, end, dataType)`** gives the
@@ -476,6 +479,12 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
   `toFile` all of them in one tab-separated file. A function with no instructions disassembled has a row and no `code_hash`.
   ([D136](docs/mcp/decisions.md))
+- **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
+  build of it. It writes only where one function on each side holds a `code_hash`, both call the same number of functions and
+  the function has at least `minInstructions` instructions; every other source function that carries markup has a row saying
+  why it stayed, with the candidates on both sides. It defaults to a dry run, `onConflict` keeps the target's value unless told
+  `keep_source`, and each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`.
+  ([D147, D148, D149](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
   beside it, and replies with their paths and counts. ([D136](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.

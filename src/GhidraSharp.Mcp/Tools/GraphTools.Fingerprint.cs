@@ -191,7 +191,7 @@ public sealed partial class GraphTools
     [GeneratedRegex(@"\bADDR\b")]
     private static partial Regex AddressMaskPattern();
 
-    private static bool IsRealName(string name)
+    internal static bool IsRealName(string name)
     {
         while (name.StartsWith("thunk_", StringComparison.Ordinal))
         {

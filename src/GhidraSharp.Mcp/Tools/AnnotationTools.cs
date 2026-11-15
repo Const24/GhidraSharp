@@ -29,7 +29,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 /// </para>
 /// </remarks>
 [McpServerToolType]
-public sealed class AnnotationTools
+public sealed partial class AnnotationTools
 {
     [McpServerTool(Name = "rename", Destructive = true)]
     [Description(

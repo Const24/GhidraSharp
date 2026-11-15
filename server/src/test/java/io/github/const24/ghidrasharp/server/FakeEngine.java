@@ -307,6 +307,12 @@ final class FakeEngine implements GhidraEngine {
         return new CommentsResult(true, new CommentsInfo(address, "end of line", "before", "", "banner", ""), "");
     }
 
+    // The request comes back in the row and the page, so the test sees each field carried.
+    @Override
+    public CommentsPage listComments(String start, String end, int limit) {
+        return new CommentsPage(true, "", List.of(new CommentsInfo(start, "end of line", "", "after", "", end)), "" + limit);
+    }
+
     @Override
     public MarkupAckResult setComment(String address, String type, String comment) {
         // Echo the type as the error so the test can assert the wire casing, and report a prior value

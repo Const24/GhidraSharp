@@ -122,6 +122,9 @@ service GhidraSharpService {
 
   // Comments at an address (all five Ghidra comment types).
   rpc GetComments(CommentsRequest) returns (CommentsReply);
+  // Every address that holds a comment, with its comments of all five types, in address order and a page at a time:
+  // over the whole program, or over a range.
+  rpc ListComments(ListCommentsRequest) returns (ListCommentsReply);
   rpc SetComment(SetCommentRequest) returns (MarkupAckReply);
 
   // Bookmarks at an address.
@@ -842,6 +845,29 @@ message CommentsReply {
   string plate = 6;
   string repeatable = 7;
   string error = 8;
+}
+
+message ListCommentsRequest {
+  string start = 1;  // hex; the first address to look at, or empty for the lowest in memory
+  string end = 2;    // hex; the last address to look at, or empty for the highest in memory
+  int32 limit = 3;   // addresses per page (<= 0 = server default)
+}
+
+// One address and what it holds; a type with no comment there is empty.
+message AddressComments {
+  string address = 1;
+  string eol = 2;
+  string pre = 3;
+  string post = 4;
+  string plate = 5;
+  string repeatable = 6;
+}
+
+message ListCommentsReply {
+  bool success = 1;
+  string error = 2;
+  repeated AddressComments comments = 3;
+  string next_start = 4;  // the first commented address this page did not hold; empty = none is left
 }
 
 message SetCommentRequest {
