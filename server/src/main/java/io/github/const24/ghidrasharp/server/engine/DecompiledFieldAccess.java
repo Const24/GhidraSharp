@@ -34,8 +34,13 @@ final class DecompiledFieldAccess {
     // How many loads deep a base is printed: *(*(*(ECX+0x4)+0x8)+0xc) and no further.
     private static final int BASE_DEPTH = 3;
 
-    /** A value as another value plus a constant, and what was passed on the way from one to the other. */
+    /**
+     * A value as another value plus a constant, and what was passed on the way from one to the other. A null root is a
+     * value made through a join no input has reached yet, while the joins are settled.
+     */
     private record Origin(Varnode root, long delta, boolean indexed, boolean mayHaveChanged) {
+        static final Origin UNREACHED = new Origin(null, 0, false, false);
+
         Origin plus(long more) {
             return new Origin(root, delta + more, indexed, mayHaveChanged);
         }
@@ -46,6 +51,10 @@ final class DecompiledFieldAccess {
 
         boolean sameValueAs(Origin other) {
             return root == other.root && delta == other.delta && indexed == other.indexed;
+        }
+
+        boolean sameAs(Origin other) {
+            return sameValueAs(other) && mayHaveChanged == other.mayHaveChanged;
         }
     }
 
@@ -67,6 +76,9 @@ final class DecompiledFieldAccess {
     private final boolean asked;
     // Without it a function's joins are walked once per path to them, which on real code did not end (D150).
     private final IdentityHashMap<Varnode, Origin> known = new IdentityHashMap<>();
+    // What each join holds; one absent has no input reached yet, and once settled stands for itself.
+    private final IdentityHashMap<Varnode, Origin> joins = new IdentityHashMap<>();
+    private boolean settled;
     private final Map<String, Kept> rows = new LinkedHashMap<>();
     private final InstructionAccess instructions;
 
@@ -100,14 +112,15 @@ final class DecompiledFieldAccess {
     /** The function's accesses the filter keeps, by instruction, then offset. */
     static List<FieldAccessRow> accessesOf(HighFunction high, Program program, Function function, FieldAccessFilter filter) {
         DecompiledFieldAccess reader = new DecompiledFieldAccess(program, function, filter);
-        // Each join is followed from itself before any access is: followed from a value inside its loop it meets that
-        // value half followed and finds no agreement, so what a row's base was depended on which access was read first.
+        List<PcodeOp> joins = new ArrayList<>();
         for (Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext(); ) {
             PcodeOp op = ops.next();
             if (op.getOpcode() == PcodeOp.MULTIEQUAL) {
-                reader.originOf(op.getOutput(), 0);
+                joins.add(op);
             }
+            reader.instructions.note(op);
         }
+        reader.settle(joins);
         for (Iterator<PcodeOpAST> ops = high.getPcodeOps(); ops.hasNext(); ) {
             reader.read(ops.next());
         }
@@ -125,7 +138,7 @@ final class DecompiledFieldAccess {
             case PcodeOp.LOAD -> through(op, READ, op.getInput(1), op.getOutput().getSize());
             case PcodeOp.STORE -> {
                 through(op, WRITE, op.getInput(1), op.getInput(2).getSize());
-                addressOf(at, op.getInput(2));
+                addressOf(instructions.instructionOf(op, true), op.getInput(2));
             }
             case PcodeOp.CALL, PcodeOp.CALLIND, PcodeOp.RETURN -> {
                 // Input 0 is where the call goes, or where the return does; what is passed or returned follows.
@@ -142,15 +155,21 @@ final class DecompiledFieldAccess {
     // decompiler holds it as a location, and names the operation that uses the value, not the instruction that read it (D151).
     // The decompiler makes one access of two instructions' and reads more than an instruction does where a type says so,
     // so a row is what the instruction at it reads or writes by its own p-code, a row for each instruction of a joined one.
+    // A constant or a number a call or a store between may have written over is neither a fixed address nor an index, as a
+    // pointer that starts null and a call sets through its address: the access is a row with no base, flagged, and the
+    // address the start would make as its offset.
     private void through(PcodeOp op, String kind, Varnode address, int size) {
         Origin origin = originOf(address, 0);
-        if (origin.root.isConstant() || origin.delta != 0 && isIndex(origin.root)) {
+        boolean constant = origin.root.isConstant();
+        if (!origin.mayHaveChanged && (constant || origin.delta != 0 && isIndex(origin.root))) {
             return;
         }
-        Base base = baseOf(origin.root, 0);
+        Base base = constant ? Base.NONE : baseOf(origin.root, 0);
+        long start = constant ? signed(origin.root) : 0;
         String variable = nameOf(origin.root);
         for (InstructionAccess.Piece piece : instructions.piecesOf(op, kind.equals(WRITE), size)) {
-            add(piece.at(), kind, base, variable, origin.delta + piece.shift(), piece.size(), origin, piece.mergedWith(), piece.wider());
+            add(piece.at(), kind, base, variable, start + origin.delta + piece.shift(), piece.size(), origin, piece.mergedWith(),
+                    piece.wider());
         }
     }
 
@@ -213,6 +232,62 @@ final class DecompiledFieldAccess {
         return offset < wanted + Math.max(filter.fieldSize(), 1) && wanted < offset + Math.max(size, 1);
     }
 
+    // What each join holds, to a fixed point, before any access is read. A join starts reached by nothing, and each round
+    // meets its inputs as the joins they come through stand, so one loop inside another has one answer whichever join is
+    // met first; followed from a value inside its loop, a join met another half followed and gave no base or the memory a
+    // pointer was kept in. A join only moves down, from nothing to one value to none, and its flag only from clear to set,
+    // so the rounds end.
+    private void settle(List<PcodeOp> joinOps) {
+        for (boolean moved = true; moved; ) {
+            moved = false;
+            known.clear();
+            for (PcodeOp join : joinOps) {
+                Varnode out = join.getOutput();
+                Origin was = joins.get(out);
+                Origin now = lowered(was, meet(join), out);
+                if (now != null && (was == null || !now.sameAs(was))) {
+                    joins.put(out, now);
+                    moved = true;
+                }
+            }
+        }
+        known.clear();
+        settled = true;
+    }
+
+    private Origin meet(PcodeOp join) {
+        Varnode out = join.getOutput();
+        Origin agreed = null;
+        boolean changed = false;
+        for (Varnode input : join.getInputs()) {
+            Origin one = originOf(input, 0);
+            if (one.root == null) {
+                continue;
+            }
+            // An input that comes back to the join is the join, and says what the way round passed.
+            if (one.root == out && one.delta == 0 && !one.indexed) {
+                changed |= one.mayHaveChanged;
+                continue;
+            }
+            if (agreed != null && !agreed.sameValueAs(one)) {
+                return new Origin(out, 0, false, false);
+            }
+            agreed = one;
+            changed |= one.mayHaveChanged;
+        }
+        return agreed == null ? null : agreed.marked(false, changed);
+    }
+
+    private static Origin lowered(Origin was, Origin now, Varnode out) {
+        if (was == null || now == null) {
+            return now == null ? was : now;
+        }
+        if (was.root == out || !was.sameValueAs(now)) {
+            return new Origin(out, 0, false, false);
+        }
+        return was.marked(false, now.mayHaveChanged);
+    }
+
     private Origin originOf(Varnode value, int depth) {
         Origin found = known.get(value);
         if (found == null) {
@@ -220,14 +295,6 @@ final class DecompiledFieldAccess {
             known.put(value, new Origin(value, 0, false, false));
             found = follow(value, depth);
             known.put(value, found);
-        }
-        // What was followed while its root was still being followed is finished from what the root came to.
-        for (int i = 0; i < FOLLOW_DEPTH && found.root != value; i++) {
-            Origin further = known.get(found.root);
-            if (further == null || further.root == found.root) {
-                break;
-            }
-            found = further.plus(found.delta).marked(found.indexed, found.mayHaveChanged);
         }
         return found;
     }
@@ -278,22 +345,8 @@ final class DecompiledFieldAccess {
                         : base.marked(true, false);
             }
             case PcodeOp.MULTIEQUAL -> {
-                Origin agreed = null;
-                boolean changed = false;
-                for (Varnode input : def.getInputs()) {
-                    Origin one = originOf(input, depth + 1);
-                    // An input that comes back to the join is the join, and says what the way round passed.
-                    if (one.root == value && one.delta == 0 && !one.indexed) {
-                        changed |= one.mayHaveChanged;
-                        continue;
-                    }
-                    if (agreed != null && !agreed.sameValueAs(one)) {
-                        return self;
-                    }
-                    agreed = one;
-                    changed |= one.mayHaveChanged;
-                }
-                return agreed == null ? self : agreed.marked(false, changed);
+                Origin held = joins.get(value);
+                return held != null ? held : settled ? self : Origin.UNREACHED;
             }
             default -> {
                 return self;

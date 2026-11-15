@@ -303,7 +303,11 @@ public sealed class FieldAccessIntegrationTests
     // the call; 004010a0 does both; 004010e0 reads a pointer through the global after a call and then through the pointer.
     // 00401040 writes a local array under an index. 00401100 returns the eight bytes at ECX+0x18 as two dword reads;
     // 00401060 the same with the second read through a copy of ECX. 00401120 and 00401140 read one byte of what an
-    // int pointer points at.
+    // int pointer points at. 00401160 stores what 00401180 returns, eight bytes, as two dword writes. 004011a0 returns
+    // two dword reads with ECX moved between them; 004011c0 two whose first is also stored; 00401200 two whose first goes
+    // through a copy of ECX, with another read of the same field before. 004011e0 reads three loads deep through the
+    // global after a call. 00401220 is a loop that enters at its condition, with a call in an if in its body. 00401260
+    // returns two dword reads after it stores a dword read through EDX.
     private static byte[] ShapesImage()
     {
         var image = new byte[0x4000];
@@ -367,24 +371,82 @@ public sealed class FieldAccessIntegrationTests
         Put(0x140, 0xF6, 0x41, 0x48, 0x01);              // TEST byte ptr [ECX+0x48],1
         Put(0x144, 0x0F, 0x95, 0xC0);                    // SETNZ AL
         Put(0x147, 0xC3);                                // RET
+
+        Put(0x160, 0x56, 0x8B, 0xF1);                    // PUSH ESI; MOV ESI,ECX
+        Put(0x163, 0xE8, 0x18, 0x00, 0x00, 0x00);        // CALL 0x401180
+        Put(0x168, 0x89, 0x06);                          // MOV [ESI],EAX
+        Put(0x16A, 0x89, 0x56, 0x04);                    // MOV [ESI+4],EDX
+        Put(0x16D, 0x5E, 0xC3);                          // POP ESI; RET
+
+        Put(0x180, 0xA1, 0x00, 0x42, 0x40, 0x00);        // MOV EAX,[0x404200]
+        Put(0x185, 0x8B, 0x15, 0x04, 0x42, 0x40, 0x00);  // MOV EDX,[0x404204]
+        Put(0x18B, 0xC3);                                // RET
+
+        Put(0x1A0, 0x8B, 0x41, 0x18);                    // MOV EAX,[ECX+0x18]
+        Put(0x1A3, 0x83, 0xC1, 0x08);                    // ADD ECX,8
+        Put(0x1A6, 0x8B, 0x51, 0x14);                    // MOV EDX,[ECX+0x14]
+        Put(0x1A9, 0xC3);                                // RET
+
+        Put(0x1C0, 0x8B, 0x41, 0x18);                    // MOV EAX,[ECX+0x18]
+        Put(0x1C3, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x1C6, 0x89, 0x41, 0x40);                    // MOV [ECX+0x40],EAX
+        Put(0x1C9, 0xC3);                                // RET
+
+        Put(0x1E0, 0x89, 0x0D, 0x00, 0x43, 0x40, 0x00);  // MOV [0x404300],ECX
+        Put(0x1E6, 0xE8, 0x95, 0xFE, 0xFF, 0xFF);        // CALL 0x401080
+        Put(0x1EB, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);  // MOV EDX,[0x404300]
+        Put(0x1F1, 0x8B, 0x52, 0x04);                    // MOV EDX,[EDX+4]
+        Put(0x1F4, 0x8B, 0x52, 0x08);                    // MOV EDX,[EDX+8]
+        Put(0x1F7, 0x8B, 0x42, 0x10);                    // MOV EAX,[EDX+0x10]
+        Put(0x1FA, 0xC3);                                // RET
+
+        Put(0x200, 0x8B, 0xD1);                          // MOV EDX,ECX
+        Put(0x202, 0x8B, 0x59, 0x18);                    // MOV EBX,[ECX+0x18]
+        Put(0x205, 0x89, 0x59, 0x40);                    // MOV [ECX+0x40],EBX
+        Put(0x208, 0x8B, 0x42, 0x18);                    // MOV EAX,[EDX+0x18]
+        Put(0x20B, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x20E, 0xC3);                                // RET
+
+        Put(0x220, 0x89, 0x0D, 0x00, 0x43, 0x40, 0x00);  // MOV [0x404300],ECX
+        Put(0x226, 0xEB, 0x19);                          // JMP C
+        Put(0x228, 0x85, 0xDB);                          // B: TEST EBX,EBX
+        Put(0x22A, 0x74, 0x05);                          // JZ 0x401231
+        Put(0x22C, 0xE8, 0x4F, 0xFE, 0xFF, 0xFF);        // CALL 0x401080
+        Put(0x231, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);  // MOV EDX,[0x404300]
+        Put(0x237, 0x03, 0x7A, 0x20);                    // ADD EDI,[EDX+0x20]
+        Put(0x23A, 0x4E, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90); // DEC ESI; NOP
+        Put(0x241, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);  // C: MOV EDX,[0x404300]
+        Put(0x247, 0x03, 0x7A, 0x1C);                    // ADD EDI,[EDX+0x1c]
+        Put(0x24A, 0x85, 0xF6);                          // TEST ESI,ESI
+        Put(0x24C, 0x75, 0xDA);                          // JNZ B
+        Put(0x24E, 0x89, 0xF8);                          // MOV EAX,EDI
+        Put(0x250, 0xC3);                                // RET
+
+        Put(0x260, 0x8B, 0x5A, 0x04);                    // MOV EBX,[EDX+4]
+        Put(0x263, 0x89, 0x59, 0x40);                    // MOV [ECX+0x40],EBX
+        Put(0x266, 0x8B, 0x41, 0x18);                    // MOV EAX,[ECX+0x18]
+        Put(0x269, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x26C, 0xC3);                                // RET
         return image;
     }
 
-    // The two that return eight bytes are typed so, and the two that read a byte take an int pointer, as an analyst who
-    // knows the field at 0x48 of the structure is an int would type them.
+    // Those that return eight bytes are typed so, the one that stores eight takes a pointer to them, and the two that read
+    // a byte take an int pointer, as an analyst who knows the field at 0x48 of the structure is an int would type them.
     private const string DefineShapes = """
         import ghidra.app.script.GhidraScript;
         import ghidra.program.model.data.CharDataType;
         import ghidra.program.model.data.IntegerDataType;
         import ghidra.program.model.data.LongLongDataType;
         import ghidra.program.model.data.PointerDataType;
+        import ghidra.program.model.data.VoidDataType;
         import ghidra.program.model.listing.Function;
         import ghidra.program.model.listing.ParameterImpl;
         import ghidra.program.model.symbol.SourceType;
 
         public class DefineShapes extends GhidraScript {
             @Override protected void run() throws Exception {
-                long[] entries = { 0x401000L, 0x401020L, 0x401040L, 0x401060L, 0x401080L, 0x4010a0L, 0x4010e0L, 0x401100L, 0x401120L, 0x401140L };
+                long[] entries = { 0x401000L, 0x401020L, 0x401040L, 0x401060L, 0x401080L, 0x4010a0L, 0x4010e0L, 0x401100L, 0x401120L, 0x401140L,
+                    0x401160L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x4011e0L, 0x401200L, 0x401220L, 0x401260L };
                 for (int i = 0; i < entries.length; i++) {
                     disassemble(toAddr(entries[i]));
                     Function f = getFunctionAt(toAddr(entries[i]));
@@ -395,9 +457,14 @@ public sealed class FieldAccessIntegrationTests
                     }
                     f.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
                 }
-                for (long entry : new long[] { 0x401060L, 0x401100L }) {
+                for (long entry : new long[] { 0x401060L, 0x401100L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x401200L, 0x401260L }) {
                     getFunctionAt(toAddr(entry)).setReturnType(LongLongDataType.dataType, SourceType.USER_DEFINED);
                 }
+                Function stores = getFunctionAt(toAddr(0x401160L));
+                stores.setCallingConvention("__fastcall");
+                stores.setReturnType(VoidDataType.dataType, SourceType.USER_DEFINED);
+                stores.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                    new ParameterImpl("p", new PointerDataType(LongLongDataType.dataType), currentProgram));
                 for (long entry : new long[] { 0x401120L, 0x401140L }) {
                     Function f = getFunctionAt(toAddr(entry));
                     f.setCallingConvention("__fastcall");
@@ -418,7 +485,7 @@ public sealed class FieldAccessIntegrationTests
 
     // The decompiler reads ECX+0x18 and ECX+0x1c as one eight-byte value, at the second instruction. Each instruction is a
     // row with its own four bytes and names the other, so a search for the field at 0x18 finds the instruction that reads
-    // it and not the one that reads its neighbour; the tool's rows carry the same.
+    // it and not the one that reads its neighbor; the tool's rows carry the same.
     [Fact]
     public async Task Two_instructions_the_decompiler_reads_as_one_value_are_a_row_each_with_their_own_bytes()
     {
@@ -439,16 +506,75 @@ public sealed class FieldAccessIntegrationTests
             ToolReply.Items(tool).Select(i => (IEnumerable<string>)ToolReply.Field(i, "merged_with")!));
     }
 
-    // The same eight bytes with the second half read through a copy of ECX: the two instructions name different registers,
-    // so which bytes are whose is not told from them. The row keeps the decompiler's offset and size and says so.
+    // The two dword writes of what a call returned are one eight-byte store to the decompiler, and a row each here.
+    [Fact]
+    public async Task Two_instructions_the_decompiler_writes_as_one_value_are_a_row_each_with_their_own_bytes()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401160"], ct: Ct));
+        var high = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401160"], onBase: "ECX", fieldOffset: 4, fieldSize: 4, ct: Ct));
+
+        Assert.Equal(
+            ["00401168 Write ECX 0x0 4 with 0040116a", "0040116a Write ECX 0x4 4 with 00401168"],
+            all.Accesses.Select(Row));
+        Assert.Equal(["0040116a"], high.Accesses.Select(a => a.Address));
+    }
+
+    // The decompiler reads ECX+0x18 for the store and again, with ECX+0x1c, as eight bytes to return: the instruction is one
+    // row, and names the other half.
+    [Fact]
+    public async Task An_instruction_read_for_itself_and_as_half_of_a_join_is_one_row_that_names_the_other_half()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["004011c0"], ct: Ct));
+
+        Assert.Equal(
+            ["004011c0 Read ECX 0x18 4 with 004011c3", "004011c3 Read ECX 0x1c 4 with 004011c0", "004011c6 Write ECX 0x40 4"],
+            all.Accesses.Select(Row));
+    }
+
+    // A dword read through EDX stands before the two halves on ECX. It could be the other half only were the read of
+    // ECX+0x18 kept for something else, as the decompiler keeps the read beside a local or an argument of the frame:
+    // nothing else reads ECX+0x18 here, so each half is a row.
+    [Fact]
+    public async Task A_join_beside_a_read_on_another_register_is_a_row_each_where_nothing_else_keeps_its_near_half()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401260"], ct: Ct));
+
+        Assert.Equal(
+            [
+                "00401260 Read EDX 0x4 4",
+                "00401263 Write ECX 0x40 4",
+                "00401266 Read ECX 0x18 4 with 00401269",
+                "00401269 Read ECX 0x1c 4 with 00401266",
+            ],
+            all.Accesses.Select(Row));
+    }
+
+    // Which bytes of a join are whose is not told, so the row keeps the decompiler's offset and size and says so: in
+    // 00401060 the second half goes through a copy of ECX; in 004011a0 ECX moves between the halves, and read as found
+    // they would swap offsets; in 00401200 the other half is the read through the copy, and the read before it of the same
+    // four bytes on ECX, which the decompiler keeps for the store, would have been taken for it.
     [Fact]
     public async Task A_joined_access_whose_instructions_cannot_be_told_apart_is_one_row_marked_wider()
     {
         await using var bench = await OpenShapesAsync();
 
-        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401060"], ct: Ct));
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401060", "004011a0", "00401200"], ct: Ct));
 
-        Assert.Equal(["00401065 Read ECX 0x18 8 wider"], all.Accesses.Select(Row));
+        Assert.Equal(
+            [
+                "00401065 Read ECX 0x18 8 wider",
+                "004011a6 Read ECX 0x18 8 wider",
+                "00401202 Read ECX 0x18 4",
+                "00401205 Write ECX 0x40 4",
+                "0040120b Read ECX 0x18 8 wider",
+            ],
+            all.Accesses.Select(Row));
     }
 
     // MOV AL,[ECX+0x48] and TEST byte ptr [ECX+0x48],1 read one byte. With ECX typed an int pointer the decompiler reads
@@ -466,14 +592,16 @@ public sealed class FieldAccessIntegrationTests
         Assert.Empty(beside.Accesses);
     }
 
-    // ECX is kept in a global and read back in a loop that calls. Whether the read stands before the call or after it, the
-    // base is ECX and the call on the way round is said; and a pointer read through such a base is as unsure as the base.
+    // ECX is kept in a global and read back in a loop that calls. Whether the read stands before the call or after it, or
+    // the loop enters at its condition and the call sits in an if, the base is ECX and the call on the way round is said;
+    // and a pointer read through such a base is as unsure as the base, at every load deep.
     [Fact]
     public async Task A_base_that_passes_a_call_on_the_way_round_a_loop_or_inside_another_base_says_so()
     {
         await using var bench = await OpenShapesAsync();
 
-        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401000", "00401020", "004010a0", "004010e0"], ct: Ct));
+        var read = await bench.ClientCallAsync(
+            c => c.GetFieldAccessesAsync(["00401000", "00401020", "004010a0", "004010e0", "004011e0", "00401220"], ct: Ct));
 
         Assert.Equal(
             [
@@ -483,6 +611,11 @@ public sealed class FieldAccessIntegrationTests
                 "004010bf Read ECX 0x20 4 may_have_changed",
                 "004010f1 Read ECX 0x4 4 may_have_changed",
                 "004010f4 Read *(ECX+0x4) 0x10 4 may_have_changed",
+                "004011f1 Read ECX 0x4 4 may_have_changed",
+                "004011f4 Read *(ECX+0x4) 0x8 4 may_have_changed",
+                "004011f7 Read *(*(ECX+0x4)+0x8) 0x10 4 may_have_changed",
+                "00401237 Read ECX 0x20 4 may_have_changed",
+                "00401247 Read ECX 0x1c 4 may_have_changed",
             ],
             read.Accesses.Select(Row));
     }
@@ -526,5 +659,168 @@ public sealed class FieldAccessIntegrationTests
 
         Assert.Equal(["140001009 Write - 0x140008000 1"], read.Accesses.Select(Row));
         Assert.Empty(named);
+    }
+
+    // A local that starts null, which a call sets through its address, then is read through: 00401000 reads it once,
+    // 00401060 in a loop that calls each time round, and 004010a0 starts it as ECX instead; 004010c0 starts it as the byte
+    // in CL, a number, and 004010e0 as the constant 0x500000. Neither the null, the number nor the constant is a fixed
+    // address or a table's index, as the call may have set the pointer, so each read is a row with no base, flagged, the
+    // offset the address the start would make, and no reference names the address the null would make.
+    [Fact]
+    public async Task A_pointer_that_starts_null_and_a_call_sets_is_a_row_with_no_base()
+    {
+        var image = new byte[0x4000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0x83, 0xEC, 0x08);                     // SUB ESP,8
+        Put(0x03, 0xC7, 0x04, 0x24, 0, 0, 0, 0);         // MOV dword ptr [ESP],0
+        Put(0x0A, 0x8D, 0x04, 0x24);                     // LEA EAX,[ESP]
+        Put(0x0D, 0x50, 0xE8, 0x2D, 0, 0, 0);            // PUSH EAX; CALL sets
+        Put(0x13, 0x83, 0xC4, 0x04);                     // ADD ESP,4
+        Put(0x16, 0x8B, 0x04, 0x24);                     // MOV EAX,[ESP]
+        Put(0x19, 0x8B, 0x40, 0x10);                     // MOV EAX,[EAX+0x10]
+        Put(0x1C, 0x83, 0xC4, 0x08, 0xC3);               // ADD ESP,8; RET
+
+        Put(0x40, 0x8B, 0x44, 0x24, 0x04);               // sets: MOV EAX,[ESP+4]
+        Put(0x44, 0xC7, 0x00, 0x00, 0x45, 0x40, 0x00);   // MOV dword ptr [EAX],0x404500
+        Put(0x4A, 0xC3);                                 // RET
+
+        Put(0x60, 0x83, 0xEC, 0x08);                     // SUB ESP,8
+        Put(0x63, 0xC7, 0x04, 0x24, 0, 0, 0, 0);         // MOV dword ptr [ESP],0
+        Put(0x6A, 0xBE, 0x03, 0, 0, 0);                  // MOV ESI,3
+        Put(0x6F, 0x8D, 0x04, 0x24);                     // L: LEA EAX,[ESP]
+        Put(0x72, 0x50, 0xE8, 0xC8, 0xFF, 0xFF, 0xFF);   // PUSH EAX; CALL sets
+        Put(0x78, 0x83, 0xC4, 0x04);                     // ADD ESP,4
+        Put(0x7B, 0x8B, 0x04, 0x24);                     // MOV EAX,[ESP]
+        Put(0x7E, 0x03, 0x78, 0x10);                     // ADD EDI,[EAX+0x10]
+        Put(0x81, 0x4E, 0x75, 0xEB);                     // DEC ESI; JNZ L
+        Put(0x84, 0x89, 0xF8, 0x83, 0xC4, 0x08, 0xC3);   // MOV EAX,EDI; ADD ESP,8; RET
+
+        Put(0xA0, 0x83, 0xEC, 0x08);                     // SUB ESP,8
+        Put(0xA3, 0x89, 0x0C, 0x24);                     // MOV [ESP],ECX
+        Put(0xA6, 0x8D, 0x04, 0x24);                     // LEA EAX,[ESP]
+        Put(0xA9, 0x50, 0xE8, 0x91, 0xFF, 0xFF, 0xFF);   // PUSH EAX; CALL sets
+        Put(0xAF, 0x83, 0xC4, 0x04);                     // ADD ESP,4
+        Put(0xB2, 0x8B, 0x04, 0x24);                     // MOV EAX,[ESP]
+        Put(0xB5, 0x8B, 0x40, 0x10);                     // MOV EAX,[EAX+0x10]
+        Put(0xB8, 0x83, 0xC4, 0x08, 0xC3);               // ADD ESP,8; RET
+
+        Put(0xC0, 0x83, 0xEC, 0x08);                     // SUB ESP,8
+        Put(0xC3, 0x0F, 0xB6, 0xC1);                     // MOVZX EAX,CL
+        Put(0xC6, 0x89, 0x04, 0x24);                     // MOV [ESP],EAX
+        Put(0xC9, 0x8D, 0x04, 0x24);                     // LEA EAX,[ESP]
+        Put(0xCC, 0x50, 0xE8, 0x6E, 0xFF, 0xFF, 0xFF);   // PUSH EAX; CALL sets
+        Put(0xD2, 0x83, 0xC4, 0x04);                     // ADD ESP,4
+        Put(0xD5, 0x8B, 0x04, 0x24);                     // MOV EAX,[ESP]
+        Put(0xD8, 0x8B, 0x40, 0xF8);                     // MOV EAX,[EAX-8]
+        Put(0xDB, 0x83, 0xC4, 0x08, 0xC3);               // ADD ESP,8; RET
+
+        Put(0xE0, 0x83, 0xEC, 0x08);                     // SUB ESP,8
+        Put(0xE3, 0xC7, 0x04, 0x24, 0x00, 0x00, 0x50, 0x00); // MOV dword ptr [ESP],0x500000
+        Put(0xEA, 0x8D, 0x04, 0x24);                     // LEA EAX,[ESP]
+        Put(0xED, 0x50, 0xE8, 0x4D, 0xFF, 0xFF, 0xFF);   // PUSH EAX; CALL sets
+        Put(0xF3, 0x83, 0xC4, 0x04);                     // ADD ESP,4
+        Put(0xF6, 0x8B, 0x04, 0x24);                     // MOV EAX,[ESP]
+        Put(0xF9, 0x8B, 0x40, 0x10);                     // MOV EAX,[EAX+0x10]
+        Put(0xFC, 0x83, 0xC4, 0x08, 0xC3);               // ADD ESP,8; RET
+        await using var bench = await ToolBench.OpenAsync(image, writable: true);
+        await bench.RunScriptAsync("DefineSets", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.data.IntegerDataType;
+            import ghidra.program.model.data.PointerDataType;
+            import ghidra.program.model.data.VoidDataType;
+            import ghidra.program.model.listing.Function;
+            import ghidra.program.model.listing.ParameterImpl;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class DefineSets extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    for (long entry : new long[] { 0x401000L, 0x401040L, 0x401060L, 0x4010a0L, 0x4010c0L, 0x4010e0L }) {
+                        disassemble(toAddr(entry));
+                        Function f = getFunctionAt(toAddr(entry));
+                        if (f == null) {
+                            f = createFunction(toAddr(entry), "f" + Long.toHexString(entry));
+                        }
+                        f.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
+                    }
+                    Function sets = getFunctionAt(toAddr(0x401040L));
+                    sets.setCallingConvention("__cdecl");
+                    sets.setReturnType(VoidDataType.dataType, SourceType.USER_DEFINED);
+                    sets.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                        new ParameterImpl("out", new PointerDataType(new PointerDataType(IntegerDataType.dataType)), currentProgram));
+                }
+            }
+            """);
+
+        var read = await bench.ClientCallAsync(
+            c => c.GetFieldAccessesAsync(["00401000", "00401060", "004010a0", "004010c0", "004010e0"], ct: Ct));
+        var named = await bench.ClientCallAsync(c => c.GetReferencesToAsync("00000010", Ct));
+
+        Assert.Equal(
+            [
+                "00401019 Read - 0x10 4 may_have_changed",
+                "0040107e Read - 0x10 4 may_have_changed",
+                "004010b5 Read - 0x10 4",
+                "004010d8 Read - -0x8 4 may_have_changed",
+                "004010f9 Read - 0x500010 4 may_have_changed",
+            ],
+            read.Accesses.Select(Row));
+        Assert.Empty(named);
+    }
+
+    // On SuperH the instruction after a branch runs before the branch lands, and the decompiler gives what it reads the
+    // branch's address. Each row is at the instruction that reads: the one in the delay slot, after rts, and the one
+    // before the branch, as in 00001040 where nothing sits in the slot.
+    [Fact]
+    public async Task A_read_in_a_delay_slot_is_a_row_at_the_instruction_in_the_slot()
+    {
+        var image = new byte[0x100];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0x00, 0x0B, 0x84, 0x43);                         // rts; mov.b @(3,r4),r0
+        Put(0x10, 0x00, 0x0B, 0x85, 0x41);                         // rts; mov.w @(2,r4),r0
+        Put(0x20, 0x00, 0x0B, 0x50, 0x41);                         // rts; mov.l @(4,r4),r0
+        Put(0x30, 0x50, 0x40, 0x00, 0x0B, 0x51, 0x41);             // mov.l @(0,r4),r0; rts; mov.l @(4,r4),r1
+        Put(0x40, 0x50, 0x40, 0x51, 0x41, 0x00, 0x0B, 0x00, 0x09); // mov.l @(0,r4),r0; mov.l @(4,r4),r1; rts; nop
+        await using var bench = await ToolBench.OpenAsync(image, writable: true, baseAddress: "0x1000", language: "SuperH:BE:32:SH-2");
+        await bench.RunScriptAsync("DefineSlots", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.data.IntegerDataType;
+            import ghidra.program.model.data.LongLongDataType;
+            import ghidra.program.model.data.PointerDataType;
+            import ghidra.program.model.listing.Function;
+            import ghidra.program.model.listing.ParameterImpl;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class DefineSlots extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    for (long entry : new long[] { 0x1000L, 0x1010L, 0x1020L, 0x1030L, 0x1040L }) {
+                        disassemble(toAddr(entry));
+                        Function f = getFunctionAt(toAddr(entry));
+                        if (f == null) {
+                            f = createFunction(toAddr(entry), "f" + Long.toHexString(entry));
+                        }
+                        boolean wide = entry >= 0x1030L;
+                        f.setReturnType(wide ? LongLongDataType.dataType : IntegerDataType.dataType, SourceType.USER_DEFINED);
+                        if (!wide) {
+                            f.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                                new ParameterImpl("ints", new PointerDataType(IntegerDataType.dataType), currentProgram));
+                        }
+                    }
+                }
+            }
+            """);
+
+        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(ct: Ct));
+
+        Assert.Equal(
+            [
+                "00001002 Read r4 0x3 1",
+                "00001012 Read r4 0x2 2",
+                "00001022 Read r4 0x4 4",
+                "00001030 Read r4 0x0 4",
+                "00001034 Read r4 0x4 4",
+                "00001040 Read r4 0x0 4",
+                "00001042 Read r4 0x4 4",
+            ],
+            read.Accesses.Select(Row));
     }
 }

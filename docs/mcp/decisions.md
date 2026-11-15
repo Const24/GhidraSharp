@@ -3436,13 +3436,22 @@ added and subtracted constants and pointer arithmetic to a root.
   decompiler's name for the root where it has one.
 - **A join has no base.** Where the inputs of a join do not agree on one root and one offset, the row has `variable` and no
   `base`, so a search by base leaves it out. `FieldAccessIntegrationTests` has `ADD EAX,[ECX]` with `ECX` stepping in a loop
-  under no base and absent from a search on `ECX`. A join inside a join that would agree once resolved is left without a
-  base too: the miss is on the side of saying less.
-- **Each join is followed from itself, before any access is read.** Followed from a value inside its loop, a join met that
-  value half followed and found no agreement, so one read had the register as its base and the same read placed after the
-  loop's call had the memory the register was kept in. Followed first, a join gives one answer to every access:
-  `FieldAccessIntegrationTests` has both reads under `ECX`. In the first 1000 functions of the x86 sample 3309 rows have no
-  base, where 3467 had none; in an x86-64 build of the same library, all 1602 functions, 4715 where 4827.
+  under no base and absent from a search on `ECX`.
+- **The joins are followed to a fixed point, before any access is read.** Each starts reached by nothing, and each round
+  meets a join's inputs as the joins they come through then stand, until none moves. A join only moves down, from nothing
+  to one value to none, and its flag only from clear to set, so the rounds end, and the answer does not depend on which
+  join is met first. Followed from a value inside its loop, as the first cut did, a join met that value half followed and
+  found no agreement, so one read had the register as its base and the same read placed after the loop's call had the
+  memory the register was kept in. Followed one at a time from itself, as the next did, a join met another join half
+  followed: a loop entered at its condition with a call in an if in its body had its reads under `*(0x404300)` and not
+  under the `ECX` kept there, and a join inside a join that would agree once resolved had no base.
+  `FieldAccessIntegrationTests` has the reads before the call, after it and in that loop under `ECX`. In the first 1000
+  functions of the x86 sample 1903 of 14648 rows have no base, where 3309 of 14556 had none followed one at a time and
+  3467 followed from inside the loop; in an x86-64 build of the same library, all 1602 functions, 4288 of 28410, where
+  4715 of 28369 and 4827. Every row that gained a base is flagged, as a pointer that comes round a loop past a call is:
+  1436 rows in 22 functions on x86, 468 on x86-64. One read is a pointer kept in a stack local, set to the parameter plus
+  8 before the loop and read back after each call; it is now under the parameter, at `0x8`. The rounds cost no time that
+  shows (D157 has the times).
 - **`indexed`** says a term that is no constant was added, as an array index is; the offset is then the constant part.
 - **`base_may_have_changed`.** The decompiler puts an `INDIRECT` on a value kept where a call or a store between could have
   written. The value is followed through it and the row says so. Stopping there would lose a `this` kept across a call: the
@@ -3450,8 +3459,9 @@ added and subtracted constants and pointer arithmetic to a root.
   symbolic pass. The flag is kept in two places the first cut lost it: a join's input that comes back to the join past a
   call marks the join, as a pointer read at the head of a loop that calls; and a base read through another base carries
   that one's flag, so `*(ECX+0x4)` is unsure where `ECX` is. `FieldAccessIntegrationTests` has both. With them, and with
-  the joins followed first, 1719 of the 14556 rows of the x86 sample carry the flag, where 1487 of 14534 did, and 1235 of
-  the 28369 of the x86-64 one, where 763 of 28359 did.
+  the joins followed to a fixed point, 2960 of the 14648 rows of the x86 sample carry the flag, where 1719 of 14556 did
+  with the joins followed one at a time and 1487 of 14534 before, and 1541 of the 28410 of the x86-64 one, where 1235 of
+  28369 and 763 of 28359 did.
 - **A pointer the function itself stored in memory is under what it stored.** After `MOV [0x404300],ECX` a read through
   `[0x404300]` is a row on `ECX`, flagged where a call lies between, and not on `*(0x404300)`: the decompiler follows the
   value through the location. A search by `*(0x404300)` finds the functions that only read the pointer, and the notice
@@ -3470,6 +3480,17 @@ added and subtracted constants and pointer arithmetic to a root.
   read and write of a fixed address as a reference, which `xrefs` lists. The first cut gave them rows. The decompiler holds
   such memory as a location and not as a `LOAD`, and names the operation that uses the value: a read was a row at the
   instruction that consumed it, and a write at the function's return.
+- **A constant a call or a store between may have replaced is no fixed address.** A local that starts null and a call
+  sets through its address, the out-parameter of a COM or a string call, is read through as a row with no base, flagged,
+  and the address the start and the constants make as its offset: `0x10` for the field at `0x10`. Taken for memory at
+  that address, it had no row, and nothing listed it, as no reference names the address; with the joins followed first,
+  4 rows of ucrtbase's first 1000 functions and 4 of the x86-64 build went that way that the round before had. A number
+  a call may have replaced is no index either, and its row has the constants alone as its offset: 3 reads on x86-64 were
+  taken for a table, one of them through a string's pointer that starts as a byte widened and that a call sets through
+  its address. `FieldAccessIntegrationTests` has the
+  null read once and round a loop, a byte and the constant `0x500000` as the start, and no reference to `0x10`. Rows on
+  instructions that had none before and have no base and the flag: 32 in 18 functions on x86, 41 in 25 on x86-64 and 64
+  in 15 on ucrtbase, 12 of the x86 ones and 12 of the x86-64 ones with the address of a global as their offset.
 - **A table at a fixed address under an index is that memory too, and has no row.** Where a constant is added to a product,
   a shift or a value widened from one or two bytes, the constant is where the memory is and the other term a number that
   points nowhere. Without the rule such an access was a row with no base, the table's address as its `offset` and `indexed`
@@ -3478,10 +3499,11 @@ added and subtracted constants and pointer arithmetic to a root.
   no row, beside `MOV EAX,[EDX+ECX*4+8]` as `EDX`, `0x8`, `indexed`. Where the other term is not visibly a number, as a
   displacement read from memory or an index neither scaled nor widened, the p-code does not say which term is the address,
   and the row has the address as `offset`, and that term as `base` where a base stands for it: with an offset past
-  `0x10000`, 4 of the 14556 rows on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table), none of the 313 on Thumb
-  and none of the 2476 on AArch64. A value widened from four bytes to eight is left alone as well, since half a register can
-  keep a pointer, so on a 64-bit target a table under a 32-bit index is a row, with no base: 18 of the 28369 rows of the
-  x86-64 build, none indexed (`MOV qword ptr [RCX + RDX*0x1 + 0x50],RAX`, `RCX` an object at a fixed address and `RDX` a
+  `0x10000`, 4 of the 14648 rows on x86 (`MOV [ECX+0x1008a22c],EAX`, `ECX` read from a table), none of the 2476 on
+  AArch64, and none of the 313 on Thumb, which was not run again with the joins followed to a fixed point. A value widened
+  from four bytes to eight is left alone as well, since half a register can keep a pointer, so on a 64-bit target a table
+  under a 32-bit index is a row, with no base and no flag: 18 of the 28410 rows of the x86-64 build, none indexed
+  (`MOV qword ptr [RCX + RDX*0x1 + 0x50],RAX`, `RCX` an object at a fixed address and `RDX` a
   displacement read from a table and widened). `FieldAccessIntegrationTests` has one written. `xrefs` lists a table the
   program has memory for at the instruction that names it. An address outside the program's memory has no reference, so a
   device's registers the program has no memory for are in neither, and the tool's description and its refusal of a fixed
@@ -3584,27 +3606,56 @@ measured, and a row that follows the decompiler there names the wrong instructio
   the pieces cover the decompiler's bytes in one way. Each row has its instruction's own offset and size, and `merged_with`
   names the other instructions. An instruction the decompiler reads both for itself and as half of a join is one row, which
   names the other half.
+- **A half the decompiler also keeps for itself is a second claim.** Its access may be only the one kept, and the half the
+  decompiler joined an access of the same size on another register in those instructions, through a copy of the
+  register. `MOV EDX,ECX; MOV EBX,[ECX+0x18]; MOV [ECX+0x40],EBX; MOV EAX,[EDX+0x18]; MOV EDX,[ECX+0x1c]` took the first
+  read for the half of the returned eight bytes, so its row named the last instruction and the read through `EDX` had no
+  row. Such a join is not told. An access of the same size on another register beside a half kept for nothing else
+  leaves the join told: the frame's locals and arguments stand beside pushes of a field's two halves.
 - **What cannot be told is said.** A join whose halves go through two registers, or past an instruction that writes the
-  register, keeps the decompiler's offset and size in one row marked `wider_than_instruction`. A search that takes such a
-  row in may be taking a neighbor's bytes, and the mark is how the reader knows.
-- **Measured** on three of the samples of D150 and an x86-64 build of the x86 one, before and after, through the client.
-  The comparison is of a row's size with the one memory operand of its instruction in the listing, which x86 text states.
+  register, or whose half kept for itself has a rival of its size on another register, keeps the decompiler's offset and
+  size in one row marked `wider_than_instruction`. A search that takes such a row in may be taking a neighbor's bytes, and
+  the mark is how the reader knows.
+- **An access in a delay slot is a row at its own instruction.** On SuperH the instruction after a branch runs before the
+  branch lands; the branch's raw p-code holds the slot's, and the decompiler puts what the slot reads at the branch. The
+  row is at the instruction in the slot where one there makes the same access, by register, displacement and size: `rts`
+  with `mov.b @(3,r4),r0` in its slot was a row at the `rts`. Only written SuperH code was run: an access the slot's
+  instruction makes through a register the branch writes first is not matched and stays at the branch, and other targets
+  with delay slots, MIPS among them, were not run.
+- **Measured** on three of the samples of D150 and an x86-64 build of the x86 one, before and after, through the client,
+  and on a C runtime library for x86. The comparison is of a row's size with the one memory operand of its instruction in
+  the listing, which x86 text states. The rows are as they stand with the joins followed to a fixed point (D151), the
+  second claim and the delay slots; the Thumb sample was not run again with them.
 
-| Program                                | Rows  | Wider than the operand, before | After | Halves of a join | Marked |
-| -------------------------------------- | ----- | ------------------------------ | ----- | ---------------- | ------ |
-| x86, the first 1000 functions          | 14556 | 375 of 14219 compared          | 0     | 44               | 0      |
-| x86-64, the same library, 1602 of 1602 | 28369 | 645 of 27551 compared          | 0     | 0                | 0      |
-| AArch64, 287 of 287                    | 2476  | not compared                   |       | 2                | 0      |
-| ARM Thumb, 99 of 99                    | 313   | not compared                   |       | 0                | 0      |
+| Program                                 | Rows  | Wider than the operand, before | After | Halves of a join | Marked |
+| --------------------------------------- | ----- | ------------------------------ | ----- | ---------------- | ------ |
+| x86, the first 1000 functions           | 14648 | 375 of 14219 compared          | 0     | 44               | 0      |
+| x86-64, the same library, 1602 of 1602  | 28410 | 645 of 27551 compared          | 0     | 0                | 0      |
+| x86, a C runtime, the first 1000        | 11568 | not compared                   | 0     | 42               | 0      |
+| AArch64, 287 of 287                     | 2476  | not compared                   |       | 2                | 0      |
+| ARM Thumb, 99 of 99, not run again      | 313   | not compared                   |       | 0                | 0      |
 
 - **It costs no time that shows.** The raw p-code is read once for an instruction, and only for one with a row: the x86-64
-  sample took 54.6 s before and 50.6 s after, each beside another run, which shows no slowdown and is no benchmark.
+  sample took 54.6 s before and 50.6 s after, each beside another run, which shows no slowdown and is no benchmark. With
+  the second claim, the delay slots and the joins of D151 followed to a fixed point, its pages took 23.0 s and 22.1 s,
+  where the round before took 25.8 s and 21.4 s, the two servers run in turn on a machine other work shared: no slowdown
+  shows there either.
 - **Only the size is checked.** Where the sizes agree the decompiler's offset is taken as it is, and an instruction whose
   raw p-code has no load or store of the kind leaves the row as the decompiler has it.
 - **`FieldAccessIntegrationTests`** has the three instructions above as two rows that name each other and a search for
   `0x18` that returns `00401100` alone; the join through a copy of `ECX` as one marked row; and `MOV AL,[ECX+0x48]` and
-  `TEST byte ptr [ECX+0x48],0x1` under an `int *` as one-byte rows a field at `0x4a` does not match.
+  `TEST byte ptr [ECX+0x48],0x1` under an `int *` as one-byte rows a field at `0x4a` does not match. It has too the two
+  dword stores of a call's eight bytes as two rows; a read kept for a store and as half of a join as one row that names
+  the other half; the halves either side of `ADD ECX,8` as one marked row, where read as found they would swap offsets;
+  the second claim above as one marked row, and a read through `EDX` beside a half kept for nothing else as two rows; and
+  the delay slots. Each of these turns red with its rule taken out. Three guards have no image, and nothing turns red
+  without them: a base read through a constant a call or a store between may have replaced keeps the flag, a mask that
+  reaches past the bytes the instruction read is no cut, and two instructions that reach the same bytes leave a join
+  untold.
 - **Rejected: a second decompile in a style that does not join.** It doubles the decompiler's time, which is the cost of
   the call (D150), and has neither the names nor the types a row's `variable` and its `address` kind are read from.
 - **Rejected: marking every wider row and splitting none.** The instruction that reads the field asked for would still
   have no row.
+- **Rejected: any access of the same size on another register as a rival.** Without the second claim, the frame's locals
+  and arguments beside pushes of a field's two halves made 4 of the 21 joins of the C runtime wider, 8 rows that had
+  named each other rightly.

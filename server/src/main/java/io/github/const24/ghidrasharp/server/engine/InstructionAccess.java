@@ -1,15 +1,19 @@
 package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.program.model.address.Address;
+import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /** What an instruction reads and writes by its own p-code, which a decompiler's LOAD or STORE is checked against (D157). */
 final class InstructionAccess {
@@ -18,14 +22,19 @@ final class InstructionAccess {
     private static final int WALK_BACK = 32;
 
     /**
-     * The part of a decompiler's access one instruction makes: {@code shift} bytes into it, {@code size} long. {@code wider}
-     * says the part could not be told, and the piece is then the decompiler's whole access.
+     * The part of a decompiler's access the instruction at {@code at} makes: {@code shift} bytes into it, {@code size} long.
+     * {@code wider} says the part could not be told, and the piece is then the decompiler's whole access.
      */
     record Piece(Address at, long shift, int size, List<String> mergedWith, boolean wider) {
     }
 
-    // One LOAD or STORE of an instruction; register is null where its address is not a register plus a constant.
-    private record Own(boolean write, int size, Varnode register, long displacement) {
+    // One LOAD or STORE, by the instruction it is made by; register is null where its address is not a register plus a
+    // constant.
+    private record Own(Address from, boolean write, int size, Varnode register, long displacement) {
+        boolean sameAccessAs(Own other) {
+            return write == other.write && size == other.size && Objects.equals(register, other.register)
+                    && displacement == other.displacement;
+        }
     }
 
     private record Raw(List<Own> accesses, List<Varnode> written) {
@@ -37,33 +46,64 @@ final class InstructionAccess {
 
     private static final Value UNKNOWN = new Value(null, 0);
 
-    private record Tile(Address at, Own own) {
-    }
-
     private final Program program;
     private final boolean bigEndian;
+    private final Register stackPointer;
     private final Map<Address, Raw> read = new HashMap<>();
+    // The instructions the decompiler's own LOADs and STOREs stand at.
+    private final Set<Address> keptReads = new HashSet<>();
+    private final Set<Address> keptWrites = new HashSet<>();
 
     InstructionAccess(Program program) {
         this.program = program;
         this.bigEndian = program.getLanguage().isBigEndian();
+        this.stackPointer = program.getCompilerSpec().getStackPointer();
+    }
+
+    /** Takes in an op of the decompiled function before any is asked about, so that a half it keeps for itself is known. */
+    void note(PcodeOp op) {
+        switch (op.getOpcode()) {
+            case PcodeOp.LOAD -> keptReads.add(op.getSeqnum().getTarget());
+            case PcodeOp.STORE -> keptWrites.add(op.getSeqnum().getTarget());
+            default -> {
+            }
+        }
     }
 
     /** The decompiler's LOAD or STORE of {@code size} bytes, as the instructions it was made from read or write it. */
     List<Piece> piecesOf(PcodeOp op, boolean write, int size) {
         Address at = op.getSeqnum().getTarget();
-        List<Piece> whole = List.of(new Piece(at, 0, size, List.of(), false));
-        List<Own> own = rawOf(at).accesses().stream().filter(o -> o.write() == write).toList();
-        // Nothing to hold it against, or the instruction's access is this one or one this is a piece of.
-        if (own.isEmpty() || own.stream().anyMatch(o -> o.size() >= size)) {
-            return whole;
+        List<Own> own = ownAt(at, write);
+        if (own.isEmpty()) {
+            return List.of(new Piece(at, 0, size, List.of(), false));
+        }
+        // The instruction's access is this one or one this is a piece of.
+        List<Own> covering = own.stream().filter(o -> o.size() >= size).toList();
+        if (!covering.isEmpty()) {
+            return List.of(new Piece(instructionOf(covering, at), 0, size, List.of(), false));
         }
         Piece taken = write ? null : takenFrom(op, size, own);
         if (taken != null) {
             return List.of(taken);
         }
         List<Piece> joined = joinedAt(at, write, size, own);
-        return joined != null ? joined : List.of(new Piece(at, 0, size, List.of(), true));
+        return joined != null ? joined : List.of(new Piece(instructionOf(own, at), 0, size, List.of(), true));
+    }
+
+    /** The instruction that makes the decompiler's LOAD or STORE, which is not the one it stands at where that is a branch. */
+    Address instructionOf(PcodeOp op, boolean write) {
+        Address at = op.getSeqnum().getTarget();
+        return instructionOf(ownAt(at, write), at);
+    }
+
+    private List<Own> ownAt(Address at, boolean write) {
+        return rawOf(at).accesses().stream().filter(o -> o.write() == write).toList();
+    }
+
+    // The one instruction the accesses are made by, or the one they stand at where they are made by two.
+    private static Address instructionOf(List<Own> accesses, Address at) {
+        List<Address> from = accesses.stream().map(Own::from).distinct().toList();
+        return from.size() == 1 ? from.get(0) : at;
     }
 
     // A read the decompiler widened to what its pointer points at takes the instruction's bytes back out of it at once: the
@@ -75,10 +115,11 @@ final class InstructionAccess {
             return null;
         }
         int bytes = (int) part[1];
-        if (part[0] + bytes > size || own.stream().noneMatch(o -> o.size() == bytes)) {
+        List<Own> read = own.stream().filter(o -> o.size() == bytes).toList();
+        if (part[0] + bytes > size || read.isEmpty()) {
             return null;
         }
-        return new Piece(load.getSeqnum().getTarget(), part[0], bytes, List.of(), false);
+        return new Piece(instructionOf(read, load.getSeqnum().getTarget()), part[0], bytes, List.of(), false);
     }
 
     // Whether every use of the value takes the same bytes of it, which part then holds as where they start and how many.
@@ -128,18 +169,23 @@ final class InstructionAccess {
     }
 
     // Two accesses side by side the decompiler made one of, which stands at the later instruction. The others are looked
-    // for back from it, on the same register while nothing writes it, and taken only where they fit together one way.
+    // for back from it, on the same register while nothing writes it, and taken only where they fit together one way. A
+    // half the decompiler also keeps for itself may be only that, and the half it joined an access of the same size on
+    // another register there, through a copy of the register: the join is then untold. One on the stack pointer is no
+    // such half, as the decompiler holds it as a local.
     private List<Piece> joinedAt(Address at, boolean write, int size, List<Own> own) {
+        Set<Address> kept = write ? keptWrites : keptReads;
         Instruction instruction = program.getListing().getInstructionAt(at);
         List<Piece> found = null;
         for (Own mine : own) {
             if (mine.register() == null) {
                 continue;
             }
-            List<Tile> near = new ArrayList<>();
+            List<Own> near = new ArrayList<>();
+            List<Own> rivals = new ArrayList<>();
             for (Own other : own) {
-                if (other != mine && mine.register().equals(other.register())) {
-                    near.add(new Tile(at, other));
+                if (other != mine) {
+                    sort(other, mine, near, rivals);
                 }
             }
             Instruction before = instruction.getPrevious();
@@ -153,18 +199,22 @@ final class InstructionAccess {
                     break;
                 }
                 for (Own other : raw.accesses()) {
-                    if (other.write() == write && mine.register().equals(other.register())) {
-                        near.add(new Tile(before.getAddress(), other));
+                    if (other.write() == write) {
+                        sort(other, mine, near, rivals);
                     }
                 }
                 after = before;
                 before = before.getPrevious();
             }
-            List<Tile> tiles = tiling(new Tile(at, mine), near, size);
+            List<Own> tiles = tiling(mine, near, size);
             if (tiles == null) {
                 continue;
             }
-            List<Piece> pieces = piecesOf(tiles, at, size);
+            if (tiles.stream().anyMatch(t -> t != mine && kept.contains(t.from())
+                    && rivals.stream().anyMatch(r -> r.size() == t.size()))) {
+                return null;
+            }
+            List<Piece> pieces = piecesOf(tiles, size);
             if (found != null && !found.equals(pieces)) {
                 return null;
             }
@@ -173,24 +223,37 @@ final class InstructionAccess {
         return found;
     }
 
+    private void sort(Own other, Own mine, List<Own> near, List<Own> rivals) {
+        if (mine.register().equals(other.register())) {
+            near.add(other);
+        } else if (!isStackPointer(other.register())) {
+            rivals.add(other);
+        }
+    }
+
+    private boolean isStackPointer(Varnode register) {
+        Register named = register == null || stackPointer == null ? null : program.getRegister(register);
+        return named != null && named.getBaseRegister().equals(stackPointer.getBaseRegister());
+    }
+
     // The one way mine and the accesses near it cover size bytes with no gap and no overlap, or null where there is none or two.
-    private static List<Tile> tiling(Tile mine, List<Tile> near, int size) {
-        List<Tile> only = null;
-        long first = mine.own().displacement();
-        for (long low = first + mine.own().size() - size; low <= first; low++) {
-            List<Tile> tiles = new ArrayList<>();
+    private static List<Own> tiling(Own mine, List<Own> near, int size) {
+        List<Own> only = null;
+        long first = mine.displacement();
+        for (long low = first + mine.size() - size; low <= first; low++) {
+            List<Own> tiles = new ArrayList<>();
             long next = low;
             while (next < low + size) {
-                Tile fits = null;
+                Own fits = null;
                 if (next == first) {
                     fits = mine;
                 } else {
-                    for (Tile tile : near) {
-                        long from = tile.own().displacement();
-                        boolean clear = from + tile.own().size() <= first || from >= first + mine.own().size();
-                        if (from == next && clear && from + tile.own().size() <= low + size) {
+                    for (Own tile : near) {
+                        long from = tile.displacement();
+                        boolean clear = from + tile.size() <= first || from >= first + mine.size();
+                        if (from == next && clear && from + tile.size() <= low + size) {
                             // Two instructions that reach the same bytes: which of them the decompiler joined is not told.
-                            if (fits != null && !fits.at().equals(tile.at())) {
+                            if (fits != null && !fits.from().equals(tile.from())) {
                                 return null;
                             }
                             fits = tile;
@@ -201,7 +264,7 @@ final class InstructionAccess {
                     break;
                 }
                 tiles.add(fits);
-                next += fits.own().size();
+                next += fits.size();
             }
             if (next == low + size) {
                 if (only != null) {
@@ -214,22 +277,22 @@ final class InstructionAccess {
     }
 
     // One piece an instruction, as an instruction that reaches two of the tiles itself reads or writes them both.
-    private static List<Piece> piecesOf(List<Tile> tiles, Address at, int size) {
-        long low = tiles.get(0).own().displacement();
-        List<Address> instructions = tiles.stream().map(Tile::at).distinct().toList();
+    private static List<Piece> piecesOf(List<Own> tiles, int size) {
+        long low = tiles.get(0).displacement();
+        List<Address> instructions = tiles.stream().map(Own::from).distinct().toList();
         if (instructions.size() == 1) {
-            return List.of(new Piece(at, 0, size, List.of(), false));
+            return List.of(new Piece(instructions.get(0), 0, size, List.of(), false));
         }
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < tiles.size(); ) {
-            Tile tile = tiles.get(i);
+            Own tile = tiles.get(i);
             int bytes = 0;
             int j = i;
-            for (; j < tiles.size() && tiles.get(j).at().equals(tile.at()); j++) {
-                bytes += tiles.get(j).own().size();
+            for (; j < tiles.size() && tiles.get(j).from().equals(tile.from()); j++) {
+                bytes += tiles.get(j).size();
             }
-            List<String> others = instructions.stream().filter(a -> !a.equals(tile.at())).sorted().map(Address::toString).toList();
-            pieces.add(new Piece(tile.at(), tile.own().displacement() - low, bytes, others, false));
+            List<String> others = instructions.stream().filter(a -> !a.equals(tile.from())).sorted().map(Address::toString).toList();
+            pieces.add(new Piece(tile.from(), tile.displacement() - low, bytes, others, false));
             i = j;
         }
         // An instruction whose tiles do not lie together would be two rows of one instruction that name each other.
@@ -237,7 +300,14 @@ final class InstructionAccess {
     }
 
     private Raw rawOf(Address at) {
-        return read.computeIfAbsent(at, this::readRaw);
+        // Not computeIfAbsent: a branch reads the instructions in its delay slots on the way, which would change the map
+        // inside its own computation.
+        Raw raw = read.get(at);
+        if (raw == null) {
+            raw = readRaw(at);
+            read.put(at, raw);
+        }
+        return raw;
     }
 
     private Raw readRaw(Address at) {
@@ -246,6 +316,14 @@ final class InstructionAccess {
         Instruction instruction = program.getListing().getInstructionAt(at);
         if (instruction == null) {
             return new Raw(accesses, written);
+        }
+        // A branch's p-code holds what the instructions in its delay slots do, and the decompiler puts that at the branch:
+        // an access one of them makes by its own p-code is that instruction's.
+        List<Own> slots = new ArrayList<>();
+        Instruction slot = instruction.getNext();
+        for (int i = 0; i < instruction.getDelaySlotDepth() && slot != null && slot.isInDelaySlot(); i++) {
+            slots.addAll(rawOf(slot.getAddress()).accesses());
+            slot = slot.getNext();
         }
         Map<Varnode, Value> values = new HashMap<>();
         for (PcodeOp op : instruction.getPcode()) {
@@ -267,8 +345,9 @@ final class InstructionAccess {
                         made = new Value(a.register(), a.delta() - b.delta());
                     }
                 }
-                case PcodeOp.LOAD -> add(accesses, false, out.getSize(), valueOf(op.getInput(1), values, written));
-                case PcodeOp.STORE -> add(accesses, true, op.getInput(2).getSize(), valueOf(op.getInput(1), values, written));
+                case PcodeOp.LOAD -> add(accesses, slots, at, false, out.getSize(), valueOf(op.getInput(1), values, written));
+                case PcodeOp.STORE ->
+                    add(accesses, slots, at, true, op.getInput(2).getSize(), valueOf(op.getInput(1), values, written));
                 default -> {
                 }
             }
@@ -282,10 +361,12 @@ final class InstructionAccess {
         return new Raw(accesses, written);
     }
 
-    private static void add(List<Own> accesses, boolean write, int size, Value address) {
+    private static void add(List<Own> accesses, List<Own> slots, Address at, boolean write, int size, Value address) {
         Own own = address == UNKNOWN || address.register() == null
-                ? new Own(write, size, null, 0)
-                : new Own(write, size, address.register(), address.delta());
+                ? new Own(at, write, size, null, 0)
+                : new Own(at, write, size, address.register(), address.delta());
+        Own slot = slots.stream().filter(own::sameAccessAs).findFirst().orElse(null);
+        own = slot != null ? slot : own;
         if (!accesses.contains(own)) {
             accesses.add(own);
         }

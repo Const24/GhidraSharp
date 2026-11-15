@@ -864,7 +864,8 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   one differ on the wire. `GhidraSharpServiceImplTest` holds the service to passing none for unset and zero for zero.
 - **`field_size` of zero is one byte,** and a row is kept where its bytes overlap the field's.
 - **A row's `offset` and `size` are its instruction's own,** read from the instruction's raw p-code
-  ([D157](../mcp/decisions.md)). `merged_with` names the other instructions the decompiler reads or writes with it as one
+  ([D157](../mcp/decisions.md)), and its `address` is that instruction, the one in a branch's delay slot where the access
+  sits there. `merged_with` names the other instructions the decompiler reads or writes with it as one
   value, and `wider_than_instruction` says the row keeps the decompiler's wider offset and size. Both are empty from a
   server older than the fields, whose rows are the decompiler's.
 - **The filter runs in the server,** so a page that reads 500 functions returns the rows asked for and not every access in

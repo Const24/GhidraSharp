@@ -284,7 +284,10 @@ public enum FieldAccessKind
 /// <summary>One memory access the decompiler keeps: the instruction, what its address is made from, and how far from that.</summary>
 public sealed record FieldAccess
 {
-    /// <summary>The instruction.</summary>
+    /// <summary>
+    /// The instruction that makes the access: the one in a branch's delay slot where it sits there, though the decompiler
+    /// puts the access at the branch.
+    /// </summary>
     public required string Address { get; init; }
 
     /// <summary>The entry of the function holding it.</summary>
@@ -300,7 +303,10 @@ public sealed record FieldAccess
     /// What the address is made from: a register or stack location as the function has it at entry (<c>ECX</c>,
     /// <c>Stack[0x4]</c>), what memory holds at another base or at a fixed address (<c>*(ECX+0x4)</c>,
     /// <c>*(0x404300)</c>), or a call's result (<c>call(00401020)</c>). <c>null</c> where the decompiler makes the address
-    /// some other way, as a join of two values or arithmetic.
+    /// some other way, as a join of two values or arithmetic, and where it started as a constant or a number a call or a
+    /// store between may have replaced, as a local that starts null and a call sets through its address:
+    /// <see cref="BaseMayHaveChanged"/> is then set, and <see cref="Offset"/> is the field's, plus the start where that is a
+    /// constant.
     /// </summary>
     public required string? Base { get; init; }
 

@@ -1371,7 +1371,9 @@ message FieldAccessReply {
 }
 
 message FieldAccessRow {
-  string address = 1;          // the instruction
+  // The instruction that makes the access: the one in a branch's delay slot where it sits there, though the decompiler
+  // puts the access at the branch.
+  string address = 1;
   string function_entry = 2;
   string function_name = 3;
   // "read", "write", or "address": the address base + offset itself goes into a call, into memory or out as the result, so
@@ -1379,7 +1381,10 @@ message FieldAccessRow {
   string kind = 4;
   // What the address is made from: a register or stack location as the function has it at entry ("ECX", "Stack[0x4]"),
   // what memory holds at another base or at a fixed address ("*(ECX+0x4)", "*(0x404300)"), or a call's result
-  // ("call(00401020)"). Empty where the decompiler makes it some other way, as a join of two values or arithmetic.
+  // ("call(00401020)"). Empty where the decompiler makes it some other way, as a join of two values or arithmetic, and
+  // where it started as a constant or a number a call or a store between may have replaced, as a local that starts null
+  // and a call sets through its address: base_may_have_changed is then set, and offset is the field's, plus the start
+  // where that is a constant.
   string base = 5;
   string variable = 6;         // the decompiler's name for the base where it has one, such as param_1
   sint64 offset = 7;           // from the base
