@@ -106,6 +106,12 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
+    /// <summary>
+    /// A test's stand-in for a disk that refuses a line: given the line an append would write, the exception it throws in
+    /// place of writing, or null to write it. A disk refuses every line alike, so only this refuses one and takes the next (D143).
+    /// </summary>
+    internal Func<MarkupEntry, Exception?>? RefuseLine { get; set; }
+
     /// <inheritdoc/>
     public void Dispose() => _writeLock.Dispose();
 
@@ -464,13 +470,18 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     // cost the record of it.
     private async Task AppendLineAsync<T>(string sha256, T line)
     {
-        var bytes = Utf8NoBom.GetBytes(JsonSerializer.Serialize(line, Json) + "\n");
+        var text = JsonSerializer.Serialize(line, Json);
+        var bytes = Utf8NoBom.GetBytes(text + "\n");
         var path = PathFor(sha256);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         await _writeLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
+            if (RefuseLine?.Invoke(Parse(text)) is { } refused)
+            {
+                throw refused;
+            }
             var file = await OpenForAppendAsync(path).ConfigureAwait(false);
             await using (file.ConfigureAwait(false))
             {

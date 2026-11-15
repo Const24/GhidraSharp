@@ -2646,3 +2646,20 @@ then say never ran with that answer.
   and a server with no process would skip the start, the handshake and the kill, and be product code only tests call.
 - **Rejected: a stub engine in the Java server that opens a program.** Its answers would be fixed in Java, out of the test's
   reach.
+
+## D143 — a test can have the journal refuse one line and take the next
+
+**Accepted.** D119's tests made the journal refuse lines by making its file read-only, and a disk refuses every line alike. So a
+pass cut off by a refused displaced value had its own `replay` line refused too, and two points of D119 never ran on a real pass:
+that such a pass still leaves its line, with `completed` false, and that an open reads that line as a pass that stopped part way.
+
+- **`MarkupJournal.RefuseLine`, internal,** is given each line an append would write and returns the exception to throw in place
+  of writing it, or null. It runs under the write lock where the file is opened, so a refusal lands where a disk's would and is
+  caught by the same handlers. It is null unless a test sets it.
+- **What it reaches:** `ReplayIntegrationTests` refuses only lines of actor `replay` on a real pass. The pass stops at the conflict,
+  its own line is taken with `completed` false, `applied` 0 and `conflicts` 1, the summary an open gives still counts both edits
+  before the last import and says the pass stopped part way, and the next pass completes and clears that count.
+- **Narrows D142 for the journal.** D142 rejected product code only tests call because a script reached the same path through
+  the real process. No file on disk takes one line and refuses the next within one call, so here the seam is the only way in.
+- **Rejected: an interface the journal writes through.** It would put a second shape on a sealed public class for one test's
+  sake, where an internal delegate changes nothing a caller sees.

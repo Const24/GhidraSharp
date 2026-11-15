@@ -284,6 +284,46 @@ public sealed class ReplayIntegrationTests
         Assert.Null(ToolReply.Field(rest, "notice"));
     }
 
+    // A read-only file refuses the pass's own line as well, so only a journal that refuses the displaced value alone shows
+    // the line a pass cut off leaves, and what an open makes of it (D119, D143).
+    [Fact]
+    public async Task A_replay_cut_off_by_a_refused_displaced_value_leaves_its_line_as_cut_off_and_an_open_reads_it_so()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.LeafOne, "from_journal", Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafTwo, "after the rename", "Pre", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.RenameSymbolAtAsync(Sh2Image.LeafOne, "from_elsewhere", Ct));
+
+        bench.Journal.RefuseLine = line => line.Actor == MarkupEntry.ReplayActor ? new IOException("refused by the test") : null;
+        var stopped = await bench.ReplayAsync(dryRun: false);
+        bench.Journal.RefuseLine = null;
+
+        Assert.Equal(1, Count(stopped, "conflict", "rename"));
+        Assert.Equal(0, Total(stopped, "applied"));
+        var notice = (string?)ToolReply.Field(stopped, "notice");
+        Assert.NotNull(notice);
+        Assert.Contains("The pass stopped there", notice, StringComparison.Ordinal);
+        Assert.DoesNotContain("this pass's replay line", notice, StringComparison.Ordinal);
+        var history = await bench.Journal.ReadAsync(bench.Sha, Ct);
+        Assert.DoesNotContain(history, line => line.Actor == MarkupEntry.ReplayActor);
+        var cutOff = history[^1];
+        Assert.Equal(
+            (MarkupEntry.ReplayKind, false, 0, 1),
+            (cutOff.Kind, cutOff.DetailFlag("completed"), cutOff.DetailCount("applied"), cutOff.DetailCount("conflicts")));
+        // What an open says from that line: both edits may still be missing, and a pass that completes puts them back.
+        var prior = MarkupSummary.Of(history);
+        Assert.Equal(2, prior.BeforeLastImport);
+        Assert.Contains("stopped part way through putting back", prior.Note, StringComparison.Ordinal);
+
+        var rest = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(1, Count(rest, "existing", "rename"));
+        Assert.Equal(1, Count(rest, "applied", "comment"));
+        Assert.Equal(0, MarkupSummary.Of(await bench.Journal.ReadAsync(bench.Sha, Ct)).BeforeLastImport);
+    }
+
     [Fact]
     public async Task A_rename_to_the_name_a_symbol_already_has_makes_it_the_callers()
     {
