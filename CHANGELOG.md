@@ -108,6 +108,9 @@ against an older server, so update the server with the client.
   be reached. ([D61](docs/mcp/decisions.md))
 - **`read_bytes` leaves `hex` out above 4,096 bytes,** with `hex_omitted` true. `dump` has every byte; read in pieces of 4,096 for
   the unbroken string. ([D63](docs/mcp/decisions.md))
+- **`read_bytes` gives at most 8,192 bytes a read, not 16,384:** a read of 16,384 came to over 82,000 characters, past the
+  50,000 Claude Code shows of a result. `stopped_by: "length_ceiling"` and `next_address` say where to read on.
+  ([D131](docs/mcp/decisions.md))
 - **`code_hash` is `v2:`, and a recorded `v1:` value cannot be compared with it.** It covers the whole body and masks what moves
   with the code, branch and call targets, other operands Ghidra prints as addresses, and values relative to the program counter,
   so the same function at another address hashes equal; `masked_operands` counts them, and `instruction_count` counts the whole

@@ -82,8 +82,14 @@ public sealed record TextBlock(
 /// </summary>
 public static class Truncate
 {
-    /// <summary>Soft budget per text result, about 10k tokens: an estimate, never measured (D31).</summary>
+    /// <summary>Soft budget per text result, about 10k tokens, which leaves room under <see cref="HostCeilingChars"/> (D131).</summary>
     public const int SoftCapChars = 40_000;
+
+    /// <summary>
+    /// The longest tool result Claude Code shows whole, measured on 2.1.314 (D131): past it the host keeps the result in a
+    /// file and shows its first 2 KB, and further on refuses it as too many tokens.
+    /// </summary>
+    public const int HostCeilingChars = 50_000;
 
     /// <summary>Return the text from <paramref name="offset"/>, capped at <paramref name="softCap"/> chars, cut at the last newline.</summary>
     public static TextBlock Text(string? text, int offset = 0, int softCap = SoftCapChars)

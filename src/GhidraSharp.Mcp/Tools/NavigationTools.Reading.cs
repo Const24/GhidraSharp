@@ -9,7 +9,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed partial class NavigationTools
 {
     private const int MaxStringScan = 16384;
-    private const int MaxReadBytes = 16384;
+    internal const int MaxReadBytes = 8192;
 
     // Dump and hex together stay under Truncate.SoftCapChars up to about 5,600 bytes, and this is the size a caller
     // copying bytes exactly is likely to ask for (D63).
@@ -142,14 +142,14 @@ public sealed partial class NavigationTools
         "Read raw program memory as a classic hexdump: offset, hex, and the decoded-text column. " +
         "Read text out of the text column — never transcribe it from the hex yourself. hex gives the same " +
         "bytes as one unbroken string, for copying them exactly, and is left out above 4096 bytes, with " +
-        "hex_omitted true. A read gives at most 16384 bytes, and stopped_by says why it came back short of " +
+        "hex_omitted true. A read gives at most 8192 bytes, and stopped_by says why it came back short of " +
         "requested_length: length_ceiling, or end_of_memory at a block boundary. next_address is where the bytes " +
         "after these start: read on from there, as adding length to address is wrong where addresses count words.")]
     public static async Task<object> ReadBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Start address (hex).")] string address,
-        [Description("Number of bytes to read, at most 16384.")] int length = 256,
+        [Description("Number of bytes to read, at most 8192.")] int length = 256,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);

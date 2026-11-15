@@ -72,10 +72,23 @@ public sealed class NavigationToolsTests
         Assert.Null(ToolReply.Field(reply, "hex_omitted"));
     }
 
+    // A read of 16,384 bytes came to 82,278 characters, and Claude Code shows a result past 50,000 only as the first
+    // 2 KB of a file it saves (D131).
+    [Fact]
+    public async Task A_read_at_the_ceiling_fits_in_what_the_host_shows_whole()
+    {
+        await using var server = await FakeServer.StartAsync<TextMemoryFake>();
+
+        var reply = await NavigationTools.ReadBytesOf(server.Client, TextMemoryFake.LongRun, int.MaxValue, Ct);
+
+        Assert.Equal("length_ceiling", ToolReply.Field(reply, "stopped_by"));
+        Assert.InRange(System.Text.Json.JsonSerializer.Serialize(reply, McpJsonUtilities.DefaultOptions).Length, 1, Truncate.HostCeilingChars);
+    }
+
     // Clamped and short looked alike: length alone, smaller than what was asked. Clamped and then short is
     // short, since reading on from next_address finds no more.
     [Theory]
-    [InlineData(TextMemoryFake.LongRun, 20000, 16384, "length_ceiling")]
+    [InlineData(TextMemoryFake.LongRun, 20000, NavigationTools.MaxReadBytes, "length_ceiling")]
     [InlineData(TextMemoryFake.AtBlockEnd, 64, 4, "end_of_memory")]
     [InlineData(TextMemoryFake.AtBlockEnd, 20000, 4, "end_of_memory")]
     public async Task A_short_read_says_what_was_asked_and_what_stopped_it(string address, int asked, int length, string stoppedBy)

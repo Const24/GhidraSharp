@@ -2618,3 +2618,33 @@ error was the reply, so a pass that had written read as one that had not, and it
   that answer from the outcome the engine gives, since no input reaches it on Ghidra.
 - Rejected: a line `markup_history` lists and the fold skips. It would record a change nothing replays, in a shape no input can
   reach to test.
+
+## D131 — Claude Code shows a tool result whole up to 50,000 characters, measured
+
+**Accepted (the measurement D31, D62 and D63 waited for).** Measured on 2026-11-15 with Claude Code 2.1.314 and no
+`MAX_MCP_OUTPUT_TOKENS` set: a nested `claude -p` called a one-tool MCP server that returns a text of a given length and kind,
+and reported what it was given.
+
+| Text                | Shown whole            | Kept in a file, 2 KB shown | Refused as too many tokens |
+| ------------------- | ---------------------- | -------------------------- | -------------------------- |
+| hex digits          | 40,000, 50,000         | 50,001                     | 60,000 to 200,000          |
+| code-like lines     | 40,000, 50,000         | 50,001                     | 80,000, 100,000            |
+| CJK characters      | 10,000, 20,000, 40,000 | 50,001                     | 60,000                     |
+| one repeated letter |                        | 50,001                     |                            |
+
+Past 50,000 characters, whatever the text, the host saves the result to a file and shows its first 2 KB, saying where the
+file is; further on it refuses the result with `exceeds maximum allowed tokens` and saves it too. The second threshold counts
+tokens, so it moves with the text. What counts is the result's text as serialized, where each of `<`, `>`, `&`, `'`, `+` and a
+backtick takes six characters.
+
+- **`SoftCapChars` stays 40,000,** under the ceiling with room for what a reply carries beside its text.
+  `Truncate.HostCeilingChars` names the measured number.
+- **`read_bytes` still leaves hex out above 4,096 bytes.** The dump and hex of 4,096 bytes come to 28,777 characters as JSON,
+  and to 49,257 for a run of `<`; the reply's other fields add a few hundred.
+- **`read_bytes` gives at most 8,192 bytes, not 16,384.** A reply of 16,384 bytes came to 82,278 characters, which the host
+  shows only as a file's first 2 KB, and one of 8,192 comes to 41,316. A run of `<` doubles the dump, to 82,016 characters for
+  8,192 bytes, and no length near that keeps such a run under the ceiling without giving up the text column. A read further on
+  recovers the rest from `next_address`, so lowering it loses nothing (D63). `NavigationToolsTests` reads at the ceiling and
+  measures the reply.
+- **`anchors`' row cap is past the ceiling too,** at about 200,000 characters for 1,000 rows (D62), and has its continuation.
+  It is left for a change of its own.
