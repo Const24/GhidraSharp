@@ -246,6 +246,7 @@ back reopens the program rather than importing a copy.
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `anchors` `function_fingerprint` `function_fingerprints`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
+  `transfer_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -390,6 +391,25 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
   format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
   that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes a name as `comment`
   takes its `commentType`, in any case; a slot that is no such name settles nothing.
+
+`transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
+`replay_markup` has nothing to go by. It fingerprints both programs and writes only on a match: a `code_hash` one function
+holds on each side, with the same `callee_count`, over at least `minInstructions` instructions, 5 when omitted (D147). It
+defaults to a dry run, like a replay, and counts each name and comment by kind:
+
+- **`applied`** has a row for each name and comment, with its address on both sides: read them before relying on a name, since
+  equal code is strong evidence and not proof. A comment goes from the nth instruction of a function to the nth of its match.
+- **`not_carried`** has a row for each source function with a real name or a comment that was not matched. `reason` is
+  `ambiguous` when more than one function has the hash on either side, `unmatched` when none has it in the target, which is
+  what a function whose code changed looks like, `shape_differs`, `too_short` or `no_code_hash`. `source_candidates` and
+  `target_candidates` name the entries where there are any, to settle by hand with `rename` and `comment`.
+- **`conflict`** means the target holds another real name, or another comment in that slot. `onConflict` says whose stands:
+  `keep_target`, the default, or `keep_source` (D148).
+- **`unmapped`** is a comment at an address no instruction of its function starts at.
+
+Labels, data, types, bookmarks and comments outside functions are not carried. Each write is a `rename` or `comment` line in the
+target's journal with `from_program` and `from_address`, so a replay puts it back after a rebuild (D149). On a pair of builds of
+1,642 and 1,767 functions, 1,116 were matched, 222 were ambiguous and 283 unmatched.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM

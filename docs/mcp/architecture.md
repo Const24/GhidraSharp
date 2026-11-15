@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 43 tools over one binary at a time, 44 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 44 tools over one binary at a time, 45 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -98,8 +98,8 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 
 | `kind`            | adds                                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `rename`          | `address`, `old`, `new`                                                                         |
-| `comment`         | `address`, `slot`, `old`, `new`                                                                 |
+| `rename`          | `address`, `old`, `new`, and from a transfer `from_program`, `from_address`                     |
+| `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
 | `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`                                                |
 | `define_function` | `address`, `old` (the function it took its body from), `new`                                    |
@@ -126,6 +126,8 @@ What the lines say beyond their fields:
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
 - `replay`: a `replay_markup` that wrote to the program.
+- `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, and the value was at that address of
+  the program with that store key (D149).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
   `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
   The fold keeps no intent from it, and a replay does not run it (D138).
@@ -186,7 +188,8 @@ The tools, by group:
 - **Read code**: `decompile`, `decompile_all`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `call_arguments`, `anchors`, `function_fingerprint`, `function_fingerprints`,
   `survey_program`
-- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`
+- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`,
+  `transfer_markup`
 - **Gated**: `run_script`
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is

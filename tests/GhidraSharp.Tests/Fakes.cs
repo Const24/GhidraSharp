@@ -403,6 +403,24 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             Repeatable = "",
         });
 
+    // Two pages: the first names where the second starts, and the request's bounds come back in the rows.
+    public override Task<ListCommentsReply> ListComments(ListCommentsRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Start == "00002000"
+            ? new ListCommentsReply
+            {
+                Success = true,
+                Comments = { new AddressComments { Address = "00002000", Plate = "the second page", Repeatable = "limit " + request.Limit } },
+            }
+            : new ListCommentsReply
+            {
+                Success = true,
+                Comments =
+                {
+                    new AddressComments { Address = "00001000", Eol = "end of line", Pre = "before", Post = "after " + request.End },
+                },
+                NextStart = "00002000",
+            });
+
     // A non-empty Replaced on purpose: an empty one is indistinguishable from the field not being
     // mapped at all, which is exactly the regression this pins.
     public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
@@ -887,6 +905,9 @@ internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
 
     public override Task<ListReferencesReply> ListReferences(ListReferencesRequest request, ServerCallContext context) =>
         Task.FromResult(new ListReferencesReply { Success = false, Error = Boom });
+
+    public override Task<ListCommentsReply> ListComments(ListCommentsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListCommentsReply { Success = false, Error = Boom });
 
     public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListDataItemsReply { Success = false, Error = Boom });

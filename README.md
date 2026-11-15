@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 43 tools, 44 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 44 tools, 45 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -140,6 +140,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `ListSymbols` / `GetSymbolsAt` — symbols by name or address
 - `GetReferencesTo` / `GetReferencesFrom` — cross-references; a call made by a jump, as a tail call is, says so
 - `ListReferences` — every reference into an address range or made from one, a page at a time
+- `ListComments` — every address that holds a comment, with its comments of all five types, over the program or a range,
+  a page at a time
 - `GetFunctionReferences` — every reference out of a function's body, its table data-refs included
 - `ListImports` / `ListExports` — the import table grouped by library, and the exports; each import
   carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
@@ -202,7 +204,7 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 43 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 44 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is

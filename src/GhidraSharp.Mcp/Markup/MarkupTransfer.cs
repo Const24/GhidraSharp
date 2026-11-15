@@ -1,0 +1,444 @@
+using System.Text.Json.Serialization;
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Tools;
+
+namespace Const24.GhidraSharp.Mcp.Markup;
+
+/// <summary>One name or comment a transfer has something to say about, or one function whose markup stayed behind.</summary>
+internal sealed record TransferRow
+{
+    /// <summary><c>rename</c>, <c>comment</c>, or <c>function</c> for a function none of whose markup was carried.</summary>
+    [JsonPropertyName("kind")] public required string Kind { get; init; }
+
+    /// <summary>The bucket this row is counted under.</summary>
+    [JsonPropertyName("outcome")] public required string Outcome { get; init; }
+
+    /// <summary>Why, from the closed set in <see cref="TransferReason"/>, where the outcome alone does not say.</summary>
+    [JsonPropertyName("reason")] public string? Reason { get; init; }
+
+    /// <summary>The address in the source program: a function's entry, or where a comment is.</summary>
+    [JsonPropertyName("source")] public required string Source { get; init; }
+
+    /// <summary>The address in the target program, where the match gave one.</summary>
+    [JsonPropertyName("target")] public string? Target { get; init; }
+
+    /// <summary>The source function's name.</summary>
+    [JsonPropertyName("function")] public string? Function { get; init; }
+
+    /// <summary>A comment's type.</summary>
+    [JsonPropertyName("slot")] public string? Slot { get; init; }
+
+    /// <summary>The name or the comment's text the source holds.</summary>
+    [JsonPropertyName("value")] public string? Value { get; init; }
+
+    /// <summary>What the target holds there, on a conflict.</summary>
+    [JsonPropertyName("target_holds")] public string? TargetHolds { get; init; }
+
+    /// <summary>On a function row, how many names and comments stayed behind with it.</summary>
+    [JsonPropertyName("left_behind")] public int? LeftBehind { get; init; }
+
+    /// <summary>The entries of the source functions that share the code hash, the row's own among them, when more than one does.</summary>
+    [JsonPropertyName("source_candidates")] public IReadOnlyList<string>? SourceCandidates { get; init; }
+
+    /// <summary>The entries of the target functions that hold the code hash.</summary>
+    [JsonPropertyName("target_candidates")] public IReadOnlyList<string>? TargetCandidates { get; init; }
+
+    /// <summary>What the engine said, on a failure.</summary>
+    [JsonPropertyName("error")] public string? Error { get; init; }
+}
+
+/// <summary>Why a function was not matched, or a comment not placed.</summary>
+internal static class TransferReason
+{
+    /// <summary>No function of the target has the source function's code hash.</summary>
+    public const string Unmatched = "unmatched";
+
+    /// <summary>More than one function has the code hash, in the source, the target or both.</summary>
+    public const string Ambiguous = "ambiguous";
+
+    /// <summary>One function on each side has the hash, and they call a different number of functions.</summary>
+    public const string ShapeDiffers = "shape_differs";
+
+    /// <summary>One function on each side has the hash, over fewer instructions than the caller asked a match to have.</summary>
+    public const string TooShort = "too_short";
+
+    /// <summary>The source function has no instructions disassembled, so no hash.</summary>
+    public const string NoCodeHash = "no_code_hash";
+
+    /// <summary>The comment is in a matched function's body, at an address none of its instructions starts at.</summary>
+    public const string NotAnInstruction = "not_an_instruction";
+}
+
+/// <summary>
+/// Carries function names and the comments in function bodies from one program to another build of it, to the
+/// functions whose code hash one function holds on each side (D147), and says of everything else why it stayed.
+/// </summary>
+internal sealed class MarkupTransfer(
+    GhidraClient source,
+    GhidraClient target,
+    bool dryRun,
+    bool keepSource,
+    int minInstructions,
+    Func<TransferWrite, Task<string?>>? record,
+    CancellationToken writing)
+{
+    internal const string Matched = "matched";
+    internal const string Applied = "applied";
+    internal const string Existing = "existing";
+    internal const string Conflict = "conflict";
+    internal const string Failed = "failed";
+    internal const string Unmapped = "unmapped";
+    internal const string NotCarried = "not_carried";
+
+    internal const string RenameKind = MarkupEntry.RenameKind;
+    internal const string CommentKind = MarkupEntry.CommentKind;
+    internal const string FunctionKind = "function";
+
+    private static readonly string[] Buckets = [Applied, Existing, Conflict, Failed, Unmapped, NotCarried];
+    private static readonly string[] Matches =
+    [
+        Matched, TransferReason.Ambiguous, TransferReason.Unmatched, TransferReason.ShapeDiffers, TransferReason.TooShort,
+        TransferReason.NoCodeHash,
+    ];
+
+    private readonly Dictionary<string, Dictionary<string, int>> _counts = Buckets.ToDictionary(b => b, _ => new Dictionary<string, int>());
+    private readonly Dictionary<string, int> _functions = Matches.ToDictionary(m => m, _ => 0);
+    private readonly List<TransferRow> _rows = [];
+    private Side? _source;
+    private Side? _target;
+    private int _carrying;
+    private int _commentsOutsideFunctions;
+
+    /// <summary>Whether anything was written to the target.</summary>
+    public bool Wrote { get; private set; }
+
+    /// <summary>Whether the pass reached its end; a journal that refuses a line stops it.</summary>
+    public bool Completed { get; private set; }
+
+    /// <summary>What the journal lacks, when it refused a line.</summary>
+    public string? Unrecorded { get; private set; }
+
+    public int Total(string bucket) => _counts[bucket].Values.Sum();
+
+    private sealed record Printed(GhidraFunction Function, GraphTools.FunctionPrint Print);
+
+    private sealed record Side(
+        IReadOnlyList<Printed> Functions,
+        IReadOnlyDictionary<string, List<Printed>> ByHash,
+        IReadOnlyDictionary<string, GhidraComments> Comments,
+        int WithoutCodeHash);
+
+    private static async Task<Side> ReadAsync(GhidraClient client, CancellationToken ct)
+    {
+        var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
+        var printed = new List<Printed>(functions.Count);
+        var byHash = new Dictionary<string, List<Printed>>(StringComparer.Ordinal);
+        foreach (var function in functions)
+        {
+            var print = GraphTools.Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
+            var one = new Printed(function, print);
+            printed.Add(one);
+            if (print.CodeHash is { } hash)
+            {
+                if (!byHash.TryGetValue(hash, out var sharing))
+                {
+                    byHash[hash] = sharing = [];
+                }
+                sharing.Add(one);
+            }
+        }
+        var comments = (await client.ListAllCommentsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Address, c => c.Comments, StringComparer.Ordinal);
+        return new Side(printed, byHash, comments, printed.Count(p => p.Print.CodeHash is null));
+    }
+
+    /// <summary>Compare, and unless this is a dry run, write. False when the journal refused a line and the pass stopped there.</summary>
+    public async Task<bool> RunAsync(CancellationToken ct)
+    {
+        _source = await ReadAsync(source, ct).ConfigureAwait(false);
+        _target = await ReadAsync(target, ct).ConfigureAwait(false);
+
+        // Which function holds each commented address of the source: only a function's own comments go with it.
+        var index = FunctionIndex.Of([.. _source.Functions.Select(p => p.Function)]);
+        var commentsOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var address in _source.Comments.Keys)
+        {
+            if (index.Containing(address) is not { } holder)
+            {
+                _commentsOutsideFunctions++;
+                continue;
+            }
+            if (!commentsOf.TryGetValue(holder.EntryPoint, out var held))
+            {
+                commentsOf[holder.EntryPoint] = held = [];
+            }
+            held.Add(address);
+        }
+
+        foreach (var from in _source.Functions)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (match, to, sourceSharing, targetHolding) = MatchOf(from);
+            _functions[match]++;
+            var named = GraphTools.IsRealName(from.Function.Name);
+            var commented = commentsOf.GetValueOrDefault(from.Function.EntryPoint) ?? [];
+            if (!named && commented.Count == 0)
+            {
+                continue;
+            }
+            _carrying++;
+            if (to is null || match != Matched)
+            {
+                LeaveBehind(from, match, named, commented, sourceSharing, targetHolding);
+                continue;
+            }
+            if (named && !await CarryNameAsync(from, to).ConfigureAwait(false))
+            {
+                return false;
+            }
+            if (commented.Count > 0 && !await CarryCommentsAsync(from, to, commented, ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+        Completed = true;
+        return true;
+    }
+
+    // One function on each side holding the hash is the whole of a match (D147): a hash more than one function has
+    // says nothing of which is which, and a short or differently shaped pair is too little to write on.
+    private (string Match, Printed? To, List<Printed>? SourceSharing, List<Printed>? TargetHolding) MatchOf(Printed from)
+    {
+        if (from.Print.CodeHash is not { } hash)
+        {
+            return (TransferReason.NoCodeHash, null, null, null);
+        }
+        var sourceSharing = _source!.ByHash[hash];
+        if (!_target!.ByHash.TryGetValue(hash, out var targetHolding))
+        {
+            return (TransferReason.Unmatched, null, null, null);
+        }
+        if (sourceSharing.Count > 1 || targetHolding.Count > 1)
+        {
+            return (TransferReason.Ambiguous, null, sourceSharing, targetHolding);
+        }
+        var to = targetHolding[0];
+        if (from.Print.CalleeCount != to.Print.CalleeCount)
+        {
+            return (TransferReason.ShapeDiffers, to, null, targetHolding);
+        }
+        return from.Print.InstructionCount < minInstructions
+            ? (TransferReason.TooShort, to, null, targetHolding)
+            : (Matched, to, null, null);
+    }
+
+    private void LeaveBehind(
+        Printed from, string reason, bool named, List<string> commented, List<Printed>? sourceSharing, List<Printed>? targetHolding)
+    {
+        var comments = commented.Sum(address => Slots(_source!.Comments[address]).Count());
+        Count(NotCarried, RenameKind, named ? 1 : 0);
+        Count(NotCarried, CommentKind, comments);
+        _rows.Add(new TransferRow
+        {
+            Kind = FunctionKind,
+            Outcome = NotCarried,
+            Reason = reason,
+            Source = from.Function.EntryPoint,
+            Function = from.Function.Name,
+            LeftBehind = (named ? 1 : 0) + comments,
+            SourceCandidates = sourceSharing is { Count: > 1 } ? [.. sourceSharing.Select(p => p.Function.EntryPoint)] : null,
+            TargetCandidates = targetHolding is null ? null : [.. targetHolding.Select(p => p.Function.EntryPoint)],
+        });
+    }
+
+    private async Task<bool> CarryNameAsync(Printed from, Printed to)
+    {
+        var name = from.Function.Name;
+        var holds = to.Function.Name;
+        var row = new TransferRow
+        {
+            Kind = RenameKind,
+            Outcome = Applied,
+            Source = from.Function.EntryPoint,
+            Target = to.Function.EntryPoint,
+            Function = name,
+            Value = name,
+        };
+        if (holds == name)
+        {
+            Count(Existing, RenameKind);
+            return true;
+        }
+        // A name analysis gave says nothing, so the source's goes over it; a name somebody gave is a second opinion.
+        var conflict = GraphTools.IsRealName(holds);
+        if (conflict)
+        {
+            row = row with { Outcome = Conflict, TargetHolds = holds };
+        }
+        return await WriteAsync(
+            row,
+            conflict,
+            () => target.RenameSymbolAtAsync(to.Function.EntryPoint, name, writing),
+            replaced => new TransferWrite(RenameKind, to.Function.EntryPoint, null, replaced, name, from.Function.EntryPoint)).ConfigureAwait(false);
+    }
+
+    private async Task<bool> CarryCommentsAsync(Printed from, Printed to, List<string> commented, CancellationToken ct)
+    {
+        // Equal hashes are equal instruction texts in the same order, so the nth instruction of one is the nth of the other.
+        var sourceAt = (await source.GetInstructionsAsync(from.Function.EntryPoint, 0, ct).ConfigureAwait(false)).Select(i => i.Address).ToList();
+        var targetAt = (await target.GetInstructionsAsync(to.Function.EntryPoint, 0, ct).ConfigureAwait(false)).Select(i => i.Address).ToList();
+        foreach (var address in commented.Order(StringComparer.Ordinal))
+        {
+            var nth = sourceAt.IndexOf(address);
+            var there = nth >= 0 && nth < targetAt.Count ? targetAt[nth] : null;
+            foreach (var (slot, text) in Slots(_source!.Comments[address]))
+            {
+                var row = new TransferRow
+                {
+                    Kind = CommentKind,
+                    Outcome = Applied,
+                    Source = address,
+                    Target = there,
+                    Function = from.Function.Name,
+                    Slot = slot.ToString(),
+                    Value = text,
+                };
+                if (there is null)
+                {
+                    Count(Unmapped, CommentKind);
+                    _rows.Add(row with { Outcome = Unmapped, Reason = TransferReason.NotAnInstruction });
+                    continue;
+                }
+                var holds = _target!.Comments.TryGetValue(there, out var held) ? Slot(held, slot) : "";
+                if (holds == text)
+                {
+                    Count(Existing, CommentKind);
+                    continue;
+                }
+                var conflict = holds.Length > 0;
+                if (conflict)
+                {
+                    row = row with { Outcome = Conflict, TargetHolds = holds };
+                }
+                var wrote = await WriteAsync(
+                    row,
+                    conflict,
+                    () => target.SetCommentAsync(there, slot, text, writing),
+                    replaced => new TransferWrite(CommentKind, there, slot.ToString(), replaced, text, address)).ConfigureAwait(false);
+                if (!wrote)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // False only when the journal refused the line of a write that landed: the pass stops there, as a replay does (D120).
+    private async Task<bool> WriteAsync(TransferRow row, bool conflict, Func<Task<string?>> write, Func<string?, TransferWrite> line)
+    {
+        if (dryRun || (conflict && !keepSource))
+        {
+            Count(row.Outcome, row.Kind);
+            _rows.Add(row);
+            return true;
+        }
+        string? replaced;
+        try
+        {
+            replaced = await write().ConfigureAwait(false);
+        }
+        catch (GhidraException refused) when (refused is not GhidraServerDiedException)
+        {
+            Count(Failed, row.Kind);
+            _rows.Add(row with { Outcome = Failed, Error = refused.Message });
+            return true;
+        }
+        Wrote = true;
+        Count(row.Outcome, row.Kind);
+        _rows.Add(row);
+        if (record is not null && await record(line(replaced)).ConfigureAwait(false) is { } unrecorded)
+        {
+            Unrecorded = unrecorded;
+            return false;
+        }
+        return true;
+    }
+
+    private void Count(string bucket, string kind, int by = 1)
+    {
+        if (by != 0)
+        {
+            _counts[bucket][kind] = _counts[bucket].GetValueOrDefault(kind) + by;
+        }
+    }
+
+    private static IEnumerable<(CommentType Slot, string Text)> Slots(GhidraComments comments) =>
+        Enum.GetValues<CommentType>().Select(slot => (slot, Slot(comments, slot))).Where(c => c.Item2.Length > 0);
+
+    private static string Slot(GhidraComments comments, CommentType slot) => slot switch
+    {
+        CommentType.Eol => comments.Eol,
+        CommentType.Pre => comments.Pre,
+        CommentType.Post => comments.Post,
+        CommentType.Plate => comments.Plate,
+        CommentType.Repeatable => comments.Repeatable,
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null),
+    };
+
+    public object Report(object sourceProgram, object targetProgram, string onConflict, int offset, int limit, string? notice = null) => new
+    {
+        format = 1,
+        source = sourceProgram,
+        target = targetProgram,
+        dry_run = dryRun,
+        completed = Completed,
+        on_conflict = onConflict,
+        min_instructions = minInstructions,
+        source_functions = new
+        {
+            total = _source?.Functions.Count ?? 0,
+            carrying_markup = _carrying,
+            matched = _functions[Matched],
+            ambiguous = _functions[TransferReason.Ambiguous],
+            unmatched = _functions[TransferReason.Unmatched],
+            shape_differs = _functions[TransferReason.ShapeDiffers],
+            too_short = _functions[TransferReason.TooShort],
+            no_code_hash = _functions[TransferReason.NoCodeHash],
+        },
+        target_functions = new { total = _target?.Functions.Count ?? 0, no_code_hash = _target?.WithoutCodeHash ?? 0 },
+        comments_outside_functions = _commentsOutsideFunctions,
+        applied = _counts[Applied],
+        existing = _counts[Existing],
+        conflict = _counts[Conflict],
+        failed = _counts[Failed],
+        unmapped = _counts[Unmapped],
+        not_carried = _counts[NotCarried],
+        rows = Paginate.Of(_rows, offset, limit),
+        note = Note(),
+        notice,
+    };
+
+    private string Note() =>
+        (dryRun
+            ? "Nothing was written: applied counts what a pass with dryRun false would write. "
+            : "applied is in the target program's JVM; save_program keeps it. ")
+        + "A function is matched when exactly one function on each side has its code_hash, they call the same number of "
+        + "functions, and it has at least min_instructions instructions. Equal code_hash is equal instruction text with what "
+        + "moves masked, and where a masked operand points is not compared, so a match is strong evidence and not proof: read "
+        + "the applied rows before relying on a name. Every source function is counted once under source_functions, and "
+        + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
+        + "the candidates where there are any: carry those by hand with rename and comment once you know which is which. "
+        + "conflict means the target holds another real name or another comment there; "
+        + (keepSource ? "the source's went over it, and the journal line holds what it replaced. " : "the target's stayed. ")
+        + "Only function names and the comments on a function's instructions are carried: labels, data, types, bookmarks and "
+        + "comments outside functions are not.";
+}
+
+/// <summary>One write a transfer made in the target, for its journal line.</summary>
+/// <param name="Kind">Rename or comment.</param>
+/// <param name="Address">Where in the target.</param>
+/// <param name="Slot">A comment's type.</param>
+/// <param name="Replaced">What the write replaced.</param>
+/// <param name="Value">What it wrote.</param>
+/// <param name="SourceAddress">Where in the source program the value was.</param>
+internal sealed record TransferWrite(string Kind, string Address, string? Slot, string? Replaced, string Value, string SourceAddress);

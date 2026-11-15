@@ -815,3 +815,21 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   starts in ARM decodes other instructions or none, and nothing in the reply says the set changed. One field cannot be
   both the place and the address to continue from, and a caller that wants the place clears the bit, while a caller that
   continues cannot know to set it.
+
+## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
+
+**Accepted.** `GetComments` answers for one address, so a caller after every comment of a program asked once per code unit, and
+[D148](../mcp/decisions.md) needs the comments of two whole programs.
+
+- **`ListComments(start, end, limit)`** walks `Listing.getCommentAddressIterator` over memory and gives each address that holds
+  a comment with its comments of all five types, in address order. A type with no comment there is empty, as on `GetComments`.
+- **An empty bound is the lowest or the highest address in memory,** so no bounds is the whole program. The range is clipped
+  one memory range at a time: a range of an address set stays in one address space, and a bound orders against it as the set
+  itself orders, so the bounds may lie in two spaces. A start past the end is refused.
+- **A page holds at most `limit` addresses,** 1,000 when omitted and 10,000 at most, and `next_start` is the first commented
+  address it did not hold, as on the other reads over a range (B38). A page ends between two addresses and never inside one,
+  so there is no `next_skip`.
+- **`ListAllCommentsAsync` in the client reads every page.** A page that names its own start as the next is refused, since
+  asking again would not end.
+- **Comments on addresses outside memory are not listed.** The iterator is given the memory's address set, which is where
+  code units are.

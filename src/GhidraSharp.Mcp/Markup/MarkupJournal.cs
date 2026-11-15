@@ -141,6 +141,38 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             @new,
         });
 
+    /// <summary>
+    /// Record a name or a comment a transfer wrote, after it landed: the line of a rename or a comment, which a replay
+    /// folds as it does any, and where the value came from (D149).
+    /// </summary>
+    internal Task AppendTransferredAsync(string key, TransferWrite write, string fromProgram) =>
+        write.Kind == MarkupEntry.RenameKind
+            ? AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = MarkupEntry.RenameKind,
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(write.Address),
+                old = write.Replaced,
+                @new = write.Value,
+                from_program = fromProgram,
+                from_address = AddressForm.Normalize(write.SourceAddress),
+            })
+            : AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = MarkupEntry.CommentKind,
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(write.Address),
+                slot = write.Slot,
+                old = write.Replaced,
+                @new = write.Value,
+                from_program = fromProgram,
+                from_address = AddressForm.Normalize(write.SourceAddress),
+            });
+
     /// <summary>Record a comment, after it landed; <paramref name="slot"/> is its comment type.</summary>
     public Task AppendCommentAsync(string key, string address, string slot, string? old, string @new) =>
         AppendLineAsync(key, new

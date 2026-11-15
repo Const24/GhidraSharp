@@ -174,6 +174,20 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void listComments_carries_the_range_and_maps_the_page() {
+        ListCommentsReply r = stub.listComments(ListCommentsRequest.newBuilder()
+                .setStart("00002000").setEnd("00002fff").setLimit(7).build());
+        assertTrue(r.getSuccess());
+        AddressComments row = r.getComments(0);
+        assertEquals("00002000", row.getAddress());
+        assertEquals("end of line", row.getEol());
+        assertEquals("after", row.getPost());
+        assertEquals("", row.getPlate());
+        assertEquals("00002fff", row.getRepeatable());
+        assertEquals("7", r.getNextStart());
+    }
+
+    @Test
     void listDataItems_carries_the_range_and_type() {
         ListDataItemsReply r = stub.listDataItems(ListDataItemsRequest.newBuilder()
                 .setStart("00003000").setEnd("0000300f").setDataType("pointer").setLimit(4).build());

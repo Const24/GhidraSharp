@@ -1,0 +1,95 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Session;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace Const24.GhidraSharp.Mcp.Tools;
+
+public sealed partial class AnnotationTools
+{
+    internal const int DefaultMinInstructions = 5;
+
+    [McpServerTool(Name = "transfer_markup", Destructive = true)]
+    [Description(
+        "Carry function names and the comments on functions' instructions from one open program to another build of it, " +
+        "and with dryRun false write them. Functions are matched by function_fingerprints' code_hash, and only where " +
+        "exactly one function on each side has the hash, both call the same number of functions, and the function has at " +
+        "least minInstructions instructions: a match is strong evidence, not proof, since where a masked operand points " +
+        "is not compared. Nothing else is written. A source function that carries a real name or a comment and is not " +
+        "matched has a not_carried row saying why, one of unmatched, ambiguous, shape_differs, too_short, no_code_hash, " +
+        "with the candidates on each side where there are any, to carry by hand with rename and comment. A comment goes " +
+        "from the nth instruction of a function to the nth of its match. A name goes over a name analysis gave; where the " +
+        "target holds another real name or another comment, that is a conflict and onConflict says whose stands. Each " +
+        "name and comment is counted under applied, existing, conflict, failed, unmapped or not_carried, and every one " +
+        "but existing has a row. Labels, data, types, bookmarks and comments outside functions are not carried. " +
+        "Run it dry first and read the rows. Both programs are fingerprinted, one listing read per function, so large " +
+        "programs take minutes. Each write is journaled in the target as a rename or a comment that names the source " +
+        "program and address, so replay_markup puts it back after a rebuild; writing needs the target writable, and " +
+        "save_program keeps it. A journal that refuses a line stops the pass, with completed false and notice saying " +
+        "what the journal lacks.")]
+    public static async Task<object> TransferMarkup(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id whose names and comments to carry; it is only read.")] string sourceProgramId,
+        [Description("The program_id to carry them to.")] string targetProgramId,
+        [Description("Read and report, writing nothing. Defaults to true.")] bool dryRun = true,
+        [Description("Who wins where the target holds another real name or another comment: keep_target (default), or keep_source, which writes the source's over it."), AllowedValues("keep_target", "keep_source")] string onConflict = "keep_target",
+        [Description("The fewest instructions a matched function may have. A function of a few instructions is mostly masked operands, and one hash can stand for unrelated ones.")] int minInstructions = DefaultMinInstructions,
+        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description(Paginate.LimitDescription)] int limit = 100,
+        CancellationToken ct = default)
+    {
+        if (onConflict is not ("keep_target" or "keep_source"))
+        {
+            throw new McpException($"unknown onConflict '{onConflict}'; use keep_target or keep_source");
+        }
+        if (minInstructions < 1)
+        {
+            throw new McpException($"minInstructions is {minInstructions}; a function has at least 1 instruction");
+        }
+        if (sourceProgramId == targetProgramId)
+        {
+            throw new McpException("sourceProgramId and targetProgramId name one program; a transfer goes from one program to another");
+        }
+        using var targetLease = await sessions.LeaseAsync(targetProgramId, ct).ConfigureAwait(false);
+        var to = targetLease.Session;
+        if (!dryRun)
+        {
+            RequireWritable(to);
+        }
+        using var sourceLease = await sessions.LeaseAsync(sourceProgramId, ct).ConfigureAwait(false);
+        var from = sourceLease.Session;
+        if (from.Language is { } spoken && to.Language is { } heard && !string.Equals(spoken, heard, StringComparison.OrdinalIgnoreCase))
+        {
+            // Instruction text of two processors never hashes equal, and finding that out takes a listing read per function.
+            throw new McpException(
+                $"'{sourceProgramId}' is {spoken} and '{targetProgramId}' is {heard}: code_hash compares instruction text, and no function of one matches the other");
+        }
+        // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
+        using var turn = dryRun ? null : await targetLease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var transfer = new MarkupTransfer(
+            from.Client,
+            to.Client,
+            dryRun,
+            onConflict == "keep_source",
+            minInstructions,
+            write =>
+            {
+                to.NoteEdit();
+                return RecordAsync(() => journal.AppendTransferredAsync(to.StoreKey, write, from.StoreKey), EditUnrecorded);
+            },
+            turn?.Closing ?? ct);
+        await transfer.RunAsync(ct).ConfigureAwait(false);
+        // Answered as a failure, the writes would read as not made, and a caller would act on a program that holds them.
+        return transfer.Report(
+            new { program_id = from.ProgramId, sha256 = from.Sha256 },
+            new { program_id = to.ProgramId, sha256 = to.Sha256 },
+            onConflict,
+            offset,
+            limit,
+            transfer.Unrecorded);
+    }
+}
