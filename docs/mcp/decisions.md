@@ -2348,3 +2348,21 @@ of a changed placement (D19) is keyed on the import having finished rather than 
   without starting a JVM to ask the project.
 - **A snapshot (D99) asks its copy for the name**, which holds what the cached project does, and writes no marker into an
   entry another process holds.
+
+## D117 — a file under the old `<aa>/` folder is read among the flat file's lines, by time
+
+**Accepted (narrows D40's "still read, before the flat one": the file is still read and never written, and its lines no
+longer all come first).** This version writes only the flat file, and a session of an earlier version on the same journal
+directory still writes the fanned-out one. Read whole and first, that file's later lines came before this version's
+`import`, `writable_open` and `save`, so an edit made there after this version's import read as made before it, and an open
+counted a saved edit as not in the project.
+
+- **A merge by `ts`, not a sort.** Each file keeps its own order, so no line moves past another line of its own file, and
+  the two are taken in turn by time.
+- **The earlier layout's line first where the two times are equal,** which is the order D40 gave them.
+- **A line with no time it can be placed by, a damaged one among them, stays after the line above it in its own file.**
+
+`MarkupJournal.ReadAsync` reads the two files this way, and
+`MarkupJournalTests.Lines_an_earlier_version_still_writes_under_the_old_fan_out_read_in_time_among_the_flat_ones` holds
+it: the old file's comment, a torn line and a rename interleaved by time with the flat file's import, `writable_open`
+and save, the torn line kept after the comment.

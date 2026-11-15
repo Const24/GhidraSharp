@@ -161,7 +161,7 @@ against an older server, so update the server with the client.
 Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs/mcp/decisions.md))
 
 - **New lines go to `<journal-dir>/<sha>.jsonl`,** with no `<aa>/` folder and no byte order mark. A file under the old folder is
-  still read, before the flat one.
+  still read, its lines among the flat file's lines by `ts`. ([D117](docs/mcp/decisions.md))
 - **Every new line opens with `v`, `ts`, `kind` and `actor`.** `tool`, `action` and the `sha256` on each edit are gone: read
   `kind ?? tool`. A line with no `v` is format 1, where `old: null` means not captured. `comment` records its `slot`, `bookmark`
   its `type` and `category`, and addresses have one spelling.
@@ -408,7 +408,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - An open of a cached project whose structure is whole and whose database Ghidra cannot read failed with Ghidra's words alone, such
   as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out.
 - Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
-  and the counts took them out of order. They are read among the flat file's by `ts`.
+  and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
   address is put in the one spelling.
 - `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. Ghidra keeps
