@@ -213,16 +213,23 @@ public sealed class ImportPlanIntegrationTests
     }
 
     [Fact]
-    public async Task A_reopen_stating_another_plan_is_refused_and_the_same_plan_in_another_spelling_is_not()
+    public async Task A_reopen_stating_another_plan_opens_a_variant_and_the_same_plan_in_another_spelling_does_not()
     {
         await using var bench = new Bench();
         await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+        var first = bench.ProgramId;
 
-        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync([Range("code", "0x2000", "0x50", "r")]));
-        Assert.Contains("memoryPlan", refused.Message, StringComparison.Ordinal);
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "r")]);
+        var variant = bench.ProgramId;
+        Assert.StartsWith(first + "-", variant, StringComparison.Ordinal);
 
+        // Each found again by what it was placed with, whatever the spelling.
         await bench.OpenAsync([Range(" code", "2000", "50", "rx")]);
+        Assert.Equal(first, bench.ProgramId);
+        await bench.OpenAsync([Range(" code", "2000", "50", "r")]);
+        Assert.Equal(variant, bench.ProgramId);
         await bench.OpenAsync();
+        Assert.Equal(first, bench.ProgramId);
     }
 
     [Fact]
@@ -385,17 +392,21 @@ public sealed class ImportPlanIntegrationTests
     }
 
     [Fact]
-    public async Task A_named_seed_file_that_differs_from_what_was_applied_is_refused()
+    public async Task A_named_seed_file_that_differs_from_what_was_applied_opens_a_variant()
     {
         await using var bench = new Bench();
         var path = bench.NamedSeedFile($"{Sh2Image.Island}\tfunction\n");
         await bench.OpenAsync(seedFile: path);
+        var first = bench.ProgramId;
         await bench.OpenAsync(seedFile: path);
+        Assert.Equal(first, bench.ProgramId);
 
         bench.NamedSeedFile("# something else\n");
 
-        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync(seedFile: path));
-        Assert.Contains("seedFile", refused.Message, StringComparison.Ordinal);
+        // The seeds are part of what the program was built from, so other seeds are another program.
+        await bench.OpenAsync(seedFile: path);
+        Assert.StartsWith(first + "-", bench.ProgramId, StringComparison.Ordinal);
+        Assert.DoesNotContain(Sh2Image.Island, await bench.FunctionEntriesAsync());
     }
 
     [Fact]

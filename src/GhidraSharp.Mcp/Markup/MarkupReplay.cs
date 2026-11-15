@@ -628,7 +628,7 @@ internal sealed class MarkupReplay(
     {
         try
         {
-            await journal.AppendReplayEditAsync(session.Sha256, edit, old, @new).ConfigureAwait(false);
+            await journal.AppendReplayEditAsync(session.StoreKey, edit, old, @new).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

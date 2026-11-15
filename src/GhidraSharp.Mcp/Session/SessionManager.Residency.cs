@@ -24,14 +24,14 @@ public sealed partial class SessionManager
 
     // Before any caller can reach this JVM, so no edit of its own lands above the line. A read-only JVM
     // cannot save, so nothing that follows it can vouch for anything and it has nothing to separate.
-    private Task RecordOpenAsync(string sha, bool writable) =>
-        writable ? journal.AppendWritableOpenAsync(sha) : Task.CompletedTask;
+    private Task RecordOpenAsync(string key, bool writable) =>
+        writable ? journal.AppendWritableOpenAsync(key) : Task.CompletedTask;
 
     private async Task RecordDeathAsync(ProgramSession session)
     {
         if (session.ClaimUnrecordedDeath() is { } death)
         {
-            await journal.AppendJvmDeathAsync(session.Sha256, death.ExitCode, death.KilledFor, death.EditsHeld, death.ScriptsHeld).ConfigureAwait(false);
+            await journal.AppendJvmDeathAsync(session.StoreKey, death.ExitCode, death.KilledFor, death.EditsHeld, death.ScriptsHeld).ConfigureAwait(false);
         }
     }
 
@@ -103,7 +103,7 @@ public sealed partial class SessionManager
             {
                 await OpenProjectAsync(server, session.ProgramName, session.GprPath, session.Writable, ct).ConfigureAwait(false);
                 await RecordDeathAsync(session).ConfigureAwait(false);
-                await RecordOpenAsync(session.Sha256, session.Writable).ConfigureAwait(false);
+                await RecordOpenAsync(session.StoreKey, session.Writable).ConfigureAwait(false);
             }
             catch
             {

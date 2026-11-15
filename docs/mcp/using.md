@@ -49,7 +49,7 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 | `--dangerously-allow-scripts` | see below                                                                                            |
 
 - `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
-- `--journal-dir`: one `<sha>.jsonl` per program, and script sources under `scripts/`.
+- `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for a variant, and script sources under `scripts/`.
 - `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
   on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
 - `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
@@ -58,7 +58,7 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 At start the server prints to stderr which Ghidra server it will run, what made that one win, what it passed
 over, and any check that fails. `server_info` says the same and more, with no JVM: each check is `ok`, `failed`
 or `unknown`, and `unknown` means it could not be read, not that anything is wrong. `list_store` lists every
-binary in the cache, open or not.
+placement of every binary in the cache, open or not: what each was imported as, and when and by which client.
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with. Past it the
 least-recently-used program is suspended: its JVM goes, its `program_id` stays valid, and the next
@@ -158,7 +158,7 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
 the base unless `entryPoint` says otherwise, and a raw block is marked executable.
 
-Three more things only you can know, all part of the import's identity, so a store is refused when one differs:
+Three more things only you can know, all part of the import's identity, so one that differs opens a variant:
 
 - **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
   writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
@@ -169,7 +169,7 @@ Three more things only you can know, all part of the import's identity, so a sto
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
   analysis
   and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv`
-  beside the
+  (`<sha>-<tag>.seeds.tsv` for a variant) beside the
   journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. A name stated for
   a function
   analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of that something had
@@ -200,9 +200,13 @@ such as a PLT entry, is a function of this program. An `open_program` of a progr
 `functions` and `external_functions` out, and `not_counted` says why: counting needs the engine, which the script
 holds until it ends.
 
-All three placement values are fixed by the import. They are recorded against the cached project,
-reported by `list_programs`, and a later open naming a different one is refused rather than quietly
-ignored.
+All three placement values are fixed by the import. They are recorded against the cached project and
+reported by `list_programs`. A later open naming a different one, or another `memoryPlan`,
+`analyzerOptions` or `seedFile`, opens a variant beside the first import: a program of its own, with its
+own `program_id` (the first import's, a dash and the variant's tag), markup and journal. Stating the same
+placement again reopens it, and stating nothing opens the first import. A language, base or entry the import
+left to the container or the loader counts as what it came to, the value `list_store` gives, so stating that
+back reopens the program rather than importing a copy.
 
 ## The tools
 

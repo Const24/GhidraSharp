@@ -2648,3 +2648,107 @@ from it. It is `bench/GhidraSharp.HeldProjectView`, and `bench/README.md` says h
   changes its hash and not its message.
 - Rejected: keeping a switch in the server that lists through the view again. It would put back, for a measurement, the
   writes into a held project that B33 removed.
+
+## D123 — another placement of one binary is a variant beside its first import, with an id of its own
+
+**Proposed (replaces the refusal D19, D20 and D85 give a reopen that states a placement the import was not made with;
+narrows D52: a variant's id comes from its placement too).** A store held one program per binary, placed as whoever imported
+it first said. An agent that wanted the same image under another processor, or at another base, beside the one it had,
+was refused, and a neighbor's import with other inputs was the only program there was: deleting it to import again would
+take the neighbor's saved markup with it. Agents in the field named this more often than anything else.
+
+- **The first import keeps what it had.** The placement that came to an empty entry stays at `<aa>/<sha>/`, with the id D52
+  gives it, `prog_` and sixteen hex digits of the sha, its journal `<sha>.jsonl` and its default seed file
+  `<sha>.seeds.tsv`. A store and a journal directory written before this open as they did, and an id kept over a restart
+  still means the program it meant.
+- **A variant is keyed `<sha>-<tag>`.** The tag is eight hex digits of the SHA-256 of what the caller stated, each field in
+  the spelling it compares in: the language in lower case, addresses normalized, the base without its space, the memory
+  plan and analyzer options canonical, a named seed file by its hash. Two spellings of one placement name one tag. The key
+  names the folder `<aa>/<sha>-<tag>/`, the journal `<sha>-<tag>.jsonl`, the default seed file `<sha>-<tag>.seeds.tsv` and
+  the id `prog_<16 hex>-<tag>`. `open_program`, `list_programs` and `list_store` carry the tag as `variant`, null for a
+  first import.
+- **What a caller leaves unstated is "don't care", as D20 has it.** An open that states nothing goes to the first import,
+  and so does one the first import agrees with in all it states. Otherwise it goes to the one variant that agrees, and
+  among several to the one whose tag is what it stated; with no such tag it is refused, and the refusal lists each
+  variant and how it was placed. With none agreeing, a new variant is imported. An agent replaying its recorded call
+  reaches the program it had.
+- **Agreement is read off a finished import.** A failed import leaves its project behind until `Heal` clears it. Counting
+  that as the first import would put the corrected open of a headerless binary beside its blind first attempt, under an
+  id the caller never sees again, so that open goes to the sha itself, as D19 meant.
+- **A store wiped by hand gives a variant back.** Its folder is gone and its journal is kept (D86), so an open whose own
+  tag has a journal goes to that variant even with no first import in the store, and gets its id and its edits back.
+- **The choice is made again after a wait.** Two opens of two placements that start together on an empty entry both choose
+  the first import's key, and the second would join the first's start and get its program. A caller that joined another
+  open chooses again once that one ends. An open that takes the import lock checks under it that the rule still chooses
+  its key, because another process can finish the first import meanwhile, and otherwise starts over.
+- **A variant's markup is its own.** The journal is keyed by the store key, so a variant's edits are not replayed into the
+  first import, nor the first import's into it. A journal's `import` line still names the binary's sha.
+- **What stays a refusal** is a key whose import disagrees with what the caller stated. Only two placements with one tag,
+  such as two bases in two spaces Ghidra would refuse anyway, or a record edited by hand, lead there. The refusal names the
+  folder and leaves whether its program may go to whoever owns the store, as before.
+- **The first import is whichever came first to an empty entry,** not a preferred placement. Its id says nothing more than
+  that it was first.
+- Rejected: an id from every placement, the first import's too. It would orphan every store and journal written before and
+  every id an agent holds, D53's objection to a version in the store key.
+- Rejected: keeping the refusal and a store per placement. Two stores keep two journals of one binary and two `.holder`
+  markers that know nothing of each other, and the caller would have to know which store a placement is in.
+
+`SessionManager.KeyFor` chooses the key and `PersistStore.NameVariant` names the tag. `PlacementVariantTests` holds a
+second language opened beside the first under an id of its own that a restart and a wiped store keep, and its markup
+journaled apart;
+`ImportPlanIntegrationTests` a plan and a named seed file stated otherwise, and the same plan in another spelling;
+`SharedStartTests` a caller joining an import at another base, and two servers on one store importing at two bases.
+
+## D124 — `list_store` says what each import came to and who made it
+
+**Proposed (adds to D53's lines in `.import` outside `ImportSpec`).** `list_store` gave a program's language, base and entry
+as its caller stated them, null for what the loader chose, and nothing of who imported it. With variants beside a first
+import (D123) an agent choosing among them, or finding a neighbor's, could not tell what each is placed as, nor whose it
+is.
+
+- **What the import came to.** `imported_language`, `imported_base` and `imported_entry` are written beside the stated
+  placement, from what the import answered, and `list_store` reports them as `language`, `base_address` and `entry_point`.
+  An import from before has none, and reports what it stated, as it did. `compiler_spec`, `memory_plan`,
+  `analyzer_options` and `seeds_sha256` are listed as stated.
+- **Who made it.** `imported_at` in UTC, and `imported_by`: the MCP client as it named itself in the handshake, name and
+  version, and the server's process id and machine. `this_process` says whether that process is this one, by its id, its
+  machine and its start time, as `.holder` tells its holder (D98), so a reused process id does not read as this server.
+- **Not part of the placement.** `ImportSpec` decides whether a reopen agrees (D123), and none of these lines are in it, so
+  a store imported by another client or on another machine is reopened as before.
+- **One line per field, whatever a client calls itself.** A control character in a value is written as a space, so a
+  client name with a line break in it cannot add a line to `.import`, one that would state a placement among them.
+- Rejected: the agent's own identity, beyond its client. MCP passes the client's name and version and nothing that tells
+  two agents in one client apart.
+
+`PersistStore.SaveImport` writes the lines and `PersistStore.Entries` reads them. `PersistStoreEntriesTests` holds a
+variant listed beside its first import, who made an import and what it came to listed without entering its placement, and a
+client name with line breaks kept in its line; `PlacementVariantTests` holds the first two through `list_store` on a real
+server, and the client a handshake named.
+
+## D125 — what an import came to agrees with an open that states it
+
+**Proposed (narrows D123: a field the import's caller left unstated agrees as what the import came to; and D124, whose
+`imported_language`, `imported_base` and `imported_entry` take part in that).** D123 compared what an open states with what
+the import's caller stated, so a field left to the container or the loader disagreed with every value. `list_store` gives
+the language, base and entry an import came to (D124), and an agent that stated back what it read there, or named the
+language an ELF's container gave, got a copy imported beside the program it meant: minutes of import and analysis, under
+another id, with none of that program's markup. Before D123 the same open was refused and told to drop the argument.
+
+- **A field its caller left unstated agrees as what the import came to.** Where the record states no language, base or
+  entry, the one the import answered stands in for it, compared as D123 compares a stated one: an address by the number it
+  names, a language id in any case. A field the caller stated compares as stated, since it was the import's input.
+- **It is the program the open names.** Naming an ELF's language does not stop its loader from running, and a raw image
+  the loader put at 0 is at 0, so the open reaches what it describes, as D123 asks. One difference stays: a stated entry
+  is made an export and refused when nothing decodes there, and a defaulted one was neither, which a reopen does not
+  change, as it imports nothing.
+- **An import from before D124** recorded only what was stated. A field its loader chose still disagrees with any value
+  there, and an open stating one opens a variant.
+- **The refusal among several variants shows each this way,** so what it lists is what `list_store` lists.
+- **A language id compares trimmed,** as the import and the tag trim it. Untrimmed, a padded id named a variant whose own
+  record then disagreed with it, and every open of that variant was refused.
+- Rejected: listing what was stated apart from what the import came to and keeping the comparison. Every agent reading a
+  row would have to know which half `open_program` agrees with, and stating what a program is would still import a copy.
+
+`SessionManager.PlacedAs` reads the placement an open is compared with. `PlacementVariantTests` holds the rows of a first
+import and of a variant placed by the loader, stated back, reopening each, a padded id reopening the first import, and the
+language and base an ELF's container gave reopening its import.

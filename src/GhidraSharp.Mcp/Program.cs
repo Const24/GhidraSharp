@@ -44,7 +44,9 @@ builder.Services.AddSingleton(sp => new SessionManager(
     options.ToServerOptions(),
     sp.GetRequiredService<PersistStore>(),
     sp.GetRequiredService<IProgramResolver>(),
-    sp.GetRequiredService<MarkupJournal>()));
+    sp.GetRequiredService<MarkupJournal>(),
+    // Asked at each import, as the client names itself in the handshake, after this is built (D124).
+    client: () => sp.GetService<McpServer>()?.ClientInfo is { } info ? $"{info.Name} {info.Version}" : null));
 
 // The SDK turns anything that is not an McpException into "An error occurred invoking 'X'" and drops
 // the cause, so "that address is not inside a function" reached the agent as a dead end. This is a

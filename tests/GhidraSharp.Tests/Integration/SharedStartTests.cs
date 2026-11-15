@@ -67,6 +67,14 @@ public sealed class SharedStartTests
         public static Run Start(string prefix, int imageSize = 0x400) =>
             new(Directory.CreateTempSubdirectory(prefix).FullName, imageSize);
 
+        // Another server process on the same data folder, as far as the store can tell: sessions of its own.
+        public SessionManager AnotherServer()
+        {
+            var (argFile, ghidra) = RequireServer();
+            return new SessionManager(
+                2, new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, Store, new DirectoryProgramResolver(Path.GetTempPath()), _journal);
+        }
+
         public Task<ProgramSession> OpenAsync(CancellationToken ct) =>
             Sessions.OpenAsync(Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x1000", null), ct);
 
@@ -221,10 +229,11 @@ public sealed class SharedStartTests
     }
 
     [Fact]
-    public async Task A_caller_joining_an_import_with_another_base_is_refused_and_not_handed_the_first_ones_program()
+    public async Task A_caller_joining_an_import_with_another_base_gets_a_variant_and_not_the_first_ones_program()
     {
-        // Nothing recorded the first caller's base when the second checked, so the second got a program placed where
-        // it had not asked, and every call after that succeeded.
+        // Nothing recorded the first caller's base when the second chose, so the second got a program placed where
+        // it had not asked, and every call after that succeeded. Once the first import says where it put the binary,
+        // the second caller's base is another program (D123).
         var ct = TestContext.Current.CancellationToken;
         await using var run = Run.Start("ghs_start_placement_");
         var held = await run.HoldImportLockAsync();
@@ -233,8 +242,34 @@ public sealed class SharedStartTests
         var second = run.Sessions.OpenAsync(run.Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x2000", null), ct);
         held.Dispose();
 
-        Assert.True((await first.WaitAsync(EngineBound, ct)).IsResident);
-        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => second.WaitAsync(EngineBound, ct));
-        Assert.Contains("with baseAddress '0x1000', not '0x2000'", refused.Message, StringComparison.Ordinal);
+        var mine = await first.WaitAsync(EngineBound, ct);
+        var theirs = await second.WaitAsync(EngineBound, ct);
+        Assert.True(mine.IsResident);
+        Assert.Equal("0x1000", mine.Import?.BaseAddress);
+        Assert.StartsWith(mine.ProgramId + "-", theirs.ProgramId, StringComparison.Ordinal);
+        Assert.Equal("0x2000", theirs.Import?.BaseAddress);
+    }
+
+    [Fact]
+    public async Task Two_servers_importing_one_binary_at_two_bases_each_get_the_base_they_stated()
+    {
+        // Each server chose the first import's key for its own base while the store was empty, and only one of them can
+        // make that import: the other, finding it made once it held the lock, has to choose again rather than open it.
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = Run.Start("ghs_start_two_servers_");
+        await using var other = run.AnotherServer();
+        var held = await run.HoldImportLockAsync();
+
+        var here = run.OpenAsync(ct);
+        var there = other.OpenAsync(run.Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x2000", null), ct);
+        held.Dispose();
+
+        var mine = await here.WaitAsync(EngineBound, ct);
+        var theirs = await there.WaitAsync(EngineBound, ct);
+        Assert.Equal("0x1000", mine.Import?.BaseAddress);
+        Assert.Equal("0x2000", theirs.Import?.BaseAddress);
+        var ids = new[] { mine.ProgramId, theirs.ProgramId }.Order(StringComparer.Ordinal).ToList();
+        Assert.Equal("prog_" + run.Sha[..16], ids[0]);
+        Assert.StartsWith(ids[0] + "-", ids[1], StringComparison.Ordinal);
     }
 }

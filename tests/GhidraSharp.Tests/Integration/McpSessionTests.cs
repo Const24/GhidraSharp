@@ -367,16 +367,12 @@ public sealed class McpSessionTests
         Assert.Equal(functions.Count, session.Imported.FunctionsAfterAnalysis);
         Assert.Equal(functions.Count, session.Functions);
 
-        // Naming a different placement for an already-imported binary is refused: language, base and
-        // entry are all baked in, and quietly answering with the original would let the caller believe
-        // an import happened that did not.
-        var wrongLanguage = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(raw, writable: false, new PersistStore.ImportSpec("ARM:LE:32:v7", Base, null), ct));
-        Assert.Contains(sh2.Id, wrongLanguage.Message, StringComparison.Ordinal);
-
-        var wrongBase = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "0x1000", null), ct));
-        Assert.Contains("baseAddress", wrongBase.Message, StringComparison.Ordinal);
+        // Language, base and entry are all baked in, so naming a different placement for an already-imported binary
+        // opens another program beside it: quietly answering with the original would let the caller believe an
+        // import happened that did not (D123).
+        var rebased = await sessions.OpenAsync(raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "0x1000", null), ct);
+        Assert.StartsWith(session.ProgramId + "-", rebased.ProgramId, StringComparison.Ordinal);
+        Assert.Equal("0x1000", rebased.Import?.BaseAddress);
 
         // The same placement spelled differently is the same request, not a conflict.
         var again = await sessions.OpenAsync(

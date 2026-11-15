@@ -13,8 +13,8 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// <remarks>
 /// Callers arrive concurrently: an agent can emit several tool calls in one turn. The lock is
 /// therefore held only for bookkeeping — never across an import (minutes) or a client call — and
-/// in-flight work is protected by leases rather than by holding the lock. Concurrent opens of the
-/// same sha collapse onto one import; the cross-process lock in <see cref="PersistStore"/> does the
+/// in-flight work is protected by leases rather than by holding the lock. Concurrent opens of one
+/// placement of a binary collapse onto one import; the cross-process lock in <see cref="PersistStore"/> does the
 /// same across server instances.
 /// </remarks>
 public sealed partial class SessionManager(
@@ -23,11 +23,13 @@ public sealed partial class SessionManager(
     PersistStore store,
     IProgramResolver resolver,
     MarkupJournal journal,
-    Func<string, string?>? environment = null) : IAsyncDisposable
+    Func<string, string?>? environment = null,
+    Func<string?>? client = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, ProgramSession> _byId = [];
-    private readonly Dictionary<string, string> _shaToId = [];
+    // Both by store key, so each placement of one binary is a program of its own (D123).
+    private readonly Dictionary<string, string> _keyToId = [];
     private readonly Dictionary<string, SharedStart> _opening = [];
     private readonly Dictionary<string, SharedStart> _resuming = [];
     private readonly Lock _languagesGate = new();
@@ -57,7 +59,8 @@ public sealed partial class SessionManager(
                 {
                     throw new McpException(
                         $"no program '{programId}' is open; call open_program with its path or sha256 first (list_store lists " +
-                        "every binary this server has imported, and a program_id is prog_ and the first sixteen hex digits of its sha256)");
+                        "every binary this server has imported, and a program_id is prog_ and the first sixteen hex digits of its " +
+                        "sha256, then for a variant a dash and its tag, which the placement it was opened with reopens)");
                 }
                 found.NoticeDeath();
                 // Take the lease under the same gate hold that saw it resident, or another call could
@@ -228,9 +231,9 @@ public sealed partial class SessionManager(
     private void Unregister(ProgramSession session)
     {
         _byId.Remove(session.ProgramId);
-        if (_shaToId.TryGetValue(session.Sha256, out var id) && id == session.ProgramId)
+        if (_keyToId.TryGetValue(session.StoreKey, out var id) && id == session.ProgramId)
         {
-            _shaToId.Remove(session.Sha256);
+            _keyToId.Remove(session.StoreKey);
         }
     }
 
@@ -278,7 +281,7 @@ public sealed partial class SessionManager(
             open = [.. _byId.Values];
             starting = [.. _opening.Values.Concat(_resuming.Values).Select(start => start.Ended)];
             _byId.Clear();
-            _shaToId.Clear();
+            _keyToId.Clear();
         }
         finally
         {

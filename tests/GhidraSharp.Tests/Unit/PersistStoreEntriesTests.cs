@@ -1,4 +1,6 @@
+using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -56,6 +58,107 @@ public sealed class PersistStoreEntriesTests
         store.SaveImport(ShaA, new PersistStore.ImportSpec(null, null, null), analyzedByServer: "9.9.9");
 
         Assert.True(store.ReadImport(ShaA).IsEmpty);
+    }
+
+    // Agents opening one image under two languages could not tell from the store which placement was there, nor that a
+    // second one was: the first import's row is unchanged, and the variant's has an id of its own.
+    [Fact]
+    public async Task A_variant_is_listed_beside_its_binarys_first_import_under_an_id_of_its_own()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_store_entries_").FullName;
+        var store = new PersistStore(root);
+        var variant = ShaA + "-0123abcd";
+        Import(store, ShaA);
+        store.SaveProgramName(ShaA, "image.bin");
+        store.SaveImport(ShaA, new PersistStore.ImportSpec("SuperH:BE:32:SH-2", "1000", null));
+        Import(store, variant);
+        store.SaveProgramName(variant, "image.bin");
+        store.SaveImport(variant, new PersistStore.ImportSpec("SuperH:BE:32:SH-2A", "1000", null));
+
+        var rows = await ListStoreAsync(root);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("prog_" + ShaA[..16], ToolReply.Field(rows[0], "program_id"));
+        Assert.Null(ToolReply.Field(rows[0], "variant"));
+        Assert.Equal("SuperH:BE:32:SH-2", ToolReply.Field(rows[0], "language"));
+        Assert.Equal("prog_" + ShaA[..16] + "-0123abcd", ToolReply.Field(rows[1], "program_id"));
+        Assert.Equal("0123abcd", ToolReply.Field(rows[1], "variant"));
+        Assert.Equal(ShaA, ToolReply.Field(rows[1], "sha"));
+        Assert.Equal("SuperH:BE:32:SH-2A", ToolReply.Field(rows[1], "language"));
+    }
+
+    // Written by hand here, as a store from this version holds them, so the reader is held to the lines and not to the writer.
+    [Fact]
+    public async Task Who_made_an_import_and_what_it_came_to_are_listed_and_are_no_part_of_its_placement()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_store_entries_").FullName;
+        var store = new PersistStore(root);
+        Import(store, ShaA);
+        store.SaveProgramName(ShaA, "image.bin");
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var started = self.StartTime.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        File.WriteAllLines(Path.Combine(store.DirectoryFor(ShaA), ".import"),
+        [
+            "compiler=default",
+            "imported_language=x86:LE:32:default",
+            "imported_base=00400000",
+            "imported_at=2026-11-15T10:00:00.0000000Z",
+            "imported_by_client=some-client 1.2.3",
+            $"imported_by_process={Environment.ProcessId}",
+            $"imported_by_process_started={started}",
+            $"imported_by_machine={Environment.MachineName}",
+        ]);
+        Import(store, ShaB);
+        store.SaveProgramName(ShaB, "other.bin");
+        File.WriteAllLines(Path.Combine(store.DirectoryFor(ShaB), ".import"),
+        [
+            "imported_at=2026-11-15T11:00:00.0000000Z",
+            "imported_by_process=1",
+            "imported_by_process_started=2000-01-01T00:00:00.0000000Z",
+            "imported_by_machine=elsewhere",
+        ]);
+
+        var rows = await ListStoreAsync(root);
+
+        Assert.Equal("x86:LE:32:default", ToolReply.Field(rows[0], "language"));
+        Assert.Equal("00400000", ToolReply.Field(rows[0], "base_address"));
+        Assert.Equal("default", ToolReply.Field(rows[0], "compiler_spec"));
+        Assert.Equal(new DateTime(2026, 11, 15, 10, 0, 0, DateTimeKind.Utc), ToolReply.Field(rows[0], "imported_at"));
+        var mine = ToolReply.Field(rows[0], "imported_by")!;
+        Assert.Equal("some-client 1.2.3", ToolReply.Field(mine, "client"));
+        Assert.Equal(Environment.ProcessId, ToolReply.Field(mine, "process"));
+        Assert.Equal(true, ToolReply.Field(mine, "this_process"));
+        var theirs = ToolReply.Field(rows[1], "imported_by")!;
+        Assert.Null(ToolReply.Field(theirs, "client"));
+        Assert.Equal("elsewhere", ToolReply.Field(theirs, "machine"));
+        Assert.Equal(false, ToolReply.Field(theirs, "this_process"));
+        // ReadImport decides whether a reopen goes to this program, and none of this is anything a caller states.
+        Assert.True(store.ReadImport(ShaA).IsEmpty);
+    }
+
+    // A client names itself, and a name with a line break in it wrote a line of its own into .import: one saying
+    // language= would have placed the import there, for every later open to agree or disagree with.
+    [Fact]
+    public async Task A_client_name_with_a_line_break_stays_in_its_own_line()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_store_entries_").FullName;
+        var store = new PersistStore(root);
+        Import(store, ShaA);
+        store.SaveProgramName(ShaA, "image.bin");
+        var by = PersistStore.ImportProvenance.OfThisProcess("client 1.0\nlanguage=ARM:LE:32:v7\r\nbase=1000");
+
+        store.SaveImport(ShaA, new PersistStore.ImportSpec(null, null, null), importedBy: by);
+
+        Assert.True(store.ReadImport(ShaA).IsEmpty);
+        var row = Assert.Single(await ListStoreAsync(root));
+        Assert.Equal("client 1.0 language=ARM:LE:32:v7  base=1000", ToolReply.Field(ToolReply.Field(row, "imported_by")!, "client"));
+    }
+
+    private static async Task<List<object>> ListStoreAsync(string root)
+    {
+        using var journal = new MarkupJournal(Path.Combine(root, "journal"));
+        await using var sessions = new SessionManager(1, new GhidraServerOptions(), new PersistStore(root), new DirectoryProgramResolver(root), journal);
+        return ToolReply.Rows(ProgramTools.ListStore(sessions));
     }
 
     private static void Import(PersistStore store, string sha)
