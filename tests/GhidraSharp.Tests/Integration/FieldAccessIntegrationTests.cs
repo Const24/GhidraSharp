@@ -103,7 +103,8 @@ public sealed class FieldAccessIntegrationTests
 
     private static string Row(FieldAccess a) =>
         $"{a.Address} {a.Kind} {a.Base ?? "-"} {(a.Offset < 0 ? "-" : "")}0x{Math.Abs(a.Offset):x} {a.Size}"
-        + (a.IsIndexed ? " indexed" : "") + (a.BaseMayHaveChanged ? " may_have_changed" : "");
+        + (a.IsIndexed ? " indexed" : "") + (a.BaseMayHaveChanged ? " may_have_changed" : "")
+        + (a.MergedWith.Count > 0 ? " with " + string.Join(",", a.MergedWith) : "") + (a.IsWiderThanInstruction ? " wider" : "");
 
     // The load at 0040100c is [EDX+0x10] with EDX read from ECX+4: its base is what ECX+4 holds, not ECX, which is what
     // a search for the instruction's bytes cannot say. The store at 00401006 writes a value plus one, which is no address
@@ -295,5 +296,235 @@ public sealed class FieldAccessIntegrationTests
         Assert.Empty(read.Failures);
         Assert.Equal(["00401040 Read EDX 0x8 4 indexed"], read.Accesses.Select(Row));
         Assert.Equal(["00401000"], named.Select(r => r.FromAddress));
+    }
+
+    // Functions whose decompiled accesses are not their instructions', or whose base passes a call on the way.
+    // 00401000 keeps ECX in a global and reads through the global at the head of a loop that calls; 00401020 reads after
+    // the call; 004010a0 does both; 004010e0 reads a pointer through the global after a call and then through the pointer.
+    // 00401040 writes a local array under an index. 00401100 returns the eight bytes at ECX+0x18 as two dword reads;
+    // 00401060 the same with the second read through a copy of ECX. 00401120 and 00401140 read one byte of what an
+    // int pointer points at.
+    private static byte[] ShapesImage()
+    {
+        var image = new byte[0x4000];
+        void Put(int at, params byte[] bytes) => bytes.CopyTo(image, at);
+        Put(0x00, 0x89, 0x0D, 0x00, 0x43, 0x40, 0x00);   // MOV [0x404300],ECX
+        Put(0x06, 0xBE, 0x03, 0x00, 0x00, 0x00);         // MOV ESI,3
+        Put(0x0B, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);   // L: MOV EDX,[0x404300]
+        Put(0x11, 0x03, 0x7A, 0x1C);                     // ADD EDI,[EDX+0x1c]
+        Put(0x14, 0xE8, 0x67, 0x00, 0x00, 0x00);         // CALL 0x401080
+        Put(0x19, 0x4E, 0x75, 0xEF);                     // DEC ESI; JNZ L
+        Put(0x1C, 0x89, 0xF8);                           // MOV EAX,EDI
+        Put(0x1E, 0xC3);                                 // RET
+
+        Put(0x20, 0x89, 0x0D, 0x00, 0x43, 0x40, 0x00);   // MOV [0x404300],ECX
+        Put(0x26, 0xBE, 0x03, 0x00, 0x00, 0x00);         // MOV ESI,3
+        Put(0x2B, 0xE8, 0x50, 0x00, 0x00, 0x00);         // L: CALL 0x401080
+        Put(0x30, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);   // MOV EDX,[0x404300]
+        Put(0x36, 0x8B, 0x42, 0x1C);                     // MOV EAX,[EDX+0x1c]
+        Put(0x39, 0x4E, 0x75, 0xEF);                     // DEC ESI; JNZ L
+        Put(0x3C, 0xC3);                                 // RET
+
+        Put(0x40, 0x83, 0xEC, 0x20);                     // SUB ESP,0x20
+        Put(0x43, 0x89, 0x0C, 0x94);                     // MOV [ESP+EDX*4],ECX
+        Put(0x46, 0x8B, 0x44, 0x24, 0x04);               // MOV EAX,[ESP+4]
+        Put(0x4A, 0x83, 0xC4, 0x20);                     // ADD ESP,0x20
+        Put(0x4D, 0xC3);                                 // RET
+
+        Put(0x60, 0x8B, 0xD1);                           // MOV EDX,ECX
+        Put(0x62, 0x8B, 0x41, 0x18);                     // MOV EAX,[ECX+0x18]
+        Put(0x65, 0x8B, 0x52, 0x1C);                     // MOV EDX,[EDX+0x1c]
+        Put(0x68, 0xC3);                                 // RET
+
+        Put(0x80, 0xA1, 0x00, 0x42, 0x40, 0x00);         // MOV EAX,[0x404200]
+        Put(0x85, 0xC3);                                 // RET
+
+        Put(0xA0, 0x89, 0x0D, 0x00, 0x43, 0x40, 0x00);   // MOV [0x404300],ECX
+        Put(0xA6, 0xBE, 0x03, 0x00, 0x00, 0x00);         // MOV ESI,3
+        Put(0xAB, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);   // L: MOV EDX,[0x404300]
+        Put(0xB1, 0x03, 0x7A, 0x1C);                     // ADD EDI,[EDX+0x1c]
+        Put(0xB4, 0xE8, 0xC7, 0xFF, 0xFF, 0xFF);         // CALL 0x401080
+        Put(0xB9, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);   // MOV EDX,[0x404300]
+        Put(0xBF, 0x03, 0x7A, 0x20);                     // ADD EDI,[EDX+0x20]
+        Put(0xC2, 0x4E, 0x75, 0xE6);                     // DEC ESI; JNZ L
+        Put(0xC5, 0x89, 0xF8);                           // MOV EAX,EDI
+        Put(0xC7, 0xC3);                                 // RET
+
+        Put(0xE0, 0x89, 0x0D, 0x00, 0x43, 0x40, 0x00);   // MOV [0x404300],ECX
+        Put(0xE6, 0xE8, 0x95, 0xFF, 0xFF, 0xFF);         // CALL 0x401080
+        Put(0xEB, 0x8B, 0x15, 0x00, 0x43, 0x40, 0x00);   // MOV EDX,[0x404300]
+        Put(0xF1, 0x8B, 0x52, 0x04);                     // MOV EDX,[EDX+4]
+        Put(0xF4, 0x8B, 0x42, 0x10);                     // MOV EAX,[EDX+0x10]
+        Put(0xF7, 0xC3);                                 // RET
+
+        Put(0x100, 0x8B, 0x41, 0x18);                    // MOV EAX,[ECX+0x18]
+        Put(0x103, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x106, 0xC3);                                // RET
+
+        Put(0x120, 0x8A, 0x41, 0x48);                    // MOV AL,[ECX+0x48]
+        Put(0x123, 0xC3);                                // RET
+
+        Put(0x140, 0xF6, 0x41, 0x48, 0x01);              // TEST byte ptr [ECX+0x48],1
+        Put(0x144, 0x0F, 0x95, 0xC0);                    // SETNZ AL
+        Put(0x147, 0xC3);                                // RET
+        return image;
+    }
+
+    // The two that return eight bytes are typed so, and the two that read a byte take an int pointer, as an analyst who
+    // knows the field at 0x48 of the structure is an int would type them.
+    private const string DefineShapes = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.data.CharDataType;
+        import ghidra.program.model.data.IntegerDataType;
+        import ghidra.program.model.data.LongLongDataType;
+        import ghidra.program.model.data.PointerDataType;
+        import ghidra.program.model.listing.Function;
+        import ghidra.program.model.listing.ParameterImpl;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class DefineShapes extends GhidraScript {
+            @Override protected void run() throws Exception {
+                long[] entries = { 0x401000L, 0x401020L, 0x401040L, 0x401060L, 0x401080L, 0x4010a0L, 0x4010e0L, 0x401100L, 0x401120L, 0x401140L };
+                for (int i = 0; i < entries.length; i++) {
+                    disassemble(toAddr(entries[i]));
+                    Function f = getFunctionAt(toAddr(entries[i]));
+                    if (f == null) {
+                        f = createFunction(toAddr(entries[i]), "f" + i);
+                    } else {
+                        f.setName("f" + i, SourceType.USER_DEFINED);
+                    }
+                    f.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
+                }
+                for (long entry : new long[] { 0x401060L, 0x401100L }) {
+                    getFunctionAt(toAddr(entry)).setReturnType(LongLongDataType.dataType, SourceType.USER_DEFINED);
+                }
+                for (long entry : new long[] { 0x401120L, 0x401140L }) {
+                    Function f = getFunctionAt(toAddr(entry));
+                    f.setCallingConvention("__fastcall");
+                    f.setReturnType(CharDataType.dataType, SourceType.USER_DEFINED);
+                    f.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                        new ParameterImpl("ints", new PointerDataType(IntegerDataType.dataType), currentProgram));
+                }
+            }
+        }
+        """;
+
+    private static async Task<ToolBench> OpenShapesAsync()
+    {
+        var bench = await ToolBench.OpenAsync(ShapesImage(), writable: true);
+        await bench.RunScriptAsync("DefineShapes", DefineShapes);
+        return bench;
+    }
+
+    // The decompiler reads ECX+0x18 and ECX+0x1c as one eight-byte value, at the second instruction. Each instruction is a
+    // row with its own four bytes and names the other, so a search for the field at 0x18 finds the instruction that reads
+    // it and not the one that reads its neighbour; the tool's rows carry the same.
+    [Fact]
+    public async Task Two_instructions_the_decompiler_reads_as_one_value_are_a_row_each_with_their_own_bytes()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401100"], ct: Ct));
+        var low = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401100"], onBase: "ECX", fieldOffset: 0x18, fieldSize: 4, ct: Ct));
+        var high = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401100"], onBase: "ECX", fieldOffset: 0x1c, fieldSize: 4, ct: Ct));
+        var tool = await GraphTools.FieldAccess(bench.Sessions, bench.ProgramId, functions: ["00401100"], ct: Ct);
+
+        Assert.Equal(
+            ["00401100 Read ECX 0x18 4 with 00401103", "00401103 Read ECX 0x1c 4 with 00401100"],
+            all.Accesses.Select(Row));
+        Assert.Equal(["00401100"], low.Accesses.Select(a => a.Address));
+        Assert.Equal(["00401103"], high.Accesses.Select(a => a.Address));
+        Assert.Equal(
+            [["00401103"], ["00401100"]],
+            ToolReply.Items(tool).Select(i => (IEnumerable<string>)ToolReply.Field(i, "merged_with")!));
+    }
+
+    // The same eight bytes with the second half read through a copy of ECX: the two instructions name different registers,
+    // so which bytes are whose is not told from them. The row keeps the decompiler's offset and size and says so.
+    [Fact]
+    public async Task A_joined_access_whose_instructions_cannot_be_told_apart_is_one_row_marked_wider()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401060"], ct: Ct));
+
+        Assert.Equal(["00401065 Read ECX 0x18 8 wider"], all.Accesses.Select(Row));
+    }
+
+    // MOV AL,[ECX+0x48] and TEST byte ptr [ECX+0x48],1 read one byte. With ECX typed an int pointer the decompiler reads
+    // the int and takes the byte out of it; the row is the byte, so the field at 0x4a is not among what they touch.
+    [Fact]
+    public async Task A_read_the_decompiler_widened_to_its_type_has_the_size_the_instruction_reads()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401120", "00401140"], ct: Ct));
+        var beside = await bench.ClientCallAsync(
+            c => c.GetFieldAccessesAsync(["00401120", "00401140"], onBase: "ECX", fieldOffset: 0x4a, fieldSize: 2, ct: Ct));
+
+        Assert.Equal(["00401120 Read ECX 0x48 1", "00401140 Read ECX 0x48 1"], all.Accesses.Select(Row));
+        Assert.Empty(beside.Accesses);
+    }
+
+    // ECX is kept in a global and read back in a loop that calls. Whether the read stands before the call or after it, the
+    // base is ECX and the call on the way round is said; and a pointer read through such a base is as unsure as the base.
+    [Fact]
+    public async Task A_base_that_passes_a_call_on_the_way_round_a_loop_or_inside_another_base_says_so()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401000", "00401020", "004010a0", "004010e0"], ct: Ct));
+
+        Assert.Equal(
+            [
+                "00401011 Read ECX 0x1c 4 may_have_changed",
+                "00401036 Read ECX 0x1c 4 may_have_changed",
+                "004010b1 Read ECX 0x1c 4 may_have_changed",
+                "004010bf Read ECX 0x20 4 may_have_changed",
+                "004010f1 Read ECX 0x4 4 may_have_changed",
+                "004010f4 Read *(ECX+0x4) 0x10 4 may_have_changed",
+            ],
+            read.Accesses.Select(Row));
+    }
+
+    // What the tool's description says of a local: one the decompiler holds as a location is no row, and an array of them
+    // under an index is a row on the stack pointer.
+    [Fact]
+    public async Task A_local_array_under_an_index_is_a_row_on_the_stack_pointer()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401040"], ct: Ct));
+
+        Assert.Equal(["00401043 Write ESP -0x20 4 indexed"], read.Accesses.Select(Row));
+    }
+
+    // MOV EAX,ECX; LEA RDX,[0x140008000]; MOV byte ptr [RDX+RAX],1: a table at a fixed address under a 32-bit index.
+    // Widened to eight bytes the index could as well be a pointer kept in half a register, so the row stays, with no base
+    // and the table's address as its offset, and the address, which the program has no memory at, has no reference.
+    [Fact]
+    public async Task On_a_64_bit_target_a_table_under_a_32_bit_index_is_a_row_with_no_base_and_its_address_as_offset()
+    {
+        var image = new byte[0x100];
+        new byte[] { 0x89, 0xC8, 0x48, 0x8D, 0x15, 0xF7, 0x6F, 0x00, 0x00, 0xC6, 0x04, 0x02, 0x01, 0xC3 }.CopyTo(image, 0);
+        await using var bench = await ToolBench.OpenAsync(image, writable: true, baseAddress: "0x140001000", language: "x86:LE:64:default");
+        await bench.RunScriptAsync("DefineTable64", """
+            import ghidra.app.script.GhidraScript;
+
+            public class DefineTable64 extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    disassemble(toAddr(0x140001000L));
+                    if (getFunctionAt(toAddr(0x140001000L)) == null) {
+                        createFunction(toAddr(0x140001000L), "writes_a_table");
+                    }
+                }
+            }
+            """);
+
+        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(ct: Ct));
+        var named = await bench.ClientCallAsync(c => c.GetReferencesToAsync("140008000", Ct));
+
+        Assert.Equal(["140001009 Write - 0x140008000 1"], read.Accesses.Select(Row));
+        Assert.Empty(named);
     }
 }

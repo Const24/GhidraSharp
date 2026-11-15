@@ -279,7 +279,11 @@ class GhidraSharpServiceImplTest {
         assertEquals("param_1", read.getVariable());
         assertEquals(0x1c, read.getOffset());
         assertEquals(4, read.getSize());
+        assertEquals(List.of("00001008"), read.getMergedWithList());
+        assertFalse(read.getWiderThanInstruction());
         FieldAccessRow write = every.getAccesses(1);
+        assertTrue(write.getMergedWithList().isEmpty());
+        assertTrue(write.getWiderThanInstruction());
         assertEquals(-8, write.getOffset());
         assertTrue(write.getIndexed());
         assertTrue(write.getBaseMayHaveChanged());

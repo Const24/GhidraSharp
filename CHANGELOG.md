@@ -342,8 +342,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`GetFieldAccessesAsync`** gives the memory each function reads and writes through an address it computes, as the
   decompiler keeps it: each access by the value the address is made from, the offset from that value and its size, with the
   address itself being passed on as a third kind. It reads the functions named or every one the program defines, a page of
-  functions at a time, and keeps the accesses on one base, at one offset, or both. An older server answers it as an unknown
-  call. ([D150, D151](docs/mcp/decisions.md), [B44](docs/bridge/decisions.md))
+  functions at a time, and keeps the accesses on one base, at one offset, or both. A row's offset and size are what its
+  instruction reads or writes: `MergedWith` names the other instructions the decompiler reads with it as one value, and
+  `IsWiderThanInstruction` marks a row that keeps the decompiler's wider bytes. An older server answers it as an unknown
+  call. ([D150, D151, D157](docs/mcp/decisions.md), [B44](docs/bridge/decisions.md))
 - **`AnalyzeAsync`** runs auto-analysis again on the open program, over all of it or over one range, with analyzers switched on
   or off for that run alone and put back after it. `AnalysisRun` counts functions and instructions before and after; what the
   run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
@@ -521,7 +523,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   as the value the address is made from and the offset from it, in the functions named or over every function the program
   defines, a page of functions at a time. `fieldOffset`, `fieldSize` and `base` keep the accesses that match. A row says
   where the address itself is passed on, where an index was added, and where the base came past a call or a store that may
-  have changed it. ([D150, D151, D152](docs/mcp/decisions.md))
+  have changed it. A row's `offset` and `size` are the bytes its instruction reads or writes: two instructions the
+  decompiler reads as one value are a row each, with `merged_with` naming the other, and `wider_than_instruction` marks a
+  row that keeps the decompiler's wider bytes. ([D150, D151, D152, D157](docs/mcp/decisions.md))
 - **`analyze`** runs Ghidra's auto-analysis again on a writable program, as its import ran it, so that what code
   `define_function` or a script decoded calls is made functions. `start` and `end` bound it to one range, `analyzerOptions`
   switches analyzers for that run alone, and the reply counts functions and instructions before and after. It writes a

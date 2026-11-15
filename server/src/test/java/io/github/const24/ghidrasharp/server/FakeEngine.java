@@ -104,8 +104,8 @@ class FakeEngine implements GhidraEngine {
         fieldAccessAddresses = List.copyOf(addresses);
         fieldAccessMaxRows = maxRows;
         return new FieldAccessResult(true, "", 9, 2, "rows", List.of(
-                new FieldAccessRow("00001004", "00001000", "reader", "read", "ECX", "param_1", 0x1c, 4, false, false),
-                new FieldAccessRow("00001010", "00001000", "reader", "write", "*(ECX+0x4)", "", -8, 2, true, true)),
+                new FieldAccessRow("00001004", "00001000", "reader", "read", "ECX", "param_1", 0x1c, 4, false, false, List.of("00001008"), false),
+                new FieldAccessRow("00001010", "00001000", "reader", "write", "*(ECX+0x4)", "", -8, 2, true, true, List.of(), true)),
                 List.of(new FieldAccessFailure("00002000", "broken", "the function did not decompile: timeout")));
     }
 

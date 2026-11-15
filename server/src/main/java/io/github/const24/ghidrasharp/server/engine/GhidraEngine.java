@@ -835,7 +835,11 @@ public interface GhidraEngine {
         }
     }
 
-    /** One access: the instruction, what its address is made from, and how far from that. */
+    /**
+     * One access: the instruction, what its address is made from, how far from that, and the bytes the instruction itself
+     * reads or writes. {@code mergedWith} names the other instructions the decompiler reads or writes as one value with
+     * this one; {@code widerThanInstruction} says offset and size are the decompiler's, wider than the instruction's.
+     */
     record FieldAccessRow(
             String address,
             String functionEntry,
@@ -846,7 +850,9 @@ public interface GhidraEngine {
             long offset,
             int size,
             boolean indexed,
-            boolean baseMayHaveChanged) {
+            boolean baseMayHaveChanged,
+            List<String> mergedWith,
+            boolean widerThanInstruction) {
     }
 
     /** A function of the page that did not decompile. */

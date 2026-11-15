@@ -47,6 +47,9 @@ public sealed class FieldAccessToolsTests
         Assert.Equal(["read", "address"], rows.Select(r => ToolReply.Field(r, "kind")));
         Assert.Equal([null, true], rows.Select(r => ToolReply.Field(r, "indexed")));
         Assert.Equal([null, true], rows.Select(r => ToolReply.Field(r, "base_may_have_changed")));
+        Assert.Equal(["00001008"], (IEnumerable<string>)ToolReply.Field(rows[0], "merged_with")!);
+        Assert.Null(ToolReply.Field(rows[1], "merged_with"));
+        Assert.Equal([null, true], rows.Select(r => ToolReply.Field(r, "wider_than_instruction")));
         Assert.Null(ToolReply.Field(rows[1], "base"));
         Assert.Equal(-8, FieldAccessFake.Last!.FieldOffset);
         Assert.Equal(["00001000"], FieldAccessFake.Last.Addresses);
@@ -82,12 +85,12 @@ internal sealed class FieldAccessFake : ProtoSvc.GhidraSharpServiceBase
                 new FieldAccessRow
                 {
                     Address = "00001004", FunctionEntry = "00001000", FunctionName = "reader", Kind = "read", Base = "ECX",
-                    Variable = "param_1", Offset = 0x1c, Size = 4,
+                    Variable = "param_1", Offset = 0x1c, Size = 4, MergedWith = { "00001008" },
                 },
                 new FieldAccessRow
                 {
                     Address = "00001010", FunctionEntry = "00001000", FunctionName = "reader", Kind = "address",
-                    Variable = "piVar1", Offset = -8, Indexed = true, BaseMayHaveChanged = true,
+                    Variable = "piVar1", Offset = -8, Indexed = true, BaseMayHaveChanged = true, WiderThanInstruction = true,
                 },
             },
             Failures = { new Protocol.FieldAccessFailure { FunctionEntry = "00002000", FunctionName = "broken", Error = "the function did not decompile: timeout" } },

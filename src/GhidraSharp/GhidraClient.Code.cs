@@ -139,8 +139,9 @@ public sealed partial class GhidraClient
     /// <summary>
     /// The memory each function reads and writes through an address it computes, as the decompiler keeps it: each access by
     /// the value the address is made from and the offset from that value. A page of functions at a time, in entry order; the
-    /// server decompiles each. Memory at an address fixed in the code is not here: <see cref="GetReferencesToAsync"/> has
-    /// its reads and writes.
+    /// server decompiles each, and holds each access against its instruction, so a row's offset and size are the
+    /// instruction's. Memory at an address fixed in the code is not here: <see cref="GetReferencesToAsync"/> has its reads
+    /// and writes where the program has memory at the address.
     /// </summary>
     /// <param name="functions">Any address in each function to read (hex); null or empty reads every function the program defines.</param>
     /// <param name="onBase">
@@ -215,6 +216,8 @@ public sealed partial class GhidraClient
                 Size = a.Size,
                 IsIndexed = a.Indexed,
                 BaseMayHaveChanged = a.BaseMayHaveChanged,
+                MergedWith = [.. a.MergedWith],
+                IsWiderThanInstruction = a.WiderThanInstruction,
             })],
             Failures = [.. reply.Failures.Select(f => new FieldAccessFailure
             {

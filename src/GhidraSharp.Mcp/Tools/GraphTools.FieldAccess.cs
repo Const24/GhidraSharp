@@ -16,7 +16,7 @@ public sealed partial class GraphTools
 
     internal const string FixedAddressIsNoBase =
         "is a fixed address, and memory at a fixed address is no row here: xrefs with direction 'to' lists the instructions " +
-        "that read and write an address. A pointer kept at one is a base, written *(0x404300).";
+        "that read and write an address the program has memory at. A pointer kept at one is a base, written *(0x404300).";
 
     [McpServerTool(Name = "field_access", ReadOnly = true)]
     [Description(
@@ -26,16 +26,23 @@ public sealed partial class GraphTools
         "inputs), what memory holds at another base or at a fixed address (*(ECX+0x4), *(0x404300)), or a call's result " +
         "(call(00401020), by the calling instruction). base is absent where the decompiler makes the address another way, " +
         "as a pointer that moves in a loop, and variable is then its name for it. kind is read, write, or address: the " +
-        "field's address itself goes into a call, into memory or out as the result, so the access is made elsewhere. Give " +
+        "field's address itself goes into a call, into memory or out as the result, so the access is made elsewhere. " +
+        "offset and size are the bytes the instruction at address itself reads or writes: where the decompiler makes one " +
+        "value of what two instructions read or write, as the halves of a 64-bit field on a 32-bit target, each " +
+        "instruction is a row and merged_with names the others; wider_than_instruction marks a row whose offset and size " +
+        "are the decompiler's, wider than the instruction's, where its own bytes could not be told. Give " +
         "fieldOffset, base or both to keep the accesses that match, in the functions named or, with none named, over " +
         "every function the program defines, a page of functions at a time, each decompiled. A base matches as a row " +
         "prints it, as the decompiler's name for it (param_1), or as a register by any of its names. The match is on the " +
         "text: ECX in two functions is one object only if their callers pass one. indexed says a term that is no constant " +
         "was added too, as an array index is, and base_may_have_changed that the base came through a value a call or a " +
-        "store between may have changed. With neither a base nor a fieldOffset, an address row is given only where the " +
+        "store between may have changed; a pointer the function itself stored in memory and reads back is under what " +
+        "it stored, not under *(0x...). With neither a base nor a fieldOffset, an address row is given only where the " +
         "decompiler types the value a pointer. Not here: memory at a fixed address, alone or as a table under an index, " +
-        "whose reads and writes xrefs lists; a local, which function 'full' lists; and an access the decompiler dropped " +
-        "as unused.")]
+        "which xrefs lists where the program has memory at the address and nothing lists where it has none; a local, " +
+        "which function 'full' lists, though a local array under an index is a row on the stack pointer; and an access " +
+        "the decompiler dropped as unused. On a 64-bit target a table at a fixed address under a 32-bit index is a row, " +
+        "with no base and the table's address as its offset.")]
     public static async Task<object> FieldAccess(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -104,6 +111,8 @@ public sealed partial class GraphTools
                 size = a.Kind == FieldAccessKind.Address ? (int?)null : a.Size,
                 indexed = a.IsIndexed ? true : (bool?)null,
                 base_may_have_changed = a.BaseMayHaveChanged ? true : (bool?)null,
+                merged_with = a.MergedWith.Count == 0 ? null : a.MergedWith,
+                wider_than_instruction = a.IsWiderThanInstruction ? true : (bool?)null,
             }).ToList(),
             failures = read.Failures.Count == 0
                 ? null
@@ -142,8 +151,9 @@ public sealed partial class GraphTools
         // A negative says what it covers and what it does not.
         return asked && read.Accesses.Count == 0
             ? $"no access the decompiler keeps in the {read.FunctionsRead} functions read matches. An access whose address it " +
-              "makes another way has no base to match, and one through a copy of the pointer kept in memory has that " +
-              "memory as its base: read a function with neither base nor fieldOffset to see how it reaches its memory."
+              "makes another way has no base to match. One through a copy of the pointer kept in memory has that memory " +
+              "as its base, *(0x...), in a function that only reads the copy, and what was stored as its base in the " +
+              "function that stored it: read a function with neither base nor fieldOffset to see how it reaches its memory."
             : null;
     }
 
