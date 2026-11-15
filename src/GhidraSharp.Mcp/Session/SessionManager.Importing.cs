@@ -102,7 +102,7 @@ public sealed partial class SessionManager
                     ? await OpenProjectBySha256Async(server, sha, store.GprPathFor(sha), writable, ct).ConfigureAwait(false)
                     : await OpenProjectAsync(server, marked, store.GprPathFor(sha), writable, ct).ConfigureAwait(false);
             }
-            catch (GhidraException ex) when (imported is null && ex is not GhidraServerDiedException)
+            catch (GhidraException ex) when (imported is null && CouldBeTheCachedProject(ex))
             {
                 throw CachedOpenFailed(sha, ex);
             }
@@ -127,6 +127,11 @@ public sealed partial class SessionManager
             throw;
         }
     }
+
+    // A server that died, or one older than this client, fails every open alike too, and moving the folder out would
+    // cost a re-import and cure neither (B34).
+    internal static bool CouldBeTheCachedProject(GhidraException failure) =>
+        failure is not (GhidraServerDiedException or GhidraServerTooOldException);
 
     // Heal moves a project aside only when its structure is broken. One whose structure is whole and whose
     // database Ghidra cannot read stays, so every open fails alike, and Ghidra's words name neither the folder nor the way out.

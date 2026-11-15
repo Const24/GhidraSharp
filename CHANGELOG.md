@@ -45,6 +45,10 @@ against an older server, so update the server with the client.
 - **A server a `GhidraServer` started that dies under a call throws `GhidraServerDiedException`,** a `GhidraException` with
   `ExitCode`, `LastOutput`, `Server` and `KilledFor`. One still running that does not answer says that. Code reading the old
   message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
+- **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
+  one: an RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no
+  body, and a read that does not say where it goes on. A catch of `GhidraException` still takes it; code that asks for exactly
+  `GhidraException` there has to change. ([B34](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
   `GhidraFunction.CallEntries`, `ThunkTargetName`, `ThunkTargetEntry` and `Body`; `FunctionDetail.ThunkTargetEntry`;
@@ -423,7 +427,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - A project moved to `quarantine/` whose other files could not follow left no `quarantine` line, so later opens did not name the
   folder that may hold its saved markup. The line is written before the error.
 - An open of a cached project whose structure is whole and whose database Ghidra cannot read failed with Ghidra's words alone, such
-  as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out.
+  as `Unrecognized file format`, on every open. The error names the store entry's folder and says to move it out. A server
+  older than the MCP server's client, or one that died, is not taken for such a project, and its words come alone.
+  ([B34](docs/bridge/decisions.md))
 - Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
   and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an

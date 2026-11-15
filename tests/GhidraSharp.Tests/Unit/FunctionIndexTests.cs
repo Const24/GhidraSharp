@@ -101,7 +101,7 @@ public sealed class FunctionIndexTests
     // Indexing what such a server sends would say "in no function" of every call site, as a plain answer.
     [Fact]
     public void A_list_with_no_bodies_from_an_older_server_is_refused() =>
-        Assert.Throws<GhidraException>(() => FunctionIndex.Of([Fn("old", "00001000")]));
+        Assert.Throws<GhidraServerTooOldException>(() => FunctionIndex.Of([Fn("old", "00001000")]));
 
     // The same false answer, from a shape of address this client cannot read yet, as words were once.
     [Fact]

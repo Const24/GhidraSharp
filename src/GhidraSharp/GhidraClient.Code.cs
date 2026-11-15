@@ -92,6 +92,7 @@ public sealed partial class GhidraClient
     /// <param name="includeCalls">Populate each function's <see cref="GhidraFunction.Calls"/> (its callees); costs an extra pass server-side.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open.</exception>
+    /// <exception cref="GhidraServerTooOldException">The server, older than this client, named callees without their entries.</exception>
     public async Task<IReadOnlyList<GhidraFunction>> ListFunctionsAsync(bool includeCalls = false, CancellationToken ct = default)
     {
         var reply = await _client.ListFunctionsAsync(
@@ -109,7 +110,7 @@ public sealed partial class GhidraClient
         // find every function a leaf.
         if (f.Calls.Count != f.CallEntries.Count)
         {
-            throw new GhidraException(
+            throw new GhidraServerTooOldException(
                 $"the server gave '{f.Name}' {f.Calls.Count} callees and {f.CallEntries.Count} entries for them: it is older than this client; update your server");
         }
         return new()
@@ -311,7 +312,8 @@ public sealed partial class GhidraClient
     /// <param name="address">Start address.</param>
     /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, the address is invalid, the region is unreadable, or the read has to go on and the server, being older than this client, does not say where.</exception>
+    /// <exception cref="GhidraException">No program is open, the address is invalid, or the region is unreadable.</exception>
+    /// <exception cref="GhidraServerTooOldException">The read has to go on and the server, being older than this client, does not say where.</exception>
     public async Task<byte[]> ReadBytesAsync(string address, int length, CancellationToken ct = default) =>
         (await ReadMemoryAsync(address, length, ct).ConfigureAwait(false)).Bytes;
 
@@ -322,7 +324,8 @@ public sealed partial class GhidraClient
     /// <param name="address">Start address.</param>
     /// <param name="length">Number of bytes to read; fewer are returned only where readable memory ends.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, the address is invalid, the region is unreadable, or the read has to go on and the server, being older than this client, does not say where.</exception>
+    /// <exception cref="GhidraException">No program is open, the address is invalid, or the region is unreadable.</exception>
+    /// <exception cref="GhidraServerTooOldException">The read has to go on and the server, being older than this client, does not say where.</exception>
     public async Task<MemoryRead> ReadMemoryAsync(string address, int length, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -357,7 +360,7 @@ public sealed partial class GhidraClient
             // Stopping here would read as memory ending, on a read this server may have capped.
             if (!reply.HasNextAddress && collected.Count < length)
             {
-                throw new GhidraException("the server did not say where this read goes on: it is older than this client; update your server");
+                throw new GhidraServerTooOldException("the server did not say where this read goes on: it is older than this client; update your server");
             }
             next = reply.NextAddress.Length > 0 ? reply.NextAddress : null;
         }

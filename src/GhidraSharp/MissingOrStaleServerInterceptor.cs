@@ -37,7 +37,7 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
                 "a smaller range or limit), or raise MaxReceiveMessageSize on a channel passed to " +
                 "GhidraClient.FromChannel.", ex);
         }
-        return new GhidraException(
+        return new GhidraServerTooOldException(
             $"The GhidraSharpServer does not implement '{method}'. It is most likely older than " +
             "this client — download a matching server version from " +
             "https://github.com/Const24/GhidraSharp/releases.", ex);

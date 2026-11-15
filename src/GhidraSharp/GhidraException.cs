@@ -66,6 +66,22 @@ public sealed class GhidraServerDiedException : GhidraException
 }
 
 /// <summary>
+/// The server is older than this client: it lacks the RPC a call made, or its reply leaves out what this client needs
+/// to read it right. Updating the server to this client's version is the cure, and nothing about the program or the
+/// project is wrong.
+/// </summary>
+public sealed class GhidraServerTooOldException : GhidraException
+{
+    internal GhidraServerTooOldException(string message) : base(message)
+    {
+    }
+
+    internal GhidraServerTooOldException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
 /// A function was asked for by a name several functions have, which is common: on a C++ binary about half
 /// the functions share one. None was chosen, because the first of them is as likely to be wrong as right.
 /// </summary>

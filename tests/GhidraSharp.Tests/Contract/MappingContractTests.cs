@@ -62,7 +62,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     {
         await using var server = await FakeServer.StartAsync<OpenWithoutHashFake>();
 
-        var refused = await Assert.ThrowsAsync<GhidraException>(
+        var refused = await Assert.ThrowsAsync<GhidraServerTooOldException>(
             () => server.Client.OpenProgramBySha256Async("work/proj.gpr", new string('c', 64), ct: TestContext.Current.CancellationToken));
 
         Assert.Contains("'first.bin'", refused.Message, StringComparison.Ordinal);
