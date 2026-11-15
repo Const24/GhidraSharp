@@ -799,7 +799,13 @@ public sealed class Sh2ImageTests
         var odd = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1001", count: 2, ct: Ct);
         Assert.Equal(["movs r0,#0x3", "bx lr"], Rows(ToolReply.Field(odd, "instructions")!, "text"));
         Assert.Equal(["00001000", "00001002"], Rows(ToolReply.Field(odd, "instructions")!, "address"));
-        Assert.Equal("00001004", ToolReply.Field(odd, "stopped_at"));
+
+        // The address the walk stopped at keeps the bit, so that the call that takes it reads on in Thumb: the even one
+        // sent that call back to ARM, which decodes nothing there.
+        Assert.Equal("00001005", ToolReply.Field(odd, "stopped_at"));
+        var on = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, (string)ToolReply.Field(odd, "stopped_at")!, count: 2, ct: Ct);
+        Assert.Equal(["bx lr", "bx lr"], Rows(ToolReply.Field(on, "instructions")!, "text"));
+        Assert.Equal(["00001004", "00001006"], Rows(ToolReply.Field(on, "instructions")!, "address"));
     }
 
     // Ghidra types a jump to a function as a call, and the flag says it does not come back. A jump inside a function is

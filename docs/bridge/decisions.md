@@ -809,3 +809,9 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
 - **`DecodeInstructions` labels a row with the address the instruction is at (adds to B36).** Under a language that keeps its
   instruction set in an address's low bit, an odd address decodes the instruction at the even one below it. The rows carried
   the odd address, and the address the reply stopped at counted on from it.
+- **`stopped_at` is the address that decodes on, so it keeps the bit (adds to B36).** A walk asked for at an odd address
+  stops at an odd one, one above the even address the next instruction would occupy. The even address there was tried
+  and rejected: passed back, it reads on in the program's own instruction set, which on Thumb code under a language that
+  starts in ARM decodes other instructions or none, and nothing in the reply says the set changed. One field cannot be
+  both the place and the address to continue from, and a caller that wants the place clears the bit, while a caller that
+  continues cannot know to set it.

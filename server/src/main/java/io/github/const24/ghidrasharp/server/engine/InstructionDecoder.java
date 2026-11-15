@@ -54,7 +54,6 @@ final class InstructionDecoder {
         Listing listing = program.getListing();
         List<DecodedInstruction> out = new ArrayList<>();
         Address at = start;
-        Address next = start;
         int delaySlotsLeft = 0;
         String reason = "count";
         while (out.size() < (count == 0 ? DEFAULT_COUNT : count)) {
@@ -80,19 +79,19 @@ final class InstructionDecoder {
             }
             // Where the instruction is, which is not always where it was asked for: a language that keeps its instruction
             // set in an address's low bit (ARM Thumb) decodes an odd address at the even one below it. The walk goes on
-            // from the address asked for, since the bit is what keeps the next instruction in the same set.
+            // from the address asked for, and stops at one in that form, since the bit is what keeps the next instruction
+            // in the same set, in this call and in the one that takes the address it stopped at.
             Address where = at.getNewAddress(decoded.getAddress().getOffset());
             out.add(row(listing, where, decoded));
             delaySlotsLeft = delaySlotsLeft > 0 ? delaySlotsLeft - 1 : decoded.getDelaySlotDepth();
             try {
-                next = where.addNoWrap(decoded.getLength());
                 at = at.addNoWrap(decoded.getLength());
             } catch (AddressOverflowException e) {
                 // The last instruction ends the space, so no next one has an address.
                 return new DecodeResult(true, "", language.getLanguageID().getIdAsString(), out, "", "no_bytes");
             }
         }
-        return new DecodeResult(true, "", language.getLanguageID().getIdAsString(), out, next.toString(), reason);
+        return new DecodeResult(true, "", language.getLanguageID().getIdAsString(), out, at.toString(), reason);
     }
 
     /**

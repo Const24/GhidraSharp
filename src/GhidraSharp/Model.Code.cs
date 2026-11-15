@@ -358,7 +358,11 @@ public sealed record InstructionDecoding
     /// <summary>The instructions, in address order.</summary>
     public required IReadOnlyList<DecodedInstruction> Instructions { get; init; }
 
-    /// <summary>Where the next instruction would have started; empty when the last one ends the address space.</summary>
+    /// <summary>
+    /// Where the next instruction would have started, as the address that decodes on from there; empty when the last
+    /// one ends the address space. Under a language that keeps its instruction set in an address's low bit, a walk
+    /// asked for at an odd address stops at an odd one, while each instruction carries the even address it occupies.
+    /// </summary>
     public required string StoppedAt { get; init; }
 
     /// <summary>
