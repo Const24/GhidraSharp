@@ -147,7 +147,8 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   the id a program loads it by, a version resource's fields, and the address and size of anything else
 - `FindStrings` — defined strings whose decoded text matches, each with its xrefs — the concept → code loop; it says
   how many defined strings it read and which loaded blocks hold none
-- `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered
+- `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered; each
+  match carries the bytes it matched, and `alignment` keeps the ones that start where a word does
 - `FindValues` — integers of 1, 2, 4 or 8 bytes in a value range over the same memory, whatever the listing holds on
   them, each saying the instruction or data it lies in
 - `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types; `ReadDataAs`

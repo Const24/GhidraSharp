@@ -475,11 +475,23 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             ElapsedMs = 1234,
         });
 
-    public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
-        Task.FromResult(new FindBytesReply
+    /// <summary>The alignment the last byte search was sent with.</summary>
+    public uint AlignmentSearched { get; private set; }
+
+    public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context)
+    {
+        AlignmentSearched = request.Alignment;
+        return Task.FromResult(new FindBytesReply
         {
             Success = true,
-            Matches = { new ByteMatch { Address = "00001004", Block = ".text", FunctionName = "main", FunctionEntry = "00001000" } },
+            Matches =
+            {
+                new ByteMatch
+                {
+                    Address = "00001004", Block = ".text", FunctionName = "main", FunctionEntry = "00001000",
+                    Bytes = ByteString.CopyFrom(1, 0xAB),
+                },
+            },
             NextStart = "00001010",
             SearchedBlocks = { new BlockExtent { Name = ".text", Start = "00001000", Size = 4096 } },
             SearchedBytes = 16,
@@ -487,6 +499,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
             SkippedNotLoaded = { new BlockExtent { Name = ".comment", Start = "OTHER:00000000", Size = 8 } },
             SkippedMapped = { new BlockExtent { Name = "view", Start = "view:00000000", Size = 4096 } },
         });
+    }
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context)
     {

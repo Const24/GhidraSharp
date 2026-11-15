@@ -1072,6 +1072,9 @@ message FindBytesRequest {
   string start = 3;  // empty = from the lowest address
   string end = 4;    // the last address a match may start at; empty = up to the highest address
   int32 limit = 5;   // max matches (<= 0 = server default)
+
+  // A match starts only at a byte offset in its address space that is a multiple of this; 0 or 1 = at any address.
+  uint32 alignment = 6;
 }
 
 message ByteMatch {
@@ -1079,6 +1082,7 @@ message ByteMatch {
   string block = 2;
   string function_name = 3;   // the function whose body holds it; empty if none does
   string function_entry = 4;
+  bytes bytes = 5;            // what memory holds where the pattern matched, one byte per pattern byte
 }
 
 message BlockExtent {

@@ -1,5 +1,6 @@
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
+using Google.Protobuf;
 using Grpc.Core;
 using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
@@ -68,18 +69,37 @@ public sealed class SearchToolsTests
                 Success = true,
                 Matches =
                 {
-                    new ByteMatch { Address = "00401004", Block = ".text", FunctionName = "parse", FunctionEntry = "00401000" },
-                    new ByteMatch { Address = "00405000", Block = ".data" },
+                    new ByteMatch
+                    {
+                        Address = "00401004", Block = ".text", FunctionName = "parse", FunctionEntry = "00401000",
+                        Bytes = ByteString.CopyFrom("A"u8),
+                    },
+                    new ByteMatch { Address = "00405000", Block = ".data", Bytes = ByteString.CopyFrom("A"u8) },
                 },
             },
         });
 
-        var reply = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xFF], null, null, 0, Ct);
+        var reply = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xFF], null, null, 0, 1, Ct);
 
         var matches = ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).ToList();
         Assert.Equal<(bool, string?)>(
             [(true, "parse"), (false, null)],
             matches.Select(m => ((bool)ToolReply.Field(m, "in_function")!, (string?)ToolReply.Field(m, "function"))));
+    }
+
+    // A server older than the bytes of a match sends none and keeps matches at any address, so its reply would read as
+    // aligned matches that hold nothing.
+    [Fact]
+    public async Task A_match_without_its_bytes_is_refused_as_from_an_older_server()
+    {
+        await using var server = await FakeServer.StartAsync(new SearchFake
+        {
+            Bytes = new FindBytesReply { Success = true, Matches = { new ByteMatch { Address = "00401002", Block = ".text" } } },
+        });
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(() => server.Client.FindBytesAsync([0x41, 0x42], alignment: 4, ct: Ct));
+
+        Assert.Contains("00401002 came with 0 bytes for a pattern of 2", refused.Message, StringComparison.Ordinal);
     }
 
     // A reference names the function it sits in, which is what a reader resolved by a call per row before; one from

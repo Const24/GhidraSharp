@@ -14,9 +14,9 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
 - **The source-build loop:** `./gradlew writeServerArgs` writes the `@argfile` `build/ghidrasharp-java.args`;
   launch with `java @build/ghidrasharp-java.args`, or hand it to `GhidraServerOptions.ArgFile`. The tests
   take this path, and `installDist` produces the shippable dist.
-- **The dist is a build artifact.** After a new RPC, `./gradlew installDist` (delete the install folder
-  first if Gradle refuses a non-empty one); without it a consumer calling the RPC fails at run time with
-  "server does not implement 'X'", not at compile time.
+- **The dist is a build artifact.** After a new RPC, `./gradlew installDist`; without it a consumer calling
+  the RPC fails at run time with "server does not implement 'X'", not at compile time. It installs over its
+  own last install, and refuses a non-empty folder with no `lib/`, which is not one.
 - **Ghidra's jars are on the main classpath only, never the test set**, so `./gradlew test` runs on any
   machine.
 - **Protobuf is a pair.** C# `Google.Protobuf` 3.36.x and Java `protobuf-java` 4.36.x are one protobuf

@@ -310,14 +310,21 @@ public sealed partial class GhidraClient
     /// <param name="mask">One byte per pattern byte, whose 0 bits are not compared; <c>null</c> compares every bit.</param>
     /// <param name="start">Where to start; <c>null</c> is the lowest address.</param>
     /// <param name="end">The last address a match may start at; <c>null</c> is the highest address.</param>
-    /// <param name="limit">Maximum matches; 0 or less takes the server's default.</param>
+    /// <param name="limit">Maximum matches; 0 or less takes the server's default. A page also ends before its matches
+    /// hold more than 16 MiB of bytes, with <see cref="ByteSearchResult.NextStart"/> at the match it left.</param>
+    /// <param name="alignment">A match starts only at a byte offset in its address space that is a multiple of this;
+    /// 1 is any address. A page that <paramref name="limit"/> cuts short names the next aligned match.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">The pattern is empty or all wildcard, or the mask's length is wrong.</exception>
-    /// <returns>The matches in address order, and the coverage.</returns>
+    /// <exception cref="GhidraException">The pattern is empty or all wildcard, or the mask's length is wrong; or a
+    /// match came without its bytes, as from a server older than them.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="alignment"/> is below 1.</exception>
+    /// <returns>The matches in address order, each with the bytes it covers, and the coverage.</returns>
     public async Task<ByteSearchResult> FindBytesAsync(
-        byte[] pattern, byte[]? mask = null, string? start = null, string? end = null, int limit = 0, CancellationToken ct = default)
+        byte[] pattern, byte[]? mask = null, string? start = null, string? end = null, int limit = 0, int alignment = 1,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(pattern);
+        ArgumentOutOfRangeException.ThrowIfLessThan(alignment, 1);
         var reply = await _client.FindBytesAsync(
             new FindBytesRequest
             {
@@ -326,11 +333,20 @@ public sealed partial class GhidraClient
                 Start = start ?? "",
                 End = end ?? "",
                 Limit = limit,
+                Alignment = (uint)alignment,
             },
             cancellationToken: ct);
         if (!reply.Success)
         {
             throw new GhidraException($"FindBytes failed: {reply.Error}");
+        }
+        // A server older than the field sends no bytes, and ignores alignment too, so a match it sends is refused
+        // rather than read as one that holds nothing; with no match the alignment changed nothing (B41).
+        if (reply.Matches.FirstOrDefault(m => m.Bytes.Length != pattern.Length) is { } bare)
+        {
+            throw new GhidraException(
+                $"FindBytes: the match at {bare.Address} came with {bare.Bytes.Length} bytes for a pattern of {pattern.Length}; " +
+                "a server older than the bytes of a match sends none, and ignores alignment");
         }
         return new ByteSearchResult
         {
@@ -340,6 +356,7 @@ public sealed partial class GhidraClient
                 Block = m.Block,
                 FunctionName = m.FunctionName.Length == 0 ? null : m.FunctionName,
                 FunctionEntry = m.FunctionEntry.Length == 0 ? null : m.FunctionEntry,
+                Bytes = m.Bytes.ToByteArray(),
             })],
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
             SearchedBlocks = Extents(reply.SearchedBlocks),

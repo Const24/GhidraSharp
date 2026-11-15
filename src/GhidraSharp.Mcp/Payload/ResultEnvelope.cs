@@ -112,6 +112,11 @@ public static class Truncate
         var window = text.Substring(offset, softCap);
         var lastNewline = window.LastIndexOf('\n');
         var cut = lastNewline > 0 ? lastNewline + 1 : window.Length; // include the newline; hard-cut if none
+        // The wire writes each half of a split surrogate pair as U+FFFD, so the character would be lost to the walk.
+        if (cut == window.Length && cut > 1 && char.IsHighSurrogate(window[cut - 1]))
+        {
+            cut--;
+        }
         var chunk = window[..cut];
         return new TextBlock(chunk, true, chunk.Length, total, offset + chunk.Length);
     }

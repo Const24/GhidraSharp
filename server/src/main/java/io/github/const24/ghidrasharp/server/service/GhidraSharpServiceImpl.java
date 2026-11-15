@@ -393,7 +393,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getMask().toByteArray(),
                 request.getStart(),
                 request.getEnd(),
-                request.getLimit());
+                request.getLimit(),
+                request.getAlignment());
         FindBytesReply.Builder reply = FindBytesReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
@@ -404,7 +405,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setAddress(nullToEmpty(m.address()))
                     .setBlock(nullToEmpty(m.block()))
                     .setFunctionName(nullToEmpty(m.functionName()))
-                    .setFunctionEntry(nullToEmpty(m.functionEntry())));
+                    .setFunctionEntry(nullToEmpty(m.functionEntry()))
+                    .setBytes(ByteString.copyFrom(m.bytes() == null ? new byte[0] : m.bytes())));
         }
         r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
         r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));

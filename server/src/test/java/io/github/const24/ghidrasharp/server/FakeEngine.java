@@ -21,6 +21,9 @@ final class FakeEngine implements GhidraEngine {
     /** The range the last analysis was asked for, as start..end, so a service test can pin what reached the engine. */
     String lastAnalyzeRange;
 
+    /** The alignment the last byte search was given. */
+    int findBytesAlignment;
+
     @Override
     public String name() {
         return "fake";
@@ -197,11 +200,12 @@ final class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit) {
+    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+        findBytesAlignment = alignment;
         return new FindBytesResult(
                 true,
                 "",
-                List.of(new ByteMatch("00001004", ".text", "main", "00001000")),
+                List.of(new ByteMatch("00001004", ".text", "main", "00001000", new byte[] {1, (byte) 0xAB})),
                 "00001010",
                 List.of(new BlockExtent(".text", "00001000", 4096L)),
                 16L,

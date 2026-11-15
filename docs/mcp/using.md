@@ -335,6 +335,10 @@ A few are worth knowing about before you need them:
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
   line it writes is not replayed: after `replay_markup` put code back, call `analyze` (D138).
+- **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
+  with a leading underscore, `_mov.l` for `mov.l`, so a count by mnemonic strips it. The branch's own `pcode` holds the slot's
+  operations too, so a count over both counts the slot twice. A nop's `pcode` can be a `COPY` of a register onto itself, as
+  `(register, 0x0, 4)`, `r0`, is on SuperH: it changes nothing.
 
 ## Your markup is kept outside the cache
 

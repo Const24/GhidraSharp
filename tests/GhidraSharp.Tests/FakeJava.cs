@@ -50,6 +50,26 @@ internal static class FakeJava
         return shell;
     }
 
+    /// <summary>
+    /// An executable that says the server listens on <paramref name="port"/>, as the JVM does, and waits to be killed, so a
+    /// <see cref="GhidraServer"/> started on it talks to whatever a test serves there.
+    /// </summary>
+    public static string Announcing(int port)
+    {
+        var line = $"[GhidraSharpServer] listening on 127.0.0.1:{port.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var folder = NewFolder();
+        if (OperatingSystem.IsWindows())
+        {
+            var script = Path.Combine(folder, "listens.cmd");
+            File.WriteAllText(script, $"@echo {line}\r\n@ping -n 600 127.0.0.1 >nul\r\n");
+            return script;
+        }
+        var shell = Path.Combine(folder, "listens");
+        File.WriteAllText(shell, $"#!/bin/sh\necho '{line}'\nexec sleep 600\n");
+        File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return shell;
+    }
+
     /// <summary>An environment that has only what is given.</summary>
     public static Func<string, string?> Environment(string? javaHome = null, params string[] path) =>
         name => name switch

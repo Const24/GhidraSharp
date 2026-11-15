@@ -106,6 +106,9 @@ jar {
 application {
     mainClass = 'io.github.const24.ghidrasharp.server.GhidraSharpServer'
     applicationName = 'ghidrasharp-server'
+    // The launchers sit at the dist's root. installDist installs over a folder only when it finds lib/ and this one in
+    // it, and with the default bin/, which no file of this dist goes in, it refused every install after the first.
+    executableDir = ''
 }
 
 // Distribution = our jar + gRPC/protobuf jars + the launcher scripts in src/dist.

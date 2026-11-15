@@ -470,9 +470,15 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     [Fact]
     public async Task FindBytes_maps_matches_and_what_was_searched()
     {
-        var found = await Client.FindBytesAsync([1, 2], ct: TestContext.Current.CancellationToken);
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
 
-        Assert.Equal("main", Assert.Single(found.Matches).FunctionName);
+        var found = await server.Client.FindBytesAsync([1, 2], alignment: 4, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(4u, fake.AlignmentSearched);
+        var match = Assert.Single(found.Matches);
+        Assert.Equal("main", match.FunctionName);
+        Assert.Equal([1, 0xAB], match.Bytes);
         Assert.Equal("00001010", found.NextStart);
         Assert.Equal(16UL, found.SearchedBytes);
         Assert.Equal(".text", Assert.Single(found.SearchedBlocks).Name);

@@ -94,8 +94,11 @@ public interface GhidraEngine {
      */
     AnalyzeResult analyze(Map<String, Boolean> analyzerOptions, String start, String end);
 
-    /** Search initialized, loaded memory for {@code pattern} under {@code mask}; {@code end} bounds where a match starts. */
-    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit);
+    /**
+     * Search initialized, loaded memory for {@code pattern} under {@code mask}; {@code end} bounds where a match starts, and
+     * a match starts only at a byte offset that is a multiple of {@code alignment} (0 or 1: anywhere).
+     */
+    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment);
 
     /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; needs a writable program. */
     RenameResult renameSymbol(String address, String oldName, String newName);
@@ -471,8 +474,8 @@ public interface GhidraEngine {
     record DecodingStop(String address, String reason) {
     }
 
-    /** One place a byte pattern matched. */
-    record ByteMatch(String address, String block, String functionName, String functionEntry) {
+    /** One place a byte pattern matched, with what memory holds there, so each wildcard's byte can be read. */
+    record ByteMatch(String address, String block, String functionName, String functionEntry, byte[] bytes) {
     }
 
     /** Which block, and how much of memory it is. */

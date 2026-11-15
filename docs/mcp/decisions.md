@@ -3190,3 +3190,48 @@ another agent's script ran, because the shared program already held what the scr
 - **Rejected: a copy of what the session holds in memory.** The report asked for the program without that work. Rejected too: a
   second writable session of the program, which Ghidra's one-holder lock refuses, and whose writes would need merging.
 - **The cost is a JVM slot and a copy of the project per call.** A copy is evicted and resumed like any read-only session.
+
+## D141 — `find_bytes` takes `alignment` and says what each match holds
+
+**Accepted.** The tool's side of [B41](../bridge/decisions.md).
+
+- **`alignment`, 1 when omitted, is refused below 1,** where a `limit` of 0 takes the default: no caller means an alignment of
+  0, and the refusal says that 1 is any address, where the client would throw an argument error with no such words.
+- **`bytes_hex` on each match,** named and written as `instruction_detail` writes an instruction's bytes, so a wildcard's value
+  is read off the match.
+
+## D142 — a tool runs whole against a fake engine, started as a java that only says where the fake listens
+
+**Accepted.** D119 built `define_function`'s answer to `not_a_function` from the outcome the engine would give, since no input
+reaches it on Ghidra. So the tool itself, the session it leases, its write turn, and what `list_programs` and `close_program`
+then say never ran with that answer.
+
+- **The java such a test starts is a script.** It prints the line the JVM prints once it listens, with the port of a gRPC fake
+  the test serves, and waits to be killed. `GhidraServer.StartAsync` runs it as it runs a JVM, reads the port off its output,
+  pings the fake and kills the script when it is disposed. The session manager, the store, the journal and the tool run as
+  they ship, with nothing in them made for a test. `StandInEngineTests` opens a program on such a fake and has
+  `define_function` refused as `not_a_function`: the program then lists an unsaved change, a close without `force` is
+  refused, and the journal holds no edit.
+- **The fake leaves what an import leaves that the store reads:** the `.gpr`, by which `PersistStore` counts a project as
+  imported.
+- **Rejected: a seam in `SessionManager` that takes a server already started.** `GhidraServer` owns the process it watches,
+  and a server with no process would skip the start, the handshake and the kill, and be product code only tests call.
+- **Rejected: a stub engine in the Java server that opens a program.** Its answers would be fixed in Java, out of the test's
+  reach.
+
+## D143 — a test can have the journal refuse one line and take the next
+
+**Accepted.** D119's tests made the journal refuse lines by making its file read-only, and a disk refuses every line alike. So a
+pass cut off by a refused displaced value had its own `replay` line refused too, and two points of D119 never ran on a real pass:
+that such a pass still leaves its line, with `completed` false, and that an open reads that line as a pass that stopped part way.
+
+- **`MarkupJournal.RefuseLine`, internal,** is given each line an append would write and returns the exception to throw in place
+  of writing it, or null. It runs under the write lock where the file is opened, so a refusal lands where a disk's would and is
+  caught by the same handlers. It is null unless a test sets it.
+- **What it reaches:** `ReplayIntegrationTests` refuses only lines of actor `replay` on a real pass. The pass stops at the conflict,
+  its own line is taken with `completed` false, `applied` 0 and `conflicts` 1, the summary an open gives still counts both edits
+  before the last import and says the pass stopped part way, and the next pass completes and clears that count.
+- **Narrows D142 for the journal.** D142 rejected product code only tests call because a script reached the same path through
+  the real process. No file on disk takes one line and refuses the next within one call, so here the seam is the only way in.
+- **Rejected: an interface the journal writes through.** It would put a second shape on a sealed public class for one test's
+  sake, where an internal delegate changes nothing a caller sees.

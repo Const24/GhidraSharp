@@ -112,7 +112,8 @@ public sealed partial class NavigationTools
         "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds it whether or not " +
         "Ghidra defined it as a string. Give pattern or text. " +
         "Each match says its block and the function holding it, in address order; in_function false means no " +
-        "function's body holds it, so it has no function or function_entry. searched says " +
+        "function's body holds it, so it has no function or function_entry. bytes_hex is what memory holds there, so " +
+        "a wildcard's value is read off the match. alignment keeps the matches that start where a word does. searched says " +
         "which blocks were walked and how many bytes, and which were not: an uninitialized block holds no bytes, a " +
         "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
         "of bytes another block holds, so an address in one is never a match. Finding nothing " +
@@ -130,19 +131,25 @@ public sealed partial class NavigationTools
         [Description("Match the ASCII letters of text in either case; other characters match exactly.")] bool ignoreCase = false,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
+        [Description("A match starts only at an address whose byte offset is a multiple of this, so 4 finds a 32-bit " +
+            "word only where one starts; 1, the default, is any address.")] int alignment = 1,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
         CancellationToken ct = default)
     {
         var (bytes, mask) = Searched(pattern, text, encoding, ignoreCase);
+        if (alignment < 1)
+        {
+            throw new McpException($"alignment is 1 or more, and 1 is any address; got {alignment}");
+        }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+        return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, alignment, ct).ConfigureAwait(false);
     }
 
     internal static async Task<object> FindBytesOf(
-        GhidraClient client, byte[] bytes, byte[] mask, string? start, string? end, int limit, CancellationToken ct)
+        GhidraClient client, byte[] bytes, byte[] mask, string? start, string? end, int limit, int alignment, CancellationToken ct)
     {
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
-        var found = await client.FindBytesAsync(bytes, mask, start, end, limit, ct).ConfigureAwait(false);
+        var found = await client.FindBytesAsync(bytes, mask, start, end, limit, alignment, ct).ConfigureAwait(false);
         return new
         {
             matches = found.Matches.Select(m => new
@@ -154,6 +161,7 @@ public sealed partial class NavigationTools
                 in_function = m.FunctionEntry is not null,
                 function = m.FunctionName,
                 function_entry = m.FunctionEntry,
+                bytes_hex = Convert.ToHexString(m.Bytes),
             }).ToList(),
             limit,
             next_start = found.NextStart,

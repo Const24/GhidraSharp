@@ -212,7 +212,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([D109](docs/mcp/decisions.md))
 - **`run_script` on a program opened read-only writes no line and no copy of the script,** as on a snapshot, so `scripts` in
   `prior_markup` counts runs on a writable program alone. ([D129](docs/mcp/decisions.md))
-
 - **A line of kind `analyze` records a run of `analyze`:** `start` and `end`, null for the whole program, `analyzers`,
   `functions_before`, `functions_after`, `instructions_before`, `instructions_after` and `elapsed_ms`. It is no edit to fold or
   replay. ([D138](docs/mcp/decisions.md))
@@ -231,6 +230,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
+- **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
+  its address space is a multiple of `alignment`, and a page the limit cuts names the next match it keeps. `Bytes` is what memory
+  holds where the pattern matched, one byte per pattern byte. A page also ends before its matches hold 16 MiB of bytes, and a
+  match that comes without its bytes, as from an older server, is refused. ([B41](docs/bridge/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
   take, with nothing written. ([B29](docs/bridge/decisions.md))
 - **`GetFlowGapsAsync`** counts unresolved computed jumps, unresolved call sites and calls from code in no function, over the
@@ -309,7 +312,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`GhidraScriptFailedException` carries `Stdout`, `Stderr` and `ScriptStack`** for a script that threw once it had started:
   what it printed, and its frames down to its own deepest one. `RunScriptReply` has `stack`, and `stdout` and `stderr` on a
   failure too. ([B37](docs/bridge/decisions.md))
-
 - **`ListReferencesAsync(start, end, direction)`** gives every reference into an address range, in target order, or made from
   one, in source order, as a `ReferencePage` of at most `limit` references. A page can end inside one address's references;
   the next starts at `NextStart` with `NextSkip` passed as `skip`. **`ListDataItemsAsync(start, end, dataType)`** gives the
@@ -320,12 +322,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   bytes holding it, and the result says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
 - **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
   does not come back; the reference keeps the type Ghidra gave it. False from an older server. ([B38](docs/bridge/decisions.md))
-
 - **`GetCallArgumentsAsync(address, offset, limit)`** gives, for a page of the recorded calls to a function, the caller and each
   argument as the decompiler passes it: its type, its name, and its value where it folds to a constant. **`Decompilation.Inputs`**
   names the registers and stack locations a function reads before it writes, leaving out the stack pointer, a register only
   saved and restored, and globals; empty from an older server. ([D137](docs/mcp/decisions.md), [B39](docs/bridge/decisions.md))
-
 - **`AnalyzeAsync`** runs auto-analysis again on the open program, over all of it or over one range, with analyzers switched on
   or off for that run alone and put back after it. `AnalysisRun` counts functions and instructions before and after; what the
   run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
@@ -412,6 +412,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `ignoreCase` matches its ASCII letters in either case and every other character exactly. It finds the text whether or not
   Ghidra defined it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding`
   or `ignoreCase` beside a hex `pattern` is refused. ([D103, D118](docs/mcp/decisions.md))
+- **`find_bytes` takes `alignment` and says what each match holds.** `alignment`, 1 when omitted and refused below 1, keeps the
+  matches that start at an address a multiple of it, and `bytes_hex` on each match gives the value of each wildcard.
+  ([D141](docs/mcp/decisions.md), [B41](docs/bridge/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
   can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
@@ -450,7 +453,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`run_script` output over 30,000 characters goes whole to a file** under the system temp folder: `stdout_file` and
   `stdout_chars`, and the `stderr_` pair, say where and how long, and `stdout` holds its head. A file goes after seven days.
   ([D130](docs/mcp/decisions.md))
-
 - **`xrefs` takes `end`:** with it, `to` or `from` gives every reference into the range from `address` to `end` or made from it,
   in the rows `xrefs` gives for one address, at most `limit` a page, going on from `next_start` and `next_offset` passed as
   `address` and `offset`. `function` with `end` is refused. ([D132](docs/mcp/decisions.md))
@@ -464,7 +466,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   memory `find_bytes` walks, whatever the listing holds on those bytes. Each match gives its `value`, its function, and in
   `code_unit` whether an instruction, defined data or undefined bytes hold it, and `searched` says what was covered.
   ([D134](docs/mcp/decisions.md))
-
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.
@@ -483,7 +484,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
   at entry. ([D137](docs/mcp/decisions.md))
-
 - **`analyze`** runs Ghidra's auto-analysis again on a writable program, as its import ran it, so that what code
   `define_function` or a script decoded calls is made functions. `start` and `end` bound it to one range, `analyzerOptions`
   switches analyzers for that run alone, and the reply counts functions and instructions before and after. It writes a
@@ -493,6 +493,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   under a `program_id` ending in `_copy` and a number, beside the session this server has of the program. That session keeps
   its unsaved work, so the program as saved can be read without `close_program` with `force`. `list_programs` marks the copy
   with `separate_copy`. ([D139](docs/mcp/decisions.md))
+- **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
+  has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
+  and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
 
 ### Fixed
 
@@ -584,6 +587,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   in the folder came back as its own, and each run left a compiled bundle under Ghidra's user settings that nothing deleted. It
   compiles alone from a copy, and its bundle goes after the run, whether the script ran or did not compile. What that changes
   for a script that took a class from a file beside it is under What you have to change. ([B37](docs/bridge/decisions.md))
+- `decompile` and `function` cut a page of code that has no line break in reach between the two halves of a character outside
+  the BMP, such as an emoji. The transport sent each half as U+FFFD, so following `next_offset` lost the character. That cut
+  ends a character earlier. ([D31](docs/mcp/decisions.md))
 
 ### Under the hood
 
@@ -592,6 +598,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `bench/GhidraSharp.HeldProjectView` reruns the measurement of a held project listed beside its holder, against this
   server or the one before the list took the lock; `bench/README.md` says how. ([B33](docs/bridge/decisions.md),
   [D121](docs/mcp/decisions.md))
+- `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
+  a `bin/` folder, and this dist keeps its launchers at its root.
 
 ## 0.7.0 — 2026-08-04
 
