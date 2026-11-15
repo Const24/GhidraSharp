@@ -61,9 +61,9 @@ public sealed class BatchListingRowsTests : IDisposable
         Assert.Equal(
             [
                 BatchExtractor.ListingHeader,
-                "00001000\t00001000\te8fb0f0000\tCALL\t0x00402000\tCALL ADDR\taddress+target",
-                "00001000\t00001005\tc3\tRET\t\tRET\t",
-                "00002000\t00002000\td102\tmov.l\t@(0x1028,pc),r1\tmov.l @(ADDR,pc),r1\tpc_relative plain",
+                "00001000\t00001000\te8fb0f0000\tCALL\t0x00402000\tCALL ADDR\taddress+target\t[\"0x00402000\"]",
+                "00001000\t00001005\tc3\tRET\t\tRET\t\t",
+                "00002000\t00002000\td102\tmov.l\t@(0x1028,pc),r1\tmov.l @(ADDR,pc),r1\tpc_relative plain\t[\"@(0x1028,pc)\",\"r1\"]",
             ],
             await LinesAsync(".listing.tsv"));
         Assert.Equal(3, summary.ListedInstructions);
@@ -110,6 +110,133 @@ public sealed class BatchListingRowsTests : IDisposable
         var summary = await ExtractAsync(server, OnlyTheNewFiles with { Listing = false });
         Assert.Equal(2, summary.FingerprintedFunctions);
     }
+
+    // The server masks what its operand pieces call an address; the library's pattern also takes a bracketed number,
+    // and these rows said `plain` where `masked` had masked it: a reader masking by the words hashed them apart.
+    [Fact]
+    public async Task An_operand_has_a_mask_word_exactly_where_the_masked_column_changes_its_text()
+    {
+        await ExtractAsync(new ScriptedServer { AlsoInB = [RipRelativeLea, RelativeCallInBrackets, CallThroughRegister] });
+
+        Assert.Equal(
+            [
+                ["@(0x1028,pc),r1", "mov.l @(ADDR,pc),r1", "pc_relative plain"],
+                ["RCX,[0x1400c0538]", "LEA RCX,[ADDR]", "plain address"],
+                ["PC[0x80001234]", "rcall PC[ADDR]", "plain address+target"],
+                ["@r1", "jsr @r1", "target"],
+            ],
+            (await LinesAsync(".listing.tsv")).Skip(1).Select(line => line.Split('\t')).Where(row => row[0] == "00002000").Select(row => row[4..7]));
+    }
+
+    // What lets a reader with its own decoder check its mask against this one, on the rows where the library's mask
+    // and the server's masked text differ.
+    [Fact]
+    public async Task A_functions_hash_is_the_hash_of_its_masked_column_where_the_server_left_a_bracketed_number()
+    {
+        await ExtractAsync(new ScriptedServer { AlsoInB = [RipRelativeLea, RelativeCallInBrackets] });
+
+        var masked = (await LinesAsync(".listing.tsv")).Skip(1).Select(line => line.Split('\t')).Where(row => row[0] == "00002000").Select(row => row[5]).ToArray();
+        var codeHash = (await LinesAsync(".functions.tsv"))[2].Split('\t')[4];
+        Assert.Equal("v2:" + HashOf(masked), codeHash);
+        Assert.Equal(["mov.l @(ADDR,pc),r1", "LEA RCX,[ADDR]", "rcall PC[ADDR]"], masked);
+    }
+
+    // The words follow Ghidra's operands, and `sp!,{r4,lr}` is one: split at the commas, the words would not line up.
+    [Fact]
+    public async Task Each_operands_text_is_a_string_of_a_json_array_in_the_order_of_the_words()
+    {
+        string[] texts = ["sp!,{r4,lr}", "a \"quoted\" \\ text\twith a tab"];
+        var instruction = new Protocol.Instruction
+        {
+            Address = "00002002",
+            Mnemonic = "stmdb",
+            Representation = "stmdb " + texts[0] + " " + texts[1],
+            MaskedRepresentation = "stmdb " + texts[0] + " " + texts[1],
+            RawBytes = Google.Protobuf.ByteString.CopyFrom(0x10, 0x40, 0x2d, 0xe9),
+            Length = 4,
+            Operands =
+            {
+                new ListingOperand { Text = texts[0], MaskedText = texts[0] },
+                new ListingOperand { Text = texts[1], SeparatorBefore = " ", MaskedText = texts[1] },
+            },
+        };
+
+        await ExtractAsync(new ScriptedServer { AlsoInB = [instruction] });
+
+        var row = Assert.Single((await LinesAsync(".listing.tsv")).Skip(1), line => line.Split('\t')[1] == "00002002").Split('\t');
+        Assert.Equal(texts, System.Text.Json.JsonSerializer.Deserialize<string[]>(row[7]));
+        Assert.Equal(texts.Length, row[6].Split(' ').Length);
+    }
+
+    // A server between the operands and their separators says what masks each operand and not where it prints, and a
+    // bracketed number between two of them could not be put on either.
+    [Fact]
+    public async Task A_listing_from_a_server_that_says_nothing_of_where_operands_print_is_refused_and_not_written()
+    {
+        var server = new ScriptedServer { SaysNothingOfWhereOperandsPrint = true };
+
+        var refused = await Assert.ThrowsAsync<GhidraServerTooOldException>(() => ExtractAsync(server));
+
+        Assert.Contains("00001000", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(_outDir, "*.listing.tsv*"));
+    }
+
+    // The server before charset and length sends neither, and every row would read as a string of no bytes.
+    [Fact]
+    public async Task Strings_from_a_server_that_says_nothing_of_their_charset_or_length_are_refused_and_not_written()
+    {
+        var server = new ScriptedServer { SaysNothingOfStrings = true };
+
+        await Assert.ThrowsAsync<GhidraServerTooOldException>(() => ExtractAsync(server));
+
+        Assert.Empty(Directory.GetFiles(_outDir, "*.tsv*"));
+        var summary = await ExtractAsync(server, OnlyTheNewFiles with { Strings = false });
+        Assert.Equal(2, summary.FingerprintedFunctions);
+    }
+
+    /// <summary>x86-64 prints a RIP-relative operand as the address it reaches, a plain number in brackets.</summary>
+    private static Protocol.Instruction RipRelativeLea => new()
+    {
+        Address = "00002002",
+        Mnemonic = "LEA",
+        Representation = "LEA RCX,[0x1400c0538]",
+        MaskedRepresentation = "LEA RCX,[0x1400c0538]",
+        RawBytes = Google.Protobuf.ByteString.CopyFrom(0x48, 0x8d, 0x0d, 0xed, 0xf4, 0x0b, 0x00),
+        Length = 7,
+        Operands =
+        {
+            new ListingOperand { Text = "RCX", MaskedText = "RCX" },
+            new ListingOperand { Text = "[0x1400c0538]", SeparatorBefore = ",", MaskedText = "[0x1400c0538]" },
+        },
+    };
+
+    /// <summary>A relative call as AVR32 prints it: the brackets are between the operands, not in the second one.</summary>
+    private static Protocol.Instruction RelativeCallInBrackets => new()
+    {
+        Address = "00002009",
+        Mnemonic = "rcall",
+        Representation = "rcall PC[0x80001234]",
+        MaskedRepresentation = "rcall PC[0x80001234]",
+        RawBytes = Google.Protobuf.ByteString.CopyFrom(0xe0, 0xa0, 0x00, 0x10),
+        Length = 4,
+        Operands =
+        {
+            new ListingOperand { Text = "PC", MaskedText = "PC" },
+            new ListingOperand { Text = "0x80001234", SeparatorBefore = "[", MaskedText = "0x80001234", FlowTarget = true },
+        },
+    };
+
+    /// <summary>A call through a register analysis resolved: SH-2 loads the callee from a literal pool and calls through r1.</summary>
+    private static Protocol.Instruction CallThroughRegister => new()
+    {
+        Address = "0000200d",
+        Mnemonic = "jsr",
+        Representation = "jsr @r1",
+        MaskedRepresentation = "jsr @r1",
+        RawBytes = Google.Protobuf.ByteString.CopyFrom(0x41, 0x0b),
+        Length = 2,
+        Operands = { new ListingOperand { Text = "r1", SeparatorBefore = "@", MaskedText = "r1", FlowTarget = true } },
+    };
 
     [Fact]
     public async Task A_string_is_a_row_on_one_line_whatever_its_text_holds()
@@ -383,6 +510,15 @@ public sealed class BatchListingRowsTests : IDisposable
 
         public bool SaysNothingOfOperands { get; init; }
 
+        /// <summary>Operands with their text and flags only, as a server before the separators and masked texts sends them.</summary>
+        public bool SaysNothingOfWhereOperandsPrint { get; init; }
+
+        /// <summary>Strings with no charset and no length, as a server before those fields sends them.</summary>
+        public bool SaysNothingOfStrings { get; init; }
+
+        /// <summary>Instructions after the one of function <c>b</c>.</summary>
+        public Protocol.Instruction[] AlsoInB { get; init; } = [];
+
         public bool ProjectIsHeld { get; set; }
 
         /// <summary>Run as the server reads the file, on either way in: what a writer of the file does in the meantime.</summary>
@@ -475,7 +611,7 @@ public sealed class BatchListingRowsTests : IDisposable
                     MaskedRepresentation = "CALL ADDR",
                     RawBytes = Google.Protobuf.ByteString.CopyFrom(0xE8, 0xFB, 0x0F, 0x00, 0x00),
                     Length = 5,
-                    Operands = { new ListingOperand { Text = "0x00402000", IsAddress = true, FlowTarget = true } },
+                    Operands = { new ListingOperand { Text = "0x00402000", IsAddress = true, FlowTarget = true, MaskedText = "ADDR" } },
                 });
                 reply.Instructions.Add(new Protocol.Instruction
                 {
@@ -497,14 +633,27 @@ public sealed class BatchListingRowsTests : IDisposable
                     MaskedRepresentation = "mov.l @(ADDR,pc),r1",
                     RawBytes = Google.Protobuf.ByteString.CopyFrom(0xD1, 0x02),
                     Length = 2,
-                    Operands = { new ListingOperand { Text = "@(0x1028,pc)", PcRelative = true }, new ListingOperand { Text = "r1" } },
+                    Operands =
+                    {
+                        new ListingOperand { Text = "@(0x1028,pc)", PcRelative = true, MaskedText = "@(ADDR,pc)" },
+                        new ListingOperand { Text = "r1", SeparatorBefore = ",", MaskedText = "r1" },
+                    },
                 });
+                reply.Instructions.Add(AlsoInB);
             }
-            if (SaysNothingOfOperands)
+            foreach (var instruction in reply.Instructions)
             {
-                foreach (var instruction in reply.Instructions)
+                if (SaysNothingOfOperands)
                 {
                     instruction.Operands.Clear();
+                }
+                if (SaysNothingOfWhereOperandsPrint)
+                {
+                    foreach (var operand in instruction.Operands)
+                    {
+                        operand.SeparatorBefore = "";
+                        operand.MaskedText = "";
+                    }
                 }
             }
             return Task.FromResult(reply);
@@ -531,6 +680,14 @@ public sealed class BatchListingRowsTests : IDisposable
                     Charset = "UTF-16",
                     Length = 20,
                 });
+            }
+            if (SaysNothingOfStrings)
+            {
+                foreach (var found in reply.Strings)
+                {
+                    found.Charset = "";
+                    found.Length = 0;
+                }
             }
             return Task.FromResult(reply);
         }

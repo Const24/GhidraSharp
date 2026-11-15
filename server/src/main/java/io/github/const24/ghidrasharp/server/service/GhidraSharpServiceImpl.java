@@ -573,7 +573,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                         .setText(nullToEmpty(operand.text()))
                         .setIsAddress(operand.address())
                         .setPcRelative(operand.pcRelative())
-                        .setFlowTarget(operand.flowTarget()));
+                        .setFlowTarget(operand.flowTarget())
+                        .setSeparatorBefore(nullToEmpty(operand.separatorBefore()))
+                        .setMaskedText(nullToEmpty(operand.maskedText())));
             }
             reply.addInstructions(instruction.build());
         }

@@ -147,6 +147,8 @@ class GhidraSharpServiceImplTest {
         assertEquals(List.of("r1", "0x1028"), operands.stream().map(o -> o.getText()).toList());
         assertFalse(operands.get(0).getIsAddress() || operands.get(0).getPcRelative() || operands.get(0).getFlowTarget());
         assertTrue(operands.get(1).getIsAddress() && operands.get(1).getPcRelative() && operands.get(1).getFlowTarget());
+        assertEquals(List.of("", ","), operands.stream().map(o -> o.getSeparatorBefore()).toList());
+        assertEquals(List.of("r1", "ADDR"), operands.stream().map(o -> o.getMaskedText()).toList());
     }
 
     @Test

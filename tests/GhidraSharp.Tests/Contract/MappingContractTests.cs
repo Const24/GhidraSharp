@@ -374,7 +374,12 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     {
         var row = Assert.Single(await Client.GetInstructionsAsync("0x1000", ct: TestContext.Current.CancellationToken));
 
-        Assert.Equal([new ListedOperand("r1", false, false, false), new ListedOperand("0x1028", true, true, true)], row.Operands);
+        Assert.Equal(
+            [
+                new ListedOperand("r1", false, false, false) { MaskedText = "r1" },
+                new ListedOperand("0x1028", true, true, true) { SeparatorBefore = ",", MaskedText = "ADDR" },
+            ],
+            row.Operands);
     }
 
     [Fact]

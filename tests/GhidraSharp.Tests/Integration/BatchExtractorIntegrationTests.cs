@@ -202,7 +202,7 @@ public sealed class BatchExtractorIntegrationTests
         Assert.All(calls, row => Assert.NotEqual(row[3] + " " + row[4], row[5]));
         Assert.Equal("3", use[5]);
         // A return has no operand, and so no word for one.
-        Assert.Contains(listing, row => row[0] == use[0] && row[3] == "RET" && row[4].Length == 0 && row[6].Length == 0);
+        Assert.Contains(listing, row => row[0] == use[0] && row[3] == "RET" && row[4].Length == 0 && row[6].Length == 0 && row[7].Length == 0);
     }
 
     [Fact]
@@ -296,7 +296,31 @@ public sealed class BatchExtractorIntegrationTests
     }
 
     // A Thumb function: push {lr}; bl helper; ldr r0,[pc,#8]; pop {pc}, then the helper and the literal.
-    private static byte[] ThumbElf()
+    private static byte[] ThumbElf() => Elf32Arm(0x10061, // the entry, odd for Thumb
+        [
+            0x00, 0xB5,             // 10060 push {lr}
+            0x00, 0xF0, 0x03, 0xF8, // 10062 bl 0x1006c
+            0x02, 0x48,             // 10066 ldr r0,[pc,#8], the word at 0x10070
+            0x00, 0xBD,             // 10068 pop {pc}
+            0xC0, 0x46,             // 1006a nop
+            0x70, 0x47,             // 1006c bx lr
+            0xC0, 0x46,             // 1006e nop
+            0x78, 0x00, 0x01, 0x00, // 10070 .word 0x10078
+        ]);
+
+    // An A32 function: push {r4,lr}; bl helper; ldr r0,[pc,#8]; add r1,pc,#4; pop {r4,pc}, the helper and the literal.
+    private static byte[] ArmElf() => Elf32Arm(0x10060,
+        [
+            0x10, 0x40, 0x2D, 0xE9, // 10060 push {r4,lr}
+            0x02, 0x00, 0x00, 0xEB, // 10064 bl 0x10074
+            0x08, 0x00, 0x9F, 0xE5, // 10068 ldr r0,[pc,#8], the word at 0x10078
+            0x04, 0x10, 0x8F, 0xE2, // 1006c add r1,pc,#4
+            0x10, 0x80, 0xBD, 0xE8, // 10070 pop {r4,pc}
+            0x1E, 0xFF, 0x2F, 0xE1, // 10074 bx lr
+            0x80, 0x00, 0x01, 0x00, // 10078 .word 0x10080
+        ]);
+
+    private static byte[] Elf32Arm(uint entry, byte[] code)
     {
         var image = new byte[0x80];
         var s = image.AsSpan();
@@ -304,7 +328,7 @@ public sealed class BatchExtractorIntegrationTests
         BinaryPrimitives.WriteUInt16LittleEndian(s[16..], 2);           // ET_EXEC
         BinaryPrimitives.WriteUInt16LittleEndian(s[18..], 40);          // EM_ARM
         BinaryPrimitives.WriteUInt32LittleEndian(s[20..], 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(s[24..], 0x10061);     // the entry, odd for Thumb
+        BinaryPrimitives.WriteUInt32LittleEndian(s[24..], entry);
         BinaryPrimitives.WriteUInt32LittleEndian(s[28..], 52);          // program headers
         BinaryPrimitives.WriteUInt32LittleEndian(s[36..], 0x05000000);  // EABI 5
         BinaryPrimitives.WriteUInt16LittleEndian(s[40..], 52);
@@ -319,17 +343,42 @@ public sealed class BatchExtractorIntegrationTests
         BinaryPrimitives.WriteUInt32LittleEndian(load[20..], (uint)image.Length);
         BinaryPrimitives.WriteUInt32LittleEndian(load[24..], 7);
         BinaryPrimitives.WriteUInt32LittleEndian(load[28..], 4);
+        code.CopyTo(s[0x60..]);
+        return image;
+    }
+
+    // An x86-64 function at 0x400080: lea rcx,[rip+0x100]; mov rax,0x400190; call rax; ret, and a ret at 0x400190.
+    private static byte[] X64Elf()
+    {
+        const ulong loadedAt = 0x400000;
+        var image = new byte[0x200];
+        var s = image.AsSpan();
+        new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 2, 1, 1 }.CopyTo(s);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[16..], 2);           // ET_EXEC
+        BinaryPrimitives.WriteUInt16LittleEndian(s[18..], 62);          // EM_X86_64
+        BinaryPrimitives.WriteUInt32LittleEndian(s[20..], 1);
+        BinaryPrimitives.WriteUInt64LittleEndian(s[24..], loadedAt + 0x80);
+        BinaryPrimitives.WriteUInt64LittleEndian(s[32..], 64);          // program headers
+        BinaryPrimitives.WriteUInt16LittleEndian(s[52..], 64);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[54..], 56);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[56..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(s[58..], 64);
+        var load = s[64..];
+        BinaryPrimitives.WriteUInt32LittleEndian(load, 1);              // PT_LOAD
+        BinaryPrimitives.WriteUInt32LittleEndian(load[4..], 7);
+        BinaryPrimitives.WriteUInt64LittleEndian(load[16..], loadedAt);
+        BinaryPrimitives.WriteUInt64LittleEndian(load[24..], loadedAt);
+        BinaryPrimitives.WriteUInt64LittleEndian(load[32..], (ulong)image.Length);
+        BinaryPrimitives.WriteUInt64LittleEndian(load[40..], (ulong)image.Length);
+        BinaryPrimitives.WriteUInt64LittleEndian(load[48..], 0x1000);
         new byte[]
         {
-            0x00, 0xB5,             // 10060 push {lr}
-            0x00, 0xF0, 0x03, 0xF8, // 10062 bl 0x1006c
-            0x02, 0x48,             // 10066 ldr r0,[pc,#8], the word at 0x10070
-            0x00, 0xBD,             // 10068 pop {pc}
-            0xC0, 0x46,             // 1006a nop
-            0x70, 0x47,             // 1006c bx lr
-            0xC0, 0x46,             // 1006e nop
-            0x78, 0x00, 0x01, 0x00, // 10070 .word 0x10078
-        }.CopyTo(s[0x60..]);
+            0x48, 0x8D, 0x0D, 0x00, 0x01, 0x00, 0x00,                   // 400080 lea rcx,[rip+0x100], 0x400187
+            0x48, 0xB8, 0x90, 0x01, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, // 400087 mov rax,0x400190
+            0xFF, 0xD0,                                                 // 400091 call rax
+            0xC3,                                                       // 400093 ret
+        }.CopyTo(s[0x80..]);
+        image[0x190] = 0xC3;
         return image;
     }
 
@@ -347,8 +396,44 @@ public sealed class BatchExtractorIntegrationTests
 
         Assert.Null(summary.Error);
         var listing = await RowsAsync(work, summary.OutputStem + ".listing.tsv", BatchExtractor.ListingHeader);
-        Assert.Equal(["00010068", "00bd", "pop", "{pc}", "pop {pc}", "plain"], Assert.Single(listing, row => row[3] == "pop")[1..]);
-        Assert.Equal(["00010066", "0248", "ldr", "r0,[0x00010070]", "ldr r0,[ADDR]", "plain address"], Assert.Single(listing, row => row[3] == "ldr")[1..]);
+        Assert.Equal(["00010068", "00bd", "pop", "{pc}", "pop {pc}", "plain", "[\"{pc}\"]"], Assert.Single(listing, row => row[3] == "pop")[1..]);
+        Assert.Equal(
+            ["00010066", "0248", "ldr", "r0,[0x00010070]", "ldr r0,[ADDR]", "plain address", "[\"r0\",\"[0x00010070]\"]"],
+            Assert.Single(listing, row => row[3] == "ldr")[1..]);
+    }
+
+    // The words were the server's flags, and x86-64 prints a RIP-relative address as a bracketed number its pieces
+    // do not call an address: the library masked the LEA and its words said plain. A reader masking by the words
+    // hashed it apart from code_hash. The call through a register goes where analysis resolved it, and keeps its text;
+    // `adr` prints what it computes from the pc as a plain number, which the mask leaves, and so do the words.
+    [Theory]
+    [InlineData("x64.elf", "LEA", "RCX,[0x400187]", "LEA RCX,[ADDR]", "plain address", "[\"RCX\",\"[0x400187]\"]")]
+    [InlineData("x64.elf", "CALL", "RAX", "CALL RAX", "target", "[\"RAX\"]")]
+    [InlineData("arm.elf", "ldr", "r0,[0x10078]", "ldr r0,[ADDR]", "plain address", "[\"r0\",\"[0x10078]\"]")]
+    [InlineData("arm.elf", "adr", "r1,0x10078", "adr r1,0x10078", "plain plain", "[\"r1\",\"0x10078\"]")]
+    [InlineData("arm.elf", "bl", "0x00010074", "bl ADDR", "address+target", "[\"0x00010074\"]")]
+    [InlineData("arm.elf", "stmdb", "sp!,{r4,lr}", "stmdb sp!,{r4,lr}", "plain", "[\"sp!,{r4,lr}\"]")]
+    public async Task An_operand_has_a_mask_word_exactly_where_the_masked_column_changes_its_text(
+        string file, string mnemonic, string operands, string masked, string kinds, string texts)
+    {
+        var work = Directory.CreateTempSubdirectory("ghs_batch_words_").FullName;
+        var path = Path.Combine(work, file);
+        await File.WriteAllBytesAsync(path, file == "x64.elf" ? X64Elf() : ArmElf(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+
+        var summary = (await BatchExtractor.RunAsync(pool, [path], work, OnlyTheTables, ct: Ct)).Single();
+
+        Assert.Null(summary.Error);
+        var listing = await RowsAsync(work, summary.OutputStem + ".listing.tsv", BatchExtractor.ListingHeader);
+        Assert.Equal([mnemonic, operands, masked, kinds, texts], Assert.Single(listing, row => row[3] == mnemonic)[3..]);
+        // The hash is of the masked column, which the words describe.
+        var functions = await RowsAsync(work, summary.OutputStem + ".functions.tsv", CodeFingerprint.TsvHeader);
+        Assert.NotEmpty(functions);
+        foreach (var function in functions)
+        {
+            var lines = listing.Where(row => row[0] == function[0]).Select(row => row[5]);
+            Assert.Equal("v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))))[..16], function[4]);
+        }
     }
 
     private static async Task<string> LibraryAsync(string directory, string name)

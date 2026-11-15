@@ -589,9 +589,12 @@ public interface GhidraEngine {
 
     /**
      * One operand of a listed instruction: its text, and what masks it. address says it prints an address,
-     * pcRelative that it names the program counter, flowTarget that analysis recorded a jump or a call from it.
+     * pcRelative that it names the program counter beside a number, flowTarget that analysis recorded a jump or a
+     * call from it, which is no mask. separatorBefore is what prints before it, maskedText the operand as
+     * maskedRepresentation prints it.
      */
-    record ListingOperand(String text, boolean address, boolean pcRelative, boolean flowTarget) {
+    record ListingOperand(String text, boolean address, boolean pcRelative, boolean flowTarget,
+            String separatorBefore, String maskedText) {
     }
 
     /**
