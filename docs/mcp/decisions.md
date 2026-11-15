@@ -2382,8 +2382,8 @@ another process holds.
 holder's save replaces could fail that save on Windows. A save replaces no file: it writes the next version beside the last
 and deletes the older ones, ignoring a delete that fails, and over 4500 saves with a JVM listing the project through the
 view meanwhile none failed (B33). What the view did instead: in one run of 1000 saves it made 9 of the holder's deletes of
-an old version fail and once came back without the program's hash, and it writes a `versioned` folder into a project that
-lacks one. The bridge's list no longer reads a held project for those reasons (B33), and they keep the view rejected here.
+an old version fail and once came back without the program or its hash, and it writes a `versioned` folder into a project
+that lacks one. The bridge's list no longer reads a held project for those reasons (B33), and they keep the view rejected here.
 
 - **The copy stays.** A session reads its program for hours, which nothing measured. A view would hold the version it read
   all that time, past every save the holder makes, and those saves could not delete it. A copy costs the project's size
