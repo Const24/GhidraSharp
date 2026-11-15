@@ -24,7 +24,7 @@ back — from C#, with no Python in the chain.
 - **The server comes in a package.** `Const24.GhidraSharp.Server` copies it into your build output, and
   `StartAsync` finds it, runs it and stops it. You bring a JDK and a Ghidra install.
 
-```
+```text
   ┌─────────────────────┐   gRPC (protobuf)  ┌─────────────────────────────┐
   │ Const24.GhidraSharp │   ──────────────>  │ GhidraSharpServer (Java)    │
   │ C# client (net10)   │   <──────────────  │ Ghidra-as-library, headless │
@@ -99,7 +99,7 @@ renames into. `OpenProgramAsync` given a binary instead imports it with nothing 
 The surface grows one RPC at a time, as consumers need it. Every client method is the name below plus
 `Async`.
 
-**Program**
+### Program
 
 - `Ping` — liveness, Ghidra version, server version, whether a script holds the engine
 - `OpenProgram` — open an analyzed project's program by its name, its path, or the SHA-256 of the file it was
@@ -114,7 +114,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   project's lock; a project another process holds is refused, as an open of it is, with the holder its lock file
   names; `OpenProgram` opens one in a folder by that path
 
-**Code**
+### Code
 
 - `DecompileFunction` / `DecompileFunctions` — function → C; the second streams a whole program
 - `ListFunctions` — every function the program defines, the runs of addresses in its body, its callees by name and entry
@@ -128,7 +128,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `ReadBytes` — raw program memory, for a pure-C# byte/table layer
 
-**Symbols, references, data**
+### Symbols, references, data
 
 - `ListSymbols` / `GetSymbolsAt` — symbols by name or address
 - `GetReferencesTo` / `GetReferencesFrom` — cross-references
@@ -144,8 +144,9 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   reads the bytes at an address as a type with nothing written
 - `GetDataType` — a named struct/union/enum's full member layout
 
-**Writing findings back** — needs `writable: true`, in memory until saved, and each returns the value
-it replaced
+### Writing findings back
+
+These need `writable: true`, stay in memory until saved, and each returns the value it replaced.
 
 - `RenameSymbol` — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on
@@ -153,7 +154,7 @@ it replaced
 - `SetComment` / `GetComments` — comments, all five Ghidra types
 - `SetBookmark` / `GetBookmarks` — bookmarks
 
-**The escape hatch**
+### The escape hatch
 
 - `RunScript` — run any GhidraScript, capture its output and what the program's change events said it did
 - `GetFlowGaps` — count unresolved computed jumps, unresolved call sites and calls from code in no function, over functions or the whole program
@@ -171,12 +172,17 @@ raw PCode (no `HighFunction`), and in-process scripting semantics.
 
 Links are absolute so they work from nuget.org as well as from the repository.
 
-|                                                 |                                                                                               |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| A whole corpus, or your own long-running server | [docs/bridge/using.md](https://github.com/Const24/GhidraSharp/blob/main/docs/bridge/using.md) |
-| Driving Ghidra from an LLM agent                | [docs/mcp/using.md](https://github.com/Const24/GhidraSharp/blob/main/docs/mcp/using.md)       |
-| What changed, and what to fix when upgrading    | [CHANGELOG.md](https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md)                 |
-| How it is built, and why                        | [docs/](https://github.com/Const24/GhidraSharp/tree/main/docs)                                |
+|                                                 |                                      |
+| ----------------------------------------------- | ------------------------------------ |
+| A whole corpus, or your own long-running server | [docs/bridge/using.md][bridge-using] |
+| Driving Ghidra from an LLM agent                | [docs/mcp/using.md][mcp-using]       |
+| What changed, and what to fix when upgrading    | [CHANGELOG.md][changelog]            |
+| How it is built, and why                        | [docs/][docs]                        |
+
+[bridge-using]: https://github.com/Const24/GhidraSharp/blob/main/docs/bridge/using.md
+[mcp-using]: https://github.com/Const24/GhidraSharp/blob/main/docs/mcp/using.md
+[changelog]: https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md
+[docs]: https://github.com/Const24/GhidraSharp/tree/main/docs
 
 ## For agents
 

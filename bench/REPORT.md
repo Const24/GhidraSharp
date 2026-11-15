@@ -6,7 +6,7 @@ extracted via the **bridge** and via **pyghidra**, and compared byte-for-byte.
 
 Run on 2026-11-02, commit `41de0f02d787`, Ghidra 12.2, pyghidra 3.1.0, Windows AMD64.
 
-**Verdict: OK — identical to pyghidra everywhere**
+**Verdict:** OK — identical to pyghidra everywhere
 
 | Target  | Result        | Notes |
 | ------- | ------------- | ----- |

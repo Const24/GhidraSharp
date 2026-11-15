@@ -186,7 +186,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 ### What is new
 
-#### The client and the server
+#### New in the client and the server
 
 - **`DescribeAddressAsync`** returns the memory block and the function holding an address, where having neither is an answer.
   ([D60](docs/mcp/decisions.md))
@@ -257,7 +257,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
 
-#### The MCP server
+#### New in the MCP server
 
 - **`replay_markup`** compares the journal's last word on each place with the program and, with `dryRun` false, writes the
   difference. It defaults to a dry run, reports every line under a count, leaves script runs unexecuted, and answers `baseline`,
@@ -480,7 +480,7 @@ Three behavior changes with no signature to warn you:
   own default leaves a process that is alive but may hold its engine lock forever — the one state
   nothing can recover from. ([B4](docs/bridge/decisions.md))
 
-### Fixed
+### Fixed in 0.7.0
 
 - **A failed edit no longer erases the session.** A program opened writable through `GhidraProject`
   holds an outer transaction for its lifetime, so every engine edit is a nested entry, and ending one

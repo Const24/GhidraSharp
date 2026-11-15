@@ -32,20 +32,28 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 `JAVA_HOME`, else as the first java on `PATH`. An MCP client may hand the server neither variable: see
 [a client that passes on only part of your environment](#a-client-that-passes-on-only-part-of-your-environment).
 
-| flag                          |                                                                                                                                                                                                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--server-dir`                | the unzipped server folder, or `ghidrasharp-server/` in a copy you published; or `--argfile` for a source build or that copy                                                                                                                             |
-| `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                                                                                                                                                                                   |
-| `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`                                                                                                                                                            |
-| `--data-dir`                  | root for everything below; each can be set individually                                                                                                                                                                                                  |
-| `--store-dir`                 | the cache of analyzed projects. The next open re-imports what is gone from it, but what was saved in a project is only there                                                                                                                             |
-| `--journal-dir`               | the markup journal: one `<sha>.jsonl` per program, and script sources under `scripts/`. **Not** regenerable — keep it                                                                                                                                    |
-| `--source-dir`                | a content-addressed tree of source binaries, so `open_program(sha)` can find one                                                                                                                                                                         |
-| `--max-open`                  | how many programs hold a JVM at once (default 4)                                                                                                                                                                                                         |
-| `--call-limit-seconds`        | how long a program's JVM may answer nothing, while a call waits on it, before it is killed, default 1800, 0 for never. A kill costs what is unsaved. A script being waited on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)) |
-| `--jvm-max-heap-mb`           | the ceiling of each program's JVM heap, default 8192. On a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native decompiler                                                                                               |
-| `--startup-timeout-seconds`   | how long a JVM may take to listen and load Ghidra, default 120                                                                                                                                                                                           |
-| `--dangerously-allow-scripts` | see below                                                                                                                                                                                                                                                |
+| flag                          |                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `--server-dir`                | the unzipped server folder, or `ghidrasharp-server/` in a copy you published                         |
+| `--argfile`                   | in place of `--server-dir`, for a source build or a copy you published                               |
+| `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                               |
+| `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`        |
+| `--data-dir`                  | root for everything below; each can be set individually                                              |
+| `--store-dir`                 | the cache of analyzed projects                                                                       |
+| `--journal-dir`               | the markup journal. **Not** regenerable — keep it                                                    |
+| `--source-dir`                | a content-addressed tree of source binaries, so `open_program(sha)` can find one                     |
+| `--max-open`                  | how many programs hold a JVM at once (default 4)                                                     |
+| `--call-limit-seconds`        | how long a program's JVM may answer nothing to a call before it is killed, default 1800, 0 for never |
+| `--jvm-max-heap-mb`           | the ceiling of each program's JVM heap, default 8192                                                 |
+| `--startup-timeout-seconds`   | how long a JVM may take to listen and load Ghidra, default 120                                       |
+| `--dangerously-allow-scripts` | see below                                                                                            |
+
+- `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
+- `--journal-dir`: one `<sha>.jsonl` per program, and script sources under `scripts/`.
+- `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
+  on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
+- `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
+  decompiler.
 
 At start the server prints to stderr which Ghidra server it will run, what made that one win, what it passed
 over, and any check that fails. `server_info` says the same and more, with no JVM: each check is `ok`, `failed`
@@ -141,7 +149,7 @@ folder needs the flag moved with it, as the dll's path does.
 A raw image, a decrypted payload, a memory dump: Ghidra has no container to read the processor from, so
 you describe the image.
 
-```
+```text
 open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0xABCD0000")
 ```
 
@@ -198,14 +206,14 @@ ignored.
 
 ## The tools
 
-|           |                                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| program   | `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store` `verify_image` `server_info`                                     |
-| navigate  | `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes` `read_bytes` `read_string` `data_at` `data_type` `instruction_detail` |
-| read code | `decompile` `function` `listing`                                                                                                                                          |
-| structure | `survey_program` `call_graph` `anchors` `function_fingerprint`                                                                                                            |
-| mark up   | `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`                                                                               |
-| gated     | `run_script`                                                                                                                                                              |
+- **program**: `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store`
+  `verify_image` `server_info`
+- **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
+  `read_bytes` `read_string` `data_at` `data_type` `instruction_detail`
+- **read code**: `decompile` `function` `listing`
+- **structure**: `survey_program` `call_graph` `anchors` `function_fingerprint`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `markup_history` `replay_markup`
+- **gated**: `run_script`
 
 A few are worth knowing about before you need them:
 

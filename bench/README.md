@@ -21,11 +21,13 @@ Flags: `--quick` (JVM only, fast), `--no-risc` (skip the clang targets), `--skip
 
 ## What you need
 
-| Component                                                                                                                           | Needed for                                                    |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| **.NET SDK**, **Ghidra 12.1+** (`GHIDRA_INSTALL_DIR`), and the JDK it needs in `JAVA_HOME`: **25 for Ghidra 12.2+, 21+ for 12.1.x** | required — these also run the bridge itself                   |
-| **Python + `pip install pyghidra`**                                                                                                 | the vs-pyghidra baseline                                      |
-| **clang / LLVM**                                                                                                                    | optional — adds the ARM64 / ARM32 / RISC-V64 / x86-32 targets |
+| Component                                                       | Needed for                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------- |
+| **.NET SDK**                                                    | required — it also runs the bridge itself                     |
+| **Ghidra 12.1+** (`GHIDRA_INSTALL_DIR`)                         | required — it also runs the bridge itself                     |
+| the JDK in `JAVA_HOME`: **25 for Ghidra 12.2+, 21+ for 12.1.x** | required — it also runs the bridge itself                     |
+| **Python + `pip install pyghidra`**                             | the vs-pyghidra baseline                                      |
+| **clang / LLVM**                                                | optional — adds the ARM64 / ARM32 / RISC-V64 / x86-32 targets |
 
 `verify.py` checks these and tells you exactly what's missing.
 

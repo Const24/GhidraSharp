@@ -406,7 +406,7 @@ and deliberately carries no example address that could be copied to the wrong bi
 careful diagnosis across several APIs showing `xrefs` on an import returning nothing every time. Measured
 before building anything, on a PE with real imports:
 
-```
+```text
 xrefs to xref_address  EXTERNAL:0000000a  -> 3 references
 xrefs to iat_slot      0026bdf0           -> 0
 ```
@@ -511,11 +511,13 @@ because 12.0 added a fifth `SourceType` and I had not looked.
 Measured against the 12.1.2 source tree and confirmed with `javap` on the shipped
 `SoftwareModeling.jar`:
 
-    DEFAULT      1
-    ANALYSIS     2    "content produced by an analyzer"
-    AI           2    "content produced through AI assistance"
-    IMPORTED     3
-    USER_DEFINED 4
+```text
+DEFAULT      1
+ANALYSIS     2    "content produced by an analyzer"
+AI           2    "content produced through AI assistance"
+IMPORTED     3
+USER_DEFINED 4
+```
 
 `AI` is Ghidra's own word for exactly what this tool produces, and the Symbol Table filters on it
 (`NewSymbolFilter`: `symbol.getSource() == SourceType.AI`) — a human opens the project, filters to
@@ -685,15 +687,18 @@ lands in the context window" are reasons for a page size, and neither is a reaso
 
 The caps as of 2026-11-01:
 
-| Cap                                                      | Tool                           | Against the rule                                               |
-| -------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
-| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset                    |
-| `MaxDepth` 50                                            | `call_graph`                   | keeps it: clamped and echoed                                   |
-| 16,384 bytes                                             | `read_string`, `read_bytes`    | keeps it: a read further on recovers the rest                  |
-| `NodeCap` 500                                            | `call_graph`                   | breaks it: no continuation                                     |
-| `AnchorTargetCap` 200, `AnchorRowCap` 1000               | `anchors`                      | breaks it: says to narrow the fragments, not what was left out |
-| 1000 strings                                             | `find_strings`                 | breaks it: `truncated` and no offset                           |
-| `DEFAULT_INSTRUCTIONS` 64                                | `listing` outside a function   | breaks it, silently                                            |
+| Cap                                                      | Tool                           | Against the rule                            |
+| -------------------------------------------------------- | ------------------------------ | ------------------------------------------- |
+| `Paginate.MaxLimit` 1000, `Truncate.SoftCapChars` 40,000 | lists, `decompile`, `function` | keeps it: the reply carries the next offset |
+| `MaxDepth` 50                                            | `call_graph`                   | keeps it: clamped and echoed                |
+| 16,384 bytes                                             | `read_string`, `read_bytes`    | keeps it                                    |
+| `NodeCap` 500                                            | `call_graph`                   | breaks it: no continuation                  |
+| `AnchorTargetCap` 200, `AnchorRowCap` 1000               | `anchors`                      | breaks it                                   |
+| 1000 strings                                             | `find_strings`                 | breaks it: `truncated` and no offset        |
+| `DEFAULT_INSTRUCTIONS` 64                                | `listing` outside a function   | breaks it, silently                         |
+
+- 16,384 bytes: a read further on recovers the rest.
+- `AnchorTargetCap` 200, `AnchorRowCap` 1000: says to narrow the fragments, not what was left out.
 
 The four that break it change with their tools' replies, each of which also has a shape to fix. The sizes
 themselves are estimates. Nobody has measured the ceiling of the consumer's host, and the comment that called
