@@ -586,14 +586,15 @@ project and got in the way of the holder's own deletes.
 ## B34 — a server older than the client throws `GhidraServerTooOldException`
 
 **Accepted (adds to B2 on what `Unimplemented` becomes, and to B33 on the open by hash).** The client finds a server older than itself in
-five places: an RPC it lacks, an open by hash it answered without reading the hash (B33), callees named without their entries,
-a function with no body, and a read that does not say where it goes on. Each threw a plain `GhidraException` whose words said
+six places: an RPC it lacks, an open by hash it answered without reading the hash (B33), callees named without their entries,
+a function with no body, a read that does not say where it goes on, and a read as a type answered with what the program holds
+(D106 in [`../mcp/decisions.md`](../mcp/decisions.md)). Each threw a plain `GhidraException` whose words said
 to update the server, so a caller that adds its own advice to a failure could not tell this one from the program or the
 project being wrong. The MCP layer's open of a cached entry did that: it said every open fails until the entry's folder
 leaves the store, and to move it out. Moved out, the folder costs a re-import, and the older server fails that open the
 same way.
 
-- **One type for all five,** derived from `GhidraException`, so a catch of that still takes it. Its constructors are the
+- **One type for all six,** derived from `GhidraException`, so a catch of that still takes it. Its constructors are the
   client's own, as `GhidraServerDiedException`'s are: only the client knows what it read.
 - **The MCP layer lays a cached open's failure on the folder only when it is neither this nor a dead server.**
   `SessionManager.CouldBeTheCachedProject` says which, and `CachedOpenRefusalTests` holds it with the exception the client

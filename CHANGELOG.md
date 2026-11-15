@@ -47,8 +47,9 @@ against an older server, so update the server with the client.
   message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
 - **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
   one: an RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no
-  body, and a read that does not say where it goes on. A catch of `GhidraException` still takes it; code that asks for exactly
-  `GhidraException` there has to change. ([B34](docs/bridge/decisions.md))
+  body, a read that does not say where it goes on, and a `ReadDataAsAsync` answered with what the program holds. A catch of
+  `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to change.
+  ([B34](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
   `GhidraFunction.CallEntries`, `ThunkTargetName`, `ThunkTargetEntry` and `Body`; `FunctionDetail.ThunkTargetEntry`;
@@ -237,7 +238,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`ReadDataAsAsync`** reads the bytes at an address as a type, value and pointer target included, with nothing written;
   `DataAtRequest.data_type` carries the type, and the item's `Defined` is false. A type whose bytes run past memory or into
   uninitialized memory is refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses
-  that answer rather than pass it off as the reading. ([D106](docs/mcp/decisions.md))
+  that answer with `GhidraServerTooOldException` rather than pass it off as the reading. ([D106](docs/mcp/decisions.md),
+  [B34](docs/bridge/decisions.md))
 - **`GhidraInstruction.StackVariables`** names the stack variables a row's operands refer to, as `function` names its locals and
   parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`; **`GhidraInstruction.Constants`** gives the
   constants in a row's operands as its text prints them: a scalar with no register beside it and no reference made from its

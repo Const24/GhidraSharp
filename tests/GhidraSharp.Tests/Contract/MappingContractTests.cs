@@ -226,7 +226,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     {
         await using var server = await FakeServer.StartAsync<DataAtWithoutReadingFake>();
 
-        var refused = await Assert.ThrowsAsync<GhidraException>(
+        var refused = await Assert.ThrowsAsync<GhidraServerTooOldException>(
             () => server.Client.ReadDataAsAsync("0x3000", "dword", TestContext.Current.CancellationToken));
 
         Assert.Contains("predates reading as a type", refused.Message, StringComparison.Ordinal);

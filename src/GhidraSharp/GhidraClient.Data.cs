@@ -26,6 +26,8 @@ public sealed partial class GhidraClient
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, the address is invalid, no type has that name, or
     /// the type's bytes run past the memory there or are not all initialized.</exception>
+    /// <exception cref="GhidraServerTooOldException">The server, older than this client, answered with what the
+    /// program holds there instead of the reading.</exception>
     public async Task<DataItem> ReadDataAsAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -36,7 +38,7 @@ public sealed partial class GhidraClient
         // reading. A reading is never defined and always has a type, and every such answer misses one of the two.
         if (item.Defined || item.DataType.Length == 0)
         {
-            throw new GhidraException(
+            throw new GhidraServerTooOldException(
                 $"GetDataAt answered with what the program holds at {item.Address} and not the bytes read as {dataType}: "
                 + "the server predates reading as a type. Rebuild or update it.");
         }
