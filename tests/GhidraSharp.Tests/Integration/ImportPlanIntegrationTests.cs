@@ -47,16 +47,18 @@ public sealed class ImportPlanIntegrationTests
             IReadOnlyList<MemoryPlanEntry>? plan = null,
             IReadOnlyDictionary<string, bool>? analyzers = null,
             string? seedFile = null,
-            bool statePlacement = true)
+            bool statePlacement = true,
+            (string Language, string Base)? placement = null)
         {
+            var (language, imageBase) = placement ?? (Sh2Image.Language, Sh2Image.Base);
             var opened = await ProgramTools.OpenProgram(
                 Sessions,
                 Journal,
                 _image,
                 writable: true,
-                statePlacement ? Sh2Image.Language : null,
-                statePlacement ? Sh2Image.Base : null,
-                statePlacement ? Sh2Image.Base : null,
+                statePlacement ? language : null,
+                statePlacement ? imageBase : null,
+                statePlacement ? imageBase : null,
                 plan,
                 analyzers,
                 seedFile,
@@ -320,6 +322,48 @@ public sealed class ImportPlanIntegrationTests
         {
             Assert.Contains(reason, rendered, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task A_pointer_table_makes_a_function_where_each_pointer_leads_and_one_leading_nowhere_is_a_row()
+    {
+        var image = Sh2Image.Build();
+        // Big-endian words at 0x2090: the island twice, as a vector table names one handler in many slots, then off the map.
+        foreach (var (offset, word) in new[] { (0x90, 0x00002040u), (0x94, 0x00002040u), (0x98, 0x00009000u) })
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(image.AsSpan(offset), word);
+        }
+        await using var bench = new Bench(image);
+
+        var import = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile("0x2090\tpointers\t3\n")));
+
+        Assert.Contains(Sh2Image.Island, await bench.FunctionEntriesAsync());
+        Assert.Equal(1, ToolReply.Field(import, "seeded"));
+        var seeds = ToolReply.Field(import, "seeds")!;
+        var pointer = (Dictionary<string, int>)ToolReply.Field(seeds, "pointer")!;
+        Assert.Equal((1, 1, 1), (pointer["created"], pointer["existing"], pointer["failed"]));
+        var failed = Assert.Single((IEnumerable<object>)ToolReply.Field(seeds, "failed")!);
+        Assert.Equal(("pointer", "00002098", "00009000", "not_in_memory"), (
+            ToolReply.Field(failed, "kind"), ToolReply.Field(failed, "address"), ToolReply.Field(failed, "target"),
+            ToolReply.Field(failed, "reason")));
+    }
+
+    [Fact]
+    public async Task A_pointer_with_the_thumb_bit_decodes_as_thumb_under_a_language_that_starts_in_arm()
+    {
+        var image = new byte[0x40];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(image, 0xE12FFF1E);              // the entry: bx lr, in ARM
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x10), 0x00000021);  // a pointer to Thumb code at 0x20
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x20), 0x47702003);  // movs r0,#3; bx lr, in Thumb
+        await using var bench = new Bench(image);
+
+        var import = Import(await bench.OpenAsync(
+            seedFile: bench.NamedSeedFile("0x10\tpointers\t1\n"), placement: ("ARM:LE:32:v7", "0x0")));
+
+        Assert.Equal(1, ToolReply.Field(import, "seeded"));
+        Assert.Contains("00000020", await bench.FunctionEntriesAsync());
+        var first = await bench.WithClientAsync(c => c.GetInstructionDetailAsync("00000020", Ct));
+        Assert.Equal(("movs", 2), (first.Mnemonic, first.Length));
     }
 
     [Fact]

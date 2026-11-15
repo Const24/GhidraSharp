@@ -184,6 +184,12 @@ Three more things only you can know, all part of the import's identity, so a sto
   a wiped store with nothing stated reads a named file again from the path on the journal's import line. If it is gone or changed the open
   is refused until
   you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.
+- **`address<TAB>pointers<TAB>count`** in a seed file reads that many code pointers from the address, such as a vector table,
+  and makes each a function, decoded before analysis and made after it; analysis alone finds no code that only such a table
+  names. A pointer with bit 0 set is Thumb code on ARM and is decoded as Thumb even under a language that starts in ARM.
+  `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to.
+- **A plan found wrong after import is a new import with the corrected plan.** Editing blocks by script and analyzing again
+  keeps what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it

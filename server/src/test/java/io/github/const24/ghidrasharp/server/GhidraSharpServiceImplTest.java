@@ -505,6 +505,7 @@ class GhidraSharpServiceImplTest {
                 .putAnalyzerOptions("Toy Analyzer", false)
                 .addCodeSeeds("1040")
                 .addFunctionSeeds(FunctionSeed.newBuilder().setAddress("1020").setName("named"))
+                .addPointerTables(PointerTable.newBuilder().setAddress("0").setCount(9))
                 .build());
 
         var plan = engine.createProjectPlan;
@@ -515,11 +516,15 @@ class GhidraSharpServiceImplTest {
         assertEquals(false, plan.analyzerOptions().get("Toy Analyzer"));
         assertEquals("1040", plan.codeSeeds().get(0));
         assertEquals("named", plan.functionSeeds().get(0).name());
+        assertEquals(List.of("0", 9), List.of(plan.pointerTables().get(0).address(), plan.pointerTables().get(0).count()));
 
         assertEquals(40L, reply.getInstructionCount());
         assertEquals("a warning", reply.getImportReport().getWarnings(0));
         assertEquals("set", reply.getImportReport().getAnalyzers(0).getStatus());
         assertEquals("unaligned", reply.getImportReport().getSeeds(0).getReason());
+        var pointer = reply.getImportReport().getSeeds(1);
+        assertEquals(List.of("pointer", "00000004", "00002100", "undecodable"),
+                List.of(pointer.getKind(), pointer.getAddress(), pointer.getTarget(), pointer.getReason()));
     }
 
     @Test

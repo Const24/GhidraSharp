@@ -589,7 +589,7 @@ project and got in the way of the holder's own deletes.
 
 ## B36 — the wire says what a language does not decode
 
-**Accepted (adds an RPC and fields, and changes no meaning an older peer reads).** The wire behind D126 and D127:
+**Accepted (adds an RPC and fields, and changes no meaning an older peer reads).** The wire behind D126, D127 and D128:
 
 - **`FlowGapsReply` gains `undecodable_flow_targets`, `undecodable_flow_samples` and `decoded_by_variants`,** the last a
   `VariantDecodes` per other language, `{language_id, flow_targets}`.
@@ -612,3 +612,8 @@ project and got in the way of the holder's own deletes.
   getting a refusal where none is. `as_entry` with a name and no address fails, since a name that matches no function has
   no address to start from. An older server skips `as_entry` and refuses as before, so the old answer is a refusal and not
   wrong C.
+- **`CreateProjectRequest.pointer_tables`, a `PointerTable` per table, `{address, count}`, and `SeedOutcome.target`.** A
+  `pointer` row keeps `address` for where the pointer is, as a stated seed's is where the caller put it, and `target` for
+  the code it leads to. The server holds the count limit, 4096; the client refuses only a count below one, as a negative
+  one would wrap in the unsigned field. An older server skips the tables and reports no row for them, so a caller counting
+  its `pointer` rows sees that none were read.

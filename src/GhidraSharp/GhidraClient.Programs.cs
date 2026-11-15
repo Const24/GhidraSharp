@@ -200,6 +200,13 @@ public sealed partial class GhidraClient
         }
         request.CodeSeeds.AddRange(plan.CodeSeeds);
         request.FunctionSeeds.AddRange(plan.FunctionSeeds.Select(s => new Protocol.FunctionSeed { Address = s.Address, Name = s.Name }));
+        request.PointerTables.AddRange(plan.PointerTables.Select(t => new Protocol.PointerTable
+        {
+            Address = t.Address,
+            Count = t.Count >= 1
+                ? (uint)t.Count
+                : throw new ArgumentOutOfRangeException(nameof(plan), $"the pointer table at {t.Address} has count {t.Count}"),
+        }));
     }
 
     private static string? NullIfEmpty(string text) => text.Length == 0 ? null : text;
@@ -240,6 +247,7 @@ public sealed partial class GhidraClient
                 Name = NullIfEmpty(s.Name),
                 CarvedFrom = NullIfEmpty(s.CarvedFrom),
                 ReplacedName = NullIfEmpty(s.ReplacedName),
+                Target = NullIfEmpty(s.Target),
             })],
         },
     };

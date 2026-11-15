@@ -2704,3 +2704,40 @@ caller keeps a store from changing while it reads.
 `Sh2ImageTests` decompiles the island of its SH-2 image on a program opened read-only, refused without `asEntry`, to
 `return 3;` with it, and finds the functions and the modification number unchanged; it decodes the FPU image under both
 languages. `DecodeContractTests`, `ErrorContractTests` and `GhidraSharpServiceImplTest` hold the wire.
+
+## D128 — a pointer table seeds the code it leads to, in the instruction set its low bit names, and a memory plan stays import-time
+
+**Accepted (extends D85's seeds and measures the register-context seed it left unbuilt; D20 stands).** Three requests, each
+measured first with a probe on two images built with clang 22 and imported raw: an i686 image whose three switches
+dispatch through jump tables in `.rodata`, and a Cortex-M0 image with the same switches as Thumb byte tables in `.text`,
+globals read through literal pools, eight handlers only its vector table names and eight functions only a table of
+function pointers names.
+
+- **Code only a table of pointers names.** Analysis of the Cortex-M0 import finds none of the 16, with a memory plan or
+  without; read from the two tables after import, all 16. A seed file line `address<TAB>pointers<TAB>count` reads `count`
+  pointers, 1 to 4096, of the program's pointer size and byte order from `address`. Each is decoded before analysis, as a
+  code seed is, and made a function after analysis and after the stated function seeds, highest first. Each pointer is one
+  row of kind `pointer`, at the slot, with the `target` it leads to: a slot with no initialized bytes is `no_bytes`, a value
+  that is no address is `bad_address`, and a target the function cannot be made at is `define_function`'s refusal.
+- **Bit 0 names the instruction set where the language says it does.** The rule is Ghidra's
+  `PseudoDisassembler.setTargetContextForDisassembly`, which ARM and MIPS declare through a `LowBitCodeMode` register: a
+  pointer with bit 0 set is code at the even address, decoded in the other set. It is applied as the table is read, after
+  the memory plan and before the entry is decoded, because Ghidra refuses a context change where an instruction already
+  stands: tried after import, it failed with "Context register change conflicts with one or more instructions". On the
+  Cortex-M0 image under `ARM:LE:32:v7`, whose default is ARM, the rule gave 404 instructions and all 24 switch-case
+  functions; bit 0 cleared alone gave 72 and none.
+- **Rejected, now measured: the register-context seed D85 left unbuilt,** a register's value stated over a range. The one
+  case measured where context decided is the low bit, and the pointer carries it. Elsewhere the language variant is the
+  lever: the same image under `ARM:LE:32:Cortex` decodes all of it with no context stated, and the v7 import's
+  `undecodable_flow_targets` (D126) reads 4 against 0. An address typed into a seed file is taken as typed.
+- **Rejected: a verb that edits memory blocks after import.** On the Cortex-M0 image the plan stated at import gave 310
+  instructions and 29 references to the RAM global. The same plan applied by a script after a raw import, with analysis run
+  again, gave 350 and 53, as the raw import does: the 40 instructions are the handler bodies the first analysis decoded
+  through the vector table while its block was executable, and analysis again keeps them. Only the decompiled C agreed,
+  because the decompiler reads permissions when it runs. The i686 image gave 28 functions and 309 instructions in all six
+  orders tried, so a plan changes the listing where code reads memory as constants. A program edited that way is one its
+  stated plan does not rebuild, so the plan stays fixed by the import (D20), and a corrected plan is a new import.
+
+`ImportPlanIntegrationTests` reads an SH-2 table naming one function twice and an address off the map, and an ARM v7
+table whose pointer has bit 0 set, which decodes as Thumb `movs`, 2 bytes, where the language's default decodes `ldrbmi`.
+`SeedListTests` and `GhidraSharpServiceImplTest` hold the file and the wire.

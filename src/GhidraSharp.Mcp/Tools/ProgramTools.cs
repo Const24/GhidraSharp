@@ -66,11 +66,13 @@ public sealed class ProgramTools
             "lists the registered ones. One that declines this program comes back as not_applicable.")]
         IReadOnlyDictionary<string, bool>? analyzerOptions = null,
         [Description(
-            "A tab-separated file of seeds: address, then function and an optional name, or code; # starts a comment " +
-            "line. code decodes there before analysis, for code nothing reaches yet. function makes one after " +
-            "analysis, highest first, for code it decoded and no function covers, and its name also goes on a function " +
-            "analysis found there. A seed that fails is a row in the reply. Omitted, <journal root>/<sha>.seeds.tsv is " +
-            "used at an import if it exists.")]
+            "A tab-separated file of seeds: address, then function and an optional name, code, or pointers and a count; " +
+            "# starts a comment line. code decodes there before analysis, for code nothing reaches yet. function makes " +
+            "one after analysis, highest first, for code it decoded and no function covers, and its name also goes on a " +
+            "function analysis found there. pointers reads that many code pointers from the address on, such as a " +
+            "vector table, and does both for each, in the instruction set the pointer's low bit names where the " +
+            "language has one (ARM Thumb). A seed that fails is a row in the reply. Omitted, " +
+            "<journal root>/<sha>.seeds.tsv is used at an import if it exists.")]
         string? seedFile = null,
         [Description(
             "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
@@ -155,7 +157,7 @@ public sealed class ProgramTools
                     ? imported.Report.Analyzers.Select(a => new { name = a.Name, enabled = a.Enabled, status = a.Status }).ToList()
                     : null,
                 // Apart from functions_after_analysis, which counts them, so that what analysis found can still be read.
-                seeded = imported.Report?.Seeds.Count(s => s is { Kind: "function", Outcome: "created" }) ?? 0,
+                seeded = imported.Report?.Seeds.Count(s => s is { Kind: "function" or "pointer", Outcome: "created" }) ?? 0,
                 seeds = imported.Report is { Seeds.Count: > 0 } ? SeedRows(imported.Report.Seeds) : null,
                 entry = imported.Placed is not { } e ? null : new
                 {
@@ -200,9 +202,10 @@ public sealed class ProgramTools
     {
         function = Counted(seeds.Where(s => s.Kind == "function")),
         code = Counted(seeds.Where(s => s.Kind == "code")),
+        pointer = seeds.Any(s => s.Kind == "pointer") ? Counted(seeds.Where(s => s.Kind == "pointer")) : null,
         failed = seeds
             .Where(s => s.Outcome == "failed")
-            .Select(s => new { kind = s.Kind, address = s.Address, reason = s.Reason, detail = s.Detail })
+            .Select(s => new { kind = s.Kind, address = s.Address, target = s.Target, reason = s.Reason, detail = s.Detail })
             .ToList(),
         carved = seeds
             .Where(s => s.CarvedFrom is not null)

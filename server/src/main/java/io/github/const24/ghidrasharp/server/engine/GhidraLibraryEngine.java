@@ -1327,8 +1327,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         // Everything that decides WHERE the bytes live has to happen before analysis:
                         // the analyzer follows pointers, and at the wrong base they point nowhere.
                         List<String> warnings = new ArrayList<>();
-                        Address start = prepareRawImage(imported, isRawImage(imported), plan, warnings);
+                        List<PointerTables.Pointed> pointed = new ArrayList<>();
+                        Address start = prepareRawImage(imported, isRawImage(imported), plan, warnings, pointed);
                         List<SeedOutcome> seeds = new ArrayList<>(seedCode(imported, plan.codeSeeds()));
+                        decodePointed(imported, pointed);
                         importedFunctionsBeforeAnalysis = definedFunctionCount(imported);
                         List<AnalyzerOutcome> analyzers =
                                 ImportPlanSteps.setAnalyzerOptions(imported, plan.analyzerOptions());
@@ -1337,6 +1339,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             ImportPlanSteps.requireInEffect(imported, analyzers);
                         }
                         seeds.addAll(seedFunctions(imported, plan.functionSeeds()));
+                        seeds.addAll(seedPointedFunctions(imported, pointed));
                         report = new ImportReport(warnings, analyzers, seeds);
                         // After analysis, because what stands there now is what the caller goes on to read.
                         if (start != null) {
@@ -1782,13 +1785,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      * follow — a raw import with a correct language and base still yields zero functions, because
      * auto-analysis has no entry point to start from.
      */
-    private static Address prepareRawImage(Program p, boolean raw, ImportPlan plan, List<String> warnings)
+    private static Address prepareRawImage(
+            Program p, boolean raw, ImportPlan plan, List<String> warnings, List<PointerTables.Pointed> pointed)
             throws Exception {
         String baseAddress = plan.baseAddress();
         String entryPoint = plan.entryPoint();
         String base = baseAddress == null ? "" : baseAddress.trim();
         String entry = entryPoint == null ? "" : entryPoint.trim();
-        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty()) {
+        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty() && plan.pointerTables().isEmpty()) {
             return null;
         }
 
@@ -1813,6 +1817,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             // After the execute bit, so that a range can take it back, and before the entry, which decodes under it.
             ImportPlanSteps.applyMemoryPlan(p, plan.memoryPlan(), warnings);
+            // Read through the plan's ranges, and before the entry, which may be one of the places they lead to.
+            pointed.addAll(PointerTables.read(p, plan.pointerTables()));
             // For a raw import the base IS the natural start; a caller whose image opens with a vector
             // table rather than code says so with an explicit entry_point.
             Address start = entry.isEmpty()
@@ -1922,6 +1928,51 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return p.getListing().getInstructionAt(seed.at()) != null
                 ? new SeedOutcome("code", seed.stated(), "decoded", "", "", "", "", "")
                 : SeedOutcome.failed("code", seed.stated(), "undecodable", "no instruction stands there after decoding");
+    }
+
+    // Before analysis, as a code seed is, so that analysis follows on from each place a pointer leads to.
+    private static void decodePointed(Program p, List<PointerTables.Pointed> pointed) {
+        if (pointed.isEmpty()) {
+            return;
+        }
+        int tx = p.startTransaction("Decode pointed code");
+        try {
+            for (PointerTables.Pointed at : pointed) {
+                if (at.target() != null && p.getListing().getInstructionAt(at.target()) == null
+                        && refusalAt(p, at.target()) == null) {
+                    new DisassembleCommand(at.target(), null, true).applyTo(p, TaskMonitor.DUMMY);
+                }
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+    }
+
+    // After analysis and the stated function seeds, highest first as they are. One row for each pointer, where it is.
+    private static List<SeedOutcome> seedPointedFunctions(Program p, List<PointerTables.Pointed> pointed) {
+        List<SeedOutcome> rows = new ArrayList<>();
+        if (pointed.isEmpty()) {
+            return rows;
+        }
+        List<PointerTables.Pointed> leading = new ArrayList<>();
+        for (PointerTables.Pointed at : pointed) {
+            if (at.target() == null) {
+                rows.add(SeedOutcome.failed("pointer", at.slot(), at.reason(), at.detail()));
+            } else {
+                leading.add(at);
+            }
+        }
+        leading.sort(Comparator.comparing(PointerTables.Pointed::target).reversed());
+        int tx = p.startTransaction("Seed pointed functions");
+        try {
+            for (PointerTables.Pointed at : leading) {
+                String target = at.target().toString();
+                rows.add(seedFunctionAt(p, new LocatedSeed(target, at.target(), "")).ofPointer(at.slot(), target));
+            }
+        } finally {
+            p.endTransaction(tx, true);
+        }
+        return rows;
     }
 
     private static List<SeedOutcome> seedFunctions(Program p, List<FunctionSeed> seeds) {

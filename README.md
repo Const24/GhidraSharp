@@ -106,7 +106,7 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
   imported from (looked for only once the project's lock is taken); or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analyzed and saved; takes
   `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
-  switches and code and function seeds, reporting what became of each
+  switches and code, function and pointer-table seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from; asked to
   compare, it says for each what the other languages of its processor decode that it does not

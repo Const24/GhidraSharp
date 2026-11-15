@@ -883,6 +883,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getCodeSeedsList(),
                 request.getFunctionSeedsList().stream()
                         .map(seed -> new GhidraEngine.FunctionSeed(seed.getAddress(), seed.getName()))
+                        .toList(),
+                request.getPointerTablesList().stream()
+                        .map(table -> new GhidraEngine.PointerTable(table.getAddress(), table.getCount()))
                         .toList());
     }
 
@@ -926,7 +929,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                         .setDetail(nullToEmpty(seed.detail()))
                         .setName(nullToEmpty(seed.name()))
                         .setCarvedFrom(nullToEmpty(seed.carvedFrom()))
-                        .setReplacedName(nullToEmpty(seed.replacedName())));
+                        .setReplacedName(nullToEmpty(seed.replacedName()))
+                        .setTarget(nullToEmpty(seed.target())));
             }
             reply.setImportReport(report);
         }

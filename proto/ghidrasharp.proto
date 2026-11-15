@@ -258,14 +258,15 @@ message AnalyzerOutcome {
 }
 
 message SeedOutcome {
-  string kind = 1;        // "function" or "code"
-  string address = 2;     // as stated
+  string kind = 1;        // "function", "code" or "pointer"
+  string address = 2;     // as stated; on pointer, where that pointer is
   string outcome = 3;     // "created", "decoded", "existing", "named" or "failed"
-  string reason = 4;      // on failed: define_function's refusal code, or "bad_address" or "undecodable"
+  string reason = 4;      // on failed: define_function's refusal code, "bad_address", "undecodable" or, on pointer, "no_bytes"
   string detail = 5;      // on failed: the same in words
   string name = 6;        // the function's name, on created, existing and named
   string carved_from = 7; // the function this one was cut out of, when it was
   string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one
+  string target = 9;      // on pointer: the code it leads to, with any instruction-set bit taken off
 }
 
 message PlacedEntry {
@@ -684,6 +685,17 @@ message CreateProjectRequest {
 
   // Made after analysis, highest first, for code it already decoded. Before it they cost real instructions (D85).
   repeated FunctionSeed function_seeds = 11;
+
+  // Tables of code pointers, read after the memory plan and before the entry is decoded: each pointer is decoded
+  // before analysis and made a function after it, as a code seed and a function seed would be. Where the language
+  // marks an instruction set by the low bit of a code address, a pointer with that bit set is decoded in that set.
+  repeated PointerTable pointer_tables = 12;
+}
+
+// Consecutive code pointers of the program's pointer size and byte order, such as a vector table.
+message PointerTable {
+  string address = 1;  // where the first pointer is, hex, "0x" optional
+  uint32 count = 2;    // how many pointers, 1 to 4096
 }
 
 // A range of the image or a window beside it, and the caller's claim about it. A range on file-backed bytes is split

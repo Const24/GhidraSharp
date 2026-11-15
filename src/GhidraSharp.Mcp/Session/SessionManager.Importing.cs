@@ -163,6 +163,7 @@ public sealed partial class SessionManager
                         AnalyzerOptions = spec.AnalyzerOptions ?? new Dictionary<string, bool>(),
                         CodeSeeds = seeds?.Code ?? [],
                         FunctionSeeds = seeds?.Functions ?? [],
+                        PointerTables = seeds?.Pointers ?? [],
                     },
                     ct: ct)
                 .ConfigureAwait(false);

@@ -51,7 +51,8 @@ final class FakeEngine implements GhidraEngine {
         boolean analyze = plan.analyze();
         return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null, false, 40L,
                 new ImportReport(List.of("a warning"), List.of(new AnalyzerOutcome("Toy Analyzer", false, "set")),
-                        List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"))),
+                        List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"),
+                                SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100"))),
                 "/created.bin");
     }
 

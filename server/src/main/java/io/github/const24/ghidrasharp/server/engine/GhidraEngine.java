@@ -226,7 +226,12 @@ public interface GhidraEngine {
             List<MemoryRange> memoryPlan,
             Map<String, Boolean> analyzerOptions,
             List<String> codeSeeds,
-            List<FunctionSeed> functionSeeds) {
+            List<FunctionSeed> functionSeeds,
+            List<PointerTable> pointerTables) {
+    }
+
+    /** Consecutive code pointers of the program's pointer size and byte order, from address on. */
+    record PointerTable(String address, int count) {
     }
 
     /** One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none. */
@@ -247,10 +252,21 @@ public interface GhidraEngine {
 
     /** One seed's result: a failed seed is a row, and leaves the import standing. */
     record SeedOutcome(
-            String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
+            String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName,
+            String target) {
+
+        public SeedOutcome(
+                String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
+            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "");
+        }
 
         public static SeedOutcome failed(String kind, String address, String reason, String detail) {
             return new SeedOutcome(kind, address, "failed", reason, detail, "", "", "");
+        }
+
+        /** The same outcome, told of the pointer at slot that leads to target. */
+        public SeedOutcome ofPointer(String slot, String to) {
+            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to);
         }
     }
 
