@@ -304,16 +304,19 @@ public sealed record FieldAccess
     /// <c>Stack[0x4]</c>), what memory holds at another base or at a fixed address (<c>*(ECX+0x4)</c>,
     /// <c>*(0x404300)</c>), or a call's result (<c>call(00401020)</c>). <c>null</c> where the decompiler makes the address
     /// some other way, as a join of two values or arithmetic, and where it started as a constant or a number a call or a
-    /// store between may have replaced, as a local that starts null and a call sets through its address:
-    /// <see cref="BaseMayHaveChanged"/> is then set, and <see cref="Offset"/> is the field's, plus the start where that is a
-    /// constant.
+    /// store between may have replaced, as a local that starts null and a call sets through its address, or is what memory
+    /// holds past such a value: <see cref="BaseMayHaveChanged"/> is then set, and <see cref="Offset"/> is the field's, plus
+    /// the start where that is a constant.
     /// </summary>
     public required string? Base { get; init; }
 
     /// <summary>The decompiler's name for the base, such as <c>param_1</c>, or <c>null</c> where it has none.</summary>
     public required string? Variable { get; init; }
 
-    /// <summary>The offset from the base, which can be negative.</summary>
+    /// <summary>
+    /// The offset from the base, which can be negative. Where the address started as a constant that is no null, the address
+    /// as a search gives it: a 32-bit one with its top bit set is no negative.
+    /// </summary>
     public required long Offset { get; init; }
 
     /// <summary>
@@ -325,7 +328,10 @@ public sealed record FieldAccess
     /// <summary>A term that is no constant was added too, as an array index is: <see cref="Offset"/> is where element 0 is.</summary>
     public required bool IsIndexed { get; init; }
 
-    /// <summary>The base is taken through a value the decompiler says a call or a store between may have changed.</summary>
+    /// <summary>
+    /// The base is taken through a value the decompiler says a call or a store between may have changed. With no base, a value
+    /// the address is made from was, on one of the ways a join of values takes in.
+    /// </summary>
     public required bool BaseMayHaveChanged { get; init; }
 
     /// <summary>
@@ -475,7 +481,12 @@ public sealed record DecodedInstruction
     /// <summary>The mnemonic, e.g. <c>"fadd"</c>.</summary>
     public required string Mnemonic { get; init; }
 
-    /// <summary>The full instruction text, as the listing writes it, e.g. <c>"fadd fr2,fr1"</c>.</summary>
+    /// <summary>
+    /// The full instruction text, as the listing writes it, e.g. <c>"fadd fr2,fr1"</c>. An instruction in a branch's delay
+    /// slot is marked, <c>"_nop"</c> for <c>"nop"</c>, where the walk passed the branch, or, under the program's own
+    /// language, where the listing holds it in a slot. A walk that starts in a slot otherwise reads it unmarked: under
+    /// another language, or where the listing holds no instruction there.
+    /// </summary>
     public required string Representation { get; init; }
 
     /// <summary>The instruction's encoded bytes.</summary>
@@ -485,9 +496,9 @@ public sealed record DecodedInstruction
     public required string Flow { get; init; }
 
     /// <summary>
-    /// What the listing holds at <see cref="Address"/>: <c>same</c>, this instruction; <c>other_instruction</c>, another
-    /// one starting there; <c>inside_instruction</c>, one that starts earlier; <c>data</c>, defined data; <c>undefined</c>,
-    /// nothing.
+    /// What the listing holds at <see cref="Address"/>: <c>same</c>, this instruction, by its text and length;
+    /// <c>other_instruction</c>, another one starting there, as is a slot read unmarked where the listing marks it;
+    /// <c>inside_instruction</c>, one that starts earlier; <c>data</c>, defined data; <c>undefined</c>, nothing.
     /// </summary>
     public required string InListing { get; init; }
 }
@@ -505,7 +516,8 @@ public sealed record InstructionDecoding
     /// Where the next instruction would have started, as the address that decodes on from there; empty when the last
     /// one ends the address space. Under a language that keeps its instruction set in an address's low bit, a walk
     /// asked for at an odd address stops at an odd one, while each instruction carries the even address it occupies;
-    /// the language can be the program's own or one named in the call.
+    /// the language can be the program's own or one named in the call. A count can end a walk on a branch, and then
+    /// this is the branch's delay slot.
     /// </summary>
     public required string StoppedAt { get; init; }
 

@@ -828,8 +828,16 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   back unmarked, `nop` where the listing holds `_nop`, and `in_listing` said `other_instruction` at every delay slot a walk
   passed. The own-language path now parses a slot itself, with the context that call would have set, as the path for a
   named language already did. Measured on SH-2, MIPS in both byte orders and SPARC; PA-RISC's listing prints no mark on the
-  instruction after `BV`, and its rows agreed before and after. A walk started in the slot has no branch before it, so it
-  reads the slot unmarked, and says `other_instruction` there; nothing in the bytes says a slot is one.
+  instruction after `BV`, and its rows agreed before and after. The slot's context is the half no SH-2 or MIPS32 row
+  checks, and MIPS16 and microMIPS pin it: from an odd address the slot is odd too and names the even one below it, and from
+  an even one the program's context gives the set.
+- **A walk started in a delay slot takes the mark from the listing (adds to B36).** Such a walk has read no branch, and
+  nothing in the bytes says a slot is one, yet a count can end a walk on its branch and hand the slot back as
+  `stopped_at`, which then read unmarked and `other_instruction` where the listing holds that very instruction. Until the
+  walk reads an instruction outside a slot, the program's own language asks the listing whether the instruction at the
+  address, the even one for an odd address under a low-bit code mode, is in a slot, and parses it as one if so. A named
+  language does not ask: the listing's slots come from the program's language, whose flow need not be that one's. So a
+  walk started in a slot still reads it unmarked under a `language_id`, or where the listing holds no instruction there.
 
 ## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
 
@@ -868,6 +876,9 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   sits there. `merged_with` names the other instructions the decompiler reads or writes with it as one
   value, and `wider_than_instruction` says the row keeps the decompiler's wider offset and size. Both are empty from a
   server older than the fields, whose rows are the decompiler's.
+- **A row with no base whose address started as a constant has that address in its `offset`,** plus the field's, as a
+  search gives it: on a 32-bit target `0xffff8000` plus `0x10` is `0xffff8010`, where the start read as signed made it
+  `-0x7ff0`.
 - **The filter runs in the server,** so a page that reads 500 functions returns the rows asked for and not every access in
   them.
 - **A function that does not decompile is a row of `failures`,** not a failed call. A base that is a fixed address fails the

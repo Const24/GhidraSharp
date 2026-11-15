@@ -214,8 +214,10 @@ decode under some language too, so a count is a lead and not a verdict.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
-instruction in the delay slot of a branch the walk passed starts with an underscore; a walk started in the slot itself has no
-branch before it, reads the slot unmarked, and says `other_instruction` there. To read on, pass `stopped_at` back: after a
+instruction in the delay slot of a branch the walk passed starts with an underscore. A walk started in the slot itself has no
+branch before it: under the program's language it takes the mark from the listing, and under a `languageId`, or where the listing
+holds no instruction there, it reads the slot unmarked. That matters because `stopped_at` is the slot when `count` ended the walk
+on its branch. To read on, pass `stopped_at` back: after a
 walk started at an odd address on ARM, which is Thumb, it is odd too, while the rows carry the even addresses the instructions
 occupy, under a `languageId` as under the program's own language. Decode a sample under the variant
 `decoded_by_variants` names to see the instruction the import lacked. `decompile` with `asEntry` decompiles code no function holds
@@ -330,7 +332,8 @@ A few are worth knowing about before you need them:
   holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function
   the program defines, a page at a time, decompiling each (D150, D151). A pointer that moves in a loop has no `base`, so a
   search by base leaves it out: read that function with no base to see it under `variable`. Nor has a pointer that started
-  null and a call sets through its address: its row is flagged, and its offset is the field's, counted from the null. A
+  null and a call sets through its address, nor what memory holds past it: such a row is flagged, and its offset is the
+  field's, counted from the null. A
   base matches by its text, and `ECX` in two functions is one object only if their callers pass one. A row is at the
   instruction that makes the access, the one in a branch's delay slot where it sits there, and `offset` and `size` are the
   bytes that instruction itself reads or writes, not the decompiler's: the two halves of a 64-bit field read by two

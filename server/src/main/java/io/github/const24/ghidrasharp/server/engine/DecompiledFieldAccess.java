@@ -168,8 +168,11 @@ final class DecompiledFieldAccess {
         long start = constant ? signed(origin.root) : 0;
         String variable = nameOf(origin.root);
         for (InstructionAccess.Piece piece : instructions.piecesOf(op, kind.equals(WRITE), size)) {
-            add(piece.at(), kind, base, variable, start + origin.delta + piece.shift(), piece.size(), origin, piece.mergedWith(),
-                    piece.wider());
+            // From a start that is no null the offset is an address, as a search gives it: a 32-bit one with its top bit
+            // set is no negative.
+            long offset = start + origin.delta + piece.shift();
+            add(piece.at(), kind, base, variable, start == 0 ? offset : offset & pointerMask, piece.size(), origin,
+                    piece.mergedWith(), piece.wider());
         }
     }
 
@@ -255,27 +258,30 @@ final class DecompiledFieldAccess {
         settled = true;
     }
 
+    // A join whose inputs disagree stands for itself, and keeps the flag of every input: a value a call may have changed
+    // came in on one of its ways.
     private Origin meet(PcodeOp join) {
         Varnode out = join.getOutput();
         Origin agreed = null;
+        boolean disagree = false;
         boolean changed = false;
         for (Varnode input : join.getInputs()) {
             Origin one = originOf(input, 0);
             if (one.root == null) {
                 continue;
             }
+            changed |= one.mayHaveChanged;
             // An input that comes back to the join is the join, and says what the way round passed.
             if (one.root == out && one.delta == 0 && !one.indexed) {
-                changed |= one.mayHaveChanged;
                 continue;
             }
-            if (agreed != null && !agreed.sameValueAs(one)) {
-                return new Origin(out, 0, false, false);
-            }
+            disagree |= agreed != null && !agreed.sameValueAs(one);
             agreed = one;
-            changed |= one.mayHaveChanged;
         }
-        return agreed == null ? null : agreed.marked(false, changed);
+        if (agreed == null) {
+            return null;
+        }
+        return disagree ? new Origin(out, 0, false, changed) : agreed.marked(false, changed);
     }
 
     private static Origin lowered(Origin was, Origin now, Varnode out) {
@@ -283,7 +289,7 @@ final class DecompiledFieldAccess {
             return now == null ? was : now;
         }
         if (was.root == out || !was.sameValueAs(now)) {
-            return new Origin(out, 0, false, false);
+            return new Origin(out, 0, false, was.mayHaveChanged || now.mayHaveChanged);
         }
         return was.marked(false, now.mayHaveChanged);
     }
@@ -418,11 +424,15 @@ final class DecompiledFieldAccess {
             return Base.NONE;
         }
         if (from.root.isConstant()) {
-            return new Base("*(0x" + Long.toHexString((from.root.getOffset() + from.delta) & pointerMask) + ")", from.mayHaveChanged);
+            // A constant a call or a store between may have replaced is no fixed address (D151), so what memory holds there
+            // is no base: one level past an out-parameter, *(0x0) said the pointer was kept at address 0.
+            return from.mayHaveChanged
+                    ? new Base("", true)
+                    : new Base("*(0x" + Long.toHexString((from.root.getOffset() + from.delta) & pointerMask) + ")", false);
         }
         Base inner = baseOf(from.root, depth + 1);
         if (inner.text.isEmpty()) {
-            return Base.NONE;
+            return inner.mayHaveChanged ? inner : Base.NONE;
         }
         String plus = from.delta == 0 ? "" : from.delta < 0 ? "-0x" + Long.toHexString(-from.delta) : "+0x" + Long.toHexString(from.delta);
         // The pointer was read through a base a call or a store may have changed, so what it points at is as unsure.

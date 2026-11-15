@@ -27,8 +27,10 @@ public sealed partial class GraphTools
         "(call(00401020), by the calling instruction). base is absent where the decompiler makes the address another way, " +
         "as a pointer that moves in a loop, and variable is then its name for it; it is absent too where the pointer " +
         "started as a constant or a number a call or a store between may have replaced, as a local that starts null and " +
-        "a call sets through its address, and the row then has base_may_have_changed set and as its offset the field's, " +
-        "plus the start where that is a constant. kind is read, write, or address: the field's address itself goes into a call, into " +
+        "a call sets through its address, or is what memory holds past such a pointer, and the row then has " +
+        "base_may_have_changed set and as its offset the field's, plus the start where that is a constant, as an address " +
+        "is written: 0xffff8010 on a 32-bit target, not a negative. kind is read, write, or address: the field's address " +
+        "itself goes into a call, into " +
         "memory or out as the result, so the access is made elsewhere. address is the instruction that makes the access, " +
         "the one in a branch's delay slot where it sits there, and offset and size are the bytes that instruction itself " +
         "reads or writes: where the decompiler makes one value of what two instructions read or write, as the halves of " +
@@ -40,7 +42,8 @@ public sealed partial class GraphTools
         "prints it, as the decompiler's name for it (param_1), or as a register by any of its names. The match is on the " +
         "text: ECX in two functions is one object only if their callers pass one. indexed says a term that is no constant " +
         "was added too, as an array index is, and base_may_have_changed that the base came through a value a call or a " +
-        "store between may have changed; a pointer the function itself stored in memory and reads back is under what " +
+        "store between may have changed, or with no base that a value the address is made from did, on a way into a " +
+        "join; a pointer the function itself stored in memory and reads back is under what " +
         "it stored, not under *(0x...). With neither a base nor a fieldOffset, an address row is given only where the " +
         "decompiler types the value a pointer. Not here: memory at a fixed address, alone or as a table under an index, " +
         "which xrefs lists where the program has memory at the address and nothing lists where it has none; a local, " +

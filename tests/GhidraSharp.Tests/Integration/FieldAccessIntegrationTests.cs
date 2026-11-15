@@ -307,7 +307,8 @@ public sealed class FieldAccessIntegrationTests
     // two dword reads with ECX moved between them; 004011c0 two whose first is also stored; 00401200 two whose first goes
     // through a copy of ECX, with another read of the same field before. 004011e0 reads three loads deep through the
     // global after a call. 00401220 is a loop that enters at its condition, with a call in an if in its body. 00401260
-    // returns two dword reads after it stores a dword read through EDX.
+    // returns two dword reads after it stores a dword read through EDX. 004012c0 returns two dword reads, the first
+    // through a copy of ECX, after a dead read of the same field; 004012e0 the same without the dead read.
     private static byte[] ShapesImage()
     {
         var image = new byte[0x4000];
@@ -427,6 +428,17 @@ public sealed class FieldAccessIntegrationTests
         Put(0x266, 0x8B, 0x41, 0x18);                    // MOV EAX,[ECX+0x18]
         Put(0x269, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
         Put(0x26C, 0xC3);                                // RET
+
+        Put(0x2C0, 0x8B, 0xD1);                          // MOV EDX,ECX
+        Put(0x2C2, 0x8B, 0x59, 0x18);                    // MOV EBX,[ECX+0x18]
+        Put(0x2C5, 0x8B, 0x42, 0x18);                    // MOV EAX,[EDX+0x18]
+        Put(0x2C8, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x2CB, 0xC3);                                // RET
+
+        Put(0x2E0, 0x8B, 0xD1);                          // MOV EDX,ECX
+        Put(0x2E2, 0x8B, 0x42, 0x18);                    // MOV EAX,[EDX+0x18]
+        Put(0x2E5, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x2E8, 0xC3);                                // RET
         return image;
     }
 
@@ -446,7 +458,8 @@ public sealed class FieldAccessIntegrationTests
         public class DefineShapes extends GhidraScript {
             @Override protected void run() throws Exception {
                 long[] entries = { 0x401000L, 0x401020L, 0x401040L, 0x401060L, 0x401080L, 0x4010a0L, 0x4010e0L, 0x401100L, 0x401120L, 0x401140L,
-                    0x401160L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x4011e0L, 0x401200L, 0x401220L, 0x401260L };
+                    0x401160L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x4011e0L, 0x401200L, 0x401220L, 0x401260L, 0x4012c0L,
+                    0x4012e0L };
                 for (int i = 0; i < entries.length; i++) {
                     disassemble(toAddr(entries[i]));
                     Function f = getFunctionAt(toAddr(entries[i]));
@@ -457,7 +470,8 @@ public sealed class FieldAccessIntegrationTests
                     }
                     f.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
                 }
-                for (long entry : new long[] { 0x401060L, 0x401100L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x401200L, 0x401260L }) {
+                for (long entry : new long[] { 0x401060L, 0x401100L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x401200L, 0x401260L, 0x4012c0L,
+                    0x4012e0L }) {
                     getFunctionAt(toAddr(entry)).setReturnType(LongLongDataType.dataType, SourceType.USER_DEFINED);
                 }
                 Function stores = getFunctionAt(toAddr(0x401160L));
@@ -577,8 +591,25 @@ public sealed class FieldAccessIntegrationTests
             all.Accesses.Select(Row));
     }
 
-    // MOV AL,[ECX+0x48] and TEST byte ptr [ECX+0x48],1 read one byte. With ECX typed an int pointer the decompiler reads
-    // the int and takes the byte out of it; the row is the byte, so the field at 0x4a is not among what they touch.
+    // A register copied from the half's holds its value, so a read through the copy reaches the same bytes. In 004012c0
+    // the read on ECX+0x18 is dead and the decompiler joined the one through EDX, a copy of ECX: two instructions reach
+    // the half, and which one the decompiler took is not told. In 004012e0 the read through the copy is the only one.
+    [Fact]
+    public async Task A_read_through_a_copy_of_the_register_is_on_the_register_and_a_dead_read_beside_it_leaves_the_join_untold()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["004012c0", "004012e0"], ct: Ct));
+
+        Assert.Equal(
+            [
+                "004012c8 Read ECX 0x18 8 wider",
+                "004012e2 Read ECX 0x18 4 with 004012e5",
+                "004012e5 Read ECX 0x1c 4 with 004012e2",
+            ],
+            all.Accesses.Select(Row));
+    }
+
     [Fact]
     public async Task A_read_the_decompiler_widened_to_its_type_has_the_size_the_instruction_reads()
     {
@@ -722,6 +753,39 @@ public sealed class FieldAccessIntegrationTests
         Put(0xF6, 0x8B, 0x04, 0x24);                     // MOV EAX,[ESP]
         Put(0xF9, 0x8B, 0x40, 0x10);                     // MOV EAX,[EAX+0x10]
         Put(0xFC, 0x83, 0xC4, 0x08, 0xC3);               // ADD ESP,8; RET
+
+        Put(0x100, 0x83, 0xEC, 0x08);                    // SUB ESP,8
+        Put(0x103, 0xC7, 0x04, 0x24, 0, 0, 0, 0);        // MOV dword ptr [ESP],0
+        Put(0x10A, 0x8D, 0x04, 0x24);                    // LEA EAX,[ESP]
+        Put(0x10D, 0x50, 0xE8, 0x2D, 0xFF, 0xFF, 0xFF);  // PUSH EAX; CALL sets
+        Put(0x113, 0x83, 0xC4, 0x04);                    // ADD ESP,4
+        Put(0x116, 0x8B, 0x04, 0x24);                    // MOV EAX,[ESP]
+        Put(0x119, 0x8B, 0x00);                          // MOV EAX,[EAX]
+        Put(0x11B, 0x8B, 0x00);                          // MOV EAX,[EAX]
+        Put(0x11D, 0x8B, 0x40, 0x10);                    // MOV EAX,[EAX+0x10]
+        Put(0x120, 0x83, 0xC4, 0x08, 0xC3);              // ADD ESP,8; RET
+
+        Put(0x130, 0x83, 0xEC, 0x08);                    // SUB ESP,8
+        Put(0x133, 0xC7, 0x04, 0x24, 0x00, 0x80, 0xFF, 0xFF); // MOV dword ptr [ESP],0xffff8000
+        Put(0x13A, 0x8D, 0x04, 0x24);                    // LEA EAX,[ESP]
+        Put(0x13D, 0x50, 0xE8, 0xFD, 0xFE, 0xFF, 0xFF);  // PUSH EAX; CALL sets
+        Put(0x143, 0x83, 0xC4, 0x04);                    // ADD ESP,4
+        Put(0x146, 0x8B, 0x04, 0x24);                    // MOV EAX,[ESP]
+        Put(0x149, 0x8B, 0x40, 0x10);                    // MOV EAX,[EAX+0x10]
+        Put(0x14C, 0x83, 0xC4, 0x08, 0xC3);              // ADD ESP,8; RET
+
+        Put(0x160, 0x83, 0xEC, 0x08);                    // SUB ESP,8
+        Put(0x163, 0x89, 0x0C, 0x24);                    // MOV [ESP],ECX
+        Put(0x166, 0xBE, 0x03, 0, 0, 0);                 // MOV ESI,3
+        Put(0x16B, 0x8B, 0x04, 0x24);                    // L: MOV EAX,[ESP]
+        Put(0x16E, 0x03, 0x78, 0x10);                    // ADD EDI,[EAX+0x10]
+        Put(0x171, 0x83, 0xC0, 0x04);                    // ADD EAX,4
+        Put(0x174, 0x89, 0x04, 0x24);                    // MOV [ESP],EAX
+        Put(0x177, 0x8D, 0x04, 0x24);                    // LEA EAX,[ESP]
+        Put(0x17A, 0x50, 0xE8, 0xC0, 0xFE, 0xFF, 0xFF);  // PUSH EAX; CALL sets
+        Put(0x180, 0x83, 0xC4, 0x04);                    // ADD ESP,4
+        Put(0x183, 0x4E, 0x75, 0xE5);                    // DEC ESI; JNZ L
+        Put(0x186, 0x89, 0xF8, 0x83, 0xC4, 0x08, 0xC3);  // MOV EAX,EDI; ADD ESP,8; RET
         await using var bench = await ToolBench.OpenAsync(image, writable: true);
         await bench.RunScriptAsync("DefineSets", """
             import ghidra.app.script.GhidraScript;
@@ -734,7 +798,8 @@ public sealed class FieldAccessIntegrationTests
 
             public class DefineSets extends GhidraScript {
                 @Override protected void run() throws Exception {
-                    for (long entry : new long[] { 0x401000L, 0x401040L, 0x401060L, 0x4010a0L, 0x4010c0L, 0x4010e0L }) {
+                    for (long entry : new long[] { 0x401000L, 0x401040L, 0x401060L, 0x4010a0L, 0x4010c0L, 0x4010e0L, 0x401100L,
+                        0x401130L, 0x401160L }) {
                         disassemble(toAddr(entry));
                         Function f = getFunctionAt(toAddr(entry));
                         if (f == null) {
@@ -752,9 +817,15 @@ public sealed class FieldAccessIntegrationTests
             """);
 
         var read = await bench.ClientCallAsync(
-            c => c.GetFieldAccessesAsync(["00401000", "00401060", "004010a0", "004010c0", "004010e0"], ct: Ct));
+            c => c.GetFieldAccessesAsync(
+                ["00401000", "00401060", "004010a0", "004010c0", "004010e0", "00401100", "00401130", "00401160"], ct: Ct));
         var named = await bench.ClientCallAsync(c => c.GetReferencesToAsync("00000010", Ct));
+        var high = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401130"], fieldOffset: 0xffff8010, fieldSize: 4, ct: Ct));
 
+        // 00401100 reads one and two levels past the pointer the call sets: what memory holds at the null is no fixed
+        // address either. 00401130 starts at 0xffff8000, an address with its top bit set, which a search gives as it is.
+        // 00401160 starts at ECX and steps by four before each call: the ways into the loop disagree, and one passed the
+        // call.
         Assert.Equal(
             [
                 "00401019 Read - 0x10 4 may_have_changed",
@@ -762,14 +833,21 @@ public sealed class FieldAccessIntegrationTests
                 "004010b5 Read - 0x10 4",
                 "004010d8 Read - -0x8 4 may_have_changed",
                 "004010f9 Read - 0x500010 4 may_have_changed",
+                "00401119 Read - 0x0 4 may_have_changed",
+                "0040111b Read - 0x0 4 may_have_changed",
+                "0040111d Read - 0x10 4 may_have_changed",
+                "00401149 Read - 0xffff8010 4 may_have_changed",
+                "0040116e Read - 0x10 4 may_have_changed",
             ],
             read.Accesses.Select(Row));
         Assert.Empty(named);
+        Assert.Equal(["00401149 Read - 0xffff8010 4 may_have_changed"], high.Accesses.Select(Row));
     }
 
     // On SuperH the instruction after a branch runs before the branch lands, and the decompiler gives what it reads the
     // branch's address. Each row is at the instruction that reads: the one in the delay slot, after rts, and the one
-    // before the branch, as in 00001040 where nothing sits in the slot.
+    // before the branch, as in 00001040 where nothing sits in the slot. 00001050 stores a field's address in its slot,
+    // and both the write and the address are the slot's.
     [Fact]
     public async Task A_read_in_a_delay_slot_is_a_row_at_the_instruction_in_the_slot()
     {
@@ -780,27 +858,34 @@ public sealed class FieldAccessIntegrationTests
         Put(0x20, 0x00, 0x0B, 0x50, 0x41);                         // rts; mov.l @(4,r4),r0
         Put(0x30, 0x50, 0x40, 0x00, 0x0B, 0x51, 0x41);             // mov.l @(0,r4),r0; rts; mov.l @(4,r4),r1
         Put(0x40, 0x50, 0x40, 0x51, 0x41, 0x00, 0x0B, 0x00, 0x09); // mov.l @(0,r4),r0; mov.l @(4,r4),r1; rts; nop
+        Put(0x50, 0x60, 0x43, 0x70, 0x08, 0x00, 0x0B, 0x25, 0x02); // mov r4,r0; add #8,r0; rts; mov.l r0,@r5
         await using var bench = await ToolBench.OpenAsync(image, writable: true, baseAddress: "0x1000", language: "SuperH:BE:32:SH-2");
         await bench.RunScriptAsync("DefineSlots", """
             import ghidra.app.script.GhidraScript;
             import ghidra.program.model.data.IntegerDataType;
             import ghidra.program.model.data.LongLongDataType;
             import ghidra.program.model.data.PointerDataType;
+            import ghidra.program.model.data.VoidDataType;
             import ghidra.program.model.listing.Function;
             import ghidra.program.model.listing.ParameterImpl;
             import ghidra.program.model.symbol.SourceType;
 
             public class DefineSlots extends GhidraScript {
                 @Override protected void run() throws Exception {
-                    for (long entry : new long[] { 0x1000L, 0x1010L, 0x1020L, 0x1030L, 0x1040L }) {
+                    for (long entry : new long[] { 0x1000L, 0x1010L, 0x1020L, 0x1030L, 0x1040L, 0x1050L }) {
                         disassemble(toAddr(entry));
                         Function f = getFunctionAt(toAddr(entry));
                         if (f == null) {
                             f = createFunction(toAddr(entry), "f" + Long.toHexString(entry));
                         }
-                        boolean wide = entry >= 0x1030L;
+                        boolean wide = entry == 0x1030L || entry == 0x1040L;
                         f.setReturnType(wide ? LongLongDataType.dataType : IntegerDataType.dataType, SourceType.USER_DEFINED);
-                        if (!wide) {
+                        if (entry == 0x1050L) {
+                            f.setReturnType(VoidDataType.dataType, SourceType.USER_DEFINED);
+                            f.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                                new ParameterImpl("ints", new PointerDataType(IntegerDataType.dataType), currentProgram),
+                                new ParameterImpl("out", new PointerDataType(new PointerDataType(IntegerDataType.dataType)), currentProgram));
+                        } else if (!wide) {
                             f.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
                                 new ParameterImpl("ints", new PointerDataType(IntegerDataType.dataType), currentProgram));
                         }
@@ -820,6 +905,57 @@ public sealed class FieldAccessIntegrationTests
                 "00001034 Read r4 0x4 4",
                 "00001040 Read r4 0x0 4",
                 "00001042 Read r4 0x4 4",
+                "00001056 Write r5 0x0 4",
+                "00001056 Address r4 0x8 0",
+            ],
+            read.Accesses.Select(Row));
+    }
+
+    // On MIPS the decompiler joins two word reads into the eight bytes returned, at the jr whose slot holds the later one.
+    // In 00010000 both go through a0, and each is a row; in 00010010 the later goes through a1, a0 plus 4, which is no
+    // copy, so the join is untold and its one marked row is at the instruction in the slot.
+    [Fact]
+    public async Task A_join_whose_later_half_is_in_a_delay_slot_is_held_at_the_instruction_in_the_slot()
+    {
+        byte[] image =
+        [
+            0x18, 0x00, 0x82, 0x8C,     // lw v0,0x18(a0)
+            0x08, 0x00, 0xE0, 0x03,     // jr ra
+            0x1C, 0x00, 0x83, 0x8C,     // lw v1,0x1c(a0)
+            0x00, 0x00, 0x00, 0x00,
+            0x04, 0x00, 0x85, 0x24,     // addiu a1,a0,4
+            0x18, 0x00, 0x82, 0x8C,     // lw v0,0x18(a0)
+            0x08, 0x00, 0xE0, 0x03,     // jr ra
+            0x18, 0x00, 0xA3, 0x8C,     // lw v1,0x18(a1)
+        ];
+        await using var bench = await ToolBench.OpenAsync(image, writable: true, baseAddress: "0x10000", language: "MIPS:LE:32:default");
+        await bench.RunScriptAsync("DefineJoins", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.data.LongLongDataType;
+            import ghidra.program.model.listing.Function;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class DefineJoins extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    for (long entry : new long[] { 0x10000L, 0x10010L }) {
+                        disassemble(toAddr(entry));
+                        Function f = getFunctionAt(toAddr(entry));
+                        if (f == null) {
+                            f = createFunction(toAddr(entry), "f" + Long.toHexString(entry));
+                        }
+                        f.setReturnType(LongLongDataType.dataType, SourceType.USER_DEFINED);
+                    }
+                }
+            }
+            """);
+
+        var read = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(ct: Ct));
+
+        Assert.Equal(
+            [
+                "00010000 Read a0 0x18 4 with 00010008",
+                "00010008 Read a0 0x1c 4 with 00010000",
+                "0001001c Read a0 0x18 8 wider",
             ],
             read.Accesses.Select(Row));
     }

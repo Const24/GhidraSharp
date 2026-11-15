@@ -558,12 +558,17 @@ message DecodeInstructionsRequest {
 message DecodedInstruction {
   string address = 1;
   string mnemonic = 2;
-  string representation = 3;  // full instruction text, as the listing writes it
+  // Full instruction text, as the listing writes it. An instruction in a branch's delay slot is marked, "_nop" for
+  // "nop", where the walk passed the branch, or, under the program's own language, where the listing holds it in a
+  // slot. A walk that starts in a slot otherwise reads it unmarked: under language_id, or where the listing holds no
+  // instruction there.
+  string representation = 3;
   bytes raw_bytes = 4;
   // Ghidra's flow type name: FALL_THROUGH, CONDITIONAL_JUMP, UNCONDITIONAL_CALL, TERMINATOR, ...
   string flow = 5;
-  // What the listing holds at the address: "same", this instruction; "other_instruction", another one starting
-  // there; "inside_instruction", one that starts earlier; "data", defined data; "undefined", nothing.
+  // What the listing holds at the address: "same", this instruction, by its text and length; "other_instruction",
+  // another one starting there, as is a slot read unmarked where the listing marks it; "inside_instruction", one that
+  // starts earlier; "data", defined data; "undefined", nothing.
   string in_listing = 6;
 }
 
@@ -576,7 +581,8 @@ message DecodeInstructionsReply {
   // "undecodable", the bytes encode no instruction of the language; "no_bytes", no initialized memory, or too
   // few bytes left for an instruction. It is the address that decodes on: where the low bit of an address names
   // the instruction set, a walk asked for at an odd address stops at an odd one, and its rows are at even ones,
-  // under language_id as under the program's own language.
+  // under language_id as under the program's own language. A count can end a walk on a branch, and then this is the
+  // branch's delay slot.
   string stopped_at = 5;
   string stop_reason = 6;
 }
@@ -1410,16 +1416,19 @@ message FieldAccessRow {
   // what memory holds at another base or at a fixed address ("*(ECX+0x4)", "*(0x404300)"), or a call's result
   // ("call(00401020)"). Empty where the decompiler makes it some other way, as a join of two values or arithmetic, and
   // where it started as a constant or a number a call or a store between may have replaced, as a local that starts null
-  // and a call sets through its address: base_may_have_changed is then set, and offset is the field's, plus the start
-  // where that is a constant.
+  // and a call sets through its address, or is what memory holds past such a value: base_may_have_changed is then set,
+  // and offset is the field's, plus the start where that is a constant.
   string base = 5;
   string variable = 6;         // the decompiler's name for the base where it has one, such as param_1
-  sint64 offset = 7;           // from the base
+  // From the base. From a start that is a constant and no null, the address as a search gives it: a 32-bit one with its
+  // top bit set is no negative.
+  sint64 offset = 7;
   // Bytes the instruction at address reads or writes there, by its own p-code; 0 for "address". Where the decompiler splits
   // what an instruction reads, a row is one piece of it.
   int32 size = 8;
   bool indexed = 9;            // a term that is no constant was added too, as an array index is: offset is where element 0 is
-  // The base is taken through a value the decompiler says a call or a store between may have changed.
+  // The base is taken through a value the decompiler says a call or a store between may have changed. With no base, a
+  // value the address is made from was, on one of the ways a join of values takes in.
   bool base_may_have_changed = 10;
   // The other instructions whose bytes the decompiler reads or writes with this one's as one value, each a row of its own.
   repeated string merged_with = 11;
