@@ -147,8 +147,8 @@ against an older server, so update the server with the client.
   a field it does not have, where a `file_offset` was dropped and left an unmapped range with no bytes. `detail`, `direction` and
   `commentType` refuse a value outside their `enum`, matched in any case. `encoding` also takes each `enum` name without its
   hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other. A missing `direction` or `encoding` is refused by
-  name. Every schema in `tools/list` has `additionalProperties: false`, and so does a `memoryPlan` entry's, each `limit` states
-  its ceiling of 1000, and no order of tools is promised. ([D32, D38, D118](docs/mcp/decisions.md))
+  name. Every schema in `tools/list` has `additionalProperties: false`, as does the schema of a `memoryPlan` entry. Each `limit`
+  states its ceiling of 1000, and no order of tools is promised. ([D32, D38, D118](docs/mcp/decisions.md))
 - **`call_graph` returns paged edge rows, not a tree.** `root` is `{name, entry}`, and `items` holds
   `{from, from_entry, to, to_entry, level}`, from caller to callee in either direction, paged by `offset` and `limit`. There is no
   node cap, and functions are told apart by entry. `stopped_by` says why a walk ended, and a row with `edges_past_depth` says how
