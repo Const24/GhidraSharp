@@ -416,9 +416,11 @@ final class DecompiledFieldAccess {
         if (def.getOpcode() == PcodeOp.CALL || def.getOpcode() == PcodeOp.CALLIND) {
             return new Base("call(" + def.getSeqnum().getTarget() + ")", false);
         }
-        if (def.getOpcode() != PcodeOp.LOAD || depth >= BASE_DEPTH) {
+        // Past BASE_DEPTH the chain is still followed, for the flag alone: four loads past an out-parameter, a row lost it.
+        if (def.getOpcode() != PcodeOp.LOAD || depth >= FOLLOW_DEPTH) {
             return Base.NONE;
         }
+        boolean printed = depth < BASE_DEPTH;
         Origin from = originOf(def.getInput(1), 0);
         if (from.indexed) {
             return Base.NONE;
@@ -426,17 +428,21 @@ final class DecompiledFieldAccess {
         if (from.root.isConstant()) {
             // A constant a call or a store between may have replaced is no fixed address (D151), so what memory holds there
             // is no base: one level past an out-parameter, *(0x0) said the pointer was kept at address 0.
-            return from.mayHaveChanged
-                    ? new Base("", true)
-                    : new Base("*(0x" + Long.toHexString((from.root.getOffset() + from.delta) & pointerMask) + ")", false);
+            return from.mayHaveChanged ? new Base("", true)
+                    : printed ? new Base("*(0x" + Long.toHexString((from.root.getOffset() + from.delta) & pointerMask) + ")", false)
+                    : Base.NONE;
         }
         Base inner = baseOf(from.root, depth + 1);
         if (inner.text.isEmpty()) {
             return inner.mayHaveChanged ? inner : Base.NONE;
         }
-        String plus = from.delta == 0 ? "" : from.delta < 0 ? "-0x" + Long.toHexString(-from.delta) : "+0x" + Long.toHexString(from.delta);
         // The pointer was read through a base a call or a store may have changed, so what it points at is as unsure.
-        return new Base("*(" + inner.text + plus + ")", inner.mayHaveChanged || from.mayHaveChanged);
+        boolean changed = inner.mayHaveChanged || from.mayHaveChanged;
+        if (!printed) {
+            return changed ? new Base("", true) : Base.NONE;
+        }
+        String plus = from.delta == 0 ? "" : from.delta < 0 ? "-0x" + Long.toHexString(-from.delta) : "+0x" + Long.toHexString(from.delta);
+        return new Base("*(" + inner.text + plus + ")", changed);
     }
 
     private boolean isStackPointer(Varnode root) {

@@ -308,7 +308,8 @@ public sealed class FieldAccessIntegrationTests
     // through a copy of ECX, with another read of the same field before. 004011e0 reads three loads deep through the
     // global after a call. 00401220 is a loop that enters at its condition, with a call in an if in its body. 00401260
     // returns two dword reads after it stores a dword read through EDX. 004012c0 returns two dword reads, the first
-    // through a copy of ECX, after a dead read of the same field; 004012e0 the same without the dead read.
+    // through a copy of ECX, after a dead read of the same field; 004012e0 the same without the dead read. 00401300 is
+    // 00401200 with the copy of ECX made through the stack, and 00401320 masks two byte reads of an int pointer with 0x1ff.
     private static byte[] ShapesImage()
     {
         var image = new byte[0x4000];
@@ -439,17 +440,30 @@ public sealed class FieldAccessIntegrationTests
         Put(0x2E2, 0x8B, 0x42, 0x18);                    // MOV EAX,[EDX+0x18]
         Put(0x2E5, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
         Put(0x2E8, 0xC3);                                // RET
+
+        Put(0x300, 0x51, 0x5A, 0x8B, 0x59, 0x18);        // PUSH ECX; POP EDX; MOV EBX,[ECX+0x18]
+        Put(0x305, 0x89, 0x59, 0x40);                    // MOV [ECX+0x40],EBX
+        Put(0x308, 0x8B, 0x42, 0x18);                    // MOV EAX,[EDX+0x18]
+        Put(0x30B, 0x8B, 0x51, 0x1C);                    // MOV EDX,[ECX+0x1c]
+        Put(0x30E, 0xC3);                                // RET
+
+        Put(0x320, 0x8A, 0x41, 0x48);                    // MOV AL,[ECX+0x48]
+        Put(0x323, 0x8A, 0x61, 0x49);                    // MOV AH,[ECX+0x49]
+        Put(0x326, 0x66, 0x25, 0xFF, 0x01);              // AND AX,0x1ff
+        Put(0x32A, 0xC3);                                // RET
         return image;
     }
 
-    // Those that return eight bytes are typed so, the one that stores eight takes a pointer to them, and the two that read
-    // a byte take an int pointer, as an analyst who knows the field at 0x48 of the structure is an int would type them.
+    // Those that return eight bytes are typed so, the one that stores eight takes a pointer to them, and the three that read
+    // bytes take an int pointer, as an analyst who knows the field at 0x48 of the structure is an int would type them; the
+    // one that masks two bytes returns an unsigned short, so the mask is on the decompiler's two-byte read itself.
     private const string DefineShapes = """
         import ghidra.app.script.GhidraScript;
         import ghidra.program.model.data.CharDataType;
         import ghidra.program.model.data.IntegerDataType;
         import ghidra.program.model.data.LongLongDataType;
         import ghidra.program.model.data.PointerDataType;
+        import ghidra.program.model.data.UnsignedShortDataType;
         import ghidra.program.model.data.VoidDataType;
         import ghidra.program.model.listing.Function;
         import ghidra.program.model.listing.ParameterImpl;
@@ -459,7 +473,7 @@ public sealed class FieldAccessIntegrationTests
             @Override protected void run() throws Exception {
                 long[] entries = { 0x401000L, 0x401020L, 0x401040L, 0x401060L, 0x401080L, 0x4010a0L, 0x4010e0L, 0x401100L, 0x401120L, 0x401140L,
                     0x401160L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x4011e0L, 0x401200L, 0x401220L, 0x401260L, 0x4012c0L,
-                    0x4012e0L };
+                    0x4012e0L, 0x401300L, 0x401320L };
                 for (int i = 0; i < entries.length; i++) {
                     disassemble(toAddr(entries[i]));
                     Function f = getFunctionAt(toAddr(entries[i]));
@@ -471,7 +485,7 @@ public sealed class FieldAccessIntegrationTests
                     f.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
                 }
                 for (long entry : new long[] { 0x401060L, 0x401100L, 0x401180L, 0x4011a0L, 0x4011c0L, 0x401200L, 0x401260L, 0x4012c0L,
-                    0x4012e0L }) {
+                    0x4012e0L, 0x401300L }) {
                     getFunctionAt(toAddr(entry)).setReturnType(LongLongDataType.dataType, SourceType.USER_DEFINED);
                 }
                 Function stores = getFunctionAt(toAddr(0x401160L));
@@ -479,10 +493,10 @@ public sealed class FieldAccessIntegrationTests
                 stores.setReturnType(VoidDataType.dataType, SourceType.USER_DEFINED);
                 stores.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
                     new ParameterImpl("p", new PointerDataType(LongLongDataType.dataType), currentProgram));
-                for (long entry : new long[] { 0x401120L, 0x401140L }) {
+                for (long entry : new long[] { 0x401120L, 0x401140L, 0x401320L }) {
                     Function f = getFunctionAt(toAddr(entry));
                     f.setCallingConvention("__fastcall");
-                    f.setReturnType(CharDataType.dataType, SourceType.USER_DEFINED);
+                    f.setReturnType(entry == 0x401320L ? UnsignedShortDataType.dataType : CharDataType.dataType, SourceType.USER_DEFINED);
                     f.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
                         new ParameterImpl("ints", new PointerDataType(IntegerDataType.dataType), currentProgram));
                 }
@@ -572,13 +586,15 @@ public sealed class FieldAccessIntegrationTests
     // Which bytes of a join are whose is not told, so the row keeps the decompiler's offset and size and says so: in
     // 00401060 the second half goes through a copy of ECX; in 004011a0 ECX moves between the halves, and read as found
     // they would swap offsets; in 00401200 the other half is the read through the copy, and the read before it of the same
-    // four bytes on ECX, which the decompiler keeps for the store, would have been taken for it.
+    // four bytes on ECX, which the decompiler keeps for the store, would have been taken for it. In 00401300 the copy goes
+    // through the stack, which the look back does not follow, so the read through EDX is on another register: a rival of
+    // the kept read's size, and the second claim alone leaves the join untold.
     [Fact]
     public async Task A_joined_access_whose_instructions_cannot_be_told_apart_is_one_row_marked_wider()
     {
         await using var bench = await OpenShapesAsync();
 
-        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401060", "004011a0", "00401200"], ct: Ct));
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401060", "004011a0", "00401200", "00401300"], ct: Ct));
 
         Assert.Equal(
             [
@@ -587,27 +603,35 @@ public sealed class FieldAccessIntegrationTests
                 "00401202 Read ECX 0x18 4",
                 "00401205 Write ECX 0x40 4",
                 "0040120b Read ECX 0x18 8 wider",
+                "00401302 Read ECX 0x18 4",
+                "00401305 Write ECX 0x40 4",
+                "0040130b Read ECX 0x18 8 wider",
             ],
             all.Accesses.Select(Row));
     }
 
-    // A register copied from the half's holds its value, so a read through the copy reaches the same bytes. In 004012c0
-    // the read on ECX+0x18 is dead and the decompiler joined the one through EDX, a copy of ECX: two instructions reach
-    // the half, and which one the decompiler took is not told. In 004012e0 the read through the copy is the only one.
+    // A register copied from the half's holds its value, so a read through the copy reaches the same bytes: in 004012e0
+    // the read through EDX, a copy of ECX, is the half the decompiler joined.
     [Fact]
-    public async Task A_read_through_a_copy_of_the_register_is_on_the_register_and_a_dead_read_beside_it_leaves_the_join_untold()
+    public async Task A_read_through_a_copy_of_the_register_is_on_the_register()
     {
         await using var bench = await OpenShapesAsync();
 
-        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["004012c0", "004012e0"], ct: Ct));
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["004012e0"], ct: Ct));
 
-        Assert.Equal(
-            [
-                "004012c8 Read ECX 0x18 8 wider",
-                "004012e2 Read ECX 0x18 4 with 004012e5",
-                "004012e5 Read ECX 0x1c 4 with 004012e2",
-            ],
-            all.Accesses.Select(Row));
+        Assert.Equal(["004012e2 Read ECX 0x18 4 with 004012e5", "004012e5 Read ECX 0x1c 4 with 004012e2"], all.Accesses.Select(Row));
+    }
+
+    // In 004012c0 the read on ECX+0x18 is dead and the decompiler joined the one through EDX, a copy of ECX: two
+    // instructions reach the half, and which one the decompiler took is not told.
+    [Fact]
+    public async Task A_dead_read_beside_a_read_through_a_copy_leaves_the_join_untold()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["004012c0"], ct: Ct));
+
+        Assert.Equal(["004012c8 Read ECX 0x18 8 wider"], all.Accesses.Select(Row));
     }
 
     [Fact]
@@ -621,6 +645,19 @@ public sealed class FieldAccessIntegrationTests
 
         Assert.Equal(["00401120 Read ECX 0x48 1", "00401140 Read ECX 0x48 1"], all.Accesses.Select(Row));
         Assert.Empty(beside.Accesses);
+    }
+
+    // The decompiler reads 00401320's two bytes as one and masks it with 0x1ff, which reaches past the one byte the later
+    // instruction read: no cut of that byte, so the two reads are a join, a row each. Taken for a cut, they were one row of
+    // the byte at 0x48 standing at the instruction that reads 0x49.
+    [Fact]
+    public async Task A_mask_that_reaches_past_the_bytes_the_instruction_read_is_no_cut_of_them()
+    {
+        await using var bench = await OpenShapesAsync();
+
+        var all = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401320"], ct: Ct));
+
+        Assert.Equal(["00401320 Read ECX 0x48 1 with 00401323", "00401323 Read ECX 0x49 1 with 00401320"], all.Accesses.Select(Row));
     }
 
     // ECX is kept in a global and read back in a loop that calls. Whether the read stands before the call or after it, or
@@ -760,10 +797,12 @@ public sealed class FieldAccessIntegrationTests
         Put(0x10D, 0x50, 0xE8, 0x2D, 0xFF, 0xFF, 0xFF);  // PUSH EAX; CALL sets
         Put(0x113, 0x83, 0xC4, 0x04);                    // ADD ESP,4
         Put(0x116, 0x8B, 0x04, 0x24);                    // MOV EAX,[ESP]
-        Put(0x119, 0x8B, 0x00);                          // MOV EAX,[EAX]
-        Put(0x11B, 0x8B, 0x00);                          // MOV EAX,[EAX]
-        Put(0x11D, 0x8B, 0x40, 0x10);                    // MOV EAX,[EAX+0x10]
-        Put(0x120, 0x83, 0xC4, 0x08, 0xC3);              // ADD ESP,8; RET
+        for (var at = 0x119; at < 0x125; at += 2)
+        {
+            Put(at, 0x8B, 0x00);                         // MOV EAX,[EAX], six times
+        }
+        Put(0x125, 0x8B, 0x40, 0x10);                    // MOV EAX,[EAX+0x10]
+        Put(0x128, 0x83, 0xC4, 0x08, 0xC3);              // ADD ESP,8; RET
 
         Put(0x130, 0x83, 0xEC, 0x08);                    // SUB ESP,8
         Put(0x133, 0xC7, 0x04, 0x24, 0x00, 0x80, 0xFF, 0xFF); // MOV dword ptr [ESP],0xffff8000
@@ -822,8 +861,9 @@ public sealed class FieldAccessIntegrationTests
         var named = await bench.ClientCallAsync(c => c.GetReferencesToAsync("00000010", Ct));
         var high = await bench.ClientCallAsync(c => c.GetFieldAccessesAsync(["00401130"], fieldOffset: 0xffff8010, fieldSize: 4, ct: Ct));
 
-        // 00401100 reads one and two levels past the pointer the call sets: what memory holds at the null is no fixed
-        // address either. 00401130 starts at 0xffff8000, an address with its top bit set, which a search gives as it is.
+        // 00401100 reads one to seven levels past the pointer the call sets: what memory holds at the null is no fixed
+        // address either, however many loads past it, beyond the three a base is printed to. 00401130 starts at
+        // 0xffff8000, an address with its top bit set, which a search gives as it is.
         // 00401160 starts at ECX and steps by four before each call: the ways into the loop disagree, and one passed the
         // call.
         Assert.Equal(
@@ -835,7 +875,11 @@ public sealed class FieldAccessIntegrationTests
                 "004010f9 Read - 0x500010 4 may_have_changed",
                 "00401119 Read - 0x0 4 may_have_changed",
                 "0040111b Read - 0x0 4 may_have_changed",
-                "0040111d Read - 0x10 4 may_have_changed",
+                "0040111d Read - 0x0 4 may_have_changed",
+                "0040111f Read - 0x0 4 may_have_changed",
+                "00401121 Read - 0x0 4 may_have_changed",
+                "00401123 Read - 0x0 4 may_have_changed",
+                "00401125 Read - 0x10 4 may_have_changed",
                 "00401149 Read - 0xffff8010 4 may_have_changed",
                 "0040116e Read - 0x10 4 may_have_changed",
             ],

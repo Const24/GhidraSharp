@@ -28,8 +28,9 @@ public sealed partial class GraphTools
         "as a pointer that moves in a loop, and variable is then its name for it; it is absent too where the pointer " +
         "started as a constant or a number a call or a store between may have replaced, as a local that starts null and " +
         "a call sets through its address, or is what memory holds past such a pointer, and the row then has " +
-        "base_may_have_changed set and as its offset the field's, plus the start where that is a constant, as an address " +
-        "is written: 0xffff8010 on a 32-bit target, not a negative. kind is read, write, or address: the field's address " +
+        "base_may_have_changed set and as its offset the field's, plus the start where that is a constant. From a start " +
+        "that is no null that offset is an address as it is written, 0xffff8010 on a 32-bit target and not a negative; " +
+        "from a null it is the field's own, -0x4 for one before it. kind is read, write, or address: the field's address " +
         "itself goes into a call, into " +
         "memory or out as the result, so the access is made elsewhere. address is the instruction that makes the access, " +
         "the one in a branch's delay slot where it sits there, and offset and size are the bytes that instruction itself " +
