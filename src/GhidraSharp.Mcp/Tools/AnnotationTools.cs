@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
@@ -459,20 +460,28 @@ public sealed partial class AnnotationTools
         var s = lease.Session;
         var all = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
         var page = Paginate.Of(all, offset, limit);
-        if (!includeScriptSource)
-        {
-            return page;
-        }
-        // Only for the page in hand, and only on request: this is the text kept out of the rows.
         var rows = new List<MarkupEntry>(page.Items.Count);
         foreach (var row in page.Items)
         {
-            rows.Add(row.Kind == MarkupEntry.RunScriptKind && row.Detail("source") is { } source
-                ? row with { ScriptSource = await journal.ReadScriptSourceAsync(source, ct).ConfigureAwait(false) }
-                : row);
+            // Only for the page in hand, and only on request: this is the text kept out of the rows.
+            var replied = SnakeCased(row);
+            rows.Add(includeScriptSource && row.Kind == MarkupEntry.RunScriptKind && row.Detail("source") is { } source
+                ? replied with { ScriptSource = await journal.ReadScriptSourceAsync(source, ct).ConfigureAwait(false) }
+                : replied);
         }
         return page with { Items = rows };
     }
+
+    // The journal keeps the field names its lines were written with, engineVersion and scriptPath among them, and a
+    // reply spells every field in snake_case (D55).
+    private static MarkupEntry SnakeCased(MarkupEntry row) =>
+        row.Details is null
+            ? row
+            : row with
+            {
+                Details = row.Details.ToDictionary(
+                    field => JsonNamingPolicy.SnakeCaseLower.ConvertName(field.Key), field => field.Value, StringComparer.Ordinal),
+            };
 
     // What a landed edit or save is answered with when the journal refused its line. Answered as a failure, it would
     // be made again, and a missing line only omits, which the reply says (D22).

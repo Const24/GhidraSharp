@@ -344,6 +344,11 @@ public sealed class JournalEditLinesTests
         // The source stays reachable through the tool for a client with no way to the file.
         var plain = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(sessions, journal, id, ct: ct);
         Assert.All(plain.Items, row => Assert.Null(row.ScriptSource));
+        // The journal writes engineVersion and scriptPath as they always were, and a reply spells every field one way (D55).
+        var fields = plain.Items.SelectMany(row => row.Details?.Keys ?? Enumerable.Empty<string>()).Distinct().ToList();
+        Assert.Contains("engine_version", fields);
+        Assert.Contains("script_path", fields);
+        Assert.All(fields, field => Assert.Matches("^[a-z0-9_]+$", field));
 
         var withSource = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(sessions, journal, id, includeScriptSource: true, ct: ct);
         Assert.Equal(Snippet, withSource.Items.First(r => r.Kind == "run_script").ScriptSource);

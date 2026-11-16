@@ -136,7 +136,8 @@ against an older server, so update the server with the client.
   rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. ([D47, D51](docs/mcp/decisions.md),
   [B27](docs/bridge/decisions.md))
 - **Every reply is snake_case.** `has_more`, `next_offset`, `returned_chars` and `total_chars` replace `hasMore`, `nextOffset`,
-  `returnedChars` and `totalChars`. ([D55](docs/mcp/decisions.md))
+  `returnedChars` and `totalChars`. A `markup_history` row gives the journal's camelCase fields in snake_case too, such as
+  `engine_version`, `script_path` and `stdout_bytes`; the journal file keeps the names it was written with. ([D55](docs/mcp/decisions.md))
 - **Every tool refuses an option under a name it does not have,** and says which names it has. `detail`, `direction` and
   `commentType` refuse a value outside their `enum`, matched in any case. `encoding` also takes each `enum` name without its
   hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other. A missing `direction` or `encoding` is refused by
