@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
@@ -472,16 +473,29 @@ public sealed partial class AnnotationTools
         return page with { Items = rows };
     }
 
-    // The journal keeps the field names its lines were written with, engineVersion and scriptPath among them, and a
-    // reply spells every field in snake_case (D55).
+    // The journal keeps the field names its lines were written with, engineVersion and scriptPath among them and fileOffset
+    // in an import's memory plan, and a reply spells every field in snake_case (D55).
     private static MarkupEntry SnakeCased(MarkupEntry row) =>
         row.Details is null
             ? row
             : row with
             {
                 Details = row.Details.ToDictionary(
-                    field => JsonNamingPolicy.SnakeCaseLower.ConvertName(field.Key), field => field.Value, StringComparer.Ordinal),
+                    field => JsonNamingPolicy.SnakeCaseLower.ConvertName(field.Key),
+                    field => field.Key == "placement" ? WithPlanAsReplied(field.Value) : field.Value,
+                    StringComparer.Ordinal),
             };
+
+    private static JsonElement WithPlanAsReplied(JsonElement placement)
+    {
+        if (JsonNode.Parse(placement.GetRawText()) is not JsonObject fields || fields["memory_plan"] is not JsonArray plan)
+        {
+            return placement;
+        }
+        fields["memory_plan"] = JsonSerializer.SerializeToNode(
+            MemoryPlanEntry.Reply(plan.Deserialize<List<MemoryPlanEntry>>()), McpJsonUtilities.DefaultOptions);
+        return JsonSerializer.SerializeToElement(fields, McpJsonUtilities.DefaultOptions);
+    }
 
     // What a landed edit or save is answered with when the journal refused its line. Answered as a failure, it would
     // be made again, and a missing line only omits, which the reply says (D22).

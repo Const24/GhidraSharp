@@ -26,9 +26,46 @@ internal static class ToolOptions
                     throw new McpException(
                         $"'{tool.Name}' has no option {string.Join(", ", unknown.Select(name => $"'{name}'"))}; {takes}");
                 }
+                var properties = tool.InputSchema.GetProperty("properties");
+                foreach (var (name, value) in arguments)
+                {
+                    if (UnknownField(value, properties.GetProperty(name), name) is { } field)
+                    {
+                        throw new McpException(
+                            $"'{tool.Name}' has no option '{field.Name}' in {field.Path}; it takes {string.Join(", ", field.Known)} there");
+                    }
+                }
             }
             return next(context, ct);
         };
+
+    // An entry of an option binds its fields by exact name too, and drops the rest the same way: an entry of memoryPlan stated
+    // with file_offset, as a reply spells the field (D55), left an unmapped range with no bytes.
+    private static (string Path, string Name, List<string> Known)? UnknownField(JsonElement value, JsonElement schema, string path)
+    {
+        if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out var items))
+        {
+            return value.EnumerateArray()
+                .Select((entry, i) => UnknownField(entry, items, $"{path}[{i}]"))
+                .FirstOrDefault(field => field is not null);
+        }
+        if (value.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("properties", out var properties))
+        {
+            return null;
+        }
+        foreach (var field in value.EnumerateObject())
+        {
+            if (!properties.TryGetProperty(field.Name, out var fieldSchema))
+            {
+                return (path, field.Name, [.. properties.EnumerateObject().Select(p => p.Name)]);
+            }
+            if (UnknownField(field.Value, fieldSchema, $"{path}.{field.Name}") is { } inside)
+            {
+                return inside;
+            }
+        }
+        return null;
+    }
 
     // A filter on the list, because no WithTools overload takes schema options.
     public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> AdvertiseClosedSchemas(
@@ -40,10 +77,31 @@ internal static class ToolOptions
             {
                 var schema = JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                 schema["additionalProperties"] = false;
+                foreach (var option in schema["properties"]?.AsObject().Select(p => p.Value).OfType<JsonObject>() ?? [])
+                {
+                    CloseEntries(option);
+                }
                 tool.InputSchema = JsonElement.Parse(schema.ToJsonString());
             }
             return result;
         };
+
+    // An entry with fields of its own, such as one of memoryPlan, is held to them as the tool is held to its options.
+    private static void CloseEntries(JsonObject schema)
+    {
+        if (schema["items"] is JsonObject items)
+        {
+            CloseEntries(items);
+        }
+        if (schema["properties"] is JsonObject properties)
+        {
+            schema["additionalProperties"] = false;
+            foreach (var field in properties.Select(p => p.Value).OfType<JsonObject>())
+            {
+                CloseEntries(field);
+            }
+        }
+    }
 
     private static List<string> KnownNames(Tool tool) =>
         tool.InputSchema.TryGetProperty("properties", out var properties)

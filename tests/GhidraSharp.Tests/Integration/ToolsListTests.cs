@@ -56,6 +56,23 @@ public sealed class ToolsListTests
 
         Assert.Equal(Listed.Length, tools.Count);
         Assert.All(tools, t => Assert.False(t.JsonSchema.GetProperty("additionalProperties").GetBoolean(), t.Name));
+
+        // And each entry an option holds, such as one of open_program's memoryPlan.
+        var entries = tools
+            .SelectMany(t => Properties(t).EnumerateObject().SelectMany(p => Entries(p.Value)).Select(entry => (Tool: t.Name, Schema: entry)))
+            .ToList();
+        Assert.Contains(entries, e => e.Tool == "open_program");
+        Assert.All(entries, e => Assert.True(
+            e.Schema.TryGetProperty("additionalProperties", out var closed) && closed.ValueKind == JsonValueKind.False, e.Tool));
+    }
+
+    // The schemas with properties of their own inside an option's, at any depth.
+    private static IEnumerable<JsonElement> Entries(JsonElement schema)
+    {
+        var inside = schema.TryGetProperty("items", out var items) ? Entries(items) : [];
+        return schema.TryGetProperty("properties", out var properties)
+            ? inside.Append(schema).Concat(properties.EnumerateObject().SelectMany(p => Entries(p.Value)))
+            : inside;
     }
 
     // Every tool a server lists with scripts off, in ordinal order. A tool added or gone changes this line on purpose,
@@ -216,7 +233,33 @@ public sealed class ToolsListTests
         var reply = await client.CallToolAsync("function", arguments, cancellationToken: Ct);
         Assert.True(reply.IsError);
         Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
+
+        reply = await client.CallToolAsync("open_program", OpenStatingAnEntryWith("fileOffset"), cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
     }
+
+    // An entry of an option binds its fields as the tool binds its options, and dropped the rest: file_offset, which is how
+    // a reply spells the field (D55), left an unmapped range with no bytes.
+    [Fact]
+    public async Task A_field_of_an_entry_under_an_unknown_name_is_refused_and_the_real_names_given()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync("open_program", OpenStatingAnEntryWith("file_offset"), cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        var text = Text(reply);
+        Assert.Contains("'file_offset' in memoryPlan[0]", text, StringComparison.Ordinal);
+        Assert.Contains("fileOffset", text, StringComparison.Ordinal);
+    }
+
+    private static Dictionary<string, object?> OpenStatingAnEntryWith(string offsetName) => new()
+    {
+        ["program"] = "no_such_program",
+        ["memoryPlan"] = JsonElement.Parse(
+            $$"""[{"name": "mirror", "start": "0x90000", "size": "0x10", "permissions": "r", "{{offsetName}}": "0x20"}]"""),
+    };
 
     [Fact]
     public async Task An_id_this_process_does_not_know_is_refused_with_where_known_binaries_are_listed()

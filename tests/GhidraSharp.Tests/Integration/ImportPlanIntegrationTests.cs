@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -172,6 +173,34 @@ public sealed class ImportPlanIntegrationTests
         var mirrored = await bench.WithClientAsync(c => c.ReadBytesAsync("0x90000", 6, Ct));
         Assert.Equal(Sh2Image.Build().AsSpan(0x20, 6).ToArray(), mirrored);
     }
+
+    // open_program takes the plan as fileOffset and a reply has one naming style (D55), so the three replies that give the
+    // plan back are where the input's spelling would reach a caller: markup_history from the journal line, which keeps it.
+    [Fact]
+    public async Task A_memory_plan_given_back_in_a_reply_is_spelled_as_every_reply_is()
+    {
+        await using var bench = new Bench();
+        var opened = await bench.OpenAsync([Range("mirror", "0x90000", "0x10", "r", fileOffset: "0x20")]);
+
+        (string Tool, object Reply)[] replies =
+        [
+            ("open_program", opened),
+            ("list_store", ProgramTools.ListStore(bench.Sessions)),
+            ("markup_history", await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, bench.ProgramId, ct: Ct)),
+        ];
+
+        var names = replies
+            .SelectMany(r => FieldNames(JsonSerializer.SerializeToElement(r.Reply, McpJsonUtilities.DefaultOptions)).Select(name => (r.Tool, Name: name)))
+            .ToList();
+        string[] giveItBack = ["open_program", "list_store", "markup_history"];
+        Assert.Equal(giveItBack, names.Where(n => n.Name == "file_offset").Select(n => n.Tool));
+        Assert.DoesNotContain(names, n => !Regex.IsMatch(n.Name, "^[a-z0-9_]+$"));
+    }
+
+    private static IEnumerable<string> FieldNames(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Object ? value.EnumerateObject().SelectMany(field => FieldNames(field.Value).Prepend(field.Name))
+        : value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().SelectMany(FieldNames)
+        : [];
 
     [Theory]
     [InlineData("0x2000", "0x50", "rx", "0x10", "file offset")]    // the image has offset 0 there

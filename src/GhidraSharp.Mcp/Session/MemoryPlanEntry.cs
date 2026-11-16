@@ -63,6 +63,12 @@ public sealed record MemoryPlanEntry(
         return JsonSerializer.Serialize(ordered, Line);
     }
 
+    // A plan given back in a reply. The record's names are the ones open_program takes, and a reply spells fileOffset as
+    // file_offset (D55).
+    internal static IReadOnlyList<object>? Reply(IReadOnlyList<MemoryPlanEntry>? plan) =>
+        plan?.Select(e => (object)new { name = e.Name, start = e.Start, size = e.Size, permissions = e.Permissions, file_offset = e.FileOffset })
+            .ToList();
+
     internal static IReadOnlyList<MemoryPlanEntry>? ParseCanonical(string? text) =>
         string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<List<MemoryPlanEntry>>(text, Line);
 

@@ -116,8 +116,8 @@ happened to the program through this server, and opens with `v`, `ts`, `kind` an
 | `replay`          | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`              |
 | `correction`      | `of`, `address`, `slot`                                                                         |
 
-The table gives the names in the file. `markup_history` replies with every field in snake_case, as every reply is (D55), so
-`engineVersion` reaches a caller as `engine_version`.
+The table gives the names in the file. `markup_history` replies with every field in snake_case, as every reply is (D55):
+`engineVersion` reaches a caller as `engine_version`, and a range's `fileOffset` in `placement.memory_plan` as `file_offset`.
 
 What the lines say beyond their fields:
 
