@@ -3725,11 +3725,15 @@ measured, and a row that follows the decompiler there names the wrong instructio
   dead read beside a read through a copy as one marked row, with the read through the copy alone as two rows beside it;
   and the delay slots: on SuperH a read in a slot and the field's address a store in a slot puts in memory, and on MIPS
   the halves of a join either side of a branch and a marked row held at the instruction in the slot. Each of these but
-  the two rows through the copy alone turns red with its rule taken out, and the rule that two instructions reaching the
-  same bytes leave a join untold turns the second claim and the dead read red. One guard has no image, and nothing turns
-  red without it: a mask that reaches past the bytes the instruction read is no cut. A base read through a constant a
-  call or a store between may have replaced, a guard with no image before, is no base now (D151), and its test turns red
-  where one is printed.
+  the second claim turns red with its rule taken out. The two rows through the copy alone stand in the dead read's
+  assertion, which fails first where a copy's read is not near, and they change with it too, to one marked row at
+  `004012e5`. The rule that two instructions reaching the same bytes leave a join untold turns the second claim and the
+  dead read red. Two guards have no image, and nothing turns red without either: a mask that reaches past the bytes the
+  instruction read is no cut, and the second claim's own check, a rival of the half's size on another register. In its
+  example the read through `EDX` goes through a copy, so it is near and no rival, and the rule of two instructions
+  leaves the join untold before the check is asked: with the check taken out the class stays green. A base read through
+  a constant a call or a store between may have replaced, a guard with no image before, is no base now (D151), and its
+  test turns red where one is printed.
 - **Rejected: a second decompile in a style that does not join.** It doubles the decompiler's time, which is the cost of
   the call (D150), and has neither the names nor the types a row's `variable` and its `address` kind are read from.
 - **Rejected: marking every wider row and splitting none.** The instruction that reads the field asked for would still
