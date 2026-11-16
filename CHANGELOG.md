@@ -89,11 +89,14 @@ against an older server, so update the server with the client.
   address. A raw import marks only the blocks holding the file as executable, and an image with no code lists no function at its
   base. A language stated for a file with a format of its own does not make it a raw import, and `ProgramInfo.RawImage` says which
   loader placed a program. Projects imported before this keep what was done to them. ([D67, D75](docs/mcp/decisions.md))
-- **A server embedding `GhidraEngine`** has a new `createProject` signature and two more fields on `OpenResult`, and answers the
-  new RPCs below. `dataAt` takes a data type, with the program's own item when it is empty; `FindStringsResult` gains
-  `searchedStrings` and `blocksWithoutStrings`, `AddressResult` gains `codeUnit` and `codeUnitStart`, `InstructionInfo` gains
-  `stackVariables` and `constants`, and `InstructionsResult` gains `skippedBytes`. The MCP tools call `GetFlowGaps` from
-  `function`, `call_graph` and `survey_program`.
+- **A server embedding `GhidraEngine`** has new signatures for `createProject`; for `open`, which takes the binary's
+  `programSha256`; for `listLanguages`, which takes `compareVariants`; and for `runScript`, which takes a `BooleanSupplier` that
+  says the call was canceled. `OpenResult` has seven more fields, `compilerSpec`, `createdWith`, `entry`, `rawImage`,
+  `instructionCount`, `importReport` and `pathInProject`, and the engine answers the new RPCs below. `dataAt` takes a data type,
+  with the program's own item when it is empty; `FindStringsResult` gains `searchedStrings` and `blocksWithoutStrings`,
+  `AddressResult` gains `codeUnit` and `codeUnitStart`, `InstructionInfo` gains `stackVariables` and `constants`, and
+  `InstructionsResult` gains `skippedBytes`. The MCP tools call `GetFlowGaps` from `function`, `call_graph` and
+  `survey_program`.
 - **`GetDataAtAsync` says `Defined` false on undefined bytes,** for the one-byte item of type `undefined` Ghidra answers with
   there, as its documentation always said. Code that took `Defined` true with `DataType` `undefined` to mean undefined bytes has
   to change; a check on the type name still works. ([D106](docs/mcp/decisions.md))
@@ -208,6 +211,12 @@ against an older server, so update the server with the client.
   project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
   record gets a nullable warning where it takes the name as given. ([D114](docs/mcp/decisions.md),
   [D115](docs/mcp/decisions.md))
+- **The MCP server's own C# types are no supported API.** Its package is a .NET tool, which no project can reference from
+  NuGet, and they change with the tool. A project that references its source meets more than the changes named here:
+  `IdentityStamp` is gone, and so is `MarkupJournal.AppendAsync(sha256, actor, tool, action, ...)`; `MarkupEntry` has no
+  `Tool`, `Action` or `Sha256` and no positional constructor; `ProgramSession.IsDirty` has no setter;
+  `SessionManager.CloseAsync` returns a death of the JVM where it returned nothing; and `ImportOutcome` takes more
+  arguments.
 - **`read_string` names encodings as `find_bytes` does.** Its schema advertises `ascii`, `utf-8`, `utf-16le` and `utf-16be`, and
   both tools take each in any case and with or without the hyphen, and `utf-16` alone as `utf-16le`, so `utf8`, `utf16`,
   `utf16le` and `utf16be` still work. The reply's `encoding` is the advertised name: `ascii`, not `us-ascii`; `utf-16le`, not
@@ -316,6 +325,10 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `listing.tsv` changed before 0.8.0 was published: `address` and `pc_relative` in `operand_kinds` are now on an
   operand exactly where `masked` changes its text, where a RIP-relative or an A32 literal address was masked with no
   word for it; `target` masks nothing; and the column `operand_texts` is new. ([B48, B49](docs/bridge/decisions.md))
+- **`BinaryExtractSummary` counts what a run wrote:** `Size` is the binary's bytes, and `FingerprintedFunctions`,
+  `ListedInstructions` and `StringCount` are the rows of its `functions.tsv`, `listing.tsv` and `strings.tsv`.
+  `BatchExtractor.IndexFileName` is the index's file name, and `IndexHeader`, `ListingHeader` and `StringsHeader` are the
+  columns of the index, the listing and the strings, for a reader of the files.
 - **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
   `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
@@ -650,7 +663,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - An open that reached for the import lock as another opener let go of it could fail with `UnauthorizedAccessException` on
   Windows. It waits that out, five seconds at most for each release it races, however long it waited behind holders in between,
   after which a store this process cannot write still fails the open. Why a release refuses an open: the comment in
-  [`PersistStore.AcquireImportLockAsync`](src/GhidraSharp.Mcp/Session/PersistStore.cs).
+  [`AnalysisStore.AcquireImportLockAsync`](src/GhidraSharp/AnalysisStore.cs).
 - A `find_bytes` match outside every function came back with no `function` and no `function_entry`, since the transport leaves
   out a null, so it read like a match whose function was left out. Each match now says `in_function`.
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
