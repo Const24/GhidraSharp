@@ -859,6 +859,10 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   asking again would not end.
 - **Comments on addresses outside memory are not listed.** The iterator is given the memory's address set, which is where
   code units are.
+- **What holds it:** `TransferIntegrationTests` reads a real program's comments whole, in pages of two, within a range, and
+  with the bounds the wrong way round, refused; `MappingContractTests` maps a page with where the next starts and reads
+  every page to the end; `MarkupTransferTests` has a server whose page names its own start as the next, refused after the
+  second ask; `GhidraSharpServiceImplTest` carries the range to the engine. A comment outside memory has no test.
 
 ## B44 — `FieldAccess` decompiles a page of functions and returns the memory each reaches through a computed address
 

@@ -3268,6 +3268,10 @@ two searches took the same parameter under two rules. `find_values` read an omit
   `FindBytesAsync` defaults to 0 too and throws `ArgumentOutOfRangeException` on a negative alignment only.
 - **Rejected: keeping 0 an error in `find_bytes`, as D141 had it.** A caller that learned 0 from `find_values` would be
   refused for asking for the default.
+- **What holds it:** `MappingContractTests` sends 0 for an omitted alignment and for 0 written out, and has the client
+  throw on -1; `Sh2ImageTests` finds bytes at every address under 0 and refuses -1 in `find_bytes`; `ReferencesImageTests`
+  finds at an alignment of 2 a value the default of its size steps over. The server's refusal that `find_values` passes on
+  for a negative has no test.
 
 ## D146 — the second wave's review in the tools: hints, a match's bytes, the callee list, a long stack, a retried copy
 
@@ -3368,6 +3372,10 @@ script.
   before relying on the name. A journal that stops a pass among the functions leaves what follows the refused write in
   the source's order uncounted, and a name waiting for the end of the pass is counted either way (D156).
 - **`dryRun` is true when omitted,** as `replay_markup`'s is: the report is what to read before the write.
+- **What holds it:** `MarkupTransferTests`, on a fake engine: a name and a comment carried to the match at its new address,
+  a conflict under each `onConflict`, what the target holds already as `existing`, a comment inside an instruction
+  `unmapped` and one outside every function counted, a name analysis gave not carried, and every name and comment of a
+  source function counted once; `TransferIntegrationTests` carries markup between two real builds.
 
 ## D149 — a transferred name or comment is journaled as the target's own edit, with where it came from
 
@@ -3391,6 +3399,9 @@ lost with the project.
   stops a replay: the write it could not record is in the program, and going on would add more of them.
 - **The comments of both programs are read with `ListComments`** ([B43](../bridge/decisions.md)), a page at a time, and not
   with one `GetComments` per instruction.
+- **What holds it:** `MarkupTransferTests` journals a rename and a comment in the target with what they replaced,
+  `from_program` and `from_address`, and stops a pass at the line a journal refuses; `TransferRefusalTests` refuses one
+  program slot by the number of slots. The write turn held from before the first read has no test of its own.
 
 ## D150 — `field_access` reads the decompiler's p-code, chosen by a measurement against symbolic propagation
 
@@ -3558,6 +3569,9 @@ The sweep now takes the lock a function at a time ([B45](../bridge/decisions.md)
   own reason.
 - **The tool still drains the stream into memory before it writes,** so it is never the slow reader B45 waits for. Its
   memory is in this process and bounded by the C it writes.
+- **What holds it:** `DecompileStreamPacingTests` renames the last function while `decompile_all` runs and finds the new
+  name in its C, ends a sweep whose program is closed under it saying so, and fails a function removed ahead of a sweep
+  at its entry; `WholeProgramToolsTests` has the failures file name every function a sweep cut short did not reach.
 
 ## D154 — the store's format is the client library's `AnalysisStore`, and `PersistStore` derives from it
 
@@ -3596,6 +3610,10 @@ have computed them a second time.
   `<stem>.functions.tsv` are one format.
 - **A server too old to mask is `GhidraServerTooOldException` from the library,** which the tools turn into the error
   they gave before.
+- **What holds it:** `WholeProgramToolsTests` holds a row of `function_fingerprints`' file to what `function_fingerprint`
+  gives; `BatchListingRowsTests` holds the batch's `functions.tsv` to `TsvHeader` and the row, and the hash to its masked
+  text; `GraphToolsTests` refuses a server older than the client. That a hash recorded before compares equal has no test
+  of its own: it rests on the code having moved unchanged.
 
 ## D156 — a name another function of the target already holds is not carried, under either `onConflict`
 
