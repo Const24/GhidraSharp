@@ -560,8 +560,8 @@ message DecodedInstruction {
   string mnemonic = 2;
   // Full instruction text, as the listing writes it. An instruction in a branch's delay slot is marked, "_nop" for
   // "nop", where the walk passed the branch, or, under the program's own language, where the listing holds it in a
-  // slot. A walk that starts in a slot otherwise reads it unmarked: under language_id, or where the listing holds no
-  // instruction there.
+  // slot. A slot whose branch the walk did not read is unmarked otherwise: under a language_id other than the program's,
+  // or where the listing holds no instruction there.
   string representation = 3;
   bytes raw_bytes = 4;
   // Ghidra's flow type name: FALL_THROUGH, CONDITIONAL_JUMP, UNCONDITIONAL_CALL, TERMINATOR, ...

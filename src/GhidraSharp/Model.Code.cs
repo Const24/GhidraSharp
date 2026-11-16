@@ -484,8 +484,8 @@ public sealed record DecodedInstruction
     /// <summary>
     /// The full instruction text, as the listing writes it, e.g. <c>"fadd fr2,fr1"</c>. An instruction in a branch's delay
     /// slot is marked, <c>"_nop"</c> for <c>"nop"</c>, where the walk passed the branch, or, under the program's own
-    /// language, where the listing holds it in a slot. A walk that starts in a slot otherwise reads it unmarked: under
-    /// another language, or where the listing holds no instruction there.
+    /// language, where the listing holds it in a slot. A slot whose branch the walk did not read is unmarked otherwise:
+    /// under another language, or where the listing holds no instruction there.
     /// </summary>
     public required string Representation { get; init; }
 

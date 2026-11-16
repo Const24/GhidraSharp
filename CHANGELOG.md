@@ -295,8 +295,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   instruction set in the low bit of the address asked for; `StoppedAt` keeps that bit, so it is the address that decodes
   on in the same instruction set. A named language reads the bit the same way. An instruction in the delay slot of a branch
   the walk passed reads as the listing writes it, `_nop` for `nop`, under the program's language as under another. A count
-  can end a walk on a branch, and then `StoppedAt` is its delay slot: a walk started there takes the mark from the listing
-  under the program's language, and reads unmarked under another or where the listing holds no instruction.
+  can end a walk on a branch, and then `StoppedAt` is its delay slot: a slot whose branch the walk did not read, as one it
+  started in, takes the mark from the listing under the program's language, and reads unmarked under another or where the
+  listing holds no instruction.
   ([D127](docs/mcp/decisions.md), [B36, B42](docs/bridge/decisions.md))
 - **`ImportPlan.PointerTables`** reads tables of code pointers, such as a vector table, at import: each pointer is decoded
   before analysis and made a function after it, in the instruction set its low bit names where the language has one, as

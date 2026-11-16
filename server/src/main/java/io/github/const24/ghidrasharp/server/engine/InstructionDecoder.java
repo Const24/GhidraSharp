@@ -60,9 +60,6 @@ final class InstructionDecoder {
         List<DecodedInstruction> out = new ArrayList<>();
         Address at = start;
         int delaySlotsLeft = 0;
-        // Before its first instruction outside a slot, the walk has read no branch to say a slot comes: a count can end a
-        // walk between a branch and its slot, and the stopped_at handed back starts the next walk in it. The listing says.
-        boolean leading = true;
         String reason = "count";
         while (out.size() < (count == 0 ? DEFAULT_COUNT : count)) {
             MemoryBlock block = program.getMemory().getBlock(at);
@@ -70,8 +67,10 @@ final class InstructionDecoder {
                 reason = "no_bytes";
                 break;
             }
-            boolean inDelaySlot = delaySlotsLeft > 0 || leading && under.listedInDelaySlot(at);
-            leading = leading && inDelaySlot;
+            // A slot whose branch the walk did not read is one the listing says: a count can end a walk between a branch
+            // and its slot, and the stopped_at handed back starts the next walk in it, and a walk started inside an
+            // instruction of a set of two widths can fall into step at a slot.
+            boolean inDelaySlot = delaySlotsLeft > 0 || under.listedInDelaySlot(at);
             Instruction decoded;
             try {
                 decoded = under.decode(at, inDelaySlot);

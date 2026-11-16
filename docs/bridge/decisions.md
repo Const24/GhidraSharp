@@ -831,16 +831,18 @@ too, and read the value of a wildcard with one `ReadBytes` per match.
   instruction after `BV`, and its rows agreed before and after. The slot's context is the half no SH-2 or MIPS32 row
   checks, and MIPS16 and microMIPS pin it: from an odd address the slot is odd too and names the even one below it, and from
   an even one the program's context gives the set.
-- **A walk started in a delay slot takes the mark from the listing (adds to B36).** Such a walk has read no branch, and
-  nothing in the bytes says a slot is one, yet a count can end a walk on its branch and hand the slot back as
-  `stopped_at`, which then read unmarked and `other_instruction` where the listing holds that very instruction. Until the
-  walk reads an instruction outside a slot, the program's own language asks the listing whether the instruction at the
-  address, the even one for an odd address under a low-bit code mode, is in a slot, and parses it as one if so. Another
-  language does not ask: the listing's slots come from the program's language, whose flow need not be that one's. A
-  `language_id` that names the program's own language takes the program's path, and asks. So a walk started in a slot
-  still reads it unmarked under a `language_id` of another language, or where the listing holds no instruction there.
-  Past its first instruction outside a slot a walk reads slots only after the branches it read itself, so one started
-  inside an instruction can reach a slot the listing holds and read it unmarked.
+- **A slot whose branch the walk did not read takes the mark from the listing (adds to B36).** A walk started in a slot
+  has read no branch, and nothing in the bytes says a slot is one, yet a count can end a walk on its branch and hand the
+  slot back as `stopped_at`, which then read unmarked and `other_instruction` where the listing holds that very
+  instruction. At each instruction no branch the walk read puts in a slot, the program's own language asks the listing
+  whether the instruction at the address, the even one for an odd address under a low-bit code mode, is in a slot, and
+  parses it as one if so. Another language does not ask: the listing's slots come from the program's language, whose
+  flow need not be that one's. A `language_id` that names the program's own language takes the program's path, and
+  asks. So such a slot still reads unmarked under a `language_id` of another language, or where the listing holds no
+  instruction there. As first written the listing was asked only before the walk's first instruction outside a slot, and
+  a walk started inside an instruction could fall into step at a slot and read it unmarked: microMIPS from `0x1002`,
+  inside an `addiu`, reaches the `move16` in the slot of `jr16 ra` and read it `move16`, `other_instruction`, where the
+  listing holds `_move16`. `Sh2ImageTests` holds that walk.
 
 ## B43 — `ListComments` gives every commented address of a program or a range, a page at a time
 

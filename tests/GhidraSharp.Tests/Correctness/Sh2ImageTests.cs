@@ -851,6 +851,27 @@ public sealed class Sh2ImageTests
         { "MIPS:BE:32:micro", [0x45, 0x9F, 0x0C, 0x00, 0x0C, 0x00, 0x0C, 0x00], ["00001000 jr16 ra same", "00001002 _move16 zero,zero same"] },
     };
 
+    // In a set of two widths a walk started inside an instruction can fall into step at a slot past a branch it never
+    // read: microMIPS addiu at 0x1000, jr16 ra at 0x1004 and move16 in its slot, walked from 0x1002. The listing says the
+    // instruction there is in a slot, as it does for a walk that starts in one.
+    [Fact]
+    public async Task A_walk_that_falls_into_step_at_a_delay_slot_reads_it_as_the_listing_writes_it()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync([0x30, 0x00, 0x30, 0x00, 0x45, 0x9F, 0x0C, 0x00], entry: null, "MIPS:BE:32:micro", "0x1000", writable: true);
+        await bench.ScriptAsync(
+            "MicroMipsWalk",
+            "clearListing(toAddr(0x1000L), toAddr(0x1007L)); "
+            + "currentProgram.getProgramContext().setValue(currentProgram.getRegister(\"ISA_MODE\"), toAddr(0x1000L), toAddr(0x1007L), java.math.BigInteger.ONE); "
+            + "disassemble(toAddr(0x1000L));");
+
+        var walk = await NavigationTools.Decode(bench.Sessions, bench.ProgramId, "0x1002", count: 2, ct: Ct);
+
+        Assert.Equal(
+            ["00001002 addiu zero,zero,0x459f inside_instruction", "00001006 _move16 zero,zero same"],
+            ((IEnumerable<object>)ToolReply.Field(walk, "instructions")!).Select(r => $"{ToolReply.Field(r, "address")} {ToolReply.Field(r, "text")} {ToolReply.Field(r, "in_listing")}"));
+    }
+
     // Cortex, v8-m and v8T set Thumb only in their processor specifications, and a context with no value decoded them as ARM.
     [Fact]
     public async Task Thumb_code_imported_under_an_ARM_variant_is_decoded_by_the_variants_that_start_in_Thumb()

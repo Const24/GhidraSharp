@@ -16,8 +16,8 @@ public sealed partial class NavigationTools
         "row says in in_listing what the listing holds there: same, other_instruction, inside_instruction, data or " +
         "undefined. text reads as the listing writes it: an instruction in a branch's delay slot has a leading " +
         "underscore, _nop for nop, where the walk passed the branch or, under the program's language, where the " +
-        "listing holds it in a slot; a walk that starts in a slot otherwise reads it unmarked, under languageId or " +
-        "where the listing holds no instruction there. Decoding goes on past a return or a jump, as bytes do, and stops after count instructions, at " +
+        "listing holds it in a slot; a slot whose branch the walk did not read is unmarked otherwise, under a " +
+        "languageId other than the program's or where the listing holds no instruction there. Decoding goes on past a return or a jump, as bytes do, and stops after count instructions, at " +
         "bytes that encode no instruction (stop_reason undecodable), or where initialized memory or the bytes run " +
         "out (no_bytes); stopped_at is where, and is the address that reads on, a delay slot when count ended the walk " +
         "on its branch. Where the low bit of an address names " +
