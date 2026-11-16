@@ -3624,19 +3624,26 @@ by name refuses to choose between.
 - **A pass the journal stops gives a name still waiting reason `pass_stopped` where a write could still change it,** in a
   `not_carried` row of kind `rename` with no `name_held_by`. A refused line (D149) stops the pass after the writes it made,
   one of which may have freed the name, and before those it did not, some of which could have. So the reason is
-  `pass_stopped` where the name is free at the stop, and where a function holding it is one a write the pass did not make
-  would have renamed: the match of a source function after the stop, or of a name still waiting. Read at the stop, the
-  holders gave the first a `name_taken` row that named no function holding the name. A pass run again once the journal
-  takes lines settles them.
-- **Where no holder of the name is one such a write would have renamed, the name is `name_taken` at the stop, with
-  `name_held_by`,** as at the end of a pass. Under `keep_target` that is every name still held: a name a source function
-  waits for is a real one, and a write over its holder is a conflict the target keeps. Under `keep_source` it is a name
-  none of whose holders a write the pass did not make would have renamed, such as a holder no source function matches.
-  Giving every waiting name `pass_stopped` withheld a holder the pass knew to be final. Two cases still withhold one. A
-  name with two holders, one such a write would have renamed and one none would, is `pass_stopped`, though no write could
-  free it: the rule gives `pass_stopped` where any holder is such a function. And the match of a name still waiting is
-  counted as renamed even where the same reply settles that name as `name_taken`, so a name held by that match is
-  `pass_stopped` too.
+  `pass_stopped` where the name is free at the stop, and where every function holding it is one a write the pass did not
+  make could have renamed: the match of a source function after the stop, where that function has a real name the match
+  lacks, or the match of a name still waiting that such writes could free in turn. Read at the stop, the holders gave the
+  first a `name_taken` row that named no function holding the name. A pass run again once the journal takes lines
+  settles them.
+- **Where some holder of the name is one no such write could have renamed, the name is `name_taken` at the stop, with
+  `name_held_by`,** as at the end of a pass, and `name_held_by` names every function holding it at the stop. Under
+  `keep_target` that is every name still held: a name a source function waits for is a real one, and a write over its
+  holder is a conflict the target keeps. Under `keep_source` it is a name one of whose holders no write the pass did not
+  make could rename, such as a holder no source function matches, or the match of a name still waiting that is itself
+  taken for good. Giving every waiting name `pass_stopped` withheld a holder the pass knew to be final, and so did a rule
+  that gave it where any one holder was such a function, or that counted the match of every waiting name as renamed. So
+  the waiting names are gone through until a round frees no more: where x is held by w's match, and w by a function
+  nothing renames, the stop gives both `name_taken`, as the end of the pass does. What it cannot see is whether a write
+  after the stop would itself have waited, so such a write still counts as one that could rename its match.
+- **What holds it:** `MarkupTransferTests`, whose theories on a stopped pass have a name freed at the stop, one a write
+  after the stop could free, a later function that holds the name already or has no real name, a name with two holders
+  of which one is final, and a chain of two waiting names. Taken out one at a time, the real-name clause, the clause
+  that the match lacks the name, the one-final-holder rule and the chain each turn exactly one of those rows red.
+  `TransferIntegrationTests` has a name another function holds on a real engine.
 - **Rejected: settling them at the stop by the rule the end of a pass uses.** A name held there by a function that a write
   the pass never reached would have renamed would read as `name_taken`, though that write could have freed it, and a free
   one could not be written, since a pass that stopped writes nothing more.

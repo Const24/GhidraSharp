@@ -495,19 +495,22 @@ public sealed class MarkupTransferTests : IDisposable
 
     // A name no write the pass left undone could take off its holder is as taken at the stop as at the end, and the row
     // names the holder: under keep_target a real name never leaves the function that holds it, and under keep_source only
-    // a write over that function can, which here is z's, the one function after the stop.
+    // a write over that function can, which here is that of the one function after the stop, and only where that function
+    // has a real name of its own the holder lacks: one named x already, or with no real name, writes nothing over it.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task A_name_no_write_left_undone_could_free_is_taken_at_the_stop_with_its_holder(bool holderMatchedLater, bool keepSource)
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("z", false)]
+    [InlineData("z", true)]
+    [InlineData("x", true)]
+    [InlineData("FUN_00003000", true)]
+    public async Task A_name_no_write_left_undone_could_free_is_taken_at_the_stop_with_its_holder(string? holderMatchedLaterBy, bool keepSource)
     {
         // x waits on 6000, and the journal stops the pass at y's write over 7000.
         var source = new BuildFake().With("x", "00001000", Checksum).With("y", "00002000", Parser);
-        if (holderMatchedLater)
+        if (holderMatchedLaterBy is { } later)
         {
-            _ = source.With("z", "00003000", ParserRebuilt);
+            _ = source.With(later, "00003000", ParserRebuilt);
         }
         var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("x", "00006000", ParserRebuilt).With("FUN_00007000", "00007000", Parser);
         await using var pass = await BetweenAsync(source, target);
@@ -516,8 +519,8 @@ public sealed class MarkupTransferTests : IDisposable
 
         Assert.False(transfer.Completed);
         Assert.Equal([("00007000", "y")], target.Renames);
-        var x = Assert.Single(Rows(report), r => r.Value == "x");
-        if (holderMatchedLater && keepSource)
+        var x = Assert.Single(Rows(report), r => r.Value == "x" && r.Source == "00001000");
+        if (holderMatchedLaterBy == "z" && keepSource)
         {
             Assert.Equal((TransferReason.PassStopped, null), (x.Reason, x.NameHeldBy));
         }
@@ -527,9 +530,35 @@ public sealed class MarkupTransferTests : IDisposable
             Assert.Equal(["00006000"], x.NameHeldBy);
         }
         Assert.Equal(1, Count(report, MarkupTransfer.NotCarried, "rename"));
-        // z comes after the stop, so it is not counted and has no row.
-        Assert.Equal((2, holderMatchedLater ? 3 : 2), (Counted(report), Functions(report, "total")));
+        // The later function comes after the stop, so it is not counted and has no row.
+        Assert.Equal((2, holderMatchedLaterBy is null ? 2 : 3), (Counted(report), Functions(report, "total")));
         Assert.Equal(["x", "y"], Rows(report).Select(r => r.Value));
+    }
+
+    // One holder no write left undone renames keeps the name however many others could lose it, and a name a waiting
+    // name's write would free stays held where that waiting name is itself taken for good: the stop settles both rows as
+    // the end of the pass would (D156). The journal stops each pass at y's write over 7000.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_some_holder_keeps_whatever_was_left_undone_is_taken_at_the_stop(bool chained)
+    {
+        // Two holders: x waits on 6000, which z after the stop would rename, and on 8000, which nothing renames.
+        // Chained: x waits on 6000, which only w's write would rename, and w waits on 8000, which nothing renames.
+        var source = new BuildFake().With("x", "00001000", Checksum);
+        _ = chained ? source.With("w", "00003000", ParserRebuilt).With("y", "00002000", Parser) : source.With("y", "00002000", Parser).With("z", "00003000", ParserRebuilt);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("x", "00006000", ParserRebuilt)
+            .With(chained ? "w" : "x", "00008000", Getter).With("FUN_00007000", "00007000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (transfer, report) = await pass.RunAsync(keepSource: true, record: _ => Task.FromResult<string?>("the journal is full"));
+
+        Assert.False(transfer.Completed);
+        Assert.Equal([("00007000", "y")], target.Renames);
+        var waiting = Rows(report)
+            .Where(r => r.Outcome == MarkupTransfer.NotCarried)
+            .Select(r => $"{r.Value} {r.Reason} {string.Join(",", r.NameHeldBy ?? [])}");
+        Assert.Equal(chained ? ["x name_taken 00006000", "w name_taken 00008000"] : ["x name_taken 00006000,00008000"], waiting);
     }
 
     // A count nobody can add up hides what a pass skipped: every name and comment of the source's functions is in one bucket.

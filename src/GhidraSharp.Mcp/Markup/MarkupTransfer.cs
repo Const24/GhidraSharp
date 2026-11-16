@@ -190,14 +190,14 @@ internal sealed class MarkupTransfer(
             var taken = TakenRow(from, to);
             // A stopped pass may have made the write that freed the name, and did not make some that could have: the
             // name is taken at the stop only where a function holds it that none of those would rename (D156).
-            _rows[at] = Completed || (taken.NameHeldBy is { Count: > 0 } holders && !holders.Any(unwritten.Contains))
+            _rows[at] = Completed || (taken.NameHeldBy is { } holders && holders.Any(holder => !unwritten.Contains(holder)))
                 ? taken
                 : taken with { Reason = TransferReason.PassStopped, NameHeldBy = null };
         }
         return Completed;
     }
 
-    // The target functions a write the stopped pass did not make would have renamed. Under keep_target none would lose a
+    // The target functions a write the stopped pass did not make could have renamed. Under keep_target none would lose a
     // name a source function is waiting for, since that is a real name, and a write over one is a conflict the target keeps.
     private HashSet<string> Unwritten()
     {
@@ -213,9 +213,20 @@ internal sealed class MarkupTransfer(
                 entries.Add(to.Function.EntryPoint);
             }
         }
-        foreach (var (_, to, _) in _taken)
+        // A waiting name's write renames its function only once every holder could lose the name, and that can make the
+        // next one free: one taken for good renames nothing, so the chain is followed until a round adds no function.
+        var waiting = _taken.ToList();
+        for (var grew = true; grew;)
         {
-            entries.Add(to.Function.EntryPoint);
+            grew = false;
+            foreach (var left in waiting.ToList())
+            {
+                if (OthersHolding(left.From.Function.Name, left.To).All(entries.Contains))
+                {
+                    waiting.Remove(left);
+                    grew |= entries.Add(left.To.Function.EntryPoint);
+                }
+            }
         }
         return entries;
     }

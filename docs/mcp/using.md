@@ -432,9 +432,9 @@ defaults to a dry run, like a replay, and counts each name and comment by kind:
   write, with `completed` false. A stop among the functions counts nothing after it, so the match counts under
   `source_functions` add up to less than its `total` where a function came after it; a stop among the names written at
   the end of the pass leaves every function counted. A name still waiting for the end has reason `pass_stopped` where it
-  is free at the stop, or held by a function that a write the pass did not make would have renamed, and a second pass
-  settles it once the journal takes lines. Held where no such write could free it, as under `keep_target`, where a
-  holder keeps its name, it is `name_taken` with `name_held_by` (D149, D156).
+  is free at the stop, or held only by functions that writes the pass did not make could have renamed, and a second pass
+  settles it once the journal takes lines. Held by one function no such write could rename, as under `keep_target`,
+  where a holder keeps its name, it is `name_taken` with `name_held_by` (D149, D156).
 - **`conflict`** means the target holds another real name, or another comment in that slot. `onConflict` says whose stands:
   `keep_target`, the default, or `keep_source` (D148).
 - **`unmapped`** is a comment at an address no instruction of its function starts at.
