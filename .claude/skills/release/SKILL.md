@@ -20,7 +20,11 @@ mistake costs a new version.
   code being published, and a report from the previous release does not support it.
 - The packed assembly says `/_/src/GhidraSharp/...`, not a machine path. The packable csprojs set
   `ContinuousIntegrationBuild` for Release, and the shared core of `Directory.Build.props` keeps only its
-  `GITHUB_ACTIONS` form.
+  `GITHUB_ACTIONS` form. The mapping comes from the git checkout's root, so a Release build outside a
+  checkout, such as an archive's extract, is refused: pack from a clone.
+- `cd server && ./gradlew installDist distZip` comes before the pack. The server package carries whatever
+  `server/build/install/ghidrasharp-server/` holds, and its pack is refused where that has no `lib/`; the
+  zip is what the GitHub Release attaches.
 - `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and run
   the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak one
   `initialize` and `tools/list` to it (D18: the install path is rehearsed, not reasoned about).

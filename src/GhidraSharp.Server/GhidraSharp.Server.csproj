@@ -45,4 +45,10 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <!-- With no dist the glob above packs nothing and the pack succeeds, and a published version cannot be replaced. -->
+  <Target Name="RequireServerDist" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(GhidraServerDistDir)\lib')"
+           Text="No Java server to pack: '$(GhidraServerDistDir)' has no lib folder. Run `./gradlew installDist` in server/ first, or this package ships without a server." />
+  </Target>
+
 </Project>

@@ -21,7 +21,8 @@ repository root, so a clone builds the same on a fork or a runner.
   `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild`, `GenerateDocumentationFile`, and
   `TreatWarningsAsErrors` unconditionally, one bar everywhere. Tune noise through `.editorconfig`
   severities, never by making `TreatWarningsAsErrors` conditional; for work in progress,
-  `dotnet build -p:TreatWarningsAsErrors=false`.
+  `dotnet build -p:TreatWarningsAsErrors=false`. Its own part refuses a `ContinuousIntegrationBuild` outside
+  a git checkout, where nothing maps the source paths to `/_/` (`MappedSourcePathsTests`).
 - **`.editorconfig`** (`root = true`): the style canon at warning severity, so the language server and the
   build push the same way. Carve-outs live here: `CS1591` off for what is not a library (tests, bench, the
   sample, and the MCP server, whose tools are described by `[Description]`), and `CA1707` and `CA1711` off
@@ -52,7 +53,8 @@ friction, and consumers are pinned by the nuspec.
 - **`.gitattributes` forces LF** for source and `gradlew`; only `*.bat` stays CRLF, and `.editorconfig`
   says `end_of_line = lf` to match.
 - **`src/GhidraSharp.Server/build/` is a tracked MSBuild folder**: it holds the `.targets` that copy the
-  server into a consumer's output, so a blanket `build/` rule in `.gitignore` must not hide it.
+  server into a consumer's output, so a blanket `build/` rule in `.gitignore` must not hide it. The csproj
+  packs the Gradle dist and refuses a pack where the dist has no `lib/` (`ServerPackageTests`).
 - **`PublishJavaServerBesideApp`** in the MCP csproj runs after `Publish` and puts the Java server beside
   the published dll; why it runs there, and what it has to stay out of, is
   [D29](../../docs/mcp/decisions.md).

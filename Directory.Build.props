@@ -12,4 +12,15 @@
   </PropertyGroup>
 
   <!-- GhidraSharp: TargetFramework stays per-project. -->
+
+  <!-- A deterministic build maps source paths to /_/ through the git checkout's root. Outside a checkout nothing maps
+       them, and the machine path goes into the assembly with no warning. -->
+  <Target Name="RequireGitCheckoutForMappedPaths" BeforeTargets="CoreCompile" DependsOnTargets="InitializeSourceControlInformation"
+          Condition="'$(ContinuousIntegrationBuild)' == 'true'">
+    <ItemGroup>
+      <_GitCheckoutRoot Include="@(SourceRoot)" Condition="'%(SourceRoot.SourceControl)' == 'git'" />
+    </ItemGroup>
+    <Error Condition="'@(_GitCheckoutRoot)' == ''"
+           Text="ContinuousIntegrationBuild maps source paths through the root of a git checkout, and '$(MSBuildProjectDirectory)' is in none, so the assembly would hold this machine's paths. Build and pack from a git clone." />
+  </Target>
 </Project>
