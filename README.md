@@ -214,7 +214,7 @@ A stdio MCP server that exposes the same surface as 45 tools an agent calls dire
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 44th tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 46th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh

@@ -99,6 +99,7 @@ public sealed class ToolsListTests
     private static readonly string[] CountingDocs = ["README.md", "docs/mcp/architecture.md", "docs/mcp/using.md"];
 
     // using.md had no list_store, and the README counted 30 tools beside 32 in the code: nothing held the docs to the list.
+    // An ordinal is run_script's place, the last tool, which the README gave as a 44th beside 46.
     [Fact]
     public void The_docs_count_and_list_the_tools_a_server_lists()
     {
@@ -108,9 +109,9 @@ public sealed class ToolsListTests
 
         var counts = (from doc in CountingDocs
                       let text = File.ReadAllText(Path.Combine(root!, doc))
-                      from m in Regex.Matches(text, @"\b(\d+) tools\b|\b(\d+) with (?:scripts|`run_script`)").Cast<Match>()
-                      let scripts = m.Groups[2].Success
-                      let said = int.Parse(m.Groups[scripts ? 2 : 1].Value, System.Globalization.CultureInfo.InvariantCulture)
+                      from m in Regex.Matches(text, @"\b(\d+) tools\b|\b(\d+) with (?:scripts|`run_script`)|\b(\d+)(?:st|nd|rd|th) tool\b").Cast<Match>()
+                      let scripts = !m.Groups[1].Success
+                      let said = int.Parse(m.Groups[m.Groups[3].Success ? 3 : scripts ? 2 : 1].Value, System.Globalization.CultureInfo.InvariantCulture)
                       where said != (scripts ? withScripts : Listed.Length)
                       select $"{doc} says '{m.Value}', and a server lists {(scripts ? withScripts : Listed.Length)}").ToList();
         Assert.Empty(counts);
