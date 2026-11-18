@@ -39,8 +39,9 @@ internal static class ToolOptions
             return next(context, ct);
         };
 
-    // An entry of an option binds its fields by exact name too, and drops the rest the same way: an entry of memoryPlan stated
-    // with file_offset, as a reply spells the field (D55), left an unmapped range with no bytes.
+    // An entry of an option drops a field it does not have, as the tool drops an option: an entry of memoryPlan stated with
+    // file_offset, as a reply spells the field (D55), left an unmapped range with no bytes. Unlike an option, an entry binds its
+    // fields in any case (the SDK's web defaults), so the check in front of it matches in any case too (D38's reason, one down).
     private static (string Path, string Name, List<string> Known)? UnknownField(JsonElement value, JsonElement schema, string path)
     {
         if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out var items))
@@ -55,7 +56,11 @@ internal static class ToolOptions
         }
         foreach (var field in value.EnumerateObject())
         {
-            if (!properties.TryGetProperty(field.Name, out var fieldSchema))
+            var match = properties.EnumerateObject()
+                .Where(property => string.Equals(property.Name, field.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(property => (JsonElement?)property.Value)
+                .FirstOrDefault();
+            if (match is not { } fieldSchema)
             {
                 return (path, field.Name, [.. properties.EnumerateObject().Select(p => p.Name)]);
             }

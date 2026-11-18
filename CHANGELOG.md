@@ -144,7 +144,8 @@ against an older server, so update the server with the client.
   back by `open_program`, `list_store` or `markup_history` says `file_offset` for the `fileOffset` that `open_program` takes.
   ([D55](docs/mcp/decisions.md))
 - **Every tool refuses an option under a name it does not have,** and says which names it has. So does a `memoryPlan` entry for
-  a field it does not have, where a `file_offset` was dropped and left an unmapped range with no bytes. `detail`, `direction` and
+  a field it does not have, matched in any case as the entry binds it, where a `file_offset` was dropped and left an unmapped
+  range with no bytes. `detail`, `direction` and
   `commentType` refuse a value outside their `enum`, matched in any case. `encoding` also takes each `enum` name without its
   hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other. A missing `direction` or `encoding` is refused by
   name. Every schema in `tools/list` has `additionalProperties: false`, as does the schema of a `memoryPlan` entry. Each `limit`

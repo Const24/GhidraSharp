@@ -237,10 +237,15 @@ public sealed class ToolsListTests
         reply = await client.CallToolAsync("open_program", OpenStatingAnEntryWith("fileOffset"), cancellationToken: Ct);
         Assert.True(reply.IsError);
         Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
+
+        // An entry binds its fields in any case, so the check that stands in front of it lets FileOffset through too.
+        reply = await client.CallToolAsync("open_program", OpenStatingAnEntryWith("FileOffset"), cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
     }
 
-    // An entry of an option binds its fields as the tool binds its options, and dropped the rest: file_offset, which is how
-    // a reply spells the field (D55), left an unmapped range with no bytes.
+    // An entry of an option dropped a field it does not have, as the tool drops an option: file_offset, which is how a reply
+    // spells the field (D55), left an unmapped range with no bytes.
     [Fact]
     public async Task A_field_of_an_entry_under_an_unknown_name_is_refused_and_the_real_names_given()
     {
