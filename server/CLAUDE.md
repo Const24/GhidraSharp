@@ -17,8 +17,8 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
 - **The dist is a build artifact.** After a new RPC, `./gradlew installDist`; without it a consumer calling
   the RPC fails at run time with "server does not implement 'X'", not at compile time. It installs over its
   own last install, and refuses a non-empty folder with no `lib/`, which is not one.
-- **Ghidra's jars are on the main classpath only, never the test set**, so `./gradlew test` runs on any
-  machine.
+- **Ghidra's jars are on the main classpath only, never the test set**, so the Gradle tests run no Ghidra
+  code; they still compile against it, and need the install above.
 - **Protobuf is a pair.** C# `Google.Protobuf` 3.36.x and Java `protobuf-java` 4.36.x are one protobuf
   release, pinned together, and `Ghidra/Debug/**` is off the classpath because it ships 4.31. Move one side
   alone and the wire breaks.

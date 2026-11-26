@@ -88,16 +88,17 @@ Console.WriteLine(dec.CCode);
 `languageId` is the one Ghidra-specific input: `SuperH:BE:32:SH-2A`, `ARM:LE:32:v7`,
 `x86:LE:64:default`. `ListLanguagesAsync("SuperH")` enumerates them if you are not sure. The base and
 the entry point matter as much as the processor: with the image at the wrong base its own pointers
-resolve to nothing, and with no entry point analysis finds no code at all. A binary with a header (ELF,
-PE, Mach-O) needs none of the three.
+resolve to nothing, and with no entry point, decoding starts at the base, which is wrong for an image that
+opens with a vector table or data rather than code. A binary with a header (ELF, PE, Mach-O) needs none of
+the three.
 
 The project is a Ghidra `.gpr` you reopen in seconds with `OpenProgramAsync(projectPath:)`, and can save
 renames into. `OpenProgramAsync` given a binary instead imports it with nothing written to disk.
 
 ## What is bridged
 
-The surface grows one RPC at a time, as consumers need it. Every client method is the name below plus
-`Async`.
+The surface grows one RPC at a time, as consumers need it. A client method is the name below plus `Async`,
+unless its line names the client's methods in parentheses after the RPC.
 
 ### Program
 
@@ -117,17 +118,18 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 
 ### Code
 
-- `DecompileFunction` / `DecompileFunctions` — function → C, and the registers and stack locations it reads at entry; the
-  second streams a whole program. The first, asked to, decompiles from an address no function holds as if one started
-  there, writing nothing
-- `CallArguments` — what each recorded call to a function passes, as the decompiler reads the caller: each argument's type,
-  name, and value where it folds to a constant, a page of call sites at a time
-- `FieldAccess` — which instructions read and write a field: the memory each function reaches through an address it
-  computes, as the decompiler keeps it, each access by the value the address is made from, its offset from that value and
-  the bytes its instruction reads or writes, a page of functions at a time
+- `DecompileFunction` (`DecompileAtAsync`, `DecompileByNameAsync`, `DecompileFromAddressAsync`) / `DecompileFunctions`
+  (`DecompileManyAsync`) — function → C, and the registers and stack locations it reads at entry; the second streams a
+  whole program. The first, asked to, decompiles from an address no function holds as if one started there, writing
+  nothing
+- `CallArguments` (`GetCallArgumentsAsync`) — what each recorded call to a function passes, as the decompiler reads the
+  caller: each argument's type, name, and value where it folds to a constant, a page of call sites at a time
+- `FieldAccess` (`GetFieldAccessesAsync`) — which instructions read and write a field: the memory each function reaches
+  through an address it computes, as the decompiler keeps it, each access by the value the address is made from, its offset
+  from that value and the bytes its instruction reads or writes, a page of functions at a time
 - `ListFunctions` — every function the program defines, the runs of addresses in its body, its callees by name and entry
   address, and what a thunk forwards to, built to query client-side with LINQ; `FunctionIndex` answers which holds an address
-- `GetFunction` — one function in full: typed signature, parameters, locals, callers
+- `GetFunction` (`GetFunctionAtAsync`, `GetFunctionByNameAsync`) — one function in full: typed signature, parameters, locals, callers
 - `DescribeAddress` — what an address is: the block and the function holding it, and whether an instruction, defined data or
   undefined bytes are there, where none of them is an answer and not an error
 - `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked,
@@ -165,9 +167,12 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 
 ### Writing findings back
 
-These need `writable: true`, stay in memory until saved, and each returns the value it replaced.
+The writes need `writable: true` and stay in memory until saved. `RenameSymbol`, `SetComment` and
+`SetBookmark` return the value they replaced, `CreateLabel` returns nothing, `DefineFunction` the function or
+why it was refused, and `Analyze` the counts. `GetComments`, `ListComments` and `GetBookmarks` read, and need
+no writable program.
 
-- `RenameSymbol` — name a function, label or global
+- `RenameSymbol` (`RenameSymbolAtAsync`, `RenameSymbolByNameAsync`) — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on
 - `DefineFunction` — decode at an address and make a function there, with no re-analysis
 - `Analyze` — run auto-analysis again over the program or one range, with analyzers switched for that run alone,
@@ -262,9 +267,9 @@ cd server && ./gradlew test
 ```
 
 The integration tier needs a real Ghidra and is gated: it skips without one, and fails instead with
-`GHIDRASHARP_REQUIRE_INTEGRATION=1`.
-[`CLAUDE.md`](https://github.com/Const24/GhidraSharp/blob/main/CLAUDE.md) is the maintainer's guide and
-covers that and the rest of the build.
+`GHIDRASHARP_REQUIRE_INTEGRATION=1`. The server's Gradle build needs `GHIDRA_INSTALL_DIR` for every task,
+`test` included. [`CLAUDE.md`](https://github.com/Const24/GhidraSharp/blob/main/CLAUDE.md) is the
+maintainer's guide and covers both, and the rest of the build.
 
 ## License
 
