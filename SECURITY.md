@@ -43,9 +43,9 @@ reproduction. A report about an engine call (the PE resource reader above, an im
 reproduced by the call and the image it ran on, or a way to make that image, against a server with Ghidra.
 For one about the transport or the wire, a reproduction against the stub engine is the most useful form:
 the stub answers `Ping`, acknowledges `CloseProgram`, having nothing to close, and reports every other call
-as not implemented. It needs no Ghidra install, but
-the launchers refuse to start without `GHIDRA_INSTALL_DIR`, so start it with `java` (21 or later) from the
-server's folder, the one holding the launchers and `lib/`:
+as not implemented. It needs no Ghidra install, but the launchers refuse to start without
+`GHIDRA_INSTALL_DIR`, so start it with `java` (21 or later) from the server's folder, the one holding the
+launchers and `lib/`:
 
 ```sh
 GHIDRASHARP_ENGINE=stub java -cp "lib/*" io.github.const24.ghidrasharp.server.GhidraSharpServer
