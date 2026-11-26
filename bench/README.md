@@ -52,8 +52,16 @@ the same canonical dump (`functions`, `symbols`, `decompile`, `instructions`,
 and via pyghidra and compared by SHA-256.
 
 The one caveat is the **decompiler**: on a small fraction of functions Ghidra's own decompiler is
-nondeterministic, so running pyghidra twice on the same program disagrees with itself there.
-`verify.py` detects this and reports it as a Ghidra property, not a bridge difference.
+nondeterministic, so running pyghidra twice on the same program disagrees with itself there. When
+`decompile` differs, `verify.py` runs pyghidra a second time and judges each function alone: a function
+is excused only when pyghidra's two runs differ at it and the bridge's text equals one of them, with the
+same functions in all three dumps. The report names every excused address. A difference at any other
+function is a mismatch, whatever pyghidra does elsewhere.
+
+Two runs are the limit of the rule: a function that differs rarely can agree in both and pass as stable,
+and a bridge difference there is reported as a mismatch, so run again before reading one as a bridge bug.
+The rule is [`decompile_excuse.py`](decompile_excuse.py), which checks itself on made-up dumps each time
+`verify.py` starts.
 
 ## Pieces (used by `verify.py`, or runnable by hand)
 
@@ -97,5 +105,9 @@ git archive "$lock^" server proto | tar -x -C "$view"
 (cd "$view/server" && ./gradlew writeServerArgs)
 dotnet run --project bench/GhidraSharp.HeldProjectView -- --saves 1000 --viewer-args "$view/server/build/ghidrasharp-java.args"
 ```
+
+These lines need the repository's full history: in a shallow clone `git log` does not find the commit, `lock` stays empty and
+`git archive` fails. The older server builds with `GHIDRA_INSTALL_DIR` and `JAVA_HOME` set, as this one does. The run ends with
+exit code 0 after its four phases, whatever it saw.
 
 What B33 saw is rare: one run of four, at 1000 saves, showed a third version and a short list, and the other three neither.
