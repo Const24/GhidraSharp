@@ -214,8 +214,8 @@ message PingReply {
 }
 
 message OpenProgramRequest {
-  // A Ghidra project directory or .gpr file. If empty, the server uses a
-  // scratch project under its own data dir.
+  // A Ghidra project directory or .gpr file. If empty, the server imports the
+  // binary at program_path with no project, in memory only.
   string project_path = 1;
 
   // Either a domain-file path inside the project (e.g. "/target"), or a path to

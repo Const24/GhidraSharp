@@ -62,6 +62,33 @@ public sealed class ReadOnlyWritesTests
     }
 
     [Fact]
+    public async Task A_program_opened_read_only_by_its_hash_takes_a_write_and_refuses_the_save_as_one_opened_by_name_does()
+    {
+        await using var bench = await Bench.StartAsync();
+        var client = bench.Client;
+        var saved = bench.ProgramFilesHash();
+        var at = At(ProjectBase, Label);
+
+        await bench.OpenByHashAsync(writable: false);
+        await client.CreateLabelAsync(at, "b10_label", Ct);
+        Assert.Equal(["b10_label"], await NamesAtAsync(client, at));
+        var refusal = await Assert.ThrowsAsync<GhidraException>(() => client.SaveProgramAsync(Ct));
+        Assert.Contains("ReadOnlyException", refusal.Message, StringComparison.Ordinal);
+        await client.CloseProgramAsync(Ct);
+        Assert.Equal(saved, bench.ProgramFilesHash());
+
+        // The control: the same open with writable saves the label.
+        await bench.OpenByHashAsync(writable: true);
+        Assert.Empty(await NamesAtAsync(client, at));
+        await client.CreateLabelAsync(at, "b10_label", Ct);
+        await client.SaveProgramAsync(Ct);
+        await client.CloseProgramAsync(Ct);
+        Assert.NotEqual(saved, bench.ProgramFilesHash());
+        await bench.OpenByHashAsync(writable: false);
+        Assert.Equal(["b10_label"], await NamesAtAsync(client, at));
+    }
+
+    [Fact]
     public async Task A_script_writes_on_a_program_opened_read_only_and_neither_it_nor_the_client_can_save_that()
     {
         await using var bench = await Bench.StartAsync();
@@ -76,11 +103,13 @@ public sealed class ReadOnlyWritesTests
         await Assert.ThrowsAsync<GhidraException>(() => client.SaveProgramAsync(Ct));
         await client.CloseProgramAsync(Ct);
 
-        // The control: on a writable open the file can be saved, and the client's save keeps the script's label.
+        // The control: on a writable open the file can be saved, and the client's save keeps the script's label. The
+        // script's own save is refused there too, by another exception: a script runs inside a transaction.
         await bench.OpenAsync(writable: true);
         Assert.Empty(await NamesAtAsync(client, at));
         var writable = await client.RunScriptAsync(bench.Script, [at], Ct);
         Assert.Contains("can save: true", writable.Stdout, StringComparison.Ordinal);
+        Assert.Contains("save refused: IOException", writable.Stdout, StringComparison.Ordinal);
         await client.SaveProgramAsync(Ct);
         await client.CloseProgramAsync(Ct);
         await bench.OpenAsync(writable: false);
@@ -100,11 +129,18 @@ public sealed class ReadOnlyWritesTests
         Assert.Equal(EveryWrite, await ReadAsync(client, TransientBase));
         var refusal = await Assert.ThrowsAsync<GhidraException>(() => client.SaveProgramAsync(Ct));
         Assert.Contains("imported transiently", refusal.Message, StringComparison.Ordinal);
+        var script = await client.RunScriptAsync(bench.Script, [At(TransientBase, ScriptLabel)], Ct);
+        Assert.Contains("save refused: ReadOnlyException", script.Stdout, StringComparison.Ordinal);
 
-        // The control: the same image imported into a project is saved, as that import left it open.
+        // The control: the same image imported into a project is saved, as that import left it open, and a reopen
+        // of that project reads every write back.
         await bench.CreateProjectAsync("Second");
+        Assert.Equal(Nothing, await ReadAsync(client, ProjectBase));
         await WriteEverythingAsync(client, ProjectBase);
         await client.SaveProgramAsync(Ct);
+        await client.CloseProgramAsync(Ct);
+        await bench.OpenAsync(writable: false, project: "Second");
+        Assert.Equal(EveryWrite, await ReadAsync(client, ProjectBase));
     }
 
     // Every write RPC the client has, each on a place that takes it on any import of the image.
@@ -207,8 +243,13 @@ public sealed class ReadOnlyWritesTests
         public Task<ProgramInfo> CreateProjectAsync(string name) =>
             Client.CreateProjectAsync(Image, Project, name, Sh2Image.Language, baseAddress: Sh2Image.Base, entryPoint: Sh2Image.Base, ct: Ct);
 
-        public Task<ProgramInfo> OpenAsync(bool writable) =>
-            Client.OpenProgramAsync(_programName, Path.Combine(Project, "RO.gpr"), writable: writable, ct: Ct);
+        public Task<ProgramInfo> OpenAsync(bool writable, string project = "RO") =>
+            Client.OpenProgramAsync(_programName, Path.Combine(Project, project + ".gpr"), writable: writable, ct: Ct);
+
+        // The other way to a project's program: by the hash of the file it was imported from.
+        public Task<ProgramInfo> OpenByHashAsync(bool writable) =>
+            Client.OpenProgramBySha256Async(
+                Path.Combine(Project, "RO.gpr"), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Image))), writable, Ct);
 
         // The program's own files: its database and its properties. The project's index files beside them are
         // Ghidra's to rewrite when a project closes, with nothing written to the program.
