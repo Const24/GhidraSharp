@@ -536,9 +536,11 @@ whether it happened. So look before you repeat it:
   A `run_script` line with no `script_result` after it has an unknown outcome, and `caller_left` means it may still be running.
   Look at what it would have changed first.
 
-If the server itself restarted, a `program_id` from before means nothing: the counter starts again, and the same id can name
-another program. Open the binary again by path or sha, and read `prior_markup`, which says how many edits have no save after
-them and how many went with a JVM. If it is only the program's JVM that went, the next call through its id tells you what went.
+If the server itself restarted, a `program_id` from before comes from the binary's content, so it still means that program,
+but it is refused until the program is opened again (D52). A separate copy's `_copy` number counts again from one, so a kept
+copy id can name another copy of the same binary, never another program. Open the binary again by path or sha, and read
+`prior_markup`, which says how many edits have no save after them and how many went with a JVM. If it is only the program's
+JVM that went, the next call through its id tells you what went.
 
 ---
 
