@@ -351,10 +351,10 @@ The check is keyed on the program-name marker, which only a completed import wri
 the consumer's 8 KB SH-2 kernel imported with the right language and yielded **one block, zero
 functions**. Two facts a raw image carries that no container states were still untellable.
 
-*Where it runs.* The raw loader places the image at 0. This kernel runs at `0xFFFF3000`, and the
-difference is not cosmetic — measured on the artifact, 99 of its own 32-bit words point inside its own
-8 KB window at that base and 22 do at zero. At the wrong base its pointers, jump tables and PC-relative
-constants resolve to nothing, so the analyzer has nothing to follow.
+*Where it runs.* The raw loader places the image at 0. This kernel runs at a base of its own, and the
+difference is not cosmetic — measured on the artifact, several times more of its own 32-bit words point
+inside its own 8 KB window at that base than at zero. At the wrong base its pointers, jump tables and
+PC-relative constants resolve to nothing, so the analyzer has nothing to follow.
 
 *Where to start.* With no entry point, auto-analysis finds no code at all, however right the language and
 base are — 8 KB of dense SH-2 yields nothing.
@@ -373,11 +373,11 @@ Decisions inside it:
   reason analysis finds nothing. It applies only to an import that named a language — a binary whose
   container described itself is left alone.
 - **The entry point defaults to the image base** for a raw import, because for a headerless image the
-  base is the natural start and that is what produced the consumer's 59 functions. An image that opens
+  base is the natural start and that is what produced the consumer's functions. An image that opens
   with a vector table rather than instructions says so with an explicit `entryPoint`.
 - **All three placement values share the language's lifecycle** (D19): import-only, recorded, and a
   later open naming a *different* one refused rather than ignored. Addresses compare by the number they
-  denote, so `0xFFFF3000` and `ffff3000` are the same request; only a value the caller actually supplied
+  denote, so `0x10000` and `00010000` are the same request; only a value the caller actually supplied
   can conflict, since an omitted one means "don't care".
 - **One record, not three markers.** `language`/`base`/`entry` live in a single `key=value` `.import`
   file next to the project — read as often by a human looking at a cache directory as by us. The
@@ -388,15 +388,15 @@ Not built: a standalone `disassemble`/`analyze` verb, offered as the alternative
 import here, because the import is what the content-addressed cache stores; a verb that re-analyzes an
 already-cached project would make the cached artifact depend on call history rather than on the binary.
 
-Confirmed on the real artifact: 59 functions and 59 symbols from the import alone where it had been 0,
-and exactly the 5 expected data references to the cipher's S-box, at the addresses the consumer's own
-census predicted.
+Confirmed on the real artifact: functions and symbols from the import alone where there had been none,
+and exactly the data references the consumer's own census expected, at the addresses that census
+predicted.
 
 One thing the acceptance taught, from the consumer's own misstep rather than a defect: **the load base
 belongs to the individual image and cannot be carried between them.** A second kernel of the same product
-imported at the first one's base analyzed to 1 function; measured against its own pointer census it loads
-at `0xFFFF8000` (132 self-pointers there against 1 at the other base) and then analyzed to 21 with its
-S-box verbatim. The failure mode is the dangerous one — the import *succeeds* and quietly analyzes to
+imported at the first one's base came out nearly empty; measured against its own pointer census it loads
+at another base, where its self-pointers cluster, and there it analyzed as fully as the first did.
+The failure mode is the dangerous one — the import *succeeds* and quietly analyzes to
 almost nothing — so the parameter's description now says the base is per-image, says how to establish it,
 and deliberately carries no example address that could be copied to the wrong binary.
 
@@ -555,13 +555,13 @@ laundering argument is strong enough that "document and leave" is no longer an h
 ## D26 — a tool that writes resolves its target; it does not guess
 
 **Accepted.** `rename` took "an address or the current name" and decided between them on a `0x`
-prefix. **No tool in this server emits one**: `list_functions` returns `ffff3000`, a space-qualified
+prefix. **No tool in this server emits one**: `list_functions` returns `abcd1000`, a space-qualified
 entry returns `ram:00401000`. Both fell to the name lookup and came back "no symbol named 140001000",
 so the obvious sequence — read an address from one tool, pass it to this one — could not work at all.
 It went unnoticed because an agent that has a name in hand uses the name, which does work.
 
 The syntactic guess is not fixable by picking a better prefix rule, because the ambiguity is real:
-`ffff3000` is a legal symbol name, and `dead`, `beef`, `cafe` are names analysts actually apply —
+`abcd1000` is a legal symbol name, and `dead`, `beef`, `cafe` are names analysts actually apply —
 `decompile` learned this first and resolves name-then-address for the same reason. What is different
 here is that this tool **writes**. A wrong guess in `decompile` costs a turn; a wrong guess in
 `rename` mutates the wrong symbol and the mistake is discovered later, if at all.
