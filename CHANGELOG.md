@@ -20,8 +20,9 @@ against an older server, so update the server with the client.
 - **A Release build needs a git checkout, and the server's Gradle build needs `GHIDRA_INSTALL_DIR`.** A Release build of the
   client or the MCP server, which `dotnet pack` and `dotnet publish` make unless told otherwise, sets
   `ContinuousIntegrationBuild`, and stops with an error outside a git checkout, as in an unpacked source archive: build and pack
-  from a clone. A Debug build does not ask for one. The Gradle build has no built-in Ghidra path either, and fails at
-  configuration, whatever the task, `test` included, when `GHIDRA_INSTALL_DIR` is unset or names no Ghidra install.
+  from a clone. A Debug build does not ask for one, except under GitHub Actions, where `ContinuousIntegrationBuild` is always
+  set. The Gradle build has no built-in Ghidra path either, and fails at configuration, whatever the task, `test` included,
+  when `GHIDRA_INSTALL_DIR` is unset or names no Ghidra install.
 - **`GhidraServer.StartAsync` returns once the JVM it spawned has answered.** It reads the port from the server's stdout and
   pings under `StartupTimeout`, so Ghidra's load is paid at the start, across a whole `GhidraServerPool` at once. If 120 seconds
   is short on a slow machine, raise `StartupTimeout`. A Ghidra that cannot load fails the start, and so does a server older than
