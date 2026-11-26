@@ -82,9 +82,9 @@ public sealed class GhidraServerDiedException : GhidraException
 }
 
 /// <summary>
-/// The server is older than this client: it lacks the RPC a call made, or its reply leaves out what this client needs
-/// to read it right. Updating the server to this client's version is the cure, and nothing about the program or the
-/// project is wrong.
+/// The server is older than this client: it speaks an older wire than <see cref="GhidraClient.WireRevision"/> or
+/// names none, it lacks the RPC a call made, or its reply leaves out what this client needs to read it right. Updating
+/// the server to this client's version is the cure, and nothing about the program or the project is wrong.
 /// </summary>
 public sealed class GhidraServerTooOldException : GhidraException
 {

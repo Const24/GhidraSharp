@@ -1,7 +1,6 @@
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -63,7 +62,7 @@ public sealed class ScriptFailureTests
 }
 
 /// <summary>A script that made a label and then threw, as the engine reports it: a failure carrying what it did.</summary>
-internal sealed class ThrewAfterAChangeFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ThrewAfterAChangeFake : CurrentWireFake
 {
     public const string Error = "RuntimeException: after the change";
     public const string NeverStarted = "does_not_compile.java";

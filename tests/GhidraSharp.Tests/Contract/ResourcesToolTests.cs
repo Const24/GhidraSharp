@@ -2,7 +2,6 @@ using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -68,7 +67,7 @@ public sealed class ResourcesToolTests
 }
 
 /// <summary>A program in a format with no resource directory.</summary>
-internal sealed class NotPeFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class NotPeFake : CurrentWireFake
 {
     public const string Format = "Executable and Linking Format (ELF)";
 

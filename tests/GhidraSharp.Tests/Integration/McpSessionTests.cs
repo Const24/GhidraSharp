@@ -344,7 +344,7 @@ public sealed class McpSessionTests
 
         // With processor AND placement: the image lands where it runs, and gets disassembled from
         // there. A correct language at the loader's base 0 leaves every internal pointer resolving to
-        // nothing and auto-analysis with no entry point to follow — the reported "0 functions".
+        // nothing, and before the entry defaulted to the base nothing was decoded: the reported "0 functions".
         const string Base = "0xABCD0000";
         var session = await sessions.OpenAsync(
             raw, writable: false, new PersistStore.ImportSpec(sh2.Id, Base, null), ct);

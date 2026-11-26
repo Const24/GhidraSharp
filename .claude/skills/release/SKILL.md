@@ -19,8 +19,10 @@ cmd.exe, below.
 - `CHANGELOG.md` has this version's section, and its heading says the date, as `## X.Y.Z — YYYY-MM-DD`
   does, rather than `not published`.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
-  so the integration tier ran rather than skipped. `(cd server && ./gradlew writeServerArgs)` comes before
-  it: a fresh clone has no argfile, and the forced run then fails on that missing prerequisite.
+  so the integration tier ran rather than skipped. Two things come before it, and the forced run fails on
+  either one missing: `(cd server && ./gradlew writeServerArgs)`, because a fresh clone has no argfile, and
+  `GHIDRASHARP_V070_SERVER_DIR` set to the unzipped `ghidrasharp-server` of release 0.7.0, the folder
+  holding `lib/`, which `ReleasedOlderServerTests` runs this client against (`CLAUDE.md`, on the silent skip).
 - The server jar's class files read major 65 (`server/CLAUDE.md`, on `options.release`).
 - `python bench/verify.py` has been re-run on **this** build: the README's correctness claim is about the
   code being published, and a report from the previous release does not support it.

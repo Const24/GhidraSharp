@@ -34,6 +34,11 @@ await using var ghidra = GhidraClient.Connect("http://127.0.0.1:50080");
 `GHIDRASHARP_PORT` overrides the port, and 0 takes any free one: the line the server prints names it. Building from source instead of downloading:
 `cd server && ./gradlew writeServerArgs`, then `java @build/ghidrasharp-java.args`.
 
+The client asks the server which wire it speaks before its first call other than `PingAsync`, and a server older than
+the client is refused with `GhidraServerTooOldException`. That question waits two minutes for its answer. A server
+started this way loads Ghidra under its first `Ping`, so on a machine where the load takes longer, make
+`await ghidra.PingAsync(ct)` the first call: it waits as long as its token allows, and the call after it asks nothing more.
+
 **The port is loopback-only and unauthenticated.** The server exposes `RunScript` — arbitrary
 GhidraScript — plus file and memory access. It is a local tool for a client on the same host. Do not
 expose it.

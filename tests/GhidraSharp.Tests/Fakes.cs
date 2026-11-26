@@ -7,17 +7,27 @@ using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 namespace Const24.GhidraSharp.Tests;
 
 /// <summary>
+/// What every fake stands on: a server of this client's wire, which a client asks for before its first call. A fake
+/// that answers <c>Ping</c> itself says the revision too, and one that is to be refused says another.
+/// </summary>
+internal abstract class CurrentWireFake : ProtoSvc.GhidraSharpServiceBase
+{
+    public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
+        Task.FromResult(new PingReply { Message = "pong", WireRevision = GhidraClient.WireRevision });
+}
+
+/// <summary>
 /// A fake server returning known, canned data for every RPC. The contract tests
 /// assert that <see cref="GhidraClient"/> maps these wire values to the right
 /// public records.
 /// </summary>
-internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class HappyFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
 
     public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
-        Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "test-version", ServerVersion = "test-server" });
+        Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "test-version", ServerVersion = "test-server", WireRevision = GhidraClient.WireRevision });
 
     /// <summary>The last open as it was sent.</summary>
     public OpenProgramRequest? Opened { get; private set; }
@@ -680,7 +690,7 @@ internal sealed class HappyFake : ProtoSvc.GhidraSharpServiceBase
 
 /// <summary>Echoes the comment type the client sent (as the error), to verify the
 /// <see cref="CommentType"/> enum → wire-string mapping in SetComment.</summary>
-internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class CapturingFake : CurrentWireFake
 {
     public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
         Task.FromResult(new MarkupAckReply { Success = false, Error = request.Type });
@@ -698,7 +708,7 @@ internal sealed class CapturingFake : ProtoSvc.GhidraSharpServiceBase
 /// can cancel a call that is genuinely in flight, which is the case that matters and the only one
 /// that is deterministic (canceling before a call starts races the transport's own cancellation).
 /// </summary>
-internal sealed class BlockingFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class BlockingFake : CurrentWireFake
 {
     private static TaskCompletionSource _callArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -720,7 +730,7 @@ internal sealed class BlockingFake : ProtoSvc.GhidraSharpServiceBase
 /// <see cref="ChunkLimit"/> per request, and fails outright once the address is past the end —
 /// the way the real server behaves at a memory-block boundary.
 /// </summary>
-internal sealed class BoundedMemoryFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class BoundedMemoryFake : CurrentWireFake
 {
     public const int ChunkLimit = 4;
     // Enough for a read to need THREE requests: the cursor advance that a cumulative-offset bug
@@ -754,14 +764,14 @@ internal sealed class BoundedMemoryFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>A server older than the next-address field, whose chunk stops short of what was asked.</summary>
-internal sealed class NoNextAddressFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class NoNextAddressFake : CurrentWireFake
 {
     public override Task<ReadBytesReply> ReadBytes(ReadBytesRequest request, ServerCallContext context) =>
         Task.FromResult(new ReadBytesReply { Success = true, Address = request.Address, Data = Google.Protobuf.ByteString.CopyFrom(new byte[4]) });
 }
 
 /// <summary>Returns a ListFunctions reply well over the default 4 MB gRPC receive cap.</summary>
-internal sealed class BigListFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class BigListFake : CurrentWireFake
 {
     public const int Count = 5000;
 
@@ -779,13 +789,13 @@ internal sealed class BigListFake : ProtoSvc.GhidraSharpServiceBase
 
 /// <summary>Overrides nothing — every RPC returns UNIMPLEMENTED, like a server older than
 /// the client. Exercises the version-skew error path.</summary>
-internal sealed class BareFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class BareFake : CurrentWireFake
 {
 }
 
 /// <summary>A fake that fails every RPC with the same error, to exercise the client's
 /// error mapping across the whole surface.</summary>
-internal sealed class FailingFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class FailingFake : CurrentWireFake
 {
     private const string Boom = "boom";
 

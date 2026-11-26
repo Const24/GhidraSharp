@@ -207,6 +207,10 @@ message PingReply {
   // A script holds the engine's lock at this moment. Ping is answered off that lock, so this can tell a
   // script from a call stuck holding it.
   bool script_running = 4;
+  // Which wire this server speaks: a whole number that goes up by one whenever this file changes what is sent,
+  // the same number as the server's `wire-revision` resource and the client's own. A server from before the
+  // field reads as 0, and a client refuses any server below its own number before its first call.
+  int32 wire_revision = 5;
 }
 
 message OpenProgramRequest {
@@ -776,8 +780,8 @@ message CreateProjectRequest {
   // every internal pointer, jump table and PC-relative constant resolves to nothing.
   string base_address = 6;
 
-  // Where to start disassembling. Empty means the image base for a raw import — no entry point
-  // means auto-analysis finds no code at all, however correct the language and base are.
+  // Where to start disassembling. Empty means the image base for a raw import, which is wrong for an
+  // image that opens with a vector table or data. A stated one where no instruction decodes is refused.
   string entry_point = 7;
 
   // Applied after the rebase and before the entry is decoded, as analysis reads what these say.

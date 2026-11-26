@@ -4,7 +4,6 @@ using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -522,7 +521,7 @@ public sealed class BatchListingRowsTests : IDisposable
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', maskedLines))))[..16];
 
     /// <summary>Two functions, three instructions and two strings, and a project folder where a real server would make one.</summary>
-    private sealed class ScriptedServer : ProtoSvc.GhidraSharpServiceBase
+    private sealed class ScriptedServer : CurrentWireFake
     {
         public string? ListingRefusedAt { get; init; }
 
@@ -556,7 +555,7 @@ public sealed class BatchListingRowsTests : IDisposable
         };
 
         public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
-            Task.FromResult(new PingReply { GhidraVersion = "12.2", ServerVersion = "0.8.0" });
+            Task.FromResult(new PingReply { GhidraVersion = "12.2", ServerVersion = "0.8.0", WireRevision = GhidraClient.WireRevision });
 
         public override async Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
         {

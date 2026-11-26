@@ -1,6 +1,5 @@
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -43,7 +42,7 @@ public sealed class BatchAnchorRowsTests : IDisposable
     }
 
     /// <summary>One function that calls one import, whose symbol has the import's address under its short name.</summary>
-    private sealed class ImportedMethodFake : ProtoSvc.GhidraSharpServiceBase
+    private sealed class ImportedMethodFake : CurrentWireFake
     {
         public const string Import = "EXTERNAL:00000001";
 

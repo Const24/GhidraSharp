@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
@@ -24,6 +25,7 @@ internal static class ServerDiagnostics
             Jdk(options, properties, environment),
             Decompiler(install, properties),
             Server(options),
+            ServerWire(options),
         };
         if (ArgFileGhidra(options, install) is { } argFile)
         {
@@ -72,6 +74,19 @@ internal static class ServerDiagnostics
             : new Check(name, Failed, $"{untied} of {servers.Count} running JVMs could not be tied to this process, so a hard kill of it leaves them holding their project locks.",
                 "Stop this server in an orderly way, and look for what refuses it a job object, such as a job the host itself runs under.");
     }
+
+    /// <summary>
+    /// Which server a start ran and what chose it, said where a start was refused: the refusal names a server older than
+    /// this one, and only this says which folder or flag to change. <c>null</c> when a start found none.
+    /// </summary>
+    /// <param name="server">What the start was given.</param>
+    /// <param name="knownOlder">The refusal was for the server's wire. A start can also fail before the server says
+    /// anything of itself, for an older server and for a java that would not run alike, and then its age is not known.</param>
+    internal static string? ServerStarted(GhidraServerOptions server, bool knownOlder) =>
+        GhidraServer.Locate(server) is { Path: { } path } located
+            ? $"The server it started is {path}, from {Why(located.Source)}. " +
+              (knownOlder ? "server_info says which wire that one speaks." : "If that one is older than this tool, server_info's server_wire check fails it.")
+            : null;
 
     private static string Why(ServerSource source) => source switch
     {
@@ -230,6 +245,79 @@ internal static class ServerDiagnostics
             : new Check(name, Failed, $"{server.Path}, from {Why(server.Source)}, does not exist.", "Pass --server-dir, or --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
     }
 
+    internal const string WireRevisionResource = "wire-revision";
+
+    // The server keeps the number its Ping answers in a resource, which lies loose in a class directory and at the
+    // root of the jar alike, so the first classpath entry that holds one says what a start would be refused on (B52).
+    private static Check ServerWire(McpOptions options)
+    {
+        const string name = "server_wire";
+        var server = GhidraServer.Locate(options.ToServerOptions());
+        var entries = server switch
+        {
+            { Path: null } => null,
+            { Source: ServerSource.ArgFileOption } => File.Exists(server.Path) ? ArgFileEntries(server.Path) : null,
+            _ => Directory.Exists(Path.Combine(server.Path, "lib")) ? Directory.GetFiles(Path.Combine(server.Path, "lib"), "*.jar").Order(StringComparer.Ordinal) : null,
+        };
+        if (entries is null)
+        {
+            return new Check(name, Unknown, "There is no server to look in.");
+        }
+        var mine = GhidraClient.WireRevision.ToString(CultureInfo.InvariantCulture);
+        var (holder, held) = entries.Select(e => (Entry: e, Revision: WireRevisionIn(e))).FirstOrDefault(e => e.Revision is not null);
+        var remedy = server.Source switch
+        {
+            ServerSource.ServerDirectoryOption => "Point --server-dir at the server of this version, or leave it out for the one beside this dll.",
+            ServerSource.ArgFileOption => "Point --argfile at one written for this version's server: 'writeServerArgs' in this version's source, or 'dotnet publish'.",
+            ServerSource.EnvironmentVariable => "Point GHIDRASHARP_SERVER_DIR at the server of this version, or unset it for the one beside this dll.",
+            ServerSource.BesideApp or ServerSource.NotFound =>
+                "Put the server of this version beside this dll: ghidrasharp-server from https://github.com/Const24/GhidraSharp/releases, or install this tool again.",
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        if (held is not { } revision)
+        {
+            return new Check(name, Failed,
+                $"No classpath entry of {server.Path}, from {Why(server.Source)}, holds a {WireRevisionResource}, as in every server before 0.8.0: " +
+                $"this version speaks wire revision {mine} and refuses that server at its start.", remedy);
+        }
+        var said = $"wire revision {revision.ToString(CultureInfo.InvariantCulture)} in {holder}";
+        return revision >= GhidraClient.WireRevision
+            ? new Check(name, Ok, said)
+            : new Check(name, Failed, $"{said}, from {Why(server.Source)}: this version speaks revision {mine} and refuses that server at its start.", remedy);
+    }
+
+    private static int? WireRevisionIn(string classpathEntry)
+    {
+        try
+        {
+            string? text = null;
+            if (Directory.Exists(classpathEntry))
+            {
+                var loose = Path.Combine(classpathEntry, WireRevisionResource);
+                text = File.Exists(loose) ? File.ReadAllText(loose) : null;
+            }
+            else if (File.Exists(classpathEntry))
+            {
+                using var jar = ZipFile.OpenRead(classpathEntry);
+                if (jar.GetEntry(WireRevisionResource) is { } packed)
+                {
+                    using var reader = new StreamReader(packed.Open());
+                    text = reader.ReadToEnd();
+                }
+            }
+            return int.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var revision) ? revision : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;   // not a jar, or not readable: the JVM would find no resource in it either
+        }
+    }
+
+    private static IEnumerable<string> ArgFileEntries(string argFile) =>
+        File.ReadAllText(argFile)
+            .Split(['\n', '\r', '"', Path.PathSeparator], StringSplitOptions.RemoveEmptyEntries)
+            .Select(e => e.Trim());
+
     // Ghidra reads its version from the layout and runs the jars on the classpath, so an argfile from another
     // install gives the new version's name to the old version's code. Only an argfile launch has two inputs.
     private static Check? ArgFileGhidra(McpOptions options, string? install)
@@ -241,9 +329,8 @@ internal static class ServerDiagnostics
             return null;
         }
         const string frameworkJars = "/Ghidra/Framework/";
-        var root = File.ReadAllText(options.ArgFile)
-            .Split(['\n', '\r', '"', Path.PathSeparator], StringSplitOptions.RemoveEmptyEntries)
-            .Select(e => e.Replace('\\', '/').Trim())
+        var root = ArgFileEntries(options.ArgFile)
+            .Select(e => e.Replace('\\', '/'))
             .Where(e => e.Contains(frameworkJars, StringComparison.Ordinal))
             .Select(e => e[..e.IndexOf(frameworkJars, StringComparison.Ordinal)])
             .FirstOrDefault();

@@ -62,8 +62,9 @@ person. Reports are read.
 
 ## Supported versions
 
-The newest release. The client and the server share one wire contract and are published together;
-running mismatched versions is unsupported and fails loudly by design.
+The newest release. The client and the server share one wire contract and are published together. A
+client refuses a server that speaks an older wire than its own before it sends it a call; a server newer
+than its client is taken, and no mix of versions is supported.
 
 ## What is not a vulnerability here
 

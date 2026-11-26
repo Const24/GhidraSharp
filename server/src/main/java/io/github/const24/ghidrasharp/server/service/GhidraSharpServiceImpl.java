@@ -163,6 +163,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setGhidraVersion(engine.ghidraVersion())
                     .setServerVersion(serverVersion())
                     .setScriptRunning(engine.scriptRunning())
+                    .setWireRevision(WIRE_REVISION)
                     .build();
         } catch (Exception | LinkageError e) {
             // Ping is first contact, and this is where a misconfigured install shows up: a wrong
@@ -1327,5 +1328,23 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     private static String serverVersion() {
         String v = GhidraSharpServiceImpl.class.getPackage().getImplementationVersion();
         return v == null ? "" : v;
+    }
+
+    /** The resource a launcher can read with no JVM, in a class directory and in the jar alike. */
+    static final String WIRE_REVISION_RESOURCE = "/wire-revision";
+
+    // Read once, when the class loads: a build that lost the resource fails its start, where a constant beside
+    // the file would go on answering a number the file no longer holds.
+    private static final int WIRE_REVISION = readWireRevision();
+
+    private static int readWireRevision() {
+        try (java.io.InputStream in = GhidraSharpServiceImpl.class.getResourceAsStream(WIRE_REVISION_RESOURCE)) {
+            if (in == null) {
+                throw new IllegalStateException("this server's classpath holds no " + WIRE_REVISION_RESOURCE);
+            }
+            return Integer.parseInt(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).trim());
+        } catch (java.io.IOException | NumberFormatException e) {
+            throw new IllegalStateException(WIRE_REVISION_RESOURCE + " does not hold this server's wire revision", e);
+        }
     }
 }

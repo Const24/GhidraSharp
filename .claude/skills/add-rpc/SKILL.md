@@ -7,7 +7,10 @@ description: Add an RPC to the gRPC bridge through every layer, in order, ending
 
 Miss a layer and it either does not compile or silently does nothing in the tests.
 
-1. `proto/ghidrasharp.proto`: the rpc and its request and reply messages.
+1. `proto/ghidrasharp.proto`: the rpc and its request and reply messages. Any change to what is sent, a field
+   added to an existing message too, raises the wire revision by one in `WireRevisionGate.Revision` and in
+   `server/src/main/resources/wire-revision`, and pins the new pair in `WireRevisionTests`, whose failure
+   prints it. Without the bump a released older server takes the new request and drops what it does not know.
 2. `GhidraEngine`, the Java interface, and any result records.
 3. `GhidraLibraryEngine`: the implementation against the Ghidra API, each call checked with `javap`
    against the jars first (`server/CLAUDE.md`).

@@ -1,6 +1,5 @@
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -202,7 +201,11 @@ public sealed class CallLimitContractTests
             var killed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var server = await FakeServer.StartAsync(engine);
             var watch = new ServerCallWatch(reason => killed.TrySetResult(reason), (failure, _) => Task.FromResult<Exception>(failure), limit);
-            return new Watched(engine, server, watch, GhidraClient.ConnectWatched(server.Url, watch), killed.Task);
+            var client = GhidraClient.ConnectWatched(server.Url, watch);
+            // A watched client is a started server's, and a start has pinged before the first call: the engine answers
+            // that one at once, so the Pings it counts and delays are the watch's.
+            await client.PingAsync(TestContext.Current.CancellationToken);
+            return new Watched(engine, server, watch, client, killed.Task);
         }
 
         public async ValueTask DisposeAsync()
@@ -216,7 +219,7 @@ public sealed class CallLimitContractTests
     }
 
     /// <summary>What matters of the JVM's engine here: one lock for every call but Ping, and no ear for a cancel.</summary>
-    private sealed class OneLockEngine : ProtoSvc.GhidraSharpServiceBase, IDisposable
+    private sealed class OneLockEngine : CurrentWireFake, IDisposable
     {
         private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly TaskCompletionSource _unstuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -225,6 +228,7 @@ public sealed class CallLimitContractTests
         private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _pingAnswered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _scriptRunning;
+        private int _startAsked;
 
         /// <summary>Done once a script holds the lock.</summary>
         public Task ScriptStarted => _scriptStarted.Task;
@@ -258,6 +262,10 @@ public sealed class CallLimitContractTests
 
         public override async Task<PingReply> Ping(PingRequest request, ServerCallContext context)
         {
+            if (Interlocked.Exchange(ref _startAsked, 1) == 0)
+            {
+                return new PingReply { Message = "pong", WireRevision = GhidraClient.WireRevision };
+            }
             if (Frozen)
             {
                 await _unstuck.Task;
@@ -266,7 +274,7 @@ public sealed class CallLimitContractTests
             _asked.TrySetResult();
             await Task.Delay(PingTakes, CancellationToken.None);
             _pingAnswered.TrySetResult();
-            return new PingReply { Message = "pong", ScriptRunning = scriptRunning };
+            return new PingReply { Message = "pong", ScriptRunning = scriptRunning, WireRevision = GhidraClient.WireRevision };
         }
 
         public override async Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context)

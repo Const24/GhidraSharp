@@ -102,9 +102,9 @@ public sealed partial class GhidraClient
     /// to follow. Applied before analysis, so rebasing after the fact is never needed.
     /// </param>
     /// <param name="entryPoint">
-    /// Where to start disassembling (hex); defaults to the image base for a headerless import. Without
-    /// one, auto-analysis finds no code at all, however right the language and base are. Give it
-    /// explicitly when the image opens with a vector table rather than instructions.
+    /// Where to start disassembling (hex). Without one, a headerless import is decoded from the image
+    /// base, which is wrong for an image that opens with a vector table or data rather than instructions:
+    /// give it explicitly there. A stated entry where no instruction decodes refuses the import.
     /// </param>
     /// <param name="plan">The rest of what the import is told; <c>null</c> for nothing more.</param>
     /// <param name="ct">Cancellation token.</param>

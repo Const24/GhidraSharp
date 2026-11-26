@@ -1,7 +1,6 @@
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -60,7 +59,7 @@ public sealed class FieldAccessToolsTests
     }
 }
 
-internal sealed class FieldAccessFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class FieldAccessFake : CurrentWireFake
 {
     public static FieldAccessRequest? Last { get; private set; }
 

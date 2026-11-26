@@ -2372,8 +2372,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      *
      * <p>Order is the point. Rebasing after analysis would leave every reference resolved against the
      * old placement, and analyzing before there is a single disassembled instruction finds nothing to
-     * follow — a raw import with a correct language and base still yields zero functions, because
-     * auto-analysis has no entry point to start from.
+     * follow. So a raw import is decoded at its stated entry, or at its base when none is stated, and
+     * analysis starts from the function made there.
      */
     private static Address prepareRawImage(
             Program p, boolean raw, ImportPlan plan, List<String> warnings, List<PointerTables.Pointed> pointed)

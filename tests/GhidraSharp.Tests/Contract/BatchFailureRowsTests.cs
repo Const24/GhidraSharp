@@ -1,6 +1,5 @@
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -173,7 +172,7 @@ public sealed class BatchFailureRowsTests : IDisposable
     }
 
     /// <summary>Lists three functions, then answers a sweep and each reference query as the test says.</summary>
-    private sealed class ScriptedServer : ProtoSvc.GhidraSharpServiceBase
+    private sealed class ScriptedServer : CurrentWireFake
     {
         public static readonly (string Name, string Entry)[] Listed = [("a", "00001000"), ("b", "00002000"), ("c", "00003000")];
 

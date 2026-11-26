@@ -4,7 +4,6 @@ using Const24.GhidraSharp.Protocol;
 using Google.Protobuf;
 using Grpc.Core;
 using ModelContextProtocol;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -347,7 +346,7 @@ public sealed class NavigationToolsTests
 }
 
 /// <summary>27,000 bytes of three-byte characters and a terminator, readable from any offset, as memory is.</summary>
-internal sealed class WideTextFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class WideTextFake : CurrentWireFake
 {
     private const long Start = 0x10000;
 
@@ -375,7 +374,7 @@ internal sealed class WideTextFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>Places in memory, each returning what the real server would for a read there.</summary>
-internal sealed class TextMemoryFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class TextMemoryFake : CurrentWireFake
 {
     public const string Terminated = "00001000";
     public const string LongRun = "00002000";
@@ -426,7 +425,7 @@ internal abstract class PrintedAddressesFake(
     string defaultSpace,
     IReadOnlyDictionary<string, bool> printsName,
     string digits,
-    params (string Name, (string Space, ulong Start, ulong End)[] Runs)[] functions) : ProtoSvc.GhidraSharpServiceBase
+    params (string Name, (string Space, ulong Start, ulong End)[] Runs)[] functions) : CurrentWireFake
 {
     public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context)
     {

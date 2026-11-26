@@ -77,10 +77,10 @@ public sealed class StandInEngineTests
     }
 
     /// <summary>An engine with one program, which refuses every function after decoding the code for it.</summary>
-    private sealed class StandInEngine : ProtoSvc.GhidraSharpServiceBase
+    private sealed class StandInEngine : CurrentWireFake
     {
         public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
-            Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "stand-in", ServerVersion = "stand-in" });
+            Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "stand-in", ServerVersion = "stand-in", WireRevision = GhidraClient.WireRevision });
 
         // The project files a real import leaves, which the store reads a project as imported by.
         public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
