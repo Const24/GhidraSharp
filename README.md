@@ -167,10 +167,11 @@ unless its line names the client's methods in parentheses after the RPC.
 
 ### Writing findings back
 
-The writes need `writable: true` and stay in memory until saved. `RenameSymbol`, `SetComment` and
-`SetBookmark` return the value they replaced, `CreateLabel` returns nothing, `DefineFunction` the function or
-why it was refused, and `Analyze` the counts. `GetComments`, `ListComments` and `GetBookmarks` read, and need
-no writable program.
+The writes run on any open program and stay in memory until `SaveProgram`, which saves only a project's program
+opened with `writable: true`. On a program opened read-only, or imported with no project, a write still succeeds and
+shows in later reads; the save is what fails, and the writes are gone when the program closes. `RenameSymbol`,
+`SetComment` and `SetBookmark` return the value they replaced, `CreateLabel` returns nothing, `DefineFunction` the
+function or why it was refused, and `Analyze` the counts. `GetComments`, `ListComments` and `GetBookmarks` only read.
 
 - `RenameSymbol` (`RenameSymbolAtAsync`, `RenameSymbolByNameAsync`) — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on

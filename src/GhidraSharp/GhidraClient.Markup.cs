@@ -5,14 +5,13 @@ namespace Const24.GhidraSharp;
 public sealed partial class GhidraClient
 {
     /// <summary>
-    /// Rename the primary symbol at <paramref name="address"/>. The program must
-    /// have been opened with <c>writable: true</c>; the change is in-memory and is
-    /// not persisted unless the program is later saved.
+    /// Rename the primary symbol at <paramref name="address"/>. The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
     /// </summary>
     /// <param name="address">Address of the symbol to rename (hex).</param>
     /// <param name="newName">The new name.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No symbol at the address, the program is read-only, or the name is invalid.</exception>
+    /// <exception cref="GhidraException">No symbol at the address, or the name is invalid.</exception>
     /// <returns>The name the symbol had before, or <c>null</c> if it had none.</returns>
     public Task<string?> RenameSymbolAtAsync(string address, string newName, CancellationToken ct = default)
     {
@@ -22,13 +21,13 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
-    /// Rename the symbol currently named <paramref name="oldName"/>. The program
-    /// must have been opened with <c>writable: true</c>; the change is in-memory.
+    /// Rename the symbol currently named <paramref name="oldName"/>. The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
     /// </summary>
     /// <param name="oldName">Current name of the symbol.</param>
     /// <param name="newName">The new name.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No such symbol, the program is read-only, or the name is invalid.</exception>
+    /// <exception cref="GhidraException">No such symbol, or the name is invalid.</exception>
     /// <returns>The name the symbol had before (the one you passed).</returns>
     public Task<string?> RenameSymbolByNameAsync(string oldName, string newName, CancellationToken ct = default)
     {
@@ -39,12 +38,13 @@ public sealed partial class GhidraClient
 
     /// <summary>
     /// Put a label on <paramref name="address"/>, which may have no symbol: <see cref="RenameSymbolAtAsync"/>
-    /// refuses one that has none. The program must have been opened with <c>writable: true</c>; the change is in-memory.
+    /// refuses one that has none. The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
     /// </summary>
     /// <param name="address">Where (hex).</param>
     /// <param name="name">The label.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">The program is read-only, or the address or the name is invalid.</exception>
+    /// <exception cref="GhidraException">The address or the name is invalid.</exception>
     public async Task CreateLabelAsync(string address, string name, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -68,8 +68,8 @@ public sealed partial class GhidraClient
 
     /// <summary>
     /// Decode at <paramref name="address"/> and make a function there, with no re-analysis, so what it calls is
-    /// decoded but not made a function. The program must have been opened with <c>writable: true</c>; the change
-    /// is in-memory until saved.
+    /// decoded but not made a function. The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
     /// </summary>
     /// <param name="address">Where the function starts.</param>
     /// <param name="name">Its name; <c>null</c> takes Ghidra's default.</param>
@@ -179,12 +179,16 @@ public sealed partial class GhidraClient
         };
     }
 
-    /// <summary>Set (or, with an empty string, clear) a comment of <paramref name="type"/> at <paramref name="address"/>. Needs a writable program.</summary>
+    /// <summary>
+    /// Set (or, with an empty string, clear) a comment of <paramref name="type"/> at <paramref name="address"/>.
+    /// The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
+    /// </summary>
     /// <param name="address">The address (hex).</param>
     /// <param name="type">Which comment to set.</param>
     /// <param name="comment">The text; empty clears it.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">Read-only program or invalid address.</exception>
+    /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
     /// <returns>The comment of that type that was there before, or <c>null</c> if there was none.</returns>
     public async Task<string?> SetCommentAsync(string address, CommentType type, string comment, CancellationToken ct = default)
     {
@@ -225,13 +229,16 @@ public sealed partial class GhidraClient
         })];
     }
 
-    /// <summary>Add a bookmark at <paramref name="address"/>. Needs a writable program.</summary>
+    /// <summary>
+    /// Add a bookmark at <paramref name="address"/>. The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
+    /// </summary>
     /// <param name="address">The address (hex).</param>
     /// <param name="comment">The bookmark's text — what you want to read when you come back.</param>
     /// <param name="category">Optional category, for grouping bookmarks.</param>
     /// <param name="type">Bookmark type; <see cref="BookmarkType.Note"/> is the analyst's one.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">Read-only program or invalid address.</exception>
+    /// <exception cref="GhidraException">No program is open, or the address is invalid.</exception>
     /// <returns>The note the bookmark of that type and category carried before, or <c>null</c> if it is new.</returns>
     public async Task<string?> SetBookmarkAsync(
         string address,
@@ -254,7 +261,8 @@ public sealed partial class GhidraClient
     /// <summary>
     /// Run auto-analysis again on the current program, as an import's analysis runs: over the whole program, or over
     /// <paramref name="start"/>..<paramref name="end"/>, which analysis is told to look at again and may follow code out
-    /// of. What it makes stays in memory until <see cref="SaveProgramAsync"/>, as any edit does. Work a program's earlier
+    /// of. What it makes stays in memory until <see cref="SaveProgramAsync"/>, as any edit does, and it runs on any open
+    /// program, whether or not that program can be saved. Work a program's earlier
     /// changes had queued for analysis is dropped first, so what runs is what this call names. The call may take as long
     /// as an import's analysis, and canceling it ends the wait, not the run.
     /// </summary>

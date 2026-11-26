@@ -89,7 +89,7 @@ public interface GhidraEngine {
     /** Symbols defined at {@code address}. */
     SymbolsResult symbolsAt(String address);
 
-    /** Decode at {@code address} and make a function there, with no re-analysis; needs a writable program. */
+    /** Decode at {@code address} and make a function there, with no re-analysis; in memory, on any open program. */
     DefineFunctionResult defineFunction(String address, String name);
 
     /**
@@ -104,7 +104,7 @@ public interface GhidraEngine {
      */
     FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment);
 
-    /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; needs a writable program. */
+    /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; in memory, on any open program. */
     RenameResult renameSymbol(String address, String oldName, String newName);
 
     /** Put a user-defined label on an address that may have no symbol. */
@@ -137,7 +137,7 @@ public interface GhidraEngine {
     /** Data types known to the program, optionally filtered by name. */
     DataTypesResult listDataTypes(String nameContains);
 
-    /** Apply {@code dataType} at {@code address}; needs a writable program. */
+    /** Apply {@code dataType} at {@code address}; in memory, on any open program. */
     ApplyDataTypeResult applyDataType(String address, String dataType);
 
     /** What {@link #applyDataType} would take at this address, with nothing written. */
@@ -174,7 +174,7 @@ public interface GhidraEngine {
     FieldAccessResult fieldAccess(
             List<String> addresses, int offset, int limit, int timeoutSeconds, FieldAccessFilter filter, int maxRows);
 
-    /** Persist the current (writable, project-backed) program to disk. */
+    /** Persist the current program to disk; fails unless it is a project's program opened writable. */
     SaveResult saveProgram();
 
     /** Close the current program/project, releasing its on-disk lock. No-op if nothing is open. */
@@ -189,13 +189,13 @@ public interface GhidraEngine {
      */
     CommentsPage listComments(String start, String end, int limit);
 
-    /** Set (or clear) a comment of {@code type} at an address; needs a writable program. */
+    /** Set (or clear) a comment of {@code type} at an address; in memory, on any open program. */
     MarkupAckResult setComment(String address, String type, String comment);
 
     /** Bookmarks at an address. */
     BookmarksResult getBookmarks(String address);
 
-    /** Add a bookmark at an address; needs a writable program. */
+    /** Add a bookmark at an address; in memory, on any open program. */
     MarkupAckResult setBookmark(String address, String type, String category, String comment);
 
     /** One instruction in full: structured operands and raw PCode. */
