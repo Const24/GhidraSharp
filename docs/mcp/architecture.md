@@ -33,9 +33,9 @@ durable handle onto a scarce process.
   as a sha and nothing else, because that value lands in filesystem paths and a model can be steered
   into passing a path fragment by the very binary it is reading.
 - An import's order is fixed, and all of it happens inside one call, so the cached project does not depend on what was called later: rebase,
-  raw
-  execute bits, memory plan, entry decode, code seeds, analyzer options, analysis, reading the options back, function seeds highest first,
-  save (D85).
+  raw execute bits, memory plan, reading the pointer tables, entry decode, code seeds, decoding where the pointers
+  lead, analyzer options, analysis, reading the options back, function seeds highest first, functions where the
+  pointers lead highest first, save (D85, D128).
 - The first open of an uncached binary imports and analyzes it, which takes minutes and blocks. That
   work happens **outside** the manager's gate, so it never blocks a read on another program; only the
   registration at the end retakes the gate.
@@ -91,7 +91,8 @@ would read as a script run on the project. `close_program` and shutdown delete t
 deleted by the next snapshot taken. A session of the project itself whose JVM this server let go, suspended or dead, is
 resumed first; a resume refused as held ends that session as `close_program` would, and the copy takes its `program_id`
 with any death of its JVM nobody has been told of. `separateCopy` takes the same copy beside a session this server has of the
-program, under `prog_<16 hex digits>_copy<n>`, which an open by content never finds, and leaves that session as it is (D139).
+program, under `prog_<16 hex digits>_copy<n>` (`prog_<16 hex digits>-<tag>_copy<n>` for an import after the first), which an
+open by content never finds, and leaves that session as it is (D139).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
 import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
