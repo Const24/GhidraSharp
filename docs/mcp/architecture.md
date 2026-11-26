@@ -33,9 +33,9 @@ durable handle onto a scarce process.
   as a sha and nothing else, because that value lands in filesystem paths and a model can be steered
   into passing a path fragment by the very binary it is reading.
 - An import's order is fixed, and all of it happens inside one call, so the cached project does not depend on what was called later: rebase,
-  raw execute bits, memory plan, reading the pointer tables, entry decode, code seeds, decoding where the pointers lead, analyzer
-  options, analysis, reading the options back, function seeds highest first, functions where the pointers lead highest first, save
-  (D85, D128).
+  raw execute bits, memory plan, reading the pointer tables, entry decode, code seeds, decoding where the pointers
+  lead, analyzer options, analysis, reading the options back, function seeds highest first, functions where the
+  pointers lead highest first, save (D85, D128).
 - The first open of an uncached binary imports and analyzes it, which takes minutes and blocks. That
   work happens **outside** the manager's gate, so it never blocks a read on another program; only the
   registration at the end retakes the gate.
