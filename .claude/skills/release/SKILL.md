@@ -74,10 +74,13 @@ cmd.exe, below.
   name and the list cannot match it. The tag carries a message and a tagger of its own, which the last
   command reads. A hit in a commit is removed by rewriting the unpushed commit that carries it: a follow-up
   commit leaves that commit inside `origin/main..HEAD`, and the scan hits again. Any change to HEAD after
-  the tag, that rewrite too, means the tag is deleted with `git tag -d vX.Y.Z`, and the pack, its install
-  rehearsal and the scan run again on the new HEAD, with the tests and `bench/verify.py` too where the
-  change touched code: each package records the commit it was built from and carries the README, so a
-  package from before the fix points at a commit the remote never gets, and may carry the term itself.
+  the tag, that rewrite too, means the tag is deleted with `git tag -d vX.Y.Z`, and the server dist
+  (`installDist distZip` and the major-65 check), the pack, its install rehearsal and the scan run again
+  on the new HEAD, with the tests and `bench/verify.py` too where the change touched code: each package
+  records the commit it was built from and carries the README, so a package from before the fix points at
+  a commit the remote never gets, and may carry the term itself; and the server package packs whatever
+  dist it finds. A hit in the tag itself, its tagger, leaves HEAD as it is: the identity is fixed, the
+  tag deleted and made again, and its scan run again.
 
 ## Going out, in order
 
