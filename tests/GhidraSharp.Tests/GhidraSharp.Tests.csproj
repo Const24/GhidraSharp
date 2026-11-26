@@ -28,4 +28,13 @@
     <ProjectReference Include="..\..\src\GhidraSharp.Mcp\GhidraSharp.Mcp.csproj" />
   </ItemGroup>
 
+  <!-- The changelog heading's forms as Directory.Build.targets defines them for the pack guard, so ChangelogHeading reads
+       the strings MSBuild evaluated rather than a copy. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="ChangelogHeadingForms" Value="$(ChangelogHeadingForms)" />
+    <AssemblyMetadata Include="ChangelogNewestHeading" Value="$(ChangelogNewestHeading)" />
+    <AssemblyMetadata Include="ChangelogUnpublishedHeading" Value="$(ChangelogUnpublishedHeading)" />
+    <AssemblyMetadata Include="ChangelogDatedHeading" Value="$(ChangelogDatedHeading)" />
+  </ItemGroup>
+
 </Project>

@@ -7,6 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// in it, and a published version cannot be replaced. Packs the server project against a folder this test lays out.
 /// </summary>
 [Trait("Category", "Integration")]
+[Collection("Packs of the server project")]
 public sealed class ServerPackageTests
 {
 #if DEBUG
@@ -38,7 +39,7 @@ public sealed class ServerPackageTests
             var (exit, output) = await CommandLine.RunAsync(
                 "dotnet",
                 ["pack", Path.Combine(repo!, "src", "GhidraSharp.Server"), "-c", Configuration, "--no-build", "-o", feed, "-nr:false",
-                    $"-p:GhidraServerDistDir={dist}"],
+                    $"-p:GhidraServerDistDir={dist}", DatedChangelogHeadingTests.RehearsalSwitch],
                 repo!);
 
             if (withLib)

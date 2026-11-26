@@ -1,6 +1,7 @@
 ---
 paths:
   - "Directory.Build.props"
+  - "Directory.Build.targets"
   - "Directory.Packages.props"
   - ".editorconfig"
   - "global.json"
@@ -23,6 +24,14 @@ repository root, so a clone builds the same on a fork or a runner.
   severities, never by making `TreatWarningsAsErrors` conditional; for work in progress,
   `dotnet build -p:TreatWarningsAsErrors=false`. Its own part refuses a `ContinuousIntegrationBuild` outside
   a git checkout, where nothing maps the source paths to `/_/` (`MappedSourcePathsTests`).
+- **`Directory.Build.targets`**: this repository's own, with nothing shared in it. It refuses a pack, in
+  every configuration, unless the newest heading of `CHANGELOG.md` is `## X.Y.Z — YYYY-MM-DD` with the
+  version being packed and a date the calendar has (`DatedChangelogHeadingTests`).
+  `-p:ReleaseRehearsal=true` turns the check off, for a tree still `not published`: a test that packs
+  passes it, and so does a rehearsal before the release dates the heading; nothing packed with it is
+  pushed. `ChangelogPath` names the file read, which is how the test hands the check a changelog of its
+  own. The heading's two forms are defined here once, and `VersionAgreementTests` reads the same strings
+  through the test assembly's metadata.
 - **`.editorconfig`** (`root = true`): the style canon at warning severity, so the language server and the
   build push the same way. Carve-outs live here: `CS1591` off for what is not a library (tests, bench, the
   sample, and the MCP server, whose tools are described by `[Description]`), and `CA1707` and `CA1711` off

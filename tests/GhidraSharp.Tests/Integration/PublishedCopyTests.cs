@@ -139,7 +139,7 @@ public sealed class PublishedCopyTests
             Assert.True(publishExit == 0, publishOutput);
 
             var (packExit, packOutput) = await CommandLine.RunAsync(
-                "dotnet", ["pack", project, "-c", Configuration, "--no-build", "-o", feed, "-nr:false"], repo);
+                "dotnet", ["pack", project, "-c", Configuration, "--no-build", "-o", feed, "-nr:false", DatedChangelogHeadingTests.RehearsalSwitch], repo);
             Assert.True(packExit == 0, packOutput);
 
             using var package = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(feed, "*.nupkg")));

@@ -32,6 +32,12 @@ through `InternalsVisibleTo`; the public surface is the hand-written records in 
 `server/build.gradle`, and the newest heading of `CHANGELOG.md`. `VersionAgreementTests` fails when they
 disagree with each other or with what the MCP server reports in `server_info` and in its handshake.
 
+**The heading is `## X.Y.Z — not published` until the release, and a pack refuses it.** A release dates it,
+as `## X.Y.Z — YYYY-MM-DD`, and `dotnet pack` in any configuration stops with an error on any other newest
+heading, another version's among them. Between releases a pack of this tree takes `-p:ReleaseRehearsal=true`:
+the tests that pack pass it themselves, a rehearsal passes it by hand, and nothing packed with it is pushed
+(the release skill has the order).
+
 A client and a server from different versions can disagree about the proto, and the wire revision makes
 that loud: `Ping` answers a whole number, and a client asks for it before its first other call and refuses
 a server whose number is lower or absent with `GhidraServerTooOldException`, at a start, through `Connect`

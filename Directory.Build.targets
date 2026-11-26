@@ -1,0 +1,36 @@
+<Project>
+  <!-- This repository's own, with nothing shared in it: Directory.Build.props carries the part kept identical elsewhere. -->
+
+  <PropertyGroup>
+    <ChangelogPath Condition="'$(ChangelogPath)' == ''">$(MSBuildThisFileDirectory)CHANGELOG.md</ChangelogPath>
+
+    <!-- The two forms a changelog heading takes. The pack guard below and VersionAgreementTests both read them from here,
+         the tests through their assembly's metadata, so neither accepts what the other refuses. -->
+    <ChangelogHeadingForms>`## X.Y.Z — not published` until the release, then `## X.Y.Z — YYYY-MM-DD` with the day it goes out, a date the calendar has; the dash is an em dash (U+2014) with one space on each side</ChangelogHeadingForms>
+    <ChangelogNewestHeading>(?m)^##(?!#)[^\r\n]*</ChangelogNewestHeading>
+    <_ChangelogHeadingStart>^## ([0-9]+[.][0-9]+[.][0-9]+) \u2014 </_ChangelogHeadingStart>
+    <_MonthAndDay>(0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8])</_MonthAndDay>
+    <_LeapYear>[1-9][0-9](0[48]|[2468][048]|[13579][26])|([2468][048]|[13579][26])00</_LeapYear>
+    <ChangelogUnpublishedHeading>$(_ChangelogHeadingStart)not published$</ChangelogUnpublishedHeading>
+    <ChangelogDatedHeading>$(_ChangelogHeadingStart)([1-9][0-9]{3}-($(_MonthAndDay))|($(_LeapYear))-02-29)$</ChangelogDatedHeading>
+
+    <!-- First in a pack, before the build and a tool's publish, so a refusal costs no wait. -->
+    <BeforePack>$(BeforePack);RequireDatedChangelogHeading</BeforePack>
+  </PropertyGroup>
+
+  <!-- A published version cannot be replaced, and it records the commit it was built from: packed before the heading is
+       dated, it points for good at a changelog that calls the release not published. ReleaseRehearsal is for a tree not
+       published yet: a rehearsal or a test packs it, and nothing packed that way is pushed. -->
+  <Target Name="RequireDatedChangelogHeading" BeforeTargets="GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true' and '$(ReleaseRehearsal)' != 'true'">
+    <Error Condition="!Exists('$(ChangelogPath)')"
+           Text="No changelog at '$(ChangelogPath)', and a pack reads its newest heading for the release's date." />
+    <PropertyGroup>
+      <_NewestChangelogHeading>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ChangelogPath)')), $(ChangelogNewestHeading)).Value)</_NewestChangelogHeading>
+      <_NewestChangelogHeadingIsDated>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(ChangelogDatedHeading)))</_NewestChangelogHeadingIsDated>
+      <_DatedChangelogVersion Condition="'$(_NewestChangelogHeadingIsDated)' == 'true'">$([System.Text.RegularExpressions.Regex]::Replace($(_NewestChangelogHeading), $(ChangelogDatedHeading), '$1'))</_DatedChangelogVersion>
+    </PropertyGroup>
+    <Error Condition="'$(_NewestChangelogHeadingIsDated)' != 'true' or !$([System.String]::Equals('$(_DatedChangelogVersion)', '$(Version)'))"
+           Text="A pack of $(PackageId) $(Version) needs '## $(Version) — YYYY-MM-DD' as the newest heading of '$(ChangelogPath)', and it is '$(_NewestChangelogHeading)'. A heading is $(ChangelogHeadingForms). Date the heading in a commit before the pack that is pushed. For a rehearsal or a test of a tree that is not published yet, pass -p:ReleaseRehearsal=true, and never push a package packed that way." />
+  </Target>
+</Project>
