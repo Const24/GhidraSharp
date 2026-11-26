@@ -72,8 +72,12 @@ cmd.exe, below.
   Save the list as UTF-8: grep reads a UTF-16 one as patterns that match nothing, and no hits then looks
   clean, which is what the sentinel catches. Without `core.quotePath=false`, git escapes a non-ASCII file
   name and the list cannot match it. The tag carries a message and a tagger of its own, which the last
-  command reads; a commit made after the tag, a fix for a hit too, means the tag is deleted with
-  `git tag -d vX.Y.Z` and the scan runs again.
+  command reads. A hit in a commit is removed by rewriting the unpushed commit that carries it: a follow-up
+  commit leaves that commit inside `origin/main..HEAD`, and the scan hits again. Any change to HEAD after
+  the tag, that rewrite too, means the tag is deleted with `git tag -d vX.Y.Z`, and the pack, its install
+  rehearsal and the scan run again on the new HEAD, with the tests and `bench/verify.py` too where the
+  change touched code: each package records the commit it was built from and carries the README, so a
+  package from before the fix points at a commit the remote never gets, and may carry the term itself.
 
 ## Going out, in order
 
@@ -116,8 +120,7 @@ set NUGET_API_KEY=PASTE-THE-KEY-HERE
    git push origin main v%VERSION%
    ```
 
-5. Create the **GitHub Release** for that tag and attach
-   `server\build\distributions\ghidrasharp-server-%VERSION%.zip`; this step has no command block and is
-   done by hand. The README and the client's run-time error
-   both send users to Releases for the server, so this step is not optional; without the `gh` CLI, use the
-   web UI.
+5. Create the **GitHub Release** for that tag in the web UI and attach
+   `server\build\distributions\ghidrasharp-server-X.Y.Z.zip`; this step has no command block and is done by
+   hand. The usage docs and the client's run-time error both send users to Releases for the server, so
+   this step is not optional.
