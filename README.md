@@ -88,16 +88,21 @@ Console.WriteLine(dec.CCode);
 `languageId` is the one Ghidra-specific input: `SuperH:BE:32:SH-2A`, `ARM:LE:32:v7`,
 `x86:LE:64:default`. `ListLanguagesAsync("SuperH")` enumerates them if you are not sure. The base and
 the entry point matter as much as the processor: with the image at the wrong base its own pointers
-resolve to nothing, and with no entry point analysis finds no code at all. A binary with a header (ELF,
-PE, Mach-O) needs none of the three.
+resolve to nothing, and with no entry point, decoding starts at the base, which is wrong for an image that
+opens with a vector table or data rather than code. A binary with a header (ELF, PE, Mach-O) needs none of
+the three.
 
 The project is a Ghidra `.gpr` you reopen in seconds with `OpenProgramAsync(projectPath:)`, and can save
 renames into. `OpenProgramAsync` given a binary instead imports it with nothing written to disk.
 
 ## What is bridged
 
-The surface grows one RPC at a time, as consumers need it. Every client method is the name below plus
-`Async`.
+The surface grows one RPC at a time, as consumers need it. A client method is the name below plus `Async`,
+except for six: `DecompileFunction` is `DecompileAtAsync`, `DecompileByNameAsync` and
+`DecompileFromAddressAsync`; `DecompileFunctions` is `DecompileManyAsync`; `GetFunction` is
+`GetFunctionAtAsync` and `GetFunctionByNameAsync`; `RenameSymbol` is `RenameSymbolAtAsync` and
+`RenameSymbolByNameAsync`; `CallArguments` is `GetCallArgumentsAsync`; `FieldAccess` is
+`GetFieldAccessesAsync`.
 
 ### Program
 
@@ -165,7 +170,10 @@ The surface grows one RPC at a time, as consumers need it. Every client method i
 
 ### Writing findings back
 
-These need `writable: true`, stay in memory until saved, and each returns the value it replaced.
+The writes need `writable: true` and stay in memory until saved. `RenameSymbol`, `SetComment` and
+`SetBookmark` return the value they replaced, `CreateLabel` returns nothing, `DefineFunction` the function or
+why it was refused, and `Analyze` the counts. `GetComments`, `ListComments` and `GetBookmarks` read, and need
+no writable program.
 
 - `RenameSymbol` — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on

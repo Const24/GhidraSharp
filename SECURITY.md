@@ -23,13 +23,23 @@ is the record, in the host's transcript.
 
 ## Reporting a vulnerability
 
-Open a [security advisory](https://github.com/Const24/GhidraSharp/security/advisories/new) on the
-repository. That channel is private until an advisory is published; please use it rather than a public
-issue for anything exploitable.
+Use GitHub's private vulnerability reporting: "Report a vulnerability" on the repository's Security tab,
+or [this form](https://github.com/Const24/GhidraSharp/security/advisories/new) directly. That channel is
+private until an advisory is published; please use it rather than a public issue for anything
+exploitable.
 
-Include what you ran, what you expected, and what happened. A reproduction against the stub engine
-(`GHIDRASHARP_ENGINE=stub`, no Ghidra install needed) is the most useful form, but do not hold a
-report back for lack of one.
+Include what you ran, what you expected, and what happened. A reproduction against the stub engine is the
+most useful form, but do not hold a report back for lack of one. The stub needs no Ghidra install, but the
+launchers refuse to start without `GHIDRA_INSTALL_DIR`, so start it with `java` (21 or later) from the
+server's folder, the one holding the launchers and `lib/`:
+
+```sh
+GHIDRASHARP_ENGINE=stub java -cp "lib/*" io.github.const24.ghidrasharp.server.GhidraSharpServer
+```
+
+In PowerShell, set `$env:GHIDRASHARP_ENGINE = "stub"` first and run the rest of the line. It prints
+`listening on 127.0.0.1:50080 (engine=stub)`, and `GhidraClient.Connect("http://127.0.0.1:50080")`
+reaches it; `GHIDRASHARP_PORT` picks another port.
 
 There is no bounty and no guaranteed response window — this is a small project maintained by one
 person. Reports are read.
@@ -47,4 +57,8 @@ running mismatched versions is unsupported and fails loudly by design.
   not the absence of the capability.
 - **Ghidra's own behavior** on a malformed or hostile input. Report those to
   [Ghidra](https://github.com/NationalSecurityAgency/ghidra/security); this project passes the bytes
-  through and adds no parser of its own.
+  through to Ghidra's loaders and decoders. One parser is this project's own: `ListResources` (the MCP
+  `resources` tool) finds a PE image's resource directory from its headers and reads the directory, its
+  string tables and its version resources out of the image's bytes itself, not through Ghidra's PE
+  types. A malformed or hostile image that crashes that reader, hangs it, or makes it read or reply far
+  more than its size is this project's bug: report it here.
