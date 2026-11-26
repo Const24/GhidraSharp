@@ -12,9 +12,15 @@ mistake costs a new version.
 
 ## Before anything goes out, in order
 
-- `CHANGELOG.md` has this version's section, and its heading says the date rather than `unreleased`.
+The checks are written for Git Bash, the shell Git for Windows installs, and run from the clone's root;
+in cmd.exe the `./gradlew` and `NAME=value command` forms fail. The steps that go out are written for
+cmd.exe, below.
+
+- `CHANGELOG.md` has this version's section, and its heading says the date, as `## X.Y.Z — YYYY-MM-DD`
+  does, rather than `not published`.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
-  so the integration tier ran rather than skipped.
+  so the integration tier ran rather than skipped. `(cd server && ./gradlew writeServerArgs)` comes before
+  it: a fresh clone has no argfile, and the forced run then fails on that missing prerequisite.
 - The server jar's class files read major 65 (`server/CLAUDE.md`, on `options.release`).
 - `python bench/verify.py` has been re-run on **this** build: the README's correctness claim is about the
   code being published, and a report from the previous release does not support it.
@@ -22,7 +28,7 @@ mistake costs a new version.
   `ContinuousIntegrationBuild` for Release, and the shared core of `Directory.Build.props` keeps only its
   `GITHUB_ACTIONS` form. The mapping comes from the git checkout's root, so a Release build outside a
   checkout, such as an archive's extract, is refused: pack from a clone.
-- `cd server && ./gradlew installDist distZip` comes before the pack. The server package carries whatever
+- `(cd server && ./gradlew installDist distZip)` comes before the pack. The server package carries whatever
   `server/build/install/ghidrasharp-server/` holds, and its pack is refused where that has no `lib/`; the
   zip is what the GitHub Release attaches.
 - `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and run
@@ -32,27 +38,92 @@ mistake costs a new version.
   file names, and the maintainer approves the result. This comes last, because a commit made after it goes
   out unread.
 
+  `<list>` is the maintainer's, and stays out of this repository because it names what must not appear
+  here. Without it there is no scan and no publish. It is in the form the maintainer's pre-push hook
+  reads: one .NET regular expression per line, case-sensitive unless it starts with `(?i)`, with blank
+  lines and `#` comments skipped. grep cannot take that form as it is: under `grep -E -f` a blank line
+  matches every line, and a line starting with `(?i)` matches none. So the scan first derives an
+  extended-regex list from it and checks that no line uses a form grep reads otherwise, then sees a
+  sentinel hit: text that one of its patterns is known to match, written in a case other than the
+  pattern's. It makes the release's annotated tag, `GhidraSharp X.Y.Z` as its message, as earlier tags
+  were, and only then scans the commits and the tag:
+
   ```sh
-  git fetch && git -c core.quotePath=false log -p -m --text --format=fuller origin/main..HEAD | grep -a -n -i -E -f <list>
+  export LC_ALL=C.UTF-8
+  sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' -e '/^#/d' -e 's/^(?i)//' -e 's/[[:space:]]*$//' -e '/^$/d' <list> > <scratch>/terms.ere
+  grep -n -E '\(\?|[\][ac-zA-Z]' <scratch>/terms.ere
+  echo '<sentinel>' | grep -a -i -E -f <scratch>/terms.ere
+  git tag -a vX.Y.Z -m 'GhidraSharp X.Y.Z'
+  git fetch && git -c core.quotePath=false log -p -m --text --format=fuller origin/main..HEAD | grep -a -n -i -E -f <scratch>/terms.ere
+  git cat-file -p vX.Y.Z | grep -a -n -i -E -f <scratch>/terms.ere
   ```
 
-  Without `core.quotePath=false`, git escapes a non-ASCII file name and the list cannot match it. `<list>`
-  is the maintainer's, and stays out of this repository because it names what must not appear here: one
-  extended regular expression per line, `\bWORD\b` for a word that is a fragment of others, generic words
-  left off so that a hit means something. Without it there is no scan and no publish. Save it as UTF-8 with
-  no BOM: grep reads a UTF-16 list, and the first line after a BOM, as patterns that match nothing, and no
-  hits then looks clean, so see it hit a line you know holds a term first. An annotated tag has a message
-  and an identity of its own; read those too.
+  The derivation drops a BOM, which would turn the first line into a pattern that matches nothing, trims
+  each line, and drops the blank and `#` lines and a leading `(?i)`; under `-i` every pattern then matches
+  in any case, so a hit from a case-sensitive pattern may be one the hook would pass, and is read like
+  any other. With no locale set, grep folds the case of ASCII letters only, and a sentinel in ASCII
+  would not show it: `LC_ALL=C.UTF-8` folds the rest too. The patterns are kept to what .NET and grep read
+  alike: literal text, an escaped metacharacter such as `\.`, `\bWORD\b` for a word that is a fragment of
+  others, bracket classes with no backslash inside, alternation, plain groups and quantifiers; generic
+  words are left off so that a hit means something. grep has no `(?:`, no lookaround and no `\d`, and
+  reads such a pattern as one that matches something else or nothing, with no error, so the check after
+  the derivation prints every line with a `(?` or a backslash before a letter other than `b`. It must
+  print nothing: such a line is rewritten in the list first, `(?:a|b)` as `(a|b)` and `\d` as `[0-9]`.
+  Save the list as UTF-8: grep reads a UTF-16 one as patterns that match nothing, and no hits then looks
+  clean, which is what the sentinel catches. Without `core.quotePath=false`, git escapes a non-ASCII file
+  name and the list cannot match it. The tag carries a message and a tagger of its own, which the last
+  command reads. A hit in a commit is removed by rewriting the unpushed commit that carries it: a follow-up
+  commit leaves that commit inside `origin/main..HEAD`, and the scan hits again. Any change to HEAD after
+  the tag, that rewrite too, means the tag is deleted with `git tag -d vX.Y.Z`, and the server dist
+  (`installDist distZip` and the major-65 check), the pack with its `/_/` path check, its install
+  rehearsal and the scan run again on the new HEAD, with the tests and `bench/verify.py` too where the change touched code: each package
+  records the commit it was built from and carries the README, so a package from before the fix points at
+  a commit the remote never gets, and may carry the term itself; and the server package packs whatever
+  dist it finds. A hit in the tag itself, its tagger, leaves HEAD as it is: the identity is fixed, the
+  tag deleted and made again, and its scan run again.
 
 ## Going out, in order
 
+The maintainer runs these steps in cmd.exe at the clone's root, and pushes the packages the install
+rehearsal used. The three `set` lines are typed at the prompt first, never saved in this file or
+anywhere in the clone: the key is a secret and this repository is public. Every command block after them
+then runs unchanged:
+
+```bat
+set VERSION=X.Y.Z
+set PACK=FULL-PATH-OF-THE-SCRATCH-PACK-FOLDER
+set NUGET_API_KEY=PASTE-THE-KEY-HERE
+```
+
 1. `dotnet nuget push` the **client** first; the `.snupkg` beside it goes with it. The server package
    depends on the client, so its dependency would not resolve otherwise.
+
+   ```bat
+   dotnet nuget push "%PACK%\Const24.GhidraSharp.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
+   ```
+
 2. `dotnet nuget push` the **server** package.
-3. `dotnet nuget push` the **MCP tool** (`Const24.GhidraSharp.Mcp`), which depends on the client, not the
-   server.
-4. `git push` main and the `vX.Y.Z` tag.
-5. Create the **GitHub Release** for that tag and attach
-   `server/build/distributions/ghidrasharp-server-X.Y.Z.zip`. The README and the client's run-time error
-   both send users to Releases for the server, so this step is not optional; without the `gh` CLI, use the
-   web UI.
+
+   ```bat
+   dotnet nuget push "%PACK%\Const24.GhidraSharp.Server.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
+   ```
+
+3. `dotnet nuget push` the **MCP tool** (`Const24.GhidraSharp.Mcp`). As a tool package it bundles the
+   client it was built with and declares no NuGet dependency, so no restore waits on the pushes before
+   it. It still goes after the server: it runs against a server of its own version, and published first
+   it would send users to a server package not there yet.
+
+   ```bat
+   dotnet nuget push "%PACK%\Const24.GhidraSharp.Mcp.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
+   ```
+
+4. `git push` main and the `v%VERSION%` tag the scan made and read.
+
+   ```bat
+   git push origin main v%VERSION%
+   ```
+
+5. Create the **GitHub Release** for that tag in the web UI and attach
+   `server\build\distributions\ghidrasharp-server-X.Y.Z.zip`; this step has no command block and is done by
+   hand. The usage docs and the client's run-time error both send users to Releases for the server, so
+   this step is not optional.
