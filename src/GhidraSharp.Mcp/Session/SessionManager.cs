@@ -258,18 +258,29 @@ public sealed partial class SessionManager(
     }
 
     // A start that fails says what this process's environment lacks: the client that started it may have passed on only
-    // part of the user's, and the JVM's own words cannot say so.
+    // part of the user's, and the JVM's own words cannot say so. One refused for the server it ran says which server
+    // that was and what chose it: an older one named by a flag or a variable wins over the one beside the dll without a word.
     private async Task<GhidraServer> StartServerAsync(CancellationToken ct)
     {
         try
         {
             return await GhidraServer.StartAsync(serverOptions, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not (OperationCanceledException or McpException)
-            && ServerDiagnostics.StartHint(serverOptions, environment ?? Environment.GetEnvironmentVariable) is { } hint)
+        catch (Exception e) when (e is not (OperationCanceledException or McpException) && WhatAStartLacked(e) is { } more)
         {
-            throw new McpException($"{e.Message}\n{hint}", e);
+            throw new McpException($"{e.Message}\n{more}", e);
         }
+    }
+
+    // InvalidOperationException is what a server that names no port, as one older than this client does, fails a start with (B24).
+    private string? WhatAStartLacked(Exception failure)
+    {
+        var lines = new[]
+        {
+            failure is GhidraServerTooOldException or InvalidOperationException ? ServerDiagnostics.ServerStarted(serverOptions) : null,
+            ServerDiagnostics.StartHint(serverOptions, environment ?? Environment.GetEnvironmentVariable),
+        }.OfType<string>().ToList();
+        return lines.Count == 0 ? null : string.Join('\n', lines);
     }
 
     // Null is the ordinary case: a suspended session has no server to shut down.

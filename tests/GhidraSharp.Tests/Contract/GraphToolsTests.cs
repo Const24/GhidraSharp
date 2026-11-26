@@ -2,7 +2,6 @@ using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
 using ModelContextProtocol;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -528,7 +527,7 @@ public sealed class GraphToolsTests
 /// thunk_caller calls straight to an import behind a stub of a stub, to an import two stubs named twin stand for,
 /// and to the function a thunk named wrapper forwards to.
 /// </summary>
-internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class CallGraphFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -691,7 +690,7 @@ internal sealed class CallGraphFake : ProtoSvc.GhidraSharpServiceBase
         });
 }
 
-internal sealed class ChainFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ChainFake : CurrentWireFake
 {
     public const int Length = 60;
 
@@ -727,7 +726,7 @@ internal sealed class ChainFake : ProtoSvc.GhidraSharpServiceBase
         });
 }
 
-internal sealed class WideCallerFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class WideCallerFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -756,7 +755,7 @@ internal sealed class WideCallerFake : ProtoSvc.GhidraSharpServiceBase
     }
 }
 
-internal abstract class SurveyFake : ProtoSvc.GhidraSharpServiceBase
+internal abstract class SurveyFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -834,7 +833,7 @@ internal sealed class SectionedSurveyFake : SurveyFake
     ];
 }
 
-internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ListedFunctionFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -867,7 +866,7 @@ internal sealed class ListedFunctionFake : ProtoSvc.GhidraSharpServiceBase
         });
 }
 
-internal sealed class UnmaskedInstructionsFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class UnmaskedInstructionsFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -886,7 +885,7 @@ internal sealed class UnmaskedInstructionsFake : ProtoSvc.GhidraSharpServiceBase
         Task.FromResult(new ListFunctionsReply { Success = true, Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000" } } });
 }
 
-internal sealed class UndisassembledFunctionFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class UndisassembledFunctionFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -909,7 +908,7 @@ internal sealed class UndisassembledFunctionFake : ProtoSvc.GhidraSharpServiceBa
         });
 }
 
-internal sealed class ImportedFunctionFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ImportedFunctionFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -933,7 +932,7 @@ internal sealed class ImportedFunctionFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>Imports with known numbers of references, and one stub symbol that finds the same references as its import.</summary>
-internal sealed class AnchorsFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class AnchorsFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });

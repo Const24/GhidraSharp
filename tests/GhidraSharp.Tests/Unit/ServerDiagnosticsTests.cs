@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO.Compression;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
@@ -31,6 +33,9 @@ public sealed class ServerDiagnosticsTests
     [InlineData("no Ghidra in the install folder", "ghidra_install", ServerDiagnostics.Failed)]
     [InlineData("no decompiler for this platform", "decompiler", ServerDiagnostics.Failed)]
     [InlineData("a store that cannot be written", "store", ServerDiagnostics.Failed)]
+    [InlineData("an argfile whose class directories hold no wire revision", "server_wire", ServerDiagnostics.Failed)]
+    [InlineData("an argfile for a server of an older wire", "server_wire", ServerDiagnostics.Failed)]
+    [InlineData("a server folder whose jars hold no wire revision", "server_wire", ServerDiagnostics.Failed)]
     public void A_broken_part_is_reported_by_its_own_check(string broken, string check, string status)
     {
         var run = broken switch
@@ -43,6 +48,9 @@ public sealed class ServerDiagnosticsTests
             "a java whose files do not say its version" => new Scene { JdkVersion = null },
             "no Ghidra in the install folder" => new Scene { WithGhidraFolder = false },
             "no decompiler for this platform" => new Scene { WithDecompiler = false },
+            "an argfile whose class directories hold no wire revision" => new Scene { ServerWire = null },
+            "an argfile for a server of an older wire" => new Scene { ServerWire = GhidraClient.WireRevision - 1 },
+            "a server folder whose jars hold no wire revision" => new Scene { WithServerDir = true, ServerWire = null },
             _ => new Scene(),
         };
         if (broken == "a store that cannot be written")
@@ -60,6 +68,18 @@ public sealed class ServerDiagnosticsTests
 
         Assert.DoesNotContain(run.Checks(), c => c.Name == "argfile_ghidra");
         Assert.All(run.Checks(), c => Assert.Equal(ServerDiagnostics.Ok, c.Status));
+    }
+
+    // A 0.7.0 folder named by a flag wins over the server beside the dll without a word, so the check says what chose it.
+    [Fact]
+    public void A_server_refused_for_its_wire_is_named_with_what_chose_it_and_what_to_change()
+    {
+        var run = new Scene { WithServerDir = true, ServerWire = null };
+
+        var wire = run.Checks().Single(c => c.Name == "server_wire");
+
+        Assert.Contains($"{run.Options.ServerDir}, from --server-dir", wire.Detail, StringComparison.Ordinal);
+        Assert.Contains("--server-dir", wire.Remedy, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -212,6 +232,9 @@ public sealed class ServerDiagnosticsTests
 
         public bool WithServerDir { get; init; }
 
+        /// <summary>The number in the server's <c>wire-revision</c>, or <c>null</c> for a server from before it had one.</summary>
+        public int? ServerWire { get; init; } = GhidraClient.WireRevision;
+
         private string Install => Path.Combine(_root, "install");
 
         public McpOptions Options
@@ -230,11 +253,22 @@ public sealed class ServerDiagnosticsTests
                 }
                 var argFile = Path.Combine(_root, "server.args");
                 var jar = Path.Combine(_root, ArgFileInstall, "Ghidra", "Framework", "Generic", "lib", "Generic.jar").Replace('\\', '/');
-                File.WriteAllText(argFile, $"-cp\n\"{jar}\"\nsome.Main\n");
+                // As 'writeServerArgs' writes it: the server's class and resource directories among Ghidra's jars.
+                var resources = Path.Combine(_root, "server-build", "resources", "main");
+                File.WriteAllText(argFile, $"-cp\n\"{jar}{Path.PathSeparator}{resources}\"\nsome.Main\n");
+                var wire = ServerWire?.ToString(CultureInfo.InvariantCulture);
+                if (wire is not null)
+                {
+                    Write(Path.Combine(resources, ServerDiagnostics.WireRevisionResource), wire + "\n");
+                }
                 var serverDir = Path.Combine(_root, "server");
-                if (WithServerDir)
+                var serverJar = Path.Combine(serverDir, "lib", "GhidraSharpServer.jar");
+                if (WithServerDir && !File.Exists(serverJar))
                 {
                     Directory.CreateDirectory(Path.Combine(serverDir, "lib"));
+                    using var packed = ZipFile.Open(serverJar, ZipArchiveMode.Create);
+                    using var entry = new StreamWriter(packed.CreateEntry(wire is null ? "META-INF/MANIFEST.MF" : ServerDiagnostics.WireRevisionResource).Open());
+                    entry.Write(wire + "\n");
                 }
                 return new McpOptions
                 {

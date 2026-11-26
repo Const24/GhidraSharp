@@ -1,7 +1,6 @@
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -103,7 +102,7 @@ public sealed class CallArgumentsToolsTests
 }
 
 // Two call sites of five: the server's time for the page ran out after the second.
-internal sealed class CallSitesFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class CallSitesFake : CurrentWireFake
 {
     public const int Total = 5;
     public static readonly string[] Inputs = ["ECX:4", "Stack[0x4]:4"];
@@ -153,7 +152,7 @@ internal sealed class CallSitesFake : ProtoSvc.GhidraSharpServiceBase
         });
 }
 
-internal sealed class ReferredOnlyFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ReferredOnlyFake : CurrentWireFake
 {
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply

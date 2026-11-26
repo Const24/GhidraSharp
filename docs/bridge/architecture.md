@@ -106,6 +106,13 @@ go on from, because the client cannot work it out where addresses count words (B
 `ListReferences`, `ListDataItems`, `ListComments` and `FindValues`, page the same way by `next_start`, and a page of references, which
 can end inside one address's, adds `next_skip`, how many of that address's references came before (B38).
 
+A client asks a server which wire it speaks before it sends anything but `Ping`. `PingReply.wire_revision` is a
+whole number the server reads from its `wire-revision` resource, and the client's own is `GhidraClient.WireRevision`.
+The first call on a client waits on one `Ping`, shared by the calls made meanwhile and run under its own limit of two
+minutes, not a caller's token; a lower or absent number throws `GhidraServerTooOldException` with nothing sent, a
+higher one is taken, a `Ping` that failed is asked again by the next call, and so is the server after any call that
+found none there. A start asks as it ends, so `GhidraServer.StartAsync` refuses such a server itself (B52).
+
 Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
 `Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
 translates only the statuses whose raw form misleads; everything else keeps its status code. A client that

@@ -96,7 +96,9 @@ a 32-bit Java 8 refuses the 8192 MB heap ceiling and exits before the server lis
 or as flags, `"--java", "C:\\path\\to\\jdk-25\\bin\\java.exe", "--ghidra", "C:\\path\\to\\ghidra_12.2_PUBLIC"` in
 `args`. `server_info` names the java a start would run, what chose it, and its version and architecture, read
 from its files without running it, and fails a 32-bit one. A start that fails says which java it ran and which of
-the two variables neither a flag nor the server's environment gives.
+the two variables neither a flag nor the server's environment gives. A server older than this tool is refused at
+its start, and the refusal names the server's folder or argfile and what chose it; `server_info`'s `server_wire`
+check says the same with no start, from the `wire-revision` file in the server's jar or class folders.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is

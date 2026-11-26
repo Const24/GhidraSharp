@@ -3,7 +3,6 @@ using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -392,7 +391,7 @@ public sealed class MarkupTransferTests : IDisposable
     }
 
     // After the page that repeats, this one ends, so a reader with no guard returns instead of hanging the test.
-    private sealed class SamePageAgain : ProtoSvc.GhidraSharpServiceBase
+    private sealed class SamePageAgain : CurrentWireFake
     {
         public int Asked { get; private set; }
 
@@ -589,7 +588,7 @@ public sealed class MarkupTransferTests : IDisposable
 }
 
 /// <summary>One build of a program: its functions, their instruction text two bytes apart, and its comments; it keeps what is written to it.</summary>
-internal sealed class BuildFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class BuildFake : CurrentWireFake
 {
     private sealed record Function(string Name, string Entry, string[] Text, string[] Calls);
 

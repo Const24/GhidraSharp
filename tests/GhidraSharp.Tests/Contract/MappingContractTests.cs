@@ -671,7 +671,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
 }
 
 /// <summary>A server older than <c>DataAtRequest.data_type</c>: it answers with the program's item whatever it is asked.</summary>
-internal sealed class DataAtWithoutReadingFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+internal sealed class DataAtWithoutReadingFake : CurrentWireFake
 {
     public override Task<Protocol.DataReply> GetDataAt(Protocol.DataAtRequest request, Grpc.Core.ServerCallContext context) =>
         Task.FromResult(new Protocol.DataReply
@@ -685,7 +685,7 @@ internal sealed class DataAtWithoutReadingFake : Protocol.GhidraSharpService.Ghi
 /// A server older than <c>OpenProgramRequest.program_sha256</c>: given a project and no program path, it opens the first
 /// program in the root folder and gives no <c>path_in_project</c>.
 /// </summary>
-internal sealed class OpenWithoutHashFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+internal sealed class OpenWithoutHashFake : CurrentWireFake
 {
     public override Task<Protocol.OpenProgramReply> OpenProgram(Protocol.OpenProgramRequest request, Grpc.Core.ServerCallContext context) =>
         Task.FromResult(new Protocol.OpenProgramReply { Success = true, ProgramName = "first.bin", LanguageId = "Toy:LE:32:default", FunctionCount = 5 });

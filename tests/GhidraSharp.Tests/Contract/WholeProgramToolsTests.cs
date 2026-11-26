@@ -2,7 +2,6 @@ using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -114,7 +113,7 @@ public sealed class WholeProgramToolsTests : IDisposable
     }
 }
 
-internal sealed class TemplateCalleesFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class TemplateCalleesFake : CurrentWireFake
 {
     public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
         Task.FromResult(new InstructionsReply
@@ -140,7 +139,7 @@ internal sealed class TemplateCalleesFake : ProtoSvc.GhidraSharpServiceBase
 
 // Three functions: the sweep decompiles the first, fails the second, and ends before the third, as a sweep does when its
 // decompiler cannot be brought back.
-internal sealed class SweepEndedEarlyFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class SweepEndedEarlyFake : CurrentWireFake
 {
     public const string Refusal = "decompiler timed out";
     public const string EndedEarly = "decompiler recycle failed; ended decompile sweep early with partial results";

@@ -25,7 +25,7 @@ public sealed class VersionSkewTests
             () => fake.Client.ListFunctionsAsync(includeCalls: true, ct: TestContext.Current.CancellationToken));
     }
 
-    private sealed class CalleesWithoutEntriesFake : Protocol.GhidraSharpService.GhidraSharpServiceBase
+    private sealed class CalleesWithoutEntriesFake : CurrentWireFake
     {
         public override Task<Protocol.ListFunctionsReply> ListFunctions(Protocol.ListFunctionsRequest request, Grpc.Core.ServerCallContext context) =>
             Task.FromResult(new Protocol.ListFunctionsReply

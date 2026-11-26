@@ -63,6 +63,17 @@ class GhidraSharpServiceImplTest {
         assertEquals("test-version", r.getGhidraVersion());
     }
 
+    // The number a client is refused on, from the file a launcher reads with no JVM: the reply and the file are one.
+    @Test
+    void ping_carries_the_wire_revision_the_resource_holds() throws Exception {
+        try (java.io.InputStream in = GhidraSharpServiceImpl.class.getResourceAsStream("/wire-revision")) {
+            int inTheFile = Integer.parseInt(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).trim());
+
+            assertEquals(true, inTheFile > 0);
+            assertEquals(inTheFile, stub.ping(PingRequest.newBuilder().build()).getWireRevision());
+        }
+    }
+
     @Test
     void ping_says_whether_a_script_holds_the_engine() {
         PingRequest hello = PingRequest.newBuilder().build();

@@ -32,11 +32,13 @@ through `InternalsVisibleTo`; the public surface is the hand-written records in 
 `server/build.gradle`, and the newest heading of `CHANGELOG.md`. `VersionAgreementTests` fails when they
 disagree with each other or with what the MCP server reports in `server_info` and in its handshake.
 
-A client and a server from different versions can disagree about the proto, and the `Ping` handshake
-makes that loud rather than mysterious: the reply carries `server_version`, and gRPC `UNIMPLEMENTED` reads
-as "update your server". `GhidraServer.StartAsync` pings under its deadline and reads the port from the
-server's `listening on` line, so a server too old to report the port it picked fails the start
-([B24](docs/bridge/decisions.md)).
+A client and a server from different versions can disagree about the proto, and the wire revision makes
+that loud: `Ping` answers a whole number, and a client asks for it before its first other call and refuses
+a server whose number is lower or absent with `GhidraServerTooOldException`, at a start, through `Connect`
+and on a channel alike ([B52](docs/bridge/decisions.md)). **A change to what the proto sends raises the
+number in two places**, `WireRevisionGate.Revision` and `server/src/main/resources/wire-revision`, and
+`WireRevisionTests` is red until it does: the add-rpc skill has the step. A server older still, which names
+no port when asked to pick one, fails the start before any `Ping` ([B24](docs/bridge/decisions.md)).
 
 ## Build and test, and the silent skip
 
@@ -54,6 +56,9 @@ cd server && ./gradlew test
 - `ServerPoolTests` runs the stub engine and needs only `JAVA_HOME` and that argfile.
 - `PublishedCopyTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and the build in the source tree it
   publishes, which a build under `--artifacts-path` does not leave.
+- `ReleasedOlderServerTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and `GHIDRASHARP_V070_SERVER_DIR`, the
+  unzipped `ghidrasharp-server` of release 0.7.0: the folder holding `lib/`, from that release's zip or
+  from `installDist` at tag `v0.7.0`.
 
 `GHIDRASHARP_REQUIRE_INTEGRATION`, set to anything but empty or `0`, turns a missing prerequisite into a
 failure: run that way before believing a green run touched Ghidra. `PrerequisiteTests` refuses a test

@@ -3,7 +3,6 @@ using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
 using ModelContextProtocol;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -290,7 +289,7 @@ public sealed class CodeToolsTests
 }
 
 /// <summary>A function that calls more places than <c>calls</c> names, each by its own address.</summary>
-internal sealed class ManyCalleesFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ManyCalleesFake : CurrentWireFake
 {
     public const int Callees = CodeTools.NamedPlacesAtMost + 1;
 
@@ -336,7 +335,7 @@ internal sealed class ManyCalleesFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>The engine's answer to a name two functions have: failure, and every entry it could have meant.</summary>
-internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class AmbiguousNameFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -357,7 +356,7 @@ internal sealed class AmbiguousNameFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>No function anywhere, as the engine refuses one, and an address described as the test says.</summary>
-internal sealed class NoFunctionFake(DescribeAddressReply described) : ProtoSvc.GhidraSharpServiceBase
+internal sealed class NoFunctionFake(DescribeAddressReply described) : CurrentWireFake
 {
     public const string Asked = "00004000";
     public const string Failure = "no function found at address";
@@ -370,7 +369,7 @@ internal sealed class NoFunctionFake(DescribeAddressReply described) : ProtoSvc.
 }
 
 /// <summary>No name finds anything here, and any address finds one function, as the engine answers both.</summary>
-internal sealed class AddressOnlyFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class AddressOnlyFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -394,7 +393,7 @@ internal sealed class AddressOnlyFake : ProtoSvc.GhidraSharpServiceBase
 /// An import, a loader's placeholder for it and a stub that forwards to it, each decompiled as the engine
 /// does: the import fails with an internal error, and the placeholder succeeds with a body that is no code.
 /// </summary>
-internal sealed class ImportedCodeFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class ImportedCodeFake : CurrentWireFake
 {
     public const string Import = "EXTERNAL:00000001";
     public const string Placeholder = "00003000";
@@ -426,7 +425,7 @@ internal sealed class ImportedCodeFake : ProtoSvc.GhidraSharpServiceBase
 }
 
 /// <summary>A function whose decompile comes back as a failure, the way the engine reports one: returned, not thrown.</summary>
-internal sealed class FailedDecompileFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class FailedDecompileFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -455,7 +454,7 @@ internal sealed class FailedDecompileFake : ProtoSvc.GhidraSharpServiceBase
 /// Two functions named "dup", as two in different namespaces can be. Asked by name, the engine answers
 /// with the first in address order; the one under test is the second, with no callers.
 /// </summary>
-internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
+internal sealed class SharedNameFake : CurrentWireFake
 {
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
@@ -478,7 +477,7 @@ internal sealed class SharedNameFake : ProtoSvc.GhidraSharpServiceBase
         Function = new Protocol.FunctionDetail { Name = "dup", EntryAddress = SecondEntry, Signature = "int dup(void)", Size = SecondSize },
     };
 
-    internal sealed class NoDecompile : ProtoSvc.GhidraSharpServiceBase
+    internal sealed class NoDecompile : CurrentWireFake
     {
         public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
             Task.FromResult(new FlowGapsReply { Success = true });

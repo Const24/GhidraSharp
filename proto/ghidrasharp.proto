@@ -207,6 +207,10 @@ message PingReply {
   // A script holds the engine's lock at this moment. Ping is answered off that lock, so this can tell a
   // script from a call stuck holding it.
   bool script_running = 4;
+  // Which wire this server speaks: a whole number that goes up by one whenever this file changes what is sent,
+  // the same number as the server's `wire-revision` resource and the client's own. A server from before the
+  // field reads as 0, and a client refuses any server below its own number before its first call.
+  int32 wire_revision = 5;
 }
 
 message OpenProgramRequest {

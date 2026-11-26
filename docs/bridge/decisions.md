@@ -1180,3 +1180,46 @@ lost, and 8 runs threw `IOException` on the other's `index.tsv.partial`.
 - **What holds it:** `ServerPoolTests` holds one run in its progress callback, sees a second refused with the folder in
   its message, then runs the second alone and finds both rows. `BatchExtractorIntegrationTests` lists every file a run
   over a real engine leaves in its folder, `.batch.lock` among them.
+
+## B52 — a client asks which wire a server speaks before its first call, and refuses an older one
+
+**Accepted (narrows B24, B34 and B36).** B24 said an older server fails loudly, and B36 added no check for its new fields
+because a released server older than the client "already fails the start". Measured with the published 0.7.0 server under
+this client: that holds for a start with no port given, where 0.7.0 names the 0 it was handed. A start with a port and
+`GhidraClient.Connect` both took that server, `Ping` answered and so did `ListLanguages`, and `FromChannel` builds the
+same client. Such a server reads a `CreateProjectRequest` without the four fields it does not know, `memory_plan`,
+`code_seeds`, `function_seeds` and `pointer_tables`, so an import plan is dropped whole and the import is reported as done.
+
+- **`PingReply.wire_revision`, a whole number that goes up by one whenever the proto changes what is sent.** The service
+  sets it, so the stub engine carries it as the real one does. A version string cannot be the key: a server run from
+  source or from an argfile reports an empty one, and a fix release changes the version and not the wire.
+- **The server keeps the number in a resource, `wire-revision`,** which lies loose in a class directory and at the root of
+  the jar alike, and the service reads it once as its class loads: a build that lost the file fails its start, where a
+  constant beside the file would go on answering a number the file no longer holds.
+- **The client holds its own number, `GhidraClient.WireRevision`, and asks before its first call other than `Ping`.** The
+  gate is the interceptor nearest the transport. The first call starts one `Ping` that every call made meanwhile waits on,
+  each with its own token; it runs under its own limit of two minutes and no caller's token, so the caller that leaves
+  does not end it for the rest. A lower number, or none, which is what every server before this field reads as, throws
+  `GhidraServerTooOldException` and nothing is sent; a higher one is taken, since a newer server reads all this client
+  sends. Only "it speaks this wire" is kept: a `Ping` that failed is asked again by the next call, and a call that ends
+  `Unavailable` has the next one ask again, because what answers at that address next need not be the server that
+  passed. `Ping` itself always goes through, so a caller can read `ServerVersion` from the server it is about to be
+  refused by, and so the call watch can ask its question.
+- **A start asks as it ends,** so `GhidraServer.StartAsync` with a port refuses a 0.7.0 server itself. The port check
+  stays an `InvalidOperationException`, as B34 decided: a server that names port 0 fails there before any `Ping`.
+- **The MCP server says which server it started and what chose it** on either refusal: `--server-dir`, `--argfile`,
+  `GHIDRASHARP_SERVER_DIR` or the folder beside the dll. An older server named by a flag or the variable wins over the
+  one beside the dll without a word, and the refusal alone cannot say which to change. `server_info` gains `server_wire`,
+  which reads the resource with no JVM from the jars of a server folder or the classpath entries of an argfile, and
+  fails where none holds it or the number is lower. A cached program's folder is left as it was (B34).
+- **B34's per-reply checks and the `UNIMPLEMENTED` translation stay,** for a server built between releases whose proto
+  changed and whose number was not raised.
+- **A test pins the pair,** the number and a hash of what the generated descriptor sends: every message's fields by
+  number, type, label and oneof, every enum value and every rpc. A field or rpc added, removed, renumbered or retyped
+  turns it red until the number is raised in both places; a comment or a renamed field changes nothing sent and nothing
+  there. The add-rpc skill has the step.
+- **No switch skips the gate.** A caller who must reach an older server uses that server's client.
+- **What holds it:** `WireRevisionTests` on fakes, which stand on one base that answers the current number so that
+  `VersionSkewTests` still reach B34's own checks; `OlderServerStartTests` and `ServerDiagnosticsTests` for the MCP
+  server's words; `ReleasedOlderServerTests` on the server 0.7.0 shipped, through `Connect`, a start with a port, a
+  default start and the MCP server's open; and the Java service test, which reads the resource and the reply together.

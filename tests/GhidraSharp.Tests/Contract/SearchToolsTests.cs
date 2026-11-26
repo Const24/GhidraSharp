@@ -2,7 +2,6 @@ using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Google.Protobuf;
 using Grpc.Core;
-using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -170,7 +169,7 @@ public sealed class SearchToolsTests
         new() { FromAddress = from, ToAddress = "00402000", ReferenceType = "DATA", IsData = true };
 
     /// <summary>Answers each search with the reply a test sets, over a program whose one function is parse.</summary>
-    private sealed class SearchFake : ProtoSvc.GhidraSharpServiceBase
+    private sealed class SearchFake : CurrentWireFake
     {
         public FindStringsReply Strings { get; init; } = new() { Success = true };
 

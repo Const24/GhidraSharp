@@ -29,14 +29,25 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
 
     private readonly GrpcChannel _channel;
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
+    private readonly WireRevisionGate _wire;
+
+    /// <summary>
+    /// Which wire this client speaks: a whole number that goes up whenever a release changes what is sent. Before its
+    /// first call other than <see cref="PingAsync"/> a client asks the server for its own number, and a server whose
+    /// number is lower, or that gives none, as every server before 0.8.0, is refused with
+    /// <see cref="GhidraServerTooOldException"/>. A server with a higher number is taken.
+    /// </summary>
+    public static int WireRevision => WireRevisionGate.Revision;
 
     private GhidraClient(GrpcChannel channel, ServerCallWatch? watch = null)
     {
         _channel = channel;
-        // The first one named is the outermost, so the watch sees the transport's status first.
+        _wire = new WireRevisionGate(channel.CreateCallInvoker());
+        // The first one named is the outermost, so the watch sees the transport's status first, and a ping the gate
+        // could not get answered fails the call that waited on it as that call's own failure would.
         var invoker = watch is null
-            ? channel.Intercept(new MissingOrStaleServerInterceptor())
-            : channel.Intercept(new MissingOrStaleServerInterceptor(), watch);
+            ? channel.Intercept(new MissingOrStaleServerInterceptor(), _wire)
+            : channel.Intercept(new MissingOrStaleServerInterceptor(), watch, _wire);
         _client = new ProtoSvc.GhidraSharpServiceClient(invoker);
     }
 
@@ -76,7 +87,11 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     public static GhidraClient FromChannel(GrpcChannel channel)
         => new(channel ?? throw new ArgumentNullException(nameof(channel)));
 
-    /// <summary>Liveness check; returns the Ghidra version the server is running.</summary>
+    /// <summary>What a start asks after its first Ping: that the server it started speaks this client's wire.</summary>
+    internal Task EnsureWireRevisionAsync(CancellationToken ct) => _wire.EnsureAsync(ct);
+
+    /// <summary>Liveness check; returns the Ghidra version the server is running. The one call a server of any age answers:
+    /// it is not held back for a server older than this client, whose <see cref="ServerInfo.ServerVersion"/> says which it is.</summary>
     /// <param name="ct">Cancellation token.</param>
     public async Task<ServerInfo> PingAsync(CancellationToken ct = default)
     {

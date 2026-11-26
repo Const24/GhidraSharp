@@ -107,6 +107,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// <c>GHIDRASHARP_SERVER_DIR</c>, and Ghidra through <c>GHIDRA_INSTALL_DIR</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The server started and Ghidra did not, such as with no install named.</exception>
+    /// <exception cref="GhidraServerTooOldException">The server speaks an older wire than this client, or does not say which.</exception>
     /// <exception cref="InvalidOperationException">The server exited first, or reports a port it was not asked for.</exception>
     /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
     /// <exception cref="Win32Exception">The java could not be started. This message, and that of a server that exited
@@ -200,6 +201,9 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         try
         {
             Info = await Client.PingAsync(bound.Token).ConfigureAwait(false);
+            // That Ping passed a server of this wire already. An older one is asked once more and refused here, at the
+            // start, where a server given its port would otherwise start and take a call (B52).
+            await Client.EnsureWireRevisionAsync(bound.Token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is RpcException { StatusCode: StatusCode.Cancelled } or OperationCanceledException)
         {
