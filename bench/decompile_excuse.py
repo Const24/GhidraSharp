@@ -18,6 +18,8 @@ class Verdict:
     unexplained: list[str] = field(default_factory=list)
     # Entry points that are not in all three dumps, or are twice in one: nothing is excused while this is not empty.
     uneven: list[str] = field(default_factory=list)
+    # Flaps the bridge matches, not excused only because of the uneven entry points: the report says so by name.
+    withheld: list[str] = field(default_factory=list)
 
     @property
     def passes(self) -> bool:
@@ -50,10 +52,12 @@ def judge(bridge: str, first: str, second: str) -> Verdict:
         if b[address] == p[address]:
             continue
         flaps = p[address] != q[address]
-        if flaps and b[address] == q[address] and not uneven:
-            verdict.excused.append(address)
-        else:
+        if not flaps or b[address] != q[address]:
             verdict.unexplained.append(address)
+        elif uneven:
+            verdict.withheld.append(address)
+        else:
+            verdict.excused.append(address)
     return verdict
 
 
@@ -79,6 +83,13 @@ def self_check() -> list[str]:
     v = judge(dump(A="y"), dump(A="x", C="same"), dump(A="y", C="same"))
     if v.passes or v.excused or v.uneven != ["C"]:
         wrong.append(f"a flap was excused over unequal function sets: {v}")
+    # The same case: A is a flap the bridge matches, so it is not called a difference with no excuse.
+    if v.withheld != ["A"] or v.unexplained:
+        wrong.append(f"a flap the bridge matches, over unequal function sets, was not named as one: {v}")
+    # A is twice in the bridge's dump, where only its last text is compared, and the first is not pyghidra's.
+    v = judge(dump(A="z") + dump(A="y"), dump(A="x"), dump(A="y"))
+    if v.passes or v.excused or v.uneven != ["A"]:
+        wrong.append(f"a flap was excused at a function that is twice in one dump: {v}")
     return wrong
 
 

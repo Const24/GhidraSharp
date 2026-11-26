@@ -233,8 +233,10 @@ def excuse_decompile(out: Path) -> tuple[list[str], str]:
     def named(at: list[str]) -> str:
         return ", ".join(at[:SHOWN]) + (f" and {len(at) - SHOWN} more" if len(at) > SHOWN else "")
 
-    parts = [f"{what} {named(at)}" for what, at in (("differs with no excuse at", verdict.unexplained),
-                                                    ("has not the same functions on every side:", verdict.uneven)) if at]
+    parts = [f"{what} {named(at)}" for what, at in (
+        ("differs with no excuse at", verdict.unexplained),
+        ("would be excused, were every function once in every dump, at", verdict.withheld),
+        ("has functions that are not once in every dump:", verdict.uneven)) if at]
     return [], "decompile " + ("; ".join(parts) or "differs outside any function")
 
 
