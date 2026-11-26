@@ -91,7 +91,8 @@ would read as a script run on the project. `close_program` and shutdown delete t
 deleted by the next snapshot taken. A session of the project itself whose JVM this server let go, suspended or dead, is
 resumed first; a resume refused as held ends that session as `close_program` would, and the copy takes its `program_id`
 with any death of its JVM nobody has been told of. `separateCopy` takes the same copy beside a session this server has of the
-program, under `prog_<16 hex digits>_copy<n>`, which an open by content never finds, and leaves that session as it is (D139).
+program, under `prog_<16 hex digits>_copy<n>` (`prog_<16 hex digits>-<tag>_copy<n>` for an import after the first), which an
+open by content never finds, and leaves that session as it is (D139).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
 import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
