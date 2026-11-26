@@ -1,8 +1,8 @@
 package io.github.const24.ghidrasharp.server.engine;
 
 /**
- * Placeholder engine that proves the C# &harr; Java transport before Ghidra is
- * wired in. {@code Ping} works; the rest report "not implemented".
+ * The engine with no Ghidra behind it, for the C# &harr; Java transport alone. {@code Ping} works,
+ * {@code CloseProgram} is acknowledged, having nothing to close, and the rest report "not implemented".
  */
 public final class StubEngine implements GhidraEngine {
 
