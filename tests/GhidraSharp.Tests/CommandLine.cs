@@ -5,7 +5,9 @@ namespace Const24.GhidraSharp.Tests;
 /// <summary>Runs an external tool and hands back its exit code with stdout and stderr together.</summary>
 internal static class CommandLine
 {
-    public static async Task<(int ExitCode, string Output)> RunAsync(string exe, IEnumerable<string> args, string workingDirectory)
+    // withoutVariables: environment variables the tool must not inherit from whoever runs the tests.
+    public static async Task<(int ExitCode, string Output)> RunAsync(
+        string exe, IEnumerable<string> args, string workingDirectory, IEnumerable<string>? withoutVariables = null)
     {
         var psi = new ProcessStartInfo(exe)
         {
@@ -18,6 +20,11 @@ internal static class CommandLine
         foreach (var arg in args)
         {
             psi.ArgumentList.Add(arg);
+        }
+
+        foreach (var variable in withoutVariables ?? [])
+        {
+            psi.Environment.Remove(variable);
         }
 
         var ct = TestContext.Current.CancellationToken;

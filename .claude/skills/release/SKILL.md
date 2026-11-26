@@ -18,9 +18,10 @@ cmd.exe, below.
 
 - `CHANGELOG.md` has this version's section, and a commit dates its heading: `## X.Y.Z — YYYY-MM-DD` in
   place of `## X.Y.Z — not published`. That commit comes first, so that every check below runs on the tree
-  that goes out. A pack refuses a tree whose newest heading has no date or names another version, in any
-  configuration; `-p:ReleaseRehearsal=true` lets it through, and is for a rehearsal of a tree still
-  `not published`, before this commit. Nothing packed with the switch is pushed.
+  that goes out. A pack refuses a tree whose newest heading has no date or names a version other than the
+  package's, in any configuration; `-p:ReleaseRehearsal=true` lets it through with warning `GHS0001`, and
+  is for a rehearsal of a tree still `not published`, before this commit. Nothing packed with the switch
+  is pushed.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
   so the integration tier ran rather than skipped. Two things come before it, and the forced run fails on
   either one missing: `(cd server && ./gradlew writeServerArgs)`, because a fresh clone has no argfile, and
@@ -37,7 +38,9 @@ cmd.exe, below.
   `server/build/install/ghidrasharp-server/` holds, and its pack is refused where that has no `lib/`; the
   zip is what the GitHub Release attaches.
 - `dotnet pack -c Release` into a scratch folder, with no `-p:ReleaseRehearsal=true`: these are the
-  packages that go out, and the pack going through says the heading is dated. Then install from it into a
+  packages that go out. The environment turns the check off, or points it at another file, as the switches
+  do, so `env | grep -i -E '^(ReleaseRehearsal|ChangelogPath)='` prints nothing first; then a pack that
+  goes through with no `GHS0001` in its output says the heading is dated. Then install from it into a
   throwaway project and run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP
   tool and speak one `initialize` and `tools/list` to it (D18: the install path is rehearsed, not reasoned
   about).
@@ -137,5 +140,14 @@ set NUGET_API_KEY=PASTE-THE-KEY-HERE
    dotnet nuget push "%PACK%\Const24.GhidraSharp.Mcp.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
    ```
 
-A push to nuget.org that fails is run again as it is: nothing before it has to be undone, and a package
-that already arrived stays.
+A push to nuget.org that fails on the way (the network, a timeout, a server error) is run again as it is:
+nothing before it has to be undone, and a package that already arrived stays, which a second push of it
+answers with `409`, a package with that ID and version already exists. A push refused for its key is run
+again as it is once the key is right.
+
+A package nuget.org refuses for what it is, with `400` at the push or in the validation that follows a
+push it accepted, is refused the same way every time, and by then the tag and the Release are public.
+Stop there. The tag and the Release stay as they are, since a tag moved after someone fetched it names two
+commits, and the Release says that the version is not on nuget.org. The fix goes out as the next patch
+version, whole: its own changelog section, tag, Release and three packages. A package of the stopped
+version that did arrive cannot be deleted: it is unlisted on nuget.org, which takes it out of search.

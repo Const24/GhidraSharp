@@ -33,6 +33,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="ChangelogHeadingForms" Value="$(ChangelogHeadingForms)" />
     <AssemblyMetadata Include="ChangelogNewestHeading" Value="$(ChangelogNewestHeading)" />
+    <AssemblyMetadata Include="ChangelogLineHidingAHeading" Value="$(ChangelogLineHidingAHeading)" />
     <AssemblyMetadata Include="ChangelogUnpublishedHeading" Value="$(ChangelogUnpublishedHeading)" />
     <AssemblyMetadata Include="ChangelogDatedHeading" Value="$(ChangelogDatedHeading)" />
   </ItemGroup>

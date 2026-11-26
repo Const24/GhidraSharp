@@ -26,12 +26,17 @@ repository root, so a clone builds the same on a fork or a runner.
   a git checkout, where nothing maps the source paths to `/_/` (`MappedSourcePathsTests`).
 - **`Directory.Build.targets`**: this repository's own, with nothing shared in it. It refuses a pack, in
   every configuration, unless the newest heading of `CHANGELOG.md` is `## X.Y.Z — YYYY-MM-DD` with the
-  version being packed and a date the calendar has (`DatedChangelogHeadingTests`).
-  `-p:ReleaseRehearsal=true` turns the check off, for a tree still `not published`: a test that packs
-  passes it, and so does a rehearsal before the release dates the heading; nothing packed with it is
-  pushed. `ChangelogPath` names the file read, which is how the test hands the check a changelog of its
-  own. The heading's two forms are defined here once, and `VersionAgreementTests` reads the same strings
-  through the test assembly's metadata.
+  package's version and a date the calendar has (`DatedChangelogHeadingTests`). That version is
+  `PackageVersion`, which is `Version` unless a switch or the environment sets it apart, and a prerelease
+  keeps its suffix in the heading. The refusal comes before the build and names the part of the heading
+  that is wrong. The heading is read as a line, the file's first that starts `##`, and not as Markdown, so
+  a pack also refuses a line above it that opens a code fence, an HTML block or a comment, or underlines a
+  heading. `-p:ReleaseRehearsal=true` turns the check off, for a tree still `not published`: a test that
+  packs this tree's changelog passes it, and so does a rehearsal before the release dates the heading. A
+  `ReleaseRehearsal` left in the environment does the same, so such a pack warns `GHS0001`, and nothing
+  packed with it is pushed. `ChangelogPath` names the file read, which is how the test hands the check a
+  changelog of its own. The heading's forms are defined here once, and `VersionAgreementTests` reads the
+  same strings through the test assembly's metadata.
 - **`.editorconfig`** (`root = true`): the style canon at warning severity, so the language server and the
   build push the same way. Carve-outs live here: `CS1591` off for what is not a library (tests, bench, the
   sample, and the MCP server, whose tools are described by `[Description]`), and `CA1707` and `CA1711` off

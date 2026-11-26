@@ -34,9 +34,10 @@ disagree with each other or with what the MCP server reports in `server_info` an
 
 **The heading is `## X.Y.Z — not published` until the release, and a pack refuses it.** A release dates it,
 as `## X.Y.Z — YYYY-MM-DD`, and `dotnet pack` in any configuration stops with an error on any other newest
-heading, another version's among them. Between releases a pack of this tree takes `-p:ReleaseRehearsal=true`:
-the tests that pack pass it themselves, a rehearsal passes it by hand, and nothing packed with it is pushed
-(the release skill has the order).
+heading, one that names a version other than the package's among them. Between releases a pack of this tree
+takes `-p:ReleaseRehearsal=true`: the tests that pack this tree's changelog pass it themselves, a rehearsal
+passes it by hand, the pack then warns `GHS0001`, and nothing packed with it is pushed (the release skill
+has the order).
 
 A client and a server from different versions can disagree about the proto, and the wire revision makes
 that loud: `Ping` answers a whole number, and a client asks for it before its first other call and refuses

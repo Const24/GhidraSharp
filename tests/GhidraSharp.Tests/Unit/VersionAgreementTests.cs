@@ -62,15 +62,37 @@ public sealed class VersionAgreementTests
     [Theory]
     [InlineData("## 0.8.0 — not published", true)]
     [InlineData("## 0.8.0 — 2026-03-09", true)]
+    [InlineData("## 0.9.0-rc.1 — 2026-03-09", true)]
     [InlineData("## 0.8.0 — unreleased", false)]
     [InlineData("## 0.8.0 - 2026-03-09", false)]
     [InlineData("## 0.8.0", false)]
+    // Markdown's heading still, with a space before it: the line read, so the heading under it is not taken for the newest.
+    [InlineData(" ## 0.8.0 — not published", false)]
     public void The_newest_changelog_heading_takes_one_of_two_forms(string heading, bool taken)
     {
         var newest = ChangelogHeading.NewestIn($"# Changelog\n\nWhat changed.\n\n{heading}\n\n## 0.7.0 — 2026-01-05\n");
 
         Assert.Equal(heading, newest);
         Assert.Equal(taken, ChangelogHeading.VersionOf(newest) is not null);
+    }
+
+    // A checkout with CRLF line ends gives the same heading, with no carriage return in it for a form to refuse.
+    [Fact]
+    public void The_newest_changelog_heading_is_read_without_its_line_end() =>
+        Assert.Equal("## 0.8.0 — 2026-03-09", ChangelogHeading.NewestIn("# Changelog\r\n\r\n## 0.8.0 — 2026-03-09\r\n\r\n## 0.7.0 — 2026-01-05\r\n"));
+
+    // The heading is read as a line, and Markdown can hide a line that starts "##" or make a heading with none. A dated
+    // line in a comment or a fence would pass for the newest heading over the real one, so a pack refuses what stands above.
+    [Theory]
+    [InlineData("<!--\n## 0.8.0 — 2026-03-09\n-->", "<!--")]
+    [InlineData("```md\n## 0.8.0 — 2026-03-09\n```", "```md")]
+    [InlineData("0.8.0 — not published\n---------", "---------")]
+    [InlineData("Words with a - dash, a <tag> and a ``` inside a line.", "")]
+    public void A_line_above_the_newest_heading_that_could_hide_one_is_found(string above, string found)
+    {
+        var changelog = $"# Changelog\n\n{above}\n\n## 0.8.0 — not published\n\n```sh\na command under the heading\n```\n";
+
+        Assert.Equal(found, ChangelogHeading.LineHidingAHeadingIn(changelog));
     }
 
     // The date's form is a regular expression, which a pack can evaluate with no task of its own, so it spells the
@@ -101,7 +123,10 @@ public sealed class VersionAgreementTests
     private static string ChangelogVersion(string path)
     {
         Assert.True(File.Exists(path), $"{path} is missing");
-        var heading = ChangelogHeading.NewestIn(File.ReadAllText(path));
+        var changelog = File.ReadAllText(path);
+        var hiding = ChangelogHeading.LineHidingAHeadingIn(changelog);
+        Assert.True(hiding.Length == 0, $"the changelog's line '{hiding}' stands above its newest heading and could hide one, which a pack refuses");
+        var heading = ChangelogHeading.NewestIn(changelog);
         var version = ChangelogHeading.VersionOf(heading);
         Assert.True(version is not null, $"the changelog's newest heading is '{heading}', and a heading is {ChangelogHeading.Forms}");
         return version;
