@@ -269,7 +269,7 @@ public sealed class ImportPlanIntegrationTests
         // A string nothing refers to, which only this analyzer defines. GhidraProject.analyze asks each analyzer afresh
         // as it starts, so a string that fails to appear is what proves it was asked with the plan's value.
         var image = Sh2Image.Build();
-        System.Text.Encoding.ASCII.GetBytes("a string left for the analyzer ").CopyTo(image, 0xC0);
+        System.Text.Encoding.ASCII.GetBytes("a string left for the analyzer\0").CopyTo(image, 0xC0);
         const string Filter = "left for the analyzer";
 
         await using var asLoaded = new Bench(image);
