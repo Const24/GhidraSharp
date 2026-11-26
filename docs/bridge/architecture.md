@@ -110,8 +110,9 @@ A client asks a server which wire it speaks before it sends anything but `Ping`.
 whole number the server reads from its `wire-revision` resource, and the client's own is `GhidraClient.WireRevision`.
 The first call on a client waits on one `Ping`, shared by the calls made meanwhile and run under its own limit of two
 minutes, not a caller's token; a lower or absent number throws `GhidraServerTooOldException` with nothing sent, a
-higher one is taken, a `Ping` that failed is asked again by the next call, and so is the server after any call that
-found none there. A start asks as it ends, so `GhidraServer.StartAsync` refuses such a server itself (B52).
+higher one is taken, a `Ping` that failed is asked again by the next call, and so is the server after any call or sweep
+that found none there. A caller's own `PingAsync` is under no such limit, and its answer is taken as the gate's own. A
+start asks as it ends, so `GhidraServer.StartAsync` refuses such a server itself (B52).
 
 Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
 `Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor

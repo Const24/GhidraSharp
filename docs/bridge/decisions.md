@@ -1199,19 +1199,24 @@ same client. Such a server reads a `CreateProjectRequest` without the four field
 - **The client holds its own number, `GhidraClient.WireRevision`, and asks before its first call other than `Ping`.** The
   gate is the interceptor nearest the transport. The first call starts one `Ping` that every call made meanwhile waits on,
   each with its own token; it runs under its own limit of two minutes and no caller's token, so the caller that leaves
-  does not end it for the rest. A lower number, or none, which is what every server before this field reads as, throws
+  does not end it for the rest. No setting raises the limit: a caller's own `PingAsync` waits as long as its token
+  allows, and any `Ping` answered is the gate's answer, which is how a caller waits out a server that loads Ghidra for
+  longer. A lower number, or none, which is what every server before this field reads as, throws
   `GhidraServerTooOldException` and nothing is sent; a higher one is taken, since a newer server reads all this client
-  sends. Only "it speaks this wire" is kept: a `Ping` that failed is asked again by the next call, and a call that ends
-  `Unavailable` has the next one ask again, because what answers at that address next need not be the server that
-  passed. `Ping` itself always goes through, so a caller can read `ServerVersion` from the server it is about to be
+  sends. Only "it speaks this wire" is kept: a `Ping` that failed is asked again by the next call, and a call or a sweep
+  that ends `Unavailable` has the next one ask again, because what answers at that address next need not be the server
+  that passed. `Ping` itself always goes through, so a caller can read `ServerVersion` from the server it is about to be
   refused by, and so the call watch can ask its question.
 - **A start asks as it ends,** so `GhidraServer.StartAsync` with a port refuses a 0.7.0 server itself. The port check
   stays an `InvalidOperationException`, as B34 decided: a server that names port 0 fails there before any `Ping`.
 - **The MCP server says which server it started and what chose it** on either refusal: `--server-dir`, `--argfile`,
   `GHIDRASHARP_SERVER_DIR` or the folder beside the dll. An older server named by a flag or the variable wins over the
-  one beside the dll without a word, and the refusal alone cannot say which to change. `server_info` gains `server_wire`,
-  which reads the resource with no JVM from the jars of a server folder or the classpath entries of an argfile, and
-  fails where none holds it or the number is lower. A cached program's folder is left as it was (B34).
+  one beside the dll without a word, and the refusal alone cannot say which to change. The port check's
+  `InvalidOperationException` is also what a JVM that exited before listening throws, and B34 rejected telling the two
+  apart by their words, so after either the line names the server and says only that `server_wire` fails it if it is
+  older; after a wire refusal it calls the server older outright. `server_info` gains `server_wire`, which reads the
+  resource with no JVM from the jars of a server folder or the classpath entries of an argfile, and fails where none
+  holds it or the number is lower. A cached program's folder is left as it was (B34).
 - **B34's per-reply checks and the `UNIMPLEMENTED` translation stay,** for a server built between releases whose proto
   changed and whose number was not raised.
 - **A test pins the pair,** the number and a hash of what the generated descriptor sends: every message's fields by

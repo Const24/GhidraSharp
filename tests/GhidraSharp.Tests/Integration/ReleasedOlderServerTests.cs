@@ -24,7 +24,7 @@ public sealed class ReleasedOlderServerTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Connect_reads_which_server_it_is_and_sends_it_nothing_else()
+    public async Task Connect_reads_which_server_it_is_and_refuses_its_next_call()
     {
         var (dist, ghidra) = Gate();
         var port = FreePort();

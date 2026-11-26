@@ -79,9 +79,13 @@ internal static class ServerDiagnostics
     /// Which server a start ran and what chose it, said where a start was refused: the refusal names a server older than
     /// this one, and only this says which folder or flag to change. <c>null</c> when a start found none.
     /// </summary>
-    internal static string? ServerStarted(GhidraServerOptions server) =>
+    /// <param name="server">What the start was given.</param>
+    /// <param name="knownOlder">The refusal was for the server's wire. A start can also fail before the server says
+    /// anything of itself, for an older server and for a java that would not run alike, and then its age is not known.</param>
+    internal static string? ServerStarted(GhidraServerOptions server, bool knownOlder) =>
         GhidraServer.Locate(server) is { Path: { } path } located
-            ? $"The server it started is {path}, from {Why(located.Source)}. server_info says which wire that one speaks."
+            ? $"The server it started is {path}, from {Why(located.Source)}. " +
+              (knownOlder ? "server_info says which wire that one speaks." : "If that one is older than this tool, server_info's server_wire check fails it.")
             : null;
 
     private static string Why(ServerSource source) => source switch

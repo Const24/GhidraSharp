@@ -266,10 +266,11 @@ dotnet test --project tests/GhidraSharp.Tests --filter-not-trait "Category=Integ
 cd server && ./gradlew test
 ```
 
-The integration tier needs a real Ghidra and is gated: it skips without one, and fails instead with
-`GHIDRASHARP_REQUIRE_INTEGRATION=1`. The server's Gradle build needs `GHIDRA_INSTALL_DIR` for every task,
-`test` included. [`CLAUDE.md`](https://github.com/Const24/GhidraSharp/blob/main/CLAUDE.md) is the
-maintainer's guide and covers both, and the rest of the build.
+The integration tier needs a real Ghidra, and one class of it the 0.7.0 server besides, and is gated: a
+test skips without what it needs, and fails instead with `GHIDRASHARP_REQUIRE_INTEGRATION=1`. The server's
+Gradle build needs `GHIDRA_INSTALL_DIR` for every task, `test` included.
+[`CLAUDE.md`](https://github.com/Const24/GhidraSharp/blob/main/CLAUDE.md) is the maintainer's guide and
+covers each of these, and the rest of the build.
 
 ## License
 

@@ -37,6 +37,9 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     /// number is lower, or that gives none, as every server before 0.8.0, is refused with
     /// <see cref="GhidraServerTooOldException"/>. A server with a higher number is taken.
     /// </summary>
+    /// <remarks>The ask waits two minutes for an answer and then fails the call as a <see cref="GhidraException"/>. A server
+    /// someone else started loads Ghidra under its first Ping, so where that takes longer, await <see cref="PingAsync"/>
+    /// first: it waits as long as its token allows, and its answer is the one the next call would have asked for.</remarks>
     public static int WireRevision => WireRevisionGate.Revision;
 
     private GhidraClient(GrpcChannel channel, ServerCallWatch? watch = null)

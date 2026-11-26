@@ -20,6 +20,7 @@ internal sealed class WireRevisionGate(CallInvoker transport) : Interceptor
     internal const int Revision = 1;
 
     // A server someone else started loads Ghidra under its first Ping, which is what a start's own timeout allows for.
+    // No setting raises it: a caller's own PingAsync waits by the caller's token, and WatchAsync takes its answer.
     internal static readonly TimeSpan HandshakeLimit = TimeSpan.FromSeconds(120);
 
     private readonly ProtoSvc.GhidraSharpServiceClient _server = new(transport);
@@ -62,7 +63,8 @@ internal sealed class WireRevisionGate(CallInvoker transport) : Interceptor
         {
             throw new GhidraException(
                 $"The GhidraSharpServer answered no Ping in {HandshakeLimit.TotalSeconds:0} seconds, so this client cannot tell which wire it speaks " +
-                "and sent it nothing else. Ping is answered while the engine works, so the server is stuck or still loading Ghidra.", e);
+                "and sent it nothing else. Ping is answered while the engine works, so the server is stuck or still loading Ghidra. " +
+                "For one still loading, await PingAsync first: it waits as long as its caller does, and its answer lets the next call through.", e);
         }
         if (reply.WireRevision < Revision)
         {

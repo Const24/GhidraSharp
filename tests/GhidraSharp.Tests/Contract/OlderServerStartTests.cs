@@ -34,6 +34,8 @@ public sealed class OlderServerStartTests
 
         Assert.IsType(refusal, refused.InnerException);
         Assert.Contains($"The server it started is {run.ServerDir}, from --server-dir", refused.Message, StringComparison.Ordinal);
+        // A start that fails before any Ping fails as one whose java would not run: only the refusal for the wire calls the server older.
+        Assert.Equal(refusal == typeof(GhidraServerTooOldException), refused.Message.Contains("which wire that one speaks", StringComparison.Ordinal));
         Assert.DoesNotContain("leaves the store", refused.Message, StringComparison.Ordinal);
         Assert.NotEmpty(cached);
         Assert.Equal(cached, run.StoreFiles());

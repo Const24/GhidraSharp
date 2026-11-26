@@ -121,6 +121,40 @@ public sealed class WireRevisionTests
         Assert.Equal(2, restarted.Pings);
     }
 
+    // A sweep's replies come through a reader, not the one reply a call awaits, and a server can go away under either.
+    [Fact]
+    public async Task A_sweep_that_found_no_server_has_the_next_call_ask_again()
+    {
+        var restarted = new CountingFake(GhidraClient.WireRevision) { SweepFails = true };
+        await using var fake = await FakeServer.StartAsync(restarted);
+
+        await fake.Client.CloseProgramAsync(Ct);
+        Assert.Equal(1, restarted.Pings);
+        await Assert.ThrowsAsync<GhidraException>(async () =>
+        {
+            await foreach (var _ in fake.Client.DecompileManyAsync(all: true, ct: Ct))
+            {
+            }
+        });
+        await fake.Client.CloseProgramAsync(Ct);
+
+        Assert.Equal(2, restarted.Pings);
+    }
+
+    // The ask gives up after two minutes, and a caller's own Ping is the way to wait longer for a server still loading.
+    [Fact]
+    public async Task A_ping_the_caller_made_is_the_answer_the_next_call_would_have_asked_for()
+    {
+        var current = new CountingFake(GhidraClient.WireRevision);
+        await using var fake = await FakeServer.StartAsync(current);
+
+        await fake.Client.PingAsync(Ct);
+        await fake.Client.CloseProgramAsync(Ct);
+
+        Assert.Equal(1, current.Pings);
+        Assert.Equal(1, current.Calls);
+    }
+
     // The number is only as good as the habit of raising it. This holds what is sent, as the client's generated code has
     // it: a field or an rpc added, taken out, renumbered or retyped changes the hash, and the fix for a red run is to raise
     // WireRevisionGate.Revision and server/src/main/resources/wire-revision by one and pin the pair again here. A comment
@@ -186,6 +220,9 @@ public sealed class WireRevisionTests
         /// <summary>Which call, counted from 1, finds the server gone.</summary>
         public int CallToFail { get; init; }
 
+        /// <summary>A sweep finds the server gone.</summary>
+        public bool SweepFails { get; init; }
+
         public override async Task<PingReply> Ping(PingRequest request, ServerCallContext context)
         {
             var nth = Interlocked.Increment(ref _pings);
@@ -208,7 +245,7 @@ public sealed class WireRevisionTests
         public override Task DecompileFunctions(DecompileFunctionsRequest request, IServerStreamWriter<DecompileReply> responseStream, ServerCallContext context)
         {
             Interlocked.Increment(ref _calls);
-            return Task.CompletedTask;
+            return SweepFails ? throw new RpcException(new Status(StatusCode.Unavailable, "gone")) : Task.CompletedTask;
         }
 
         public override Task<AckReply> CloseProgram(CloseProgramRequest request, ServerCallContext context) =>

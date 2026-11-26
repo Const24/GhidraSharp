@@ -272,12 +272,15 @@ public sealed partial class SessionManager(
         }
     }
 
-    // InvalidOperationException is what a server that names no port, as one older than this client does, fails a start with (B24).
+    // InvalidOperationException is what a server that names no port, as one older than this client does, fails a start with
+    // (B24), and what a JVM that exited before listening does too: the type does not say which, so neither does the line.
     private string? WhatAStartLacked(Exception failure)
     {
         var lines = new[]
         {
-            failure is GhidraServerTooOldException or InvalidOperationException ? ServerDiagnostics.ServerStarted(serverOptions) : null,
+            failure is GhidraServerTooOldException or InvalidOperationException
+                ? ServerDiagnostics.ServerStarted(serverOptions, knownOlder: failure is GhidraServerTooOldException)
+                : null,
             ServerDiagnostics.StartHint(serverOptions, environment ?? Environment.GetEnvironmentVariable),
         }.OfType<string>().ToList();
         return lines.Count == 0 ? null : string.Join('\n', lines);
