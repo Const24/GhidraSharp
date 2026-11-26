@@ -162,12 +162,13 @@ public sealed partial class GhidraClient
 
     /// <summary>
     /// Apply data type <paramref name="dataType"/> at <paramref name="address"/> (by name or path).
-    /// The program must be opened writable; the change is in-memory unless saved.
+    /// The change is made in memory, on any open program,
+    /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
     /// </summary>
     /// <param name="address">Where to apply the type (hex).</param>
     /// <param name="dataType">Name or path of the type, e.g. <c>"float"</c> or <c>"/MyStructs/Header"</c>.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">Unknown type, read-only program, or it cannot be applied there.</exception>
+    /// <exception cref="GhidraException">Unknown type, or it cannot be applied there.</exception>
     public async Task<AppliedDataType> ApplyDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);

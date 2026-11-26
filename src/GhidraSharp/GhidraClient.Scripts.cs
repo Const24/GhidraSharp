@@ -6,7 +6,10 @@ public sealed partial class GhidraClient
 {
     /// <summary>
     /// Escape hatch: run a GhidraScript file against the current program and capture its output.
-    /// For the long tail the typed API does not cover — untyped by design.
+    /// For the long tail the typed API does not cover — untyped by design. What a script changes stays in memory, on
+    /// any open program, as a typed write does, and a script cannot save it: its own save of the current program throws
+    /// on every open, on a program that can be saved too, because a script runs inside a transaction. Save with
+    /// <see cref="SaveProgramAsync"/> once the script has returned.
     /// </summary>
     /// <param name="scriptPath">
     /// Path to a GhidraScript file (<c>.java</c>, <c>.py</c>, …). A <c>.java</c> file is compiled on its own, so a class it

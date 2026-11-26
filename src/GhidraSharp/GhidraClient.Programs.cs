@@ -14,10 +14,14 @@ public sealed partial class GhidraClient
     /// A binary file to import; or, in a project, a program's path as <see cref="ListProjectProgramsAsync"/>
     /// gives it, e.g. <c>"/firmware/target"</c>, or the bare name of a program in the root folder.
     /// </param>
-    /// <param name="projectPath">A Ghidra project (<c>.gpr</c>/<c>.rep</c> or its folder); empty to import a binary into a scratch project.</param>
+    /// <param name="projectPath">A Ghidra project (<c>.gpr</c>/<c>.rep</c> or its folder); empty to import a binary with no project, in memory only.</param>
     /// <param name="languageId">Language/compiler-spec id to use when importing a raw binary (ignored when opening an existing program).</param>
     /// <param name="analyze">Run auto-analysis after importing a binary.</param>
-    /// <param name="writable">Open the program for modification (required for renaming). Default is read-only, leaving the source project untouched; changes are never auto-saved.</param>
+    /// <param name="writable">
+    /// Open a project's program so that <see cref="SaveProgramAsync"/> can save it. Without it the program is opened
+    /// read-only: the writes still run, in memory, and a save is refused, so the saved program stays as it was. Ignored
+    /// for a binary imported with no project, which can never be saved. Nothing is saved but by <see cref="SaveProgramAsync"/>.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The server could not open the program.</exception>
     public async Task<ProgramInfo> OpenProgramAsync(
@@ -56,7 +60,10 @@ public sealed partial class GhidraClient
     /// </summary>
     /// <param name="projectPath">A Ghidra project: its <c>.gpr</c>, its <c>.rep</c> folder, or the folder holding them.</param>
     /// <param name="sha256">The hash, in hex.</param>
-    /// <param name="writable">Open the program for modification; changes are never auto-saved.</param>
+    /// <param name="writable">
+    /// Open the program so that <see cref="SaveProgramAsync"/> can save it, as on <see cref="OpenProgramAsync"/>: without
+    /// it the program is opened read-only, where the writes still run, in memory, and a save is refused.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">
     /// The project could not be opened, or no program or more than one records the hash; the message names each
@@ -147,13 +154,15 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
-    /// Persist the current program's changes to disk. The program must have been
-    /// opened writable and be backed by a project (e.g. from
-    /// <see cref="CreateProjectAsync"/> or an <see cref="OpenProgramAsync"/> with
-    /// <c>writable: true</c>); a transiently imported program cannot be saved.
+    /// Persist the current program's changes to disk. Only a project's program opened writable can be saved: the one
+    /// <see cref="CreateProjectAsync"/> leaves open, or one from <see cref="OpenProgramAsync"/> with a project and
+    /// <c>writable: true</c>. The server refuses no write on any other open program: on one opened read-only, or
+    /// imported with no project, each write succeeds and shows in later reads until the program closes, and this call
+    /// is the one that fails, with nothing written to the project. No reply says how the current program was opened, so
+    /// a caller that must not change such a program remembers how it opened it and holds back the write itself.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, or it is not backed by a project.</exception>
+    /// <exception cref="GhidraException">No program is open, it was opened read-only, or it is not backed by a project.</exception>
     public async Task SaveProgramAsync(CancellationToken ct = default)
     {
         var reply = await _client.SaveProgramAsync(new SaveProgramRequest(), cancellationToken: ct);

@@ -92,8 +92,9 @@ resolve to nothing, and with no entry point, decoding starts at the base, which 
 opens with a vector table or data rather than code. A binary with a header (ELF, PE, Mach-O) needs none of
 the three.
 
-The project is a Ghidra `.gpr` you reopen in seconds with `OpenProgramAsync(projectPath:)`, and can save
-renames into. `OpenProgramAsync` given a binary instead imports it with nothing written to disk.
+The project is a Ghidra `.gpr` you reopen in seconds with `OpenProgramAsync(projectPath:)`, and, opened with
+`writable: true`, can save renames into. `OpenProgramAsync` given a binary instead imports it with nothing
+written to disk.
 
 ## What is bridged
 
@@ -167,10 +168,12 @@ unless its line names the client's methods in parentheses after the RPC.
 
 ### Writing findings back
 
-The writes need `writable: true` and stay in memory until saved. `RenameSymbol`, `SetComment` and
-`SetBookmark` return the value they replaced, `CreateLabel` returns nothing, `DefineFunction` the function or
-why it was refused, and `Analyze` the counts. `GetComments`, `ListComments` and `GetBookmarks` read, and need
-no writable program.
+The writes run on any open program and stay in memory until `SaveProgram`, which saves only a project's program
+that `CreateProject` left open or that was opened with `writable: true`. On a program opened read-only, or imported
+with no project, a write still succeeds and shows in later reads; the save is what fails, and the writes are gone
+when the program closes. `RenameSymbol`, `SetComment` and `SetBookmark` return the value they replaced,
+`CreateLabel` returns nothing, `DefineFunction` the function or why it was refused, and `Analyze` the counts.
+`GetComments`, `ListComments` and `GetBookmarks` only read.
 
 - `RenameSymbol` (`RenameSymbolAtAsync`, `RenameSymbolByNameAsync`) — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on

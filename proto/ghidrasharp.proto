@@ -61,8 +61,8 @@ service GhidraSharpService {
   // Symbols defined at a specific address.
   rpc GetSymbolsAt(SymbolsAtRequest) returns (ListSymbolsReply);
 
-  // Rename a symbol (persist a finding). Requires the program to be opened
-  // writable; the change is in-memory unless the program is later saved.
+  // Rename a symbol. The change is in memory, on any open program, until
+  // SaveProgram, which takes only a project's program opened writable.
   rpc RenameSymbol(RenameSymbolRequest) returns (RenameSymbolReply);
 
   // Put a label on an address that has no symbol, which RenameSymbol refuses.
@@ -91,7 +91,7 @@ service GhidraSharpService {
   // List data types known to the program (structs, enums, typedefs, ...).
   rpc ListDataTypes(DataTypesRequest) returns (DataTypesReply);
 
-  // Apply a data type at an address (needs a writable program; in-memory unless saved).
+  // Apply a data type at an address (in memory, on any open program, unless saved).
   rpc ApplyDataType(ApplyDataTypeRequest) returns (ApplyDataTypeReply);
   // What ApplyDataType would take at this address, with nothing written.
   rpc PreviewDataType(PreviewDataTypeRequest) returns (PreviewDataTypeReply);
@@ -214,8 +214,8 @@ message PingReply {
 }
 
 message OpenProgramRequest {
-  // A Ghidra project directory or .gpr file. If empty, the server uses a
-  // scratch project under its own data dir.
+  // A Ghidra project directory or .gpr file. If empty, the server imports the
+  // binary at program_path with no project, in memory only.
   string project_path = 1;
 
   // Either a domain-file path inside the project (e.g. "/target"), or a path to
@@ -231,9 +231,9 @@ message OpenProgramRequest {
   // program.
   bool analyze = 4;
 
-  // Open the program for modification (required for RenameSymbol). Default is
-  // read-only, which keeps the source project untouched. Changes are never
-  // auto-saved regardless.
+  // Open a project's program so that SaveProgram can save it. Default is
+  // read-only: writes still run, in memory, and SaveProgram fails. Ignored for
+  // a binary imported with no project. Changes are never auto-saved regardless.
   bool writable = 5;
 
   // In a project, with program_path empty: the program whose recorded SHA-256 of the file it was imported from is
