@@ -239,7 +239,9 @@ The rest — flags, headerless images, what each tool is for — is in
 ## Correctness
 
 GhidraSharp and pyghidra drive the same Ghidra with the same calls, so for any operation the two must
-agree byte for byte; anything else is a bridge bug.
+agree byte for byte; anything else is a bridge bug. One exception is made, per function and by name:
+where Ghidra's decompiler is nondeterministic, a function is excused only when two pyghidra runs differ at
+it and the bridge's text equals one of them, and the report lists each such address.
 [`bench/`](https://github.com/Const24/GhidraSharp/tree/main/bench) is that comparison, over eight
 capabilities and six instruction sets, on targets it builds from tools you already have — nothing to obtain, no
 private data, one command:
