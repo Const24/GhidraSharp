@@ -17,6 +17,12 @@ against an older server, so update the server with the client.
 - **Ghidra 12.2 needs JDK 25.** The server jar runs on JDK 21 and 25; the requirements name the JDK per Ghidra version.
 - **The server has no built-in Ghidra path.** A launch with neither `GhidraInstallDir` nor `GHIDRA_INSTALL_DIR` fails, and so
   does a `GhidraInstallDir` with no `Ghidra` folder in it.
+- **A Release build needs a git checkout, and the server's Gradle build needs `GHIDRA_INSTALL_DIR`.** A Release build of the
+  client or the MCP server, which `dotnet pack` and `dotnet publish` make unless told otherwise, sets
+  `ContinuousIntegrationBuild`, and stops with an error outside a git checkout, as in an unpacked source archive: build and pack
+  from a clone. A Debug build does not ask for one, except under GitHub Actions, where `ContinuousIntegrationBuild` is always
+  set. The Gradle build has no built-in Ghidra path either, and fails at configuration, whatever the task, `test` included,
+  when `GHIDRA_INSTALL_DIR` is unset or names no Ghidra install.
 - **`GhidraServer.StartAsync` returns once the JVM it spawned has answered.** It reads the port from the server's stdout and
   pings under `StartupTimeout`, so Ghidra's load is paid at the start, across a whole `GhidraServerPool` at once. If 120 seconds
   is short on a slow machine, raise `StartupTimeout`. A Ghidra that cannot load fails the start, and so does a server older than
@@ -50,7 +56,11 @@ against an older server, so update the server with the client.
   body, a read that does not say where it goes on, a `ReadDataAsAsync` answered with what the program holds, and a `FindBytesAsync`
   match that comes without its bytes. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException`
   there has to change. ([B34, B42](docs/bridge/decisions.md))
-- **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named.
+- **A failed script throws `GhidraScriptFailedException`,** a `GhidraException`, from `RunScriptAsync`, where it threw
+  `GhidraException` itself. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has
+  to change.
+- **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named. The
+  signature of 0.7.0 is gone, so code compiled against 0.7.0 that calls it has to be rebuilt.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
   `GhidraFunction.CallEntries`, `ThunkTargetName`, `ThunkTargetEntry` and `Body`; `FunctionDetail.ThunkTargetEntry`;
   `ProgramInfo.CompilerSpec`; `AppliedDataType.ResolvedPath` and `Displaced`.
@@ -89,14 +99,29 @@ against an older server, so update the server with the client.
   address. A raw import marks only the blocks holding the file as executable, and an image with no code lists no function at its
   base. A language stated for a file with a format of its own does not make it a raw import, and `ProgramInfo.RawImage` says which
   loader placed a program. Projects imported before this keep what was done to them. ([D67, D75](docs/mcp/decisions.md))
-- **A server embedding `GhidraEngine`** has new signatures for `createProject`; for `open`, which takes the binary's
-  `programSha256`; for `listLanguages`, which takes `compareVariants`; and for `runScript`, which takes a `BooleanSupplier` that
-  says the call was canceled. `OpenResult` has seven more fields, `compilerSpec`, `createdWith`, `entry`, `rawImage`,
-  `instructionCount`, `importReport` and `pathInProject`, and the engine answers the new RPCs below. `dataAt` takes a data type,
-  with the program's own item when it is empty; `FindStringsResult` gains `searchedStrings` and `blocksWithoutStrings`,
-  `AddressResult` gains `codeUnit` and `codeUnitStart`, `InstructionInfo` gains `stackVariables` and `constants`, and
-  `InstructionsResult` gains `skippedBytes`. The MCP tools call `GetFlowGaps` from `function`, `call_graph` and
-  `survey_program`.
+- **A server embedding `GhidraEngine`** has new signatures for `createProject`, which takes an `ImportPlan`; for `open`, which
+  takes the binary's `programSha256`; for `listLanguages`, which takes `compareVariants`; for `runScript`, which takes a
+  `BooleanSupplier` that says the call was canceled; and for `dataAt`, which takes a data type, with the program's own item when
+  it is empty. The engine implements `scriptRunning()`, which `Ping` reports, and answers the new RPCs below. The MCP tools call
+  `GetFlowGaps` from `open_program` on an import, `function`, `call_graph` and `survey_program`. Records gain components:
+  - These keep no constructor of their 0.7.0 shape, so an engine that builds them has to pass the new components:
+    - `OpenResult`: `compilerSpec`, `createdWith`, `entry`, `rawImage`, `instructionCount`, `importReport` and `pathInProject`.
+    - `FunctionSummary`: `callEntries`, `thunkTargetName`, `thunkTargetEntry` and `body`.
+    - `ReferenceSummary`: `tailCall`.
+    - `BytesResult`: `nextAddress`.
+    - `InstructionInfo`: `maskedRepresentation`, `stackVariables`, `constants` and `operands`.
+    - `FunctionDetailInfo`: `thunkTargetEntry`.
+    - `MemoryBlockInfo`: `fileBacked`, `loaded` and `overlay`.
+    - `FoundStringInfo`: `charset` and `length`.
+    - `FindStringsResult`: `searchedStrings` and `blocksWithoutStrings`.
+    - `ScriptResult`: `stack` and `effects`.
+    - `ApplyDataTypeResult`: `resolved` and `displaced`.
+  - These keep their 0.7.0 constructor, so an engine that still calls it compiles and gives each new component a default, an
+    empty list, `false`, or `-1` for `skippedBytes`; pass the new components to answer with them:
+    - `DecompileResult`: `ambiguousEntries`, `noFunction` and `inputs`.
+    - `FunctionDetailResult`: `ambiguousEntries`.
+    - `InstructionsResult`: `skippedBytes`.
+    - `LanguageInfo`: `notDecoded`.
 - **`GetDataAtAsync` says `Defined` false on undefined bytes,** for the one-byte item of type `undefined` Ghidra answers with
   there, as its documentation always said. Code that took `Defined` true with `DataType` `undefined` to mean undefined bytes has
   to change; a check on the type name still works. ([D106](docs/mcp/decisions.md))
@@ -115,8 +140,10 @@ against an older server, so update the server with the client.
 
 #### The MCP server
 
-- **The command line is strict.** A flag it does not have, a flag with no value, and a number it cannot read stop it from starting,
-  with a line on stderr and exit code 2. `--version` and `--help` print and exit. Check the arguments in your host's configuration.
+- **The command line is strict.** An argument that is not one of its flags, a bare word such as `stdio` included, a flag with no
+  value, and a number it cannot read or one too small for its flag, such as `--max-open 0`, stop it from starting, with a line
+  on stderr and exit code 2. 0.7.0 skipped each of them and started on its defaults. `--version` and `--help` print and exit,
+  where they started the server. Check the arguments in your host's configuration.
 - **`program_id` is `prog_` and the first sixteen hex digits of the binary's sha256,** not `prog_<n>`, and an import after the first adds a
   dash and its tag (see below). Read it from `open_program`. An id this process has not opened is refused, and the refusal
   says how to find it in `list_store`. ([D52, D123](docs/mcp/decisions.md))
@@ -129,11 +156,16 @@ against an older server, so update the server with the client.
   the container or the loader agrees as what the import came to, the value `list_store` gives, so stating that back
   reopens the program. Code that took the refusal as the answer gets a second program.
   ([D123, D125, D144](docs/mcp/decisions.md))
+- **`language` and `base_address` in `open_program` and `list_programs` are what the program holds,** its language id and its
+  image base in lowercase hex with no `0x`, where they gave what the import stated, and null when it stated none. Code that read
+  null as left to the container, or compared `base_address` with the text it passed, has to change. `entry_point` still gives
+  what the import stated.
 - **`PersistStore` and `MarkupJournal` take a store key where they took a sha256.** The key is the sha256 for a first import
   and `<sha256>-<tag>` for an import after the first, so a sha passed as before still names the first import; a parameter named `sha256` is
   named `key`, and a named argument has to change. `PersistStore.KeyFor`, `Sha256OfKey` and `ImportTagOfKey` convert, and
-  `ProgramSession.StoreKey` is a session's. `PersistStore.SaveImport` takes `importedAs` and `importedBy`, and the
-  `SessionManager` constructor `client` after `environment`, all optional. ([D123, D124](docs/mcp/decisions.md))
+  `ProgramSession.StoreKey` is a session's. `PersistStore.SaveImport` takes `analyzedByServer`, `importedAs` and `importedBy`,
+  all optional. The `SessionManager` constructor takes a `MarkupJournal` after `resolver`, then `environment` and `client`, both
+  optional, so a call with the four arguments of 0.7.0 has to pass a journal. ([D123, D124](docs/mcp/decisions.md))
 - **A program's JVM that answers nothing for 30 minutes while a call waits on it is killed,** and the reply says which call was
   waiting and what went. Any answer starts the count again, and a script being waited on is not counted. If a call of yours can
   rightly take longer, raise `--call-limit-seconds`, or set 0 for no limit. ([D47, D51](docs/mcp/decisions.md),
@@ -145,10 +177,9 @@ against an older server, so update the server with the client.
   ([D55](docs/mcp/decisions.md))
 - **Every tool refuses an option under a name it does not have,** and says which names it has. So does a `memoryPlan` entry for
   a field it does not have, matched in any case as the entry binds it, where a `file_offset` was dropped and left an unmapped
-  range with no bytes. `detail`, `direction` and
-  `commentType` refuse a value outside their `enum`, matched in any case. `encoding` also takes each `enum` name without its
-  hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other. A missing `direction` or `encoding` is refused by
-  name. Every schema in `tools/list` has `additionalProperties: false`, as does the schema of a `memoryPlan` entry. Each `limit`
+  range with no bytes. `detail`, `direction` and `commentType` refuse a value outside their `enum`, matched in any case.
+  `encoding` also takes each `enum` name without its hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other.
+  Every schema in `tools/list` has `additionalProperties: false`, as does the schema of a `memoryPlan` entry. Each `limit`
   states its ceiling of 1000, and no order of tools is promised. ([D32, D38, D118](docs/mcp/decisions.md))
 - **`call_graph` returns paged edge rows, not a tree.** `root` is `{name, entry}`, and `items` holds
   `{from, from_entry, to, to_entry, level}`, from caller to callee in either direction, paged by `offset` and `limit`. There is no
@@ -163,6 +194,11 @@ against an older server, so update the server with the client.
   the unbroken string. ([D63](docs/mcp/decisions.md))
 - **`read_bytes` gives at most 8,192 bytes a read, not 16,384.** `stopped_by: "length_ceiling"` and `next_address` say where to
   read on. ([D131](docs/mcp/decisions.md))
+- **`run_script`'s `stdout` and `stderr` hold at most 30,000 characters between them.** A stream that does not fit goes whole to
+  a file under the system temp folder, and the reply holds its head, cut at the last line end that fits if there is one:
+  `stdout_file` and `stdout_chars`, and the `stderr_` pair, say where the file is and how many characters it holds. Code that
+  takes `stdout` as all a script printed reads `stdout_file` when it is there. A file older than seven days is deleted when
+  the next one is written, and a stream whose file cannot be written comes whole. ([D130](docs/mcp/decisions.md))
 - **`code_hash` is `v2:`, and a recorded `v1:` value cannot be compared with it.** It covers the whole body and masks what moves
   with the code, branch and call targets, other operands Ghidra prints as addresses, and values relative to the program counter,
   so the same function at another address hashes equal; `masked_operands` counts them, and `instruction_count` counts the whole
@@ -175,6 +211,8 @@ against an older server, so update the server with the client.
 - **`functions` in `open_program`, `function_count` in `survey_program` and `total` in `list_functions` count the functions this
   program defines.** Imported functions are counted apart, as `external_functions` and `external_function_count`, and an ELF
   loader's placeholder for an import is left out. ([D33, D36](docs/mcp/decisions.md))
+- **`imports` lists an import that sits in a namespace,** as demangled C++ imports do, which it left out, with the namespaces in
+  its `name`: `std::ostream::put`. ([D35](docs/mcp/decisions.md))
 - **`listing` with no `count` reads the whole function, whichever address names it,** and reads only in that address's own space.
   ([D37](docs/mcp/decisions.md))
 - **`function` with `detail: "full"` drops `decompilation` when the decompiler fails,** and carries `decompile_error`.
@@ -192,6 +230,10 @@ against an older server, so update the server with the client.
   script's caller still waits. ([D44, D77, D79](docs/mcp/decisions.md))
 - **`list_programs` says `resident` and `unsaved_changes` false for a dead JVM,** which no longer takes a slot, and `resumes`
   counts every new JVM, whatever ended the last.
+- **The next call through a program's id after its JVM died holding unsaved edits or script runs fails once,** where the program
+  came back without a word. The error says what went, and the call did not run: repeat it, on the program as last saved.
+  `open_program` and `close_program` carry that report in their reply instead, and a call the JVM died under says it there. A
+  JVM that held nothing unsaved still comes back without a word. ([D44](docs/mcp/decisions.md))
 - **`exports` lists a stated entry point,** and `xrefs` on it has a row from `Entry Point`, type `EXTERNAL`, as a container's entry
   has, which `call_graph` and `function`'s `callers` do not count. A defaulted entry stays out.
 - **`save_program` saves nothing when the journal cannot take its `save_attempt` line,** on a read-only or full journal volume.
@@ -207,14 +249,10 @@ against an older server, so update the server with the client.
   `not_counted` saying why; a reader taking `functions` as always there reads it as optional. The next open after the script
   ends counts again. ([D100](docs/mcp/decisions.md))
 - **The store's layout, locks and repair are `AnalysisStore` in the client library, and `PersistStore` derives from it.**
-  Source that names them through `PersistStore` compiles as it did; `ImportedPlacement`, `ImportProvenance`,
-  `QuarantinedEntry` and `PartlySetAsideException` are nested in `AnalysisStore` now, so code that reflects on them or
-  was compiled against 0.7.0 needs the new name or a rebuild. ([D154](docs/mcp/decisions.md))
-- **`PersistStore.StoreEntry.ProgramName` is `string?`, and `list_store` can give a null program name.** An entry whose
-  `.program` marker went is listed with no name instead of being left out, and the next open finds the program in its
-  project by the binary's SHA-256. The change is in nullability alone, so compiled code keeps running; code that reads the
-  record gets a nullable warning where it takes the name as given. ([D114](docs/mcp/decisions.md),
-  [D115](docs/mcp/decisions.md))
+  Source that calls those members through `PersistStore` compiles as it did, but for the parameters named `key` above. `Heal`
+  moves a damaged entry that holds a program aside, where it deleted it, and returns the `AnalysisStore.QuarantinedEntry` it
+  moved, or null, where it returned nothing; it can throw `AnalysisStore.PartlySetAsideException`.
+  ([D154](docs/mcp/decisions.md))
 - **The MCP server's own C# types are no supported API.** Its package is a .NET tool, which no project can reference from
   NuGet, and they change with the tool. A project that references its source meets more than the changes named here:
   `IdentityStamp` is gone, and so is `MarkupJournal.AppendAsync(sha256, actor, tool, action, ...)`; `MarkupEntry` has no
@@ -248,9 +286,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`prior_markup` reads the store beside the journal.** An import the store's entry records and no line does, as a batch
   run makes into the same store, starts a new project as an import line does, and `unrecorded_import` says when and by
   whom; `quarantined` lists the folders in the store's quarantine that no line names and that hold anything, with a reason
-  saying so. The
-  `import` line gained `imported_at` for it, the time the store's record of the same import gives, during this release:
-  a line written before has none, and is still read. ([D158](docs/mcp/decisions.md))
+  saying so. The `import` line carries `imported_at` for it, the time the store's record of the same import gives.
+  ([D158](docs/mcp/decisions.md))
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
   still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
   ([D109](docs/mcp/decisions.md))
@@ -326,10 +363,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   each operand's text; and `<stem>.strings.tsv` (`Strings`), every defined string with its charset, its length in
   memory and the addresses that refer to it. A function whose instructions the server refused has a failure of the new
   kind `ExtractFailureKind.Listing`. A server older than the operands' separators fails the listing, and one older
-  than the strings' charset and length fails the strings; neither refusal writes any of the three. The format of
-  `listing.tsv` changed before 0.8.0 was published: `address` and `pc_relative` in `operand_kinds` are now on an
-  operand exactly where `masked` changes its text, where a RIP-relative or an A32 literal address was masked with no
-  word for it; `target` masks nothing; and the column `operand_texts` is new. ([B48, B49](docs/bridge/decisions.md))
+  than the strings' charset and length fails the strings; neither refusal writes any of the three. ([B48, B49](docs/bridge/decisions.md))
 - **`BinaryExtractSummary` counts what a run wrote:** `Size` is the binary's bytes, and `FingerprintedFunctions`,
   `ListedInstructions` and `StringCount` are the rows of its `functions.tsv`, `listing.tsv` and `strings.tsv`.
   `BatchExtractor.IndexFileName` is the index's file name, and `IndexHeader`, `ListingHeader` and `StringsHeader` are the
@@ -439,7 +473,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119, D120](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
-  import line, and says `placement_from_journal`. ([D86](docs/mcp/decisions.md))
+  import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))
 - **`define_function`, `find_bytes`, `verify_image` and `list_store` are new tools:** make a function with no re-analysis and journal
   it, search memory without a script, check that a raw import still holds its image where it was recorded going, and list every
   binary in the cache. ([D68, D69, D71, D78](docs/mcp/decisions.md))
@@ -447,16 +481,19 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
   `this_process`. A field an import from before this did not record is null. The language, base and entry a row gives
-  reopen that row's program when an open states them. ([D123, D124, D125](docs/mcp/decisions.md))
+  reopen that row's program when an open states them. An entry whose `.program` marker went is listed with `program` null,
+  and the next open finds the program in its project by the binary's SHA-256.
+  ([D114, D115, D123, D124, D125](docs/mcp/decisions.md))
 - **`define_function` answers `decoding_stopped`:** each place, `{at, reason}`, where the new function's flow met a word that does
   not decode, defined data or memory that does not exist, so the function ends short of it. Empty when the flow ended in code.
   ([D93](docs/mcp/decisions.md))
 - **`define_function` refused with `not_a_function`** keeps the code decoding made as an unsaved change, and its `notice` says no
   journal line holds it, so `replay_markup` does not put it back. ([D113, D119](docs/mcp/decisions.md))
-- **When a program's JVM dies, its caller is told.** The next call through its id fails once, saying how many edits and script runs
-  went, the exit code and the JVM's last output, and `open_program`, `close_program` and `list_programs` (`jvm_deaths`,
-  `last_jvm_death`) report it. A damaged project holding a program is moved to `<store-dir>/quarantine/` rather than deleted, and
-  reported until you take the folder away. ([D43, D44, D45, D50, D81](docs/mcp/decisions.md))
+- **When a program's JVM dies, its caller is told.** After a death that took unsaved edits or script runs, the next call through
+  its id fails once (see What you have to change), saying how many edits and script runs went, the exit code and the JVM's last
+  output, and `open_program`, `close_program` and `list_programs` (`jvm_deaths`, `last_jvm_death`) report it. A damaged
+  project holding a program is moved to `<store-dir>/quarantine/` rather than deleted, and reported until you take the folder
+  away. ([D43, D44, D45, D50, D81](docs/mcp/decisions.md))
 - **A program takes one write at a time,** so a line's place in the journal is the order the engine did things, and a cancel while
   waiting means the write never happens. ([D42](docs/mcp/decisions.md))
 - **`function` and `call_graph` answer `unattributed_call_refs` and `unresolved_call_sites`, and `survey_program` answers
@@ -479,9 +516,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **Replies say where they stopped and what an empty one means:** `stopped_by` on `listing`, `read_bytes` and `read_string`,
   `next_address` to read on, `absence` on an empty `xrefs` or `find_strings`, and `requested_length` on `read_bytes`.
   ([D60, D61, D63, D65](docs/mcp/decisions.md))
-- **Every program reports its `language`, `base_address` and `compiler_spec`** as it holds them, and `analyzed_under` and
-  `running_under`, and an import reports `import.entry`; `decompile` and `function` with `detail: "full"` name their `language` and `compiler_spec`.
-  ([D53](docs/mcp/decisions.md))
+- **Every program reports its `language`, `base_address` and `compiler_spec`** as it holds them (see What you have to change for
+  the first two), and `analyzed_under` and `running_under`, and an import reports `import.entry`; `decompile` and `function` with
+  `detail: "full"` name their `language` and `compiler_spec`. ([D53](docs/mcp/decisions.md))
 - **`set_type` says when it took the place of an instruction:** `type applied (was an instruction)`, and over data and an
   instruction `type applied (was short, and an instruction)`, as the journal line does.
 - **A long call reports progress** every ten seconds to a caller that sent a progress token, and `initialize` returns server
@@ -550,9 +587,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   frame folded to a count, and what it wrote to stdout and stderr before it threw. An inline snippet keeps its line numbers in
   javac's errors and in the frames. A stack past 7,500 characters is cut there, with its length said.
   ([D130, D146](docs/mcp/decisions.md))
-- **`run_script` output over 30,000 characters goes whole to a file** under the system temp folder: `stdout_file` and
-  `stdout_chars`, and the `stderr_` pair, say where and how long, and `stdout` holds its head. A file goes after seven days.
-  ([D130](docs/mcp/decisions.md))
 - **`xrefs` takes `end`:** with it, `to` or `from` gives every reference into the range from `address` to `end` or made from it,
   in the rows `xrefs` gives for one address, at most `limit` a page, going on from `next_start` and `next_offset` passed as
   `address` and `offset`. `function` with `end` is refused. ([D132](docs/mcp/decisions.md))
@@ -638,7 +672,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.
   ([D48](docs/mcp/decisions.md))
 - `import` on `open_program` was repeated by a second open of the same program in one process.
-- `xrefs` with no `direction` and `read_string` with no `encoding` answered with a `NullReferenceException`.
+- `xrefs` with a `null` `direction` and `read_string` with a `null` `encoding` answered with a `NullReferenceException`; each
+  refuses it as an unknown value and names the ones it takes. An omitted `direction` still means `to`, and an omitted
+  `encoding` `ascii`.
 - `function_fingerprint` put a thunk of an unnamed function, `thunk_FUN_…`, in `named_callees`, so moved code that hashed equal
   had unequal `named_callees`.
 - `xrefs` on a data import's `xref_address`, and `anchors` on its name, missed what reads its local symbol on Mach-O.
