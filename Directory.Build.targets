@@ -1,0 +1,90 @@
+<Project>
+  <!-- This repository's own, with nothing shared in it: Directory.Build.props carries the part kept identical elsewhere. -->
+
+  <PropertyGroup>
+    <ChangelogPath Condition="'$(ChangelogPath)' == ''">$(MSBuildThisFileDirectory)CHANGELOG.md</ChangelogPath>
+
+    <!-- The two forms a changelog heading takes. The pack guard below and VersionAgreementTests both read them from here,
+         the tests through their assembly's metadata, so neither accepts what the other refuses. -->
+    <ChangelogHeadingForms>`## X.Y.Z — not published` until the release, then `## X.Y.Z — YYYY-MM-DD` with the day it goes out, a date the calendar has; X.Y.Z is the package's version, a prerelease's with its suffix (`0.9.0-rc.1`); the dash is an em dash (U+2014) with one space on each side</ChangelogHeadingForms>
+
+    <!-- A heading is read as a line, the first that starts `##`, and not as Markdown. Markdown lets three spaces stand
+         before the `##`, so such a line is the one read, and neither form takes it. -->
+    <_ChangelogHeadingLine>^ ? ? ?##(?!#)</_ChangelogHeadingLine>
+    <ChangelogNewestHeading>(?m)$(_ChangelogHeadingLine)[^\r\n]*</ChangelogNewestHeading>
+    <!-- Markdown can hide a line that starts `##`, in a code fence or an HTML block or comment, and can make a heading
+         with no `##` by underlining it. This matches the first line above the newest heading that starts one of those. -->
+    <ChangelogLineHidingAHeading>(?m)^(?= ? ? ?(?:```|~~~|&lt;|[=-]+[ \t]*\r?$))(?&lt;=\A(?:(?!$(_ChangelogHeadingLine))[^\n]*\n)*)[^\r\n]*</ChangelogLineHidingAHeading>
+
+    <_ChangelogVersion>[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*)?</_ChangelogVersion>
+    <_ChangelogVersionAlone>^$(_ChangelogVersion)$</_ChangelogVersionAlone>
+    <_ChangelogHeadingVersion>^## $(_ChangelogVersion)</_ChangelogHeadingVersion>
+    <_ChangelogHeadingStart>^## ($(_ChangelogVersion)) — </_ChangelogHeadingStart>
+    <_MonthAndDay>(0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8])</_MonthAndDay>
+    <_LeapYear>[1-9][0-9](0[48]|[2468][048]|[13579][26])|([2468][048]|[13579][26])00</_LeapYear>
+    <ChangelogUnpublishedHeading>$(_ChangelogHeadingStart)not published$</ChangelogUnpublishedHeading>
+    <ChangelogDatedHeading>$(_ChangelogHeadingStart)([1-9][0-9]{3}-($(_MonthAndDay))|($(_LeapYear))-02-29)$</ChangelogDatedHeading>
+    <!-- What a refusal shows as [?]: a no-break space or a look-alike dash prints like the character a form asks for. -->
+    <_ChangelogCharacterToShow>[^!-~— ]| +$</_ChangelogCharacterToShow>
+
+    <!-- First in a pack, before the build and a tool's publish, so a refusal costs no wait. A command line can empty
+         this list, which is why the target hangs on GenerateNuspec as well. -->
+    <BeforePack>$(BeforePack);RequireDatedChangelogHeading</BeforePack>
+  </PropertyGroup>
+
+  <!-- A published version cannot be replaced, and it records the commit it was built from: packed before the heading is
+       dated, it points for good at a changelog that calls the release not published. ReleaseRehearsal is for a tree not
+       published yet: a rehearsal or a test packs it, and nothing packed that way is pushed. -->
+  <Target Name="RequireDatedChangelogHeading" BeforeTargets="GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true' and '$(ReleaseRehearsal)' != 'true'">
+    <PropertyGroup>
+      <_PackNeeds>A pack of $(PackageId) $(PackageVersion) needs '## $(PackageVersion) — YYYY-MM-DD' as the newest heading of '$(ChangelogPath)'</_PackNeeds>
+      <_PackRefusalEnd>A heading is $(ChangelogHeadingForms). Date the heading in a commit before the pack that is pushed. For a rehearsal or a test of a tree that is not published yet, pass -p:ReleaseRehearsal=true, and never push a package packed that way.</_PackRefusalEnd>
+      <_PackageVersionFitsAHeading>$([System.Text.RegularExpressions.Regex]::IsMatch('$(PackageVersion)', $(_ChangelogVersionAlone)))</_PackageVersionFitsAHeading>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(ChangelogPath)')"
+           Text="No changelog at '$(ChangelogPath)', and a pack reads its newest heading for the release's date." />
+    <Error Condition="'$(_PackageVersionFitsAHeading)' != 'true'"
+           Text="A pack of $(PackageId) $(PackageVersion) is refused: no changelog heading can name that version, which is neither X.Y.Z nor, for a prerelease, X.Y.Z-suffix. $(_PackRefusalEnd)" />
+
+    <PropertyGroup>
+      <_NewestChangelogHeading>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ChangelogPath)')), $(ChangelogNewestHeading)).Value)</_NewestChangelogHeading>
+      <_LineHidingAHeading>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ChangelogPath)')), $(ChangelogLineHidingAHeading)).Value)</_LineHidingAHeading>
+    </PropertyGroup>
+    <Error Condition="'$(_NewestChangelogHeading)' == ''"
+           Text="$(_PackNeeds), and the file has no line that starts with '##'. $(_PackRefusalEnd)" />
+    <Error Condition="'$(_LineHidingAHeading)' != ''"
+           Text="$(_PackNeeds), and the line '$(_LineHidingAHeading)' stands above the file's first line that starts with '##'. This check reads lines, not Markdown, and such a line can hide a heading from Markdown (a code fence, an HTML block or comment) or make one with no '##' (an underline). Move it below the newest heading. $(_PackRefusalEnd)" />
+
+    <PropertyGroup>
+      <_HeadingHasVersion>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(_ChangelogHeadingVersion)))</_HeadingHasVersion>
+      <_HeadingHasDash>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(_ChangelogHeadingStart)))</_HeadingHasDash>
+      <_HeadingIsUnpublished>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(ChangelogUnpublishedHeading)))</_HeadingIsUnpublished>
+      <_HeadingIsDated>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(ChangelogDatedHeading)))</_HeadingIsDated>
+      <_DatedChangelogVersion Condition="'$(_HeadingIsDated)' == 'true'">$([System.Text.RegularExpressions.Regex]::Replace($(_NewestChangelogHeading), $(ChangelogDatedHeading), '$1'))</_DatedChangelogVersion>
+      <!-- The package's version, which a switch or the environment can set apart from Version. -->
+      <_HeadingNamesThePackage>$([System.String]::Equals('$(_DatedChangelogVersion)', '$(PackageVersion)'))</_HeadingNamesThePackage>
+      <_HeadingHasACharacterToShow>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(_ChangelogCharacterToShow)))</_HeadingHasACharacterToShow>
+    </PropertyGroup>
+    <!-- The first that holds names the part of the heading that keeps it from being the one the pack needs. -->
+    <PropertyGroup Condition="'$(_HeadingIsDated)' != 'true' or '$(_HeadingNamesThePackage)' != 'true'">
+      <_HeadingFault Condition="'$(_HeadingHasVersion)' != 'true'">which does not start with '## ' and a version</_HeadingFault>
+      <_HeadingFault Condition="'$(_HeadingFault)' == '' and '$(_HeadingHasDash)' != 'true'">where the version is not followed by one space, an em dash (U+2014) and one space</_HeadingFault>
+      <_HeadingFault Condition="'$(_HeadingFault)' == '' and '$(_HeadingIsUnpublished)' == 'true'">which carries no date yet</_HeadingFault>
+      <_HeadingFault Condition="'$(_HeadingFault)' == '' and '$(_HeadingIsDated)' == 'true'">which names version $(_DatedChangelogVersion) and not $(PackageVersion)</_HeadingFault>
+      <_HeadingFault Condition="'$(_HeadingFault)' == ''">where what follows the dash, to the end of the line, is neither 'not published' nor a date the calendar has</_HeadingFault>
+      <_HeadingShown Condition="'$(_HeadingHasACharacterToShow)' == 'true'">With [?] for each character that is neither printable ASCII nor the em dash, and for spaces at its end, it reads '$([System.Text.RegularExpressions.Regex]::Replace($(_NewestChangelogHeading), $(_ChangelogCharacterToShow), '[?]'))'. </_HeadingShown>
+    </PropertyGroup>
+    <Error Condition="'$(_HeadingFault)' != ''"
+           Text="$(_PackNeeds), and it is '$(_NewestChangelogHeading)', $(_HeadingFault). $(_HeadingShown)$(_PackRefusalEnd)" />
+  </Target>
+
+  <!-- The switch turns the check off from the environment as it does from the command line, and a pack that goes through
+       would then pass for a dated heading: the pack says which it was. A warning, because the terminal logger shows no
+       message, and one the build does not turn into an error. -->
+  <Target Name="SayReleaseRehearsal" BeforeTargets="GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true' and '$(ReleaseRehearsal)' == 'true'">
+    <Warning Code="GHS0001"
+             Text="ReleaseRehearsal=true: the changelog heading was not checked for $(PackageId) $(PackageVersion). This package is a rehearsal's and is never pushed." />
+  </Target>
+</Project>

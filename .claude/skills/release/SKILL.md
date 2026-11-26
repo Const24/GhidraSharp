@@ -16,8 +16,12 @@ The checks are written for Git Bash, the shell Git for Windows installs, and run
 in cmd.exe the `./gradlew` and `NAME=value command` forms fail. The steps that go out are written for
 cmd.exe, below.
 
-- `CHANGELOG.md` has this version's section, and its heading says the date, as `## X.Y.Z — YYYY-MM-DD`
-  does, rather than `not published`.
+- `CHANGELOG.md` has this version's section, and a commit dates its heading: `## X.Y.Z — YYYY-MM-DD` in
+  place of `## X.Y.Z — not published`. That commit comes first, so that every check below runs on the tree
+  that goes out. A pack refuses a tree whose newest heading has no date or names a version other than the
+  package's, in any configuration; `-p:ReleaseRehearsal=true` lets it through with warning `GHS0001`, and
+  is for a rehearsal of a tree still `not published`, before this commit. Nothing packed with the switch
+  is pushed.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
   so the integration tier ran rather than skipped. Two things come before it, and the forced run fails on
   either one missing: `(cd server && ./gradlew writeServerArgs)`, because a fresh clone has no argfile, and
@@ -33,9 +37,13 @@ cmd.exe, below.
 - `(cd server && ./gradlew installDist distZip)` comes before the pack. The server package carries whatever
   `server/build/install/ghidrasharp-server/` holds, and its pack is refused where that has no `lib/`; the
   zip is what the GitHub Release attaches.
-- `dotnet pack -c Release` into a scratch folder, then install from it into a throwaway project and run
-  the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP tool and speak one
-  `initialize` and `tools/list` to it (D18: the install path is rehearsed, not reasoned about).
+- `dotnet pack -c Release` into a scratch folder, with no `-p:ReleaseRehearsal=true`: these are the
+  packages that go out. The environment turns the check off, or points it at another file, as the switches
+  do, so `env | grep -i -E '^(ReleaseRehearsal|ChangelogPath)='` prints nothing first; then a pack that
+  goes through with no `GHS0001` in its output says the heading is dated. Then install from it into a
+  throwaway project and run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP
+  tool and speak one `initialize` and `tools/list` to it (D18: the install path is rehearsed, not reasoned
+  about).
 - Every commit the remote lacks is scanned for downstream terms, in its message, identity, added lines and
   file names, and the maintainer approves the result. This comes last, because a commit made after it goes
   out unread.
@@ -87,9 +95,10 @@ cmd.exe, below.
 ## Going out, in order
 
 The maintainer runs these steps in cmd.exe at the clone's root, and pushes the packages the install
-rehearsal used. The three `set` lines are typed at the prompt first, never saved in this file or
-anywhere in the clone: the key is a secret and this repository is public. Every command block after them
-then runs unchanged:
+rehearsal used. The order keeps the step that cannot be taken back for last: a version on nuget.org
+stays there, so the commit, the tag and the server zip are in place before the first package is. The
+three `set` lines are typed at the prompt first, never saved in this file or anywhere in the clone: the
+key is a secret and this repository is public. Every command block after them then runs unchanged:
 
 ```bat
 set VERSION=X.Y.Z
@@ -97,20 +106,32 @@ set PACK=FULL-PATH-OF-THE-SCRATCH-PACK-FOLDER
 set NUGET_API_KEY=PASTE-THE-KEY-HERE
 ```
 
-1. `dotnet nuget push` the **client** first; the `.snupkg` beside it goes with it. The server package
-   depends on the client, so its dependency would not resolve otherwise.
+1. `git push` main and the `v%VERSION%` tag the scan made and read. Each package records the commit it
+   was built from, and the Release below needs the tag on the remote.
+
+   ```bat
+   git push origin main v%VERSION%
+   ```
+
+2. Create the **GitHub Release** for that tag in the web UI and attach
+   `server\build\distributions\ghidrasharp-server-X.Y.Z.zip`; this step has no command block and is done by
+   hand. The usage docs and the client's run-time errors, the refusal of an older server among them, send
+   users to Releases for the server, so the zip is there before any package that points at it.
+
+3. `dotnet nuget push` the **client**, the first of the three packages; the `.snupkg` beside it goes with
+   it. The server package depends on the client, so its dependency would not resolve otherwise.
 
    ```bat
    dotnet nuget push "%PACK%\Const24.GhidraSharp.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
    ```
 
-2. `dotnet nuget push` the **server** package.
+4. `dotnet nuget push` the **server** package.
 
    ```bat
    dotnet nuget push "%PACK%\Const24.GhidraSharp.Server.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
    ```
 
-3. `dotnet nuget push` the **MCP tool** (`Const24.GhidraSharp.Mcp`). As a tool package it bundles the
+5. `dotnet nuget push` the **MCP tool** (`Const24.GhidraSharp.Mcp`). As a tool package it bundles the
    client it was built with and declares no NuGet dependency, so no restore waits on the pushes before
    it. It still goes after the server: it runs against a server of its own version, and published first
    it would send users to a server package not there yet.
@@ -119,13 +140,14 @@ set NUGET_API_KEY=PASTE-THE-KEY-HERE
    dotnet nuget push "%PACK%\Const24.GhidraSharp.Mcp.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
    ```
 
-4. `git push` main and the `v%VERSION%` tag the scan made and read.
+A push to nuget.org that fails on the way (the network, a timeout, a server error) is run again as it is:
+nothing before it has to be undone, and a package that already arrived stays, which a second push of it
+answers with `409`, a package with that ID and version already exists. A push refused for its key is run
+again as it is once the key is right.
 
-   ```bat
-   git push origin main v%VERSION%
-   ```
-
-5. Create the **GitHub Release** for that tag in the web UI and attach
-   `server\build\distributions\ghidrasharp-server-X.Y.Z.zip`; this step has no command block and is done by
-   hand. The usage docs and the client's run-time error both send users to Releases for the server, so
-   this step is not optional.
+A package nuget.org refuses for what it is, with `400` at the push or in the validation that follows a
+push it accepted, is refused the same way every time, and by then the tag and the Release are public.
+Stop there. The tag and the Release stay as they are, since a tag moved after someone fetched it names two
+commits, and the Release says that the version is not on nuget.org. The fix goes out as the next patch
+version, whole: its own changelog section, tag, Release and three packages. A package of the stopped
+version that did arrive cannot be deleted: it is unlisted on nuget.org, which takes it out of search.
