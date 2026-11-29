@@ -165,7 +165,7 @@ public sealed class GraphToolsTests
     {
         await using var server = await FakeServer.StartAsync<RawImageSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Null(Memory(survey, "text_bytes"));
         Assert.Null(Memory(survey, "data_bytes"));
@@ -180,7 +180,7 @@ public sealed class GraphToolsTests
     {
         await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Equal(12, ToolReply.Field(survey, "undecodable_flow_targets"));
         var undecodable = ToolReply.Field(survey, "undecodable")!;
@@ -191,12 +191,110 @@ public sealed class GraphToolsTests
         Assert.Contains("decoded_by_variants", (string)ToolReply.Field(undecodable, "note")!, StringComparison.Ordinal);
     }
 
+    // Fill and a context refusal were credited to a variant like any instruction it has (D-A1-1).
+    [Fact]
+    public async Task Undecodable_places_say_which_are_fill_and_which_a_context_setting_decodes_and_the_note_names_each()
+    {
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, ["SuperH4:BE:32:default"], Ct);
+
+        var undecodable = ToolReply.Field(survey, "undecodable")!;
+        Assert.Equal(3, ToolReply.Field(undecodable, "constant_fill"));
+        Assert.Equal(
+            new Dictionary<string, int> { ["TMode=1"] = 4 },
+            (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_under_context")!);
+        Assert.Equal(0, ((Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!)["SuperH4:BE:32:default"]);
+        var note = (string)ToolReply.Field(undecodable, "note")!;
+        Assert.Contains("constant_fill", note, StringComparison.Ordinal);
+        Assert.Contains("decoded_under_context", note, StringComparison.Ordinal);
+        Assert.Contains("default context", note, StringComparison.Ordinal);
+        Assert.Contains("a lead, not a verdict", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_survey_carries_each_flow_count_with_its_lowest_addresses_and_drops_the_samples_of_a_zero()
+    {
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
+
+        Assert.Equal(5, ToolReply.Field(survey, "flows_into_instructions"));
+        Assert.Equal(["00001021"], (IEnumerable<string>)ToolReply.Field(survey, "flows_into_instruction_samples")!);
+        Assert.Equal(6, ToolReply.Field(survey, "misaligned_instructions"));
+        var misaligned = ToolReply.Field(survey, "misaligned")!;
+        Assert.Equal(2, ToolReply.Field(misaligned, "alignment"));
+        Assert.Equal(["00001201"], (IEnumerable<string>)ToolReply.Field(misaligned, "samples")!);
+        Assert.Equal(7, ToolReply.Field(survey, "calls_into_no_function"));
+        Assert.Equal(["00001012"], (IEnumerable<string>)ToolReply.Field(survey, "calls_into_no_function_samples")!);
+        Assert.Equal(["00001030"], (IEnumerable<string>)ToolReply.Field(survey, "unresolved_computed_jump_samples")!);
+
+        await using var quiet = await FakeServer.StartAsync<SectionedSurveyFake>();
+        var none = await GraphTools.SurveyOf(quiet.Client, null, Ct);
+        Assert.Equal(0, ToolReply.Field(none, "misaligned_instructions"));
+        Assert.Null(ToolReply.Field(none, "misaligned"));
+        Assert.Null(ToolReply.Field(none, "flows_into_instruction_samples"));
+        Assert.Null(ToolReply.Field(none, "calls_into_no_function_samples"));
+        Assert.Null(ToolReply.Field(none, "unresolved_computed_jump_samples"));
+    }
+
+    // "No call is recorded out of this function" stood beside a call on record into code no function holds (D-A1-2).
+    [Fact]
+    public async Task An_empty_walk_down_says_no_call_into_a_function_and_names_the_calls_no_function_takes()
+    {
+        await using var plain = await FakeServer.StartAsync<CallGraphFake>();
+        var leaf = await Walk(plain, CallGraphFake.Leaf, "down", null);
+        var said = (string)ToolReply.Field(leaf, "notice")!;
+        Assert.StartsWith("no call into a function is recorded out of this function.", said, StringComparison.Ordinal);
+        Assert.Contains("function with detail 'calls'", said, StringComparison.Ordinal);
+        Assert.Equal(0, ToolReply.Field(leaf, "calls_into_no_function"));
+        Assert.Null(ToolReply.Field(leaf, "calls_into_no_function_samples"));
+
+        var calling = new CallGraphFake
+        {
+            Gaps = new FlowGapsReply { Success = true, CallsIntoNoFunction = 2, CallsIntoNoFunctionSamples = { "00005002", "00005008" } },
+        };
+        await using var server = await FakeServer.StartAsync(calling);
+        var reply = await Walk(server, CallGraphFake.Leaf, "down", null);
+        Assert.Equal(2, ToolReply.Field(reply, "calls_into_no_function"));
+        Assert.Equal(["00005002", "00005008"], (IEnumerable<string>)ToolReply.Field(reply, "calls_into_no_function_samples")!);
+        var notice = (string)ToolReply.Field(reply, "notice")!;
+        Assert.Contains("2 of its calls go to code no function holds, the first from 00005002", notice, StringComparison.Ordinal);
+        Assert.Contains("function with detail 'calls'", notice, StringComparison.Ordinal);
+
+        var path = await Walk(server, CallGraphFake.Leaf, "path", target: "third");
+        Assert.Equal(2, ToolReply.Field(path, "calls_into_no_function"));
+        Assert.Contains("2 calls of the functions searched go to code no function holds", (string)ToolReply.Field(path, "notice")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Flow_gaps_passes_its_kinds_range_and_limit_and_gives_each_row_and_the_next_start()
+    {
+        await using var server = await FakeServer.StartAsync<HappyFake>();
+
+        var reply = await GraphTools.FlowGapSitesOf(server.Client, ["call_into_no_function"], "0x2000", "0x20ff", 7, Ct);
+
+        var sites = ((IEnumerable<object>)ToolReply.Field(reply, "sites")!).ToList();
+        Assert.Equal(2, sites.Count);
+        var site = sites[0];
+        Assert.Equal("call_into_no_function", ToolReply.Field(site, "kind"));
+        Assert.Equal("0x2000", ToolReply.Field(site, "address"));
+        Assert.Equal("FUN_00002000", ToolReply.Field(site, "function"));
+        Assert.Equal("00002000", ToolReply.Field(site, "function_entry"));
+        Assert.Equal("0x20ff", ToolReply.Field(site, "target"));
+        Assert.Equal("limit:7", ToolReply.Field(reply, "next_start"));
+        Assert.Null(ToolReply.Field(reply, "notice"));
+        // A row no function holds names none, and one with no target names none.
+        Assert.Null(ToolReply.Field(sites[1], "function_entry"));
+        Assert.Null(ToolReply.Field(sites[1], "target"));
+    }
+
     [Fact]
     public async Task A_program_with_named_sections_gets_their_sizes_too()
     {
         await using var server = await FakeServer.StartAsync<SectionedSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Equal(4096UL, Memory(survey, "text_bytes"));
         Assert.Equal(512UL, Memory(survey, "data_bytes"));
@@ -209,7 +307,7 @@ public sealed class GraphToolsTests
     {
         await using var server = await FakeServer.StartAsync<SectionedSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Equal(2, ToolReply.Field(survey, "function_count"));
         Assert.Equal(2, ToolReply.Field(survey, "external_function_count"));
@@ -529,8 +627,10 @@ public sealed class GraphToolsTests
 /// </summary>
 internal sealed class CallGraphFake : CurrentWireFake
 {
+    public FlowGapsReply Gaps { get; init; } = new() { Success = true };
+
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
-        Task.FromResult(new FlowGapsReply { Success = true });
+        Task.FromResult(Gaps);
 
     public const string Main = "00001000";
     public const string First = "00002000";
@@ -809,8 +909,9 @@ internal sealed class UndecodableSurveyFake : SurveyFake
 {
     protected override MemoryBlockInfo[] Blocks => [new() { Name = "ram", Size = 4096, Initialized = true, Execute = true }];
 
-    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
-        Task.FromResult(new FlowGapsReply
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context)
+    {
+        var reply = new FlowGapsReply
         {
             Success = true,
             UndecodableFlowTargets = 12,
@@ -820,7 +921,21 @@ internal sealed class UndecodableSurveyFake : SurveyFake
                 new Protocol.VariantDecodes { LanguageId = "SuperH:BE:32:SH-2A", FlowTargets = 11 },
                 new Protocol.VariantDecodes { LanguageId = "SuperH:BE:32:SH-1", FlowTargets = 2 },
             },
-        });
+            UndecodableFillTargets = 3,
+            DecodedUnderContext = { new Protocol.ContextDecodes { Field = "TMode", Value = 1, FlowTargets = 4 } },
+            FlowsIntoInstructions = 5,
+            FlowsIntoInstructionSamples = { "00001021" },
+            MisalignedInstructions = 6,
+            MisalignedInstructionSamples = { "00001201" },
+            InstructionAlignment = 2,
+            CallsIntoNoFunction = 7,
+            CallsIntoNoFunctionSamples = { "00001012" },
+            UnresolvedComputedJumps = 1,
+            UnresolvedComputedJumpSamples = { "00001030" },
+        };
+        reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
+        return Task.FromResult(reply);
+    }
 }
 
 internal sealed class SectionedSurveyFake : SurveyFake

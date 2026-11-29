@@ -35,6 +35,10 @@ import io.github.const24.ghidrasharp.proto.OpenProgramReply;
 import io.github.const24.ghidrasharp.proto.PlacedEntry;
 import io.github.const24.ghidrasharp.proto.ScriptEffects;
 import io.github.const24.ghidrasharp.proto.ScriptEffectRow;
+import io.github.const24.ghidrasharp.proto.ContextDecodes;
+import io.github.const24.ghidrasharp.proto.FlowGapSite;
+import io.github.const24.ghidrasharp.proto.FlowGapSitesReply;
+import io.github.const24.ghidrasharp.proto.FlowGapSitesRequest;
 import io.github.const24.ghidrasharp.proto.FlowGapsRequest;
 import io.github.const24.ghidrasharp.proto.FlowGapsReply;
 import io.github.const24.ghidrasharp.proto.CallArgument;
@@ -976,21 +980,59 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void getFlowGaps(FlowGapsRequest request, StreamObserver<FlowGapsReply> responseObserver) {
-        GhidraEngine.FlowGapsResult r = engine.flowGaps(request.getAddressesList());
+        GhidraEngine.FlowGapsResult r = engine.flowGaps(request.getAddressesList(), request.getLanguageIdsList());
         responseObserver.onNext(FlowGapsReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
-                .setUnresolvedComputedJumps(r.unresolvedComputedJumps())
-                .setUnresolvedCallSites(r.unresolvedCallSites())
+                .setUnresolvedComputedJumps(r.unresolvedComputedJumps().count())
+                .addAllUnresolvedComputedJumpSamples(r.unresolvedComputedJumps().samples())
+                .setUnresolvedCallSites(r.unresolvedCallSites().count())
+                .addAllUnresolvedCallSiteSamples(r.unresolvedCallSites().samples())
                 .setUnattributedCallRefs(r.unattributedCallRefs())
-                .setUndecodableFlowTargets(r.undecodableFlowTargets())
-                .addAllUndecodableFlowSamples(r.undecodableFlowSamples())
+                .setUndecodableFlowTargets(r.undecodableFlowTargets().count())
+                .addAllUndecodableFlowSamples(r.undecodableFlowTargets().samples())
+                .setUndecodableFillTargets(r.undecodableFillTargets())
                 .addAllDecodedByVariants(r.decodedByVariants().stream()
                         .map(v -> VariantDecodes.newBuilder()
                                 .setLanguageId(v.languageId())
                                 .setFlowTargets(v.flowTargets())
                                 .build())
                         .toList())
+                .addAllDecodedUnderContext(r.decodedUnderContext().stream()
+                        .map(c -> ContextDecodes.newBuilder()
+                                .setField(c.field())
+                                .setValue(c.value())
+                                .setFlowTargets(c.flowTargets())
+                                .build())
+                        .toList())
+                .setFlowsIntoInstructions(r.flowsIntoInstructions().count())
+                .addAllFlowsIntoInstructionSamples(r.flowsIntoInstructions().samples())
+                .setMisalignedInstructions(r.misalignedInstructions().count())
+                .addAllMisalignedInstructionSamples(r.misalignedInstructions().samples())
+                .setInstructionAlignment(r.instructionAlignment())
+                .setCallsIntoNoFunction(r.callsIntoNoFunction().count())
+                .addAllCallsIntoNoFunctionSamples(r.callsIntoNoFunction().samples())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listFlowGapSites(FlowGapSitesRequest request, StreamObserver<FlowGapSitesReply> responseObserver) {
+        GhidraEngine.FlowGapSitesResult r =
+                engine.flowGapSites(request.getKindsList(), request.getStart(), request.getEnd(), request.getLimit());
+        responseObserver.onNext(FlowGapSitesReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .addAllSites(r.sites().stream()
+                        .map(site -> FlowGapSite.newBuilder()
+                                .setKind(site.kind())
+                                .setAddress(site.address())
+                                .setFunctionEntry(site.functionEntry())
+                                .setFunctionName(site.functionName())
+                                .setTarget(site.target())
+                                .build())
+                        .toList())
+                .setNextStart(r.nextStart())
                 .build());
         responseObserver.onCompleted();
     }

@@ -64,9 +64,20 @@ class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public FlowGapsResult flowGaps(List<String> addresses) {
-        return new FlowGapsResult(true, "", 1, addresses.size(), 3, 4, List.of("00001000", "00001010"),
-                List.of(new VariantDecodes("SuperH:BE:32:SH-2A", 3)));
+    public FlowGapsResult flowGaps(List<String> addresses, List<String> languageIds) {
+        return new FlowGapsResult(true, "", new Tally(1, List.of("00003000")), new Tally(addresses.size(), List.of("00003010")), 3,
+                new Tally(4, List.of("00001000", "00001010")), 5,
+                java.util.stream.Stream.concat(
+                        java.util.stream.Stream.of(new VariantDecodes("SuperH:BE:32:SH-2A", 3)),
+                        languageIds.stream().map(id -> new VariantDecodes(id, 0))).toList(),
+                List.of(new ContextDecodes("TMode", 1, 6)), new Tally(7, List.of("00001021")), new Tally(8, List.of("00002001")), 2,
+                new Tally(9, List.of("00002012")));
+    }
+
+    @Override
+    public FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit) {
+        return new FlowGapSitesResult(true, "",
+                List.of(new FlowGapSite(String.join("+", kinds), start, "00002000", "FUN_00002000", end)), "next:" + limit);
     }
 
     @Override

@@ -618,7 +618,7 @@ below says what an older server answers, it is one that reports this client's wi
   install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
   tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
   the line says the same. ([B53](docs/bridge/decisions.md))
-- **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+- **`tools/list` lists 47 tools, 46 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and

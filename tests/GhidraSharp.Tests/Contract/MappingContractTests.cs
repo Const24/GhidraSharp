@@ -233,6 +233,44 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task GetFlowGaps_sends_the_addresses_and_languages_and_maps_each_count_and_its_samples()
+    {
+        await using var server = await FakeServer.StartAsync<EveryFlowGapFake>();
+
+        var gaps = await server.Client.GetFlowGapsAsync(["1000", "2000"], ["SuperH4:BE:32:default"], TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 2, 3, 4), (gaps.UnresolvedComputedJumps, gaps.UnresolvedCallSites, gaps.UnattributedCallRefs, gaps.UndecodableFlowTargets));
+        Assert.Equal(["00003000"], gaps.UnresolvedComputedJumpSamples);
+        Assert.Equal(["00003010"], gaps.UnresolvedCallSiteSamples);
+        Assert.Equal(["00001000", "00001010"], gaps.UndecodableFlowSamples);
+        Assert.Equal(5, gaps.UndecodableFillTargets);
+        Assert.Equal(("SuperH4:BE:32:default", 0), (gaps.DecodedByVariants[0].LanguageId, gaps.DecodedByVariants[0].FlowTargets));
+        var context = Assert.Single(gaps.DecodedUnderContext);
+        Assert.Equal(("TMode", 1UL, 6), (context.Field, context.Value, context.FlowTargets));
+        Assert.Equal((7, 8, 2, 9), (gaps.FlowsIntoInstructions, gaps.MisalignedInstructions, gaps.InstructionAlignment, gaps.CallsIntoNoFunction));
+        Assert.Equal(["00001021"], gaps.FlowsIntoInstructionSamples);
+        Assert.Equal(["00002001"], gaps.MisalignedInstructionSamples);
+        Assert.Equal(["00002012"], gaps.CallsIntoNoFunctionSamples);
+    }
+
+    [Fact]
+    public async Task ListFlowGapSites_sends_the_kinds_range_and_limit_and_maps_the_rows()
+    {
+        var page = await Client.ListFlowGapSitesAsync(
+            ["unresolved_call_site", "call_into_no_function"], "00002000", "000020ff", 7, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, page.Sites.Count);
+        var site = page.Sites[0];
+        Assert.Equal("unresolved_call_site+call_into_no_function", site.Kind);
+        Assert.Equal(("00002000", "00002000", "FUN_00002000", "000020ff"), (site.Address, site.FunctionEntry, site.FunctionName, site.Target));
+        // Empty on the wire is no function and no target, which a caller tests as null.
+        Assert.Equal((null, null, null), (page.Sites[1].FunctionEntry, page.Sites[1].FunctionName, page.Sites[1].Target));
+        Assert.Equal("limit:7", page.NextStart);
+
+        Assert.Null((await Client.ListFlowGapSitesAsync(ct: TestContext.Current.CancellationToken)).NextStart);
+    }
+
+    [Fact]
     public async Task FindValues_sends_the_search_and_maps_matches_and_coverage()
     {
         var r = await Client.FindValuesAsync(

@@ -647,6 +647,41 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void flowGaps_passes_the_languages_named_and_says_each_new_count_and_sample_under_its_own_name() {
+        var reply = stub.getFlowGaps(FlowGapsRequest.newBuilder().addLanguageIds("SuperH4:BE:32:default").build());
+
+        assertEquals("SuperH4:BE:32:default", reply.getDecodedByVariants(1).getLanguageId());
+        assertEquals(List.of("00003000"), reply.getUnresolvedComputedJumpSamplesList());
+        assertEquals(List.of("00003010"), reply.getUnresolvedCallSiteSamplesList());
+        assertEquals(5, reply.getUndecodableFillTargets());
+        assertEquals("TMode", reply.getDecodedUnderContext(0).getField());
+        assertEquals(1, reply.getDecodedUnderContext(0).getValue());
+        assertEquals(6, reply.getDecodedUnderContext(0).getFlowTargets());
+        assertEquals(7, reply.getFlowsIntoInstructions());
+        assertEquals(List.of("00001021"), reply.getFlowsIntoInstructionSamplesList());
+        assertEquals(8, reply.getMisalignedInstructions());
+        assertEquals(List.of("00002001"), reply.getMisalignedInstructionSamplesList());
+        assertEquals(2, reply.getInstructionAlignment());
+        assertEquals(9, reply.getCallsIntoNoFunction());
+        assertEquals(List.of("00002012"), reply.getCallsIntoNoFunctionSamplesList());
+    }
+
+    @Test
+    void listFlowGapSites_passes_its_kinds_range_and_limit_and_carries_each_row_and_the_next_start() {
+        var reply = stub.listFlowGapSites(FlowGapSitesRequest.newBuilder()
+                .addKinds("unresolved_computed_jump").addKinds("call_into_no_function")
+                .setStart("2000").setEnd("20ff").setLimit(7).build());
+
+        var site = reply.getSites(0);
+        assertEquals("unresolved_computed_jump+call_into_no_function", site.getKind());
+        assertEquals("2000", site.getAddress());
+        assertEquals("00002000", site.getFunctionEntry());
+        assertEquals("FUN_00002000", site.getFunctionName());
+        assertEquals("20ff", site.getTarget());
+        assertEquals("next:7", reply.getNextStart());
+    }
+
+    @Test
     void runScript_carries_what_the_change_events_said() {
         var reply = stub.runScript(RunScriptRequest.newBuilder().setScriptPath("any.java").build());
 

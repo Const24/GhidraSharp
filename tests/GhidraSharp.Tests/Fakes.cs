@@ -16,6 +16,36 @@ internal abstract class CurrentWireFake : ProtoSvc.GhidraSharpServiceBase
         Task.FromResult(new PingReply { Message = "pong", WireRevision = GhidraClient.WireRevision });
 }
 
+/// <summary>A server whose flow records have a gap of every kind, each count a number of its own.</summary>
+internal sealed class EveryFlowGapFake : CurrentWireFake
+{
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context)
+    {
+        var reply = new FlowGapsReply
+        {
+            Success = true,
+            UnresolvedComputedJumps = 1,
+            UnresolvedComputedJumpSamples = { "00003000" },
+            UnresolvedCallSites = (uint)request.Addresses.Count,
+            UnresolvedCallSiteSamples = { "00003010" },
+            UnattributedCallRefs = 3,
+            UndecodableFlowTargets = 4,
+            UndecodableFlowSamples = { "00001000", "00001010" },
+            UndecodableFillTargets = 5,
+            DecodedUnderContext = { new Protocol.ContextDecodes { Field = "TMode", Value = 1, FlowTargets = 6 } },
+            FlowsIntoInstructions = 7,
+            FlowsIntoInstructionSamples = { "00001021" },
+            MisalignedInstructions = 8,
+            MisalignedInstructionSamples = { "00002001" },
+            InstructionAlignment = 2,
+            CallsIntoNoFunction = 9,
+            CallsIntoNoFunctionSamples = { "00002012" },
+        };
+        reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
+        return Task.FromResult(reply);
+    }
+}
+
 /// <summary>
 /// A fake server returning known, canned data for every RPC. The contract tests
 /// assert that <see cref="GhidraClient"/> maps these wire values to the right
@@ -220,6 +250,25 @@ internal sealed class HappyFake : CurrentWireFake
         });
         return Task.FromResult(reply);
     }
+
+    public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapSitesReply
+        {
+            Success = true,
+            Sites =
+            {
+                new Protocol.FlowGapSite
+                {
+                    Kind = string.Join('+', request.Kinds),
+                    Address = request.Start,
+                    FunctionEntry = "00002000",
+                    FunctionName = "FUN_00002000",
+                    Target = request.End,
+                },
+                new Protocol.FlowGapSite { Kind = "unresolved_computed_jump", Address = "00003000" },
+            },
+            NextStart = request.Limit == 0 ? "" : $"limit:{request.Limit}",
+        });
 
     public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListDataItemsReply
@@ -931,6 +980,12 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListDataItemsReply { Success = false, Error = Boom });
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = false, Error = Boom });
+
+    public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapSitesReply { Success = false, Error = Boom });
 
     public override Task<FindValuesReply> FindValues(FindValuesRequest request, ServerCallContext context) =>
         Task.FromResult(new FindValuesReply { Success = false, Error = Boom });

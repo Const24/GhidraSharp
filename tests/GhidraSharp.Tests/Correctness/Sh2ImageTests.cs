@@ -680,7 +680,7 @@ public sealed class Sh2ImageTests
             new Dictionary<string, int> { [Sh2Image.Sh2A] = 1 },
             (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!);
 
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         Assert.Equal(1, ToolReply.Field(survey, "undecodable_flow_targets"));
     }
 
@@ -693,7 +693,7 @@ public sealed class Sh2ImageTests
         var import = ToolReply.Field(opened, "import")!;
         Assert.Equal(0, ToolReply.Field(import, "undecodable_flow_targets"));
         Assert.Null(ToolReply.Field(import, "undecodable"));
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         Assert.Equal(0, ToolReply.Field(survey, "undecodable_flow_targets"));
         Assert.Null(ToolReply.Field(survey, "undecodable"));
     }

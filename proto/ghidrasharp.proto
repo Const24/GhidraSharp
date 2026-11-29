@@ -108,6 +108,10 @@ service GhidraSharpService {
   // What the program's call and flow records cannot show, as counts.
   rpc GetFlowGaps(FlowGapsRequest) returns (FlowGapsReply);
 
+  // The places GetFlowGaps counts, a page at a time in address order: each is an instruction, with the function that
+  // holds it and, for a kind that has one, the place its flow goes to.
+  rpc ListFlowGapSites(FlowGapSitesRequest) returns (FlowGapSitesReply);
+
   // What the decompiler passes at each recorded call to a function, a page of call sites at a time: each argument's
   // value where it folds to a constant, decompiling each caller.
   rpc CallArguments(CallArgumentsRequest) returns (CallArgumentsReply);
@@ -739,6 +743,10 @@ message ScriptEffectRow {
 message FlowGapsRequest {
   // Any address in each function to count over. Empty counts the whole program.
   repeated string addresses = 1;
+  // Languages to decode the undecodable places under, beside the other variants of the program's processor: any
+  // processor, byte order or size. Each gets a row in decoded_by_variants, a count of 0 included. An id no language
+  // has fails the call.
+  repeated string language_ids = 2;
 }
 
 message FlowGapsReply {
@@ -756,13 +764,79 @@ message FlowGapsReply {
   uint32 undecodable_flow_targets = 6;
   repeated string undecodable_flow_samples = 7;  // the lowest of them, at most 10
   // Each other language of this processor, byte order and address size that decodes the bytes at any of them, with how
-  // many. A language missing part of its processor's instructions shows here as the variant that has them.
+  // many, under that language's default context. A language missing part of its processor's instructions shows here
+  // as the variant that has them. A language the request names has a row whatever it decodes. A place counted in
+  // undecodable_fill_targets is credited to no language.
   repeated VariantDecodes decoded_by_variants = 8;
+
+  // Of undecodable_flow_targets, the places whose 16 bytes are one value repeated: fill, which a wider language
+  // decodes as readily as code. They are in no row of decoded_by_variants or decoded_under_context.
+  uint32 undecodable_fill_targets = 9;
+  // The program's own language with one field of its context register set to another value, where that decodes the
+  // bytes at any of the places: the refusal there is the context's, not the instruction set's. Most places first.
+  repeated ContextDecodes decoded_under_context = 10;
+
+  // Places code flows on to that lie inside an instruction, not at its start: one of the two readings is wrong.
+  // Counted by place, with the lowest of them, at most 10.
+  uint32 flows_into_instructions = 11;
+  repeated string flows_into_instruction_samples = 12;
+
+  // Instructions that start off the alignment the program's instructions keep, with the lowest of them, at most 10.
+  // instruction_alignment is the greatest power of two, at most 16, that divides the length of every instruction of
+  // the program, whatever alignment the language declares; an instruction is off it when its start, modulo it,
+  // differs from where most start. 1 leaves nothing to count.
+  uint32 misaligned_instructions = 13;
+  repeated string misaligned_instruction_samples = 14;
+  uint32 instruction_alignment = 15;
+
+  // Calls whose target is known and no function starts there: no call edge shows them. The lowest call sites, at
+  // most 10.
+  uint32 calls_into_no_function = 16;
+  repeated string calls_into_no_function_samples = 17;
+
+  // The lowest instructions counted in unresolved_computed_jumps and in unresolved_call_sites, at most 10 of each.
+  repeated string unresolved_computed_jump_samples = 18;
+  repeated string unresolved_call_site_samples = 19;
 }
 
 message VariantDecodes {
   string language_id = 1;
   uint32 flow_targets = 2;
+}
+
+message ContextDecodes {
+  string field = 1;         // a field of the language's context register, as the language names it
+  uint64 value = 2;         // the value it was set to
+  uint32 flow_targets = 3;  // how many of the places decode with it
+}
+
+message FlowGapSitesRequest {
+  // Which kinds to list; empty lists every kind. unresolved_computed_jump, unresolved_call_site,
+  // undecodable_flow_target, call_into_no_function, flow_into_instruction, misaligned_instruction. Another is refused.
+  repeated string kinds = 1;
+  // The instructions to walk, both ends included. Empty start: the lowest address. Empty end: the highest.
+  string start = 2;
+  string end = 3;
+  // How many rows at most. 0 => 100; more than 1000 is refused.
+  uint32 limit = 4;
+}
+
+message FlowGapSite {
+  string kind = 1;
+  string address = 2;         // the instruction
+  string function_entry = 3;  // the function holding it; empty when none does
+  string function_name = 4;
+  // Where its flow goes: the place that does not decode, the address inside an instruction, or the called address
+  // no function starts at. Empty for the other kinds.
+  string target = 5;
+}
+
+message FlowGapSitesReply {
+  bool success = 1;
+  string error = 2;
+  repeated FlowGapSite sites = 3;
+  // Where the next page starts, as a start; empty when the walk reached the end of the range.
+  string next_start = 4;
 }
 
 message CreateProjectRequest {

@@ -46,6 +46,7 @@ import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.ExternalManager;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.lang.InstructionBlock;
+import ghidra.program.model.lang.Language;
 import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
@@ -112,6 +113,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
@@ -813,16 +815,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public FlowGapsResult flowGaps(List<String> addresses) {
+    public FlowGapsResult flowGaps(List<String> addresses, List<String> languageIds) {
         try {
             synchronized (lock) {
                 if (program == null) {
                     return FlowGapsResult.failure("no program open; call OpenProgram first");
                 }
+                List<Language> named;
+                try {
+                    named = VariantDecoding.named(languageIds);
+                } catch (IllegalArgumentException e) {
+                    return FlowGapsResult.failure(e.getMessage());
+                }
                 FlowGapCounter counter = new FlowGapCounter(program);
                 if (addresses.isEmpty()) {
                     counter.countWholeProgram();
-                    return counter.result();
+                    return counter.result(named);
                 }
                 for (String text : addresses) {
                     Address at = parseAddress(text);
@@ -835,10 +843,44 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         counter.countFunction(function);
                     }
                 }
-                return counter.result();
+                return counter.result(named);
             }
         } catch (Exception e) {
             return FlowGapsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FlowGapSitesResult.failure("no program open; call OpenProgram first");
+                }
+                for (String kind : kinds) {
+                    if (!FlowGapCounter.KINDS.contains(kind)) {
+                        return FlowGapSitesResult.failure("no kind " + kind + "; the kinds are " + String.join(", ", FlowGapCounter.KINDS));
+                    }
+                }
+                if (limit < 0 || limit > FlowGapCounter.MAX_SITES) {
+                    return FlowGapSitesResult.failure("limit " + limit + " is out of range: 0 for " + FlowGapCounter.DEFAULT_SITES
+                            + ", at most " + FlowGapCounter.MAX_SITES);
+                }
+                Address from = start.isBlank() ? program.getMinAddress() : parseAddress(start);
+                Address to = end.isBlank() ? program.getMaxAddress() : parseAddress(end);
+                if (from == null || to == null) {
+                    return FlowGapSitesResult.failure("bad address: " + (from == null ? start : end));
+                }
+                if (from.getAddressSpace().equals(to.getAddressSpace()) && from.compareTo(to) > 0) {
+                    return FlowGapSitesResult.failure("start " + from + " is above end " + to);
+                }
+                return new FlowGapCounter(program).sites(
+                        kinds.isEmpty() ? Set.copyOf(FlowGapCounter.KINDS) : Set.copyOf(kinds),
+                        program.getAddressFactory().getAddressSet(from, to),
+                        limit == 0 ? FlowGapCounter.DEFAULT_SITES : limit);
+            }
+        } catch (Exception e) {
+            return FlowGapSitesResult.failure(describe(e));
         }
     }
 

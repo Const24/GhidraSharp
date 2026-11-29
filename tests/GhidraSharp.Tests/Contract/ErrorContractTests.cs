@@ -51,6 +51,8 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "Analyze", c => c.AnalyzeAsync() },
         { "CallArguments", c => c.GetCallArgumentsAsync("0x1000") },
         { "FieldAccess", c => c.GetFieldAccessesAsync() },
+        { "GetFlowGaps", c => c.GetFlowGapsAsync() },
+        { "ListFlowGapSites", c => c.ListFlowGapSitesAsync() },
     };
 
     [Theory]

@@ -150,10 +150,10 @@ public sealed class ToolsListTests
     [
         "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "close_program", "comment", "data_at", "data_type",
         "decode", "decompile", "decompile_all", "define_function", "exports", "field_access", "find_bytes", "find_strings",
-        "find_values", "function", "function_fingerprint", "function_fingerprints", "imports", "instruction_detail",
-        "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing", "markup_history",
-        "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources", "save_program",
-        "server_info", "set_type", "survey_program", "transfer_markup", "verify_image", "xrefs",
+        "find_values", "flow_gaps", "function", "function_fingerprint", "function_fingerprints", "imports", "instruction_detail",
+        "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing",
+        "markup_history", "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources",
+        "save_program", "server_info", "set_type", "survey_program", "transfer_markup", "verify_image", "xrefs",
     ];
 
     // A gated capability is not listed at all when it is off (Program.cs), so a refusal is not all that keeps it away.
@@ -206,6 +206,7 @@ public sealed class ToolsListTests
         ["find_bytes"] = Reads,
         ["find_strings"] = Reads,
         ["find_values"] = Reads,
+        ["flow_gaps"] = Reads,
         ["function"] = Reads,
         ["function_fingerprint"] = Reads,
         ["function_fingerprints"] = new(false, false, true, false),

@@ -9,25 +9,32 @@ public sealed partial class GraphTools
     [McpServerTool(Name = "survey_program", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "One-call orientation — initialized and executable bytes, the size of .text and .data where a block " +
-        "has that name, function and symbol counts, unresolved computed jumps, places code flows to whose bytes the " +
-        "language decodes to nothing, import libraries and the largest functions; call this first for triage instead " +
-        "of chaining list_functions and imports.")]
+        "has that name, function and symbol counts, import libraries and the largest functions, and what the flow " +
+        "records cannot show, each a count with its lowest addresses: unresolved computed jumps, calls into code no " +
+        "function holds, places code flows to whose bytes the language decodes to nothing, with the languages and the " +
+        "context settings that decode them, flows that land inside an instruction, and instructions off the alignment " +
+        "the program's instructions keep. flow_gaps lists every one by kind. Call this first for triage instead of " +
+        "chaining list_functions and imports.")]
     public static async Task<object> SurveyProgram(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
+        [Description(
+            "Language ids, as list_languages gives them, to decode the undecodable places under, beside the other variants " +
+            "of the program's processor: any processor, byte order or size. Each gets a count in decoded_by_variants, 0 included.")]
+        string[]? languageIds = null,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await SurveyOf(lease.Session.Client, ct).ConfigureAwait(false);
+        return await SurveyOf(lease.Session.Client, languageIds, ct).ConfigureAwait(false);
     }
 
-    internal static async Task<object> SurveyOf(GhidraClient client, CancellationToken ct)
+    internal static async Task<object> SurveyOf(GhidraClient client, string[]? languageIds, CancellationToken ct)
     {
         var blocks = await client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
         var funcs = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
         var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
-        var gaps = await client.GetFlowGapsAsync(null, ct).ConfigureAwait(false);
+        var gaps = await client.GetFlowGapsAsync(null, languageIds, ct).ConfigureAwait(false);
 
         return new
         {
@@ -46,12 +53,19 @@ public sealed partial class GraphTools
             external_function_count = imports.Count(i => i.IsFunction),
             symbol_count = symbols.Count,
             unresolved_computed_jumps = gaps.UnresolvedComputedJumps,
+            unresolved_computed_jump_samples = Samples(gaps.UnresolvedComputedJumpSamples),
             unresolved_computed_jumps_note = gaps.UnresolvedComputedJumps == 0
                 ? null
                 : "Code behind each of these may be missing. On a raw image a writable block is the first suspect: the " +
                   "decompiler will not read a jump table in bytes that could change, and a memoryPlan at import can say they do not.",
+            calls_into_no_function = gaps.CallsIntoNoFunction,
+            calls_into_no_function_samples = Samples(gaps.CallsIntoNoFunctionSamples),
             undecodable_flow_targets = gaps.UndecodableFlowTargets,
             undecodable = Undecodable(gaps),
+            flows_into_instructions = gaps.FlowsIntoInstructions,
+            flows_into_instruction_samples = Samples(gaps.FlowsIntoInstructionSamples),
+            misaligned_instructions = gaps.MisalignedInstructions,
+            misaligned = Misaligned(gaps),
             import_libraries = imports
                 .Select(i => i.Library)
                 .Where(l => !string.IsNullOrEmpty(l))
@@ -71,10 +85,28 @@ public sealed partial class GraphTools
     internal static object? Undecodable(FlowGaps gaps) => gaps.UndecodableFlowTargets == 0 ? null : new
     {
         samples = gaps.UndecodableFlowSamples,
+        constant_fill = gaps.UndecodableFillTargets == 0 ? (int?)null : gaps.UndecodableFillTargets,
         decoded_by_variants = gaps.DecodedByVariants.Count == 0
             ? null
             : gaps.DecodedByVariants.ToDictionary(v => v.LanguageId, v => v.FlowTargets, StringComparer.Ordinal),
-        note = gaps.DecodedByVariants.Count == 0 ? UndecodableNote : UndecodableNote + UndecodableByVariantNote,
+        decoded_under_context = gaps.DecodedUnderContext.Count == 0
+            ? null
+            : gaps.DecodedUnderContext.ToDictionary(
+                c => $"{c.Field}={c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}", c => c.FlowTargets, StringComparer.Ordinal),
+        note = UndecodableNote
+            + (gaps.UndecodableFillTargets == 0 ? "" : UndecodableFillNote)
+            + (gaps.DecodedByVariants.Count == 0 ? "" : UndecodableByVariantNote)
+            + (gaps.DecodedUnderContext.Count == 0 ? "" : UndecodableUnderContextNote),
+    };
+
+    // Null, which the transport drops, when every instruction starts where the rest do.
+    internal static object? Misaligned(FlowGaps gaps) => gaps.MisalignedInstructions == 0 ? null : new
+    {
+        alignment = gaps.InstructionAlignment,
+        samples = gaps.MisalignedInstructionSamples,
+        note = $"Every instruction of this program is a multiple of {gaps.InstructionAlignment} bytes long, and these start " +
+               "where most do not: a flow sent decoding to an address no instruction of this processor starts at, whatever " +
+               "alignment the language declares. What was decoded there is likely not code as read.",
     };
 
     internal const string UndecodableNote =
@@ -82,9 +114,20 @@ public sealed partial class GraphTools
         "code from there on is missing and a function ends short of it, reading as whole. Data or a table reached by a " +
         "wrong flow does this too.";
 
+    internal const string UndecodableFillNote =
+        " constant_fill counts the places whose 16 bytes are one value repeated: fill decodes under a wider language as " +
+        "readily as code does, so those places are credited to no language and no context.";
+
     internal const string UndecodableByVariantNote =
-        " decoded_by_variants counts the places each other variant of this processor decodes: when one decodes most " +
-        "of them, the image is likely for that variant, and an import under it would keep the code.";
+        " decoded_by_variants counts the places each other variant of this processor, and each language named in " +
+        "languageIds, decodes under its own default context: when one decodes most of them, the image is likely for " +
+        "that language, and an import under it would keep the code. It is a lead, not a verdict: data decodes under " +
+        "a wider language too.";
+
+    internal const string UndecodableUnderContextNote =
+        " decoded_under_context counts the places the program's own language decodes once one field of its context " +
+        "register holds the value named: there the refusal comes from the context the import decoded under, not from " +
+        "the instruction set, and no other variant is needed.";
 
     private static ulong? SizeOfNamed(IReadOnlyList<GhidraMemoryBlock> blocks, string name)
     {

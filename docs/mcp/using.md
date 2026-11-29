@@ -265,7 +265,7 @@ back reopens the program rather than importing a copy.
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `find_values` `read_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
-- **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
+- **structure**: `survey_program` `call_graph` `flow_gaps` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
   `transfer_markup`

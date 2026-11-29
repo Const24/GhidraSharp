@@ -155,8 +155,19 @@ public interface GhidraEngine {
      * Count what the call and flow records cannot show.
      *
      * @param addresses any address in each function to count over; empty counts the whole program.
+     * @param languageIds languages to decode the undecodable places under, beside the processor's own variants.
      */
-    FlowGapsResult flowGaps(List<String> addresses);
+    FlowGapsResult flowGaps(List<String> addresses, List<String> languageIds);
+
+    /**
+     * The gaps {@link #flowGaps} counts, at the instructions of a range, a page at a time in address order.
+     *
+     * @param kinds which kinds to list; empty lists every kind.
+     * @param start the first address walked; empty for the lowest.
+     * @param end the last address walked; empty for the highest.
+     * @param limit how many rows at most; 0 for 100.
+     */
+    FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit);
 
     /**
      * What the decompiler passes at each recorded call to the function holding {@code address}, from {@code offset}
@@ -793,17 +804,41 @@ public interface GhidraEngine {
     record ScriptEffectRow(String kind, String address, String oldValue, String newValue, String commentSlot) {
     }
 
+    /** A count, and the lowest addresses counted, at most 10. */
+    record Tally(int count, List<String> samples) {
+        public static final Tally NONE = new Tally(0, List.of());
+    }
+
     /** What the call and flow records of a program cannot show. */
-    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs,
-                          int undecodableFlowTargets, List<String> undecodableFlowSamples, List<VariantDecodes> decodedByVariants) {
+    record FlowGapsResult(boolean success, String error, Tally unresolvedComputedJumps, Tally unresolvedCallSites, int unattributedCallRefs,
+                          Tally undecodableFlowTargets, int undecodableFillTargets, List<VariantDecodes> decodedByVariants,
+                          List<ContextDecodes> decodedUnderContext, Tally flowsIntoInstructions, Tally misalignedInstructions,
+                          int instructionAlignment, Tally callsIntoNoFunction) {
 
         public static FlowGapsResult failure(String error) {
-            return new FlowGapsResult(false, error, 0, 0, 0, 0, List.of(), List.of());
+            return new FlowGapsResult(false, error, Tally.NONE, Tally.NONE, 0, Tally.NONE, 0, List.of(), List.of(), Tally.NONE,
+                    Tally.NONE, 0, Tally.NONE);
         }
     }
 
-    /** How many of the places flow went on to and could not decode another variant of the processor decodes. */
+    /** How many of the places flow went on to and could not decode a language decodes, under its default context. */
     record VariantDecodes(String languageId, int flowTargets) {
+    }
+
+    /** How many of those places the program's own language decodes with one field of its context set to a value. */
+    record ContextDecodes(String field, long value, int flowTargets) {
+    }
+
+    /** One gap at one instruction: the function holding it, and where its flow goes for a kind that has a place. */
+    record FlowGapSite(String kind, String address, String functionEntry, String functionName, String target) {
+    }
+
+    /** A page of gaps in address order; nextStart is empty when the walk reached the end of its range. */
+    record FlowGapSitesResult(boolean success, String error, List<FlowGapSite> sites, String nextStart) {
+
+        public static FlowGapSitesResult failure(String error) {
+            return new FlowGapSitesResult(false, error, List.of(), "");
+        }
     }
 
     /** A page of the calls to one function, and what each passes. */

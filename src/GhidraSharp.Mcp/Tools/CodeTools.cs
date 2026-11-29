@@ -214,7 +214,8 @@ public sealed class CodeTools
 
     internal const string CallsScope =
         "calls and data hold the references analysis recorded from the body, so an indirect call it did not resolve " +
-        "is in neither: unresolved_call_sites counts those.";
+        "is in neither: unresolved_call_sites counts those. calls_into_no_function counts the calls here whose target " +
+        "no function starts at, which call_graph has no edge for.";
 
     // What the code calls, reads and compares against, without the decompile (D108).
     internal static async Task<object> CallsOf(GhidraClient client, string nameOrAddress, CancellationToken ct)
@@ -271,6 +272,8 @@ public sealed class CodeTools
                 .ToList(),
             unattributed_call_refs = gaps.UnattributedCallRefs,
             unresolved_call_sites = gaps.UnresolvedCallSites,
+            calls_into_no_function = gaps.CallsIntoNoFunction,
+            calls_into_no_function_samples = GraphTools.Samples(gaps.CallsIntoNoFunctionSamples),
             notice = places.Count > NamedPlacesAtMost
                 ? $"it calls or refers to {places.Count} places, and the first {NamedPlacesAtMost} are named: the rest " +
                   "have no name, data_type or value here, which function and data_at give for each."
@@ -336,6 +339,8 @@ public sealed class CodeTools
                 size = fd.Size,
                 unattributed_call_refs = gaps.UnattributedCallRefs,
                 unresolved_call_sites = gaps.UnresolvedCallSites,
+                calls_into_no_function = gaps.CallsIntoNoFunction,
+                calls_into_no_function_samples = GraphTools.Samples(gaps.CallsIntoNoFunctionSamples),
             };
         }
 
@@ -357,6 +362,8 @@ public sealed class CodeTools
             callers_scope = fd.Callers is { Count: 0 } ? CallersScope : null,
             unattributed_call_refs = gaps.UnattributedCallRefs,
             unresolved_call_sites = gaps.UnresolvedCallSites,
+            calls_into_no_function = gaps.CallsIntoNoFunction,
+            calls_into_no_function_samples = GraphTools.Samples(gaps.CallsIntoNoFunctionSamples),
             decompilation = dc is { IsSuccess: true } ? Truncate.Text(dc.CCode, offset) : null,
             decompile_error = dc is { IsSuccess: false } ? dc.Error : null,
             inputs = dc is { IsSuccess: true } ? dc.Inputs : null,
