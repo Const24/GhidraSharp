@@ -4085,12 +4085,16 @@ bullets, the one on a shared hash and the one on the floor, and its count of six
 - **A row left `ambiguous` names the functions of its text still unpaired,** on each side. One the pass gave to another
   function is no candidate. One function left on each side is not paired for being what is left: that says nothing of a
   function that was added or removed.
+- **A function whose text has no function left in the target is `unmatched`.** Where the pass gave every function of the
+  text in the target to another, a row saying `ambiguous` would offer nothing to settle. The target has no function for
+  this one, which is what `unmatched` says of a function whose code changed, and the row names no candidates.
 - **Rejected: comparing how many times a function is called, or in what order.** The list gives a set. The order of the
   calls is the evidence of D-B3-2, read where this one does not decide.
 - **What holds it:** `MarkupTransferTests`, on a fake engine: two identical wrappers paired through their callees, with the
   counts adding up; two that call the same function, one that calls only itself, one whose callee changed and two whose
   callees are twins, left as they were; unequal numbers on the two sides; a stub of a stub in a later round, under the
-  floor; a `too_short` pair with and without a matched callee; thunks, and callers of imports; the candidates a row names.
+  floor; a `too_short` pair with and without a matched callee; thunks, and callers of imports; the candidates a row names;
+  a function whose text has no function left in the target, `unmatched`.
   `TransferIntegrationTests` pairs two wrappers of one text between two real builds.
 
 ## D-B3-2 — functions of one text that their callees do not tell apart are paired by where a matched caller calls them
@@ -4101,21 +4105,36 @@ for twins that call nothing, which D-B3-1 cannot reach, and `GetFunctionReferenc
 address it is made from.
 
 - **The evidence is a call site.** Equal hashes are equal instruction texts in the same order, so the nth instruction of a
-  matched caller is the nth of its match. Where the first calls a function of the source and the second one of the target, the
-  two have one `code_hash` and call as many functions, and neither is matched on stronger evidence, the site speaks for the two
-  as a pair.
-- **A pair needs every such site to agree.** A source function is paired with a target function where every matched caller
-  that reaches the one names the other, both ways. Two callers that place a function differently pair nothing.
-- **A caller one of whose calls disagrees with a stronger match is no witness at all.** Where its nth call reaches the match of
-  another function than the one a match by text or by callees names, its own match is wrong or the call changed, and none of
-  its other calls is counted.
+  matched caller is the nth of its match. Where the first calls a function of the source and the second one of the target,
+  that is the caller's word that the one is the other.
+- **Every call of a matched caller is a word, whatever the two functions are.** A call to a function of another text, or to
+  one matched already, pairs nothing and still counts: a caller that calls a twin from where its match calls a function of
+  another text places that twin elsewhere.
+- **A pair needs every word on either of its two to name the other.** A source function is paired with a target function
+  where every word on the one names the other, both ways. Two callers that place a function differently pair nothing.
+- **What a call site may pair:** two functions of one `code_hash` that call as many functions, neither matched on stronger
+  evidence, whose callees agree where stronger evidence places them. The function itself, an imported function by its
+  name, and the match of a callee matched by text or by callees are the same on both sides, a thunk's target apart from a
+  call. A callee matched by call sites, or not matched, says nothing yet. This is D-B3-1's evidence where it is partial,
+  and a caller's word does not go against it.
+- **A caller one of whose calls disagrees with a stronger match has no word.** Where its nth call leaves the match a match
+  by text or by callees names, or lands on the match of another function, its own match is wrong or the call changed, and
+  none of its calls is counted. The table as it stands in a round decides that, and it is not kept when the table is made
+  again: a silence that rested on a match since undone ends with that match.
 - **It runs where D-B3-1 pairs nothing more, and D-B3-1 runs again after it,** since a pair made here is a matched callee and
   a matched caller. The two alternate until neither pairs.
-- **A pair a later caller disputes is undone, with everything made through it.** A caller matched through this evidence can
-  place an earlier pair elsewhere. The table is then made again from the matches by text, without the function or the caller
-  the dispute named. Each such run names at least one more, so there is a last one.
-- **Only a matched caller that calls a function of a shared or short text on each side is read,** one listing and one
-  list of references for it and for its match. An instruction with calls to more than one place, as a computed call has, says
+- **A pair that later evidence does not bear out is undone, with everything made through it.** Every round weighs each
+  pair by call sites again. Where a word now places one of its two elsewhere, or the two may no longer be paired, as when
+  their callees were matched since and differ, both functions are disputed: the table is made again from the matches by
+  text, and no call site pairs either of them again. The words on a disputed function still count, so it still speaks
+  against other pairs, and one evidence gives one table whichever round its callers were matched in.
+- **A pair stands on the callers that made it.** A caller matched later may be matched through the pair itself, so its word
+  can dispute the pair and cannot hold it up. Where every caller that made a pair has lost its word, the table is made
+  again, and those callers make no pair in it, while their word still counts against one.
+- **There is a last table.** Each time it is made again, one more function or one more caller is out of pairing, and none
+  comes back.
+- **A matched caller is read where it or its match calls a function of a shared or short text,** one listing and one list
+  of references for each of the two. An instruction with calls to more than one place, as a computed call has, says
   nothing.
 - **The floor does not hold such a pair,** for D-B3-1's reason: the call site is the second evidence.
 - **Reported as `matched_by_call_sites`** under `source_functions`, and `matched_by` `call_sites` on the rows, with
@@ -4124,9 +4143,14 @@ address it is made from.
 - **Still not paired:** twins no matched caller calls from an instruction, such as those reached only through a table of
   pointers. D147's refusal to pair by address order stands.
 - **What holds it:** `MarkupTransferTests`: twins that call nothing paired through one caller, where their addresses' order
-  would have crossed them; callers that disagree, and a caller whose other call contradicts a match by text, pairing
-  nothing; a pair disputed by a caller matched later, undone; a `too_short` pair matched through a call site.
-  `TransferIntegrationTests` pairs two leaf twins between two real builds through the caller of both.
+  would have crossed them; callers that disagree, and a caller whose other call leaves a match by text or lands on
+  another function's, pairing nothing; a pair disputed by a caller matched later, undone; the same calls giving the same
+  table whether their callers are matched at once or a round later; a pair whose only caller then disagrees with a
+  stronger match, undone, that caller still counting against a pair; two functions whose matched callees differ, by a
+  call and by a thunk, not paired, and a pair giving way once its callees are matched and differ; a call to a function of
+  another text pairing nothing and counting against a pair; twins that call a different number of functions; a
+  `too_short` pair matched through a call site. `TransferIntegrationTests` pairs two leaf twins between two real builds
+  through the caller of both.
 
 ## D-B3-3 — a carried comment's cited addresses are placed in the target, and its row keeps the source's text
 
@@ -4134,10 +4158,25 @@ address it is made from.
 comment says where things are by those addresses: a field report counted 6 of 10 carried comments wrong on the target, each
 at the right instruction and naming a place of the source. The pass held the place of most of them.
 
-- **A citation is a default label or a number.** A label is `FUN_`, `LAB_`, `DAT_` or `SUB_` and an address, with `thunk_`
-  before it or not, and with the address space where the program prints one. A number is `0x` and hex digits, or as many hex
-  digits as the program prints an address with, after `space:` or not. Hex letters with no `0x` and no decimal digit are a
-  word, `dead` or `feed`, and not a number.
+- **A citation is a default label, a number, or an address inside a longer name.**
+- **A default label** is one of the engine's seven prefixes, `FUN_`, `LAB_`, `DAT_`, `SUB_`, `UNK_`, `EXT_` or `OFF_`, and an
+  address with exactly as many digits as its address space prints, with `thunk_` before it or not. A label with no space
+  names the space the program prints bare and no other, and an overlay's label has its space with the colons as
+  underscores, `FUN_bank1__00002000`. With fewer or more digits, or with a space the program lacks, it is a name somebody
+  gave, `DAT_2` or `SUB_add`, and is left as it stands.
+- **A number** is `0x` and hex digits with a C suffix or none, digits and `h`, `$` and four digits or more, or as many hex
+  digits as the program prints an address with, each after `space:` or not. Hex letters with no prefix, no suffix and no
+  decimal digit are a word, `dead` or `feed`, and not a number.
+- **As many digits as an address is printed with are read as hex, whatever the digits.** A decimal number of that length
+  whose value lies in the source's memory is flagged, and rewritten under `translateNumbers`: a year in a program of
+  four-digit addresses, a compact date in one of eight. Rejected: asking such a number for a hex letter or `0x`, since
+  an address with none is as common as any, `00002000`, and that is how a listing prints it. The flag costs a row entry,
+  and the rewrite is asked for.
+- **An address inside a longer name** is as many digits as an address is printed with, where a letter or an underscore
+  stands against them: a typed data label, `PTR_FUN_00002000_00009000`, a decompiler's variable, `uRam0000a000`, a label
+  in another case, `fun_00002000`. It is flagged with reason `in_a_name` and the place the pass holds, and never
+  rewritten, since the name is one symbol's, and other digits inside it could make a name no symbol of the target has. It
+  holds no comment back.
 - **Only an address of the source is one:** a value inside one of its memory blocks, read with `ListMemoryBlocks`. Another
   number is a constant, or an address of some other program, and is neither flagged nor changed.
 - **The pass holds a place for two kinds of address:** the entry of a matched function, which is its match's entry, and the
@@ -4151,25 +4190,40 @@ at the right instruction and naming a place of the source. The pass held the pla
   `not_carried` row with reason `cites_unplaced_label`. Written as it stands, the label would name another place of the
   target or none, and nothing on the target would say so. The row holds the text and what it cites, for a reader to place
   by hand with `comment`. A number with no place does not hold a comment back: in an image loaded at a low address every
-  small constant is an address of the source.
+  small constant is an address of the source. A citation the pass does hold a place for, in a comment left behind, has
+  that place and reason `comment_not_carried`.
+- **Such a comment placed by hand is `existing`.** Where the slot holds the same text with an address where each label
+  without a place stood, and every other citation as the source has it or as the pass would write it, somebody did what
+  the row asks, and the row does not come back.
 - **The row keeps both texts.** `value` is the text written, `source_value` the source's where the two differ, and
   `cited_addresses` lists each citation with its `source`, its `target` where the pass holds one, `written` where it was
-  rewritten and `reason` where it was not. `cited_addresses` at the top level counts the comments that cite, and the
-  citations `translated` and `flagged`.
+  rewritten and `reason` where it was not.
+- **`cited_addresses` at the top level counts what the rows list:** the comments that cite, and the citations `translated`
+  and `flagged`. A comment found `existing` has no row and is not counted, so a second pass that writes nothing counts
+  none. A conflict the target keeps has a row with the text `keep_source` would write, and is counted as that row shows.
 - **A second pass compares with the text it would write,** so a comment a pass rewrote is `existing` in the next. The text
   with the numbers placed too is `existing` for a pass without `translateNumbers`: nothing is taken back.
-- **The same comment with fewer of its addresses placed is not a second opinion.** Where the target holds the source's text
-  as it stands, or with its labels placed and this pass places the numbers too, this pass's text goes over it as `applied`
-  under either `onConflict`, with `target_holds` on the row and what it replaced on the journal line. This narrows D148's
-  bullet on a conflict, which any other text in the slot still is.
+- **The same comment with fewer of its addresses placed is written over where the target's journal says a transfer wrote
+  it.** Where the target holds the source's text as it stands, or with its labels placed and this pass places the numbers
+  too, and the last line the journal has for that slot, a replay's own lines apart, is a transfer's that wrote what the
+  target holds, this pass's text goes over it as `applied` under either `onConflict`, with `target_holds` on the row and
+  what it replaced on the journal line. This narrows D148's bullet on a conflict.
+- **The same text put there by hand is a conflict,** as any other text in the slot is: a later `comment` line, a line of the
+  older format that names no slot, or no line at all. A reader who puts a comment back after a rewrite the pass could not
+  know was wrong keeps it under `keep_target`. Rejected: taking the source's text in the target for an earlier pass's
+  wherever it stands, which undid that reader's work on every pass and called it `applied`.
 - **The journal line holds the text written,** with `from_address` (D149), so a replay puts back what is in the target.
 - **Rejected: flagging alone.** The pass would go on writing text it knows names the wrong place.
 - **Rejected for now: a place for data,** through what the nth instruction of a matched function refers to. Where a masked
   operand points is what the hash does not compare (D148), so such a place is weaker evidence than a position in equal text.
-- **Not read:** a real name in a comment, which the pass carries with its function where that is matched, and a decimal
-  number.
+- **Not read:** a real name in a comment, which the pass carries with its function where that is matched, and a number
+  of another length than an address is printed with that has no `0x`, `h` or `$`.
 - **What holds it:** `MarkupTransferTests`: labels of an entry and of an instruction rewritten, with both texts on the row;
   a number outside the source's memory as the control; hex letters as a word; numbers flagged, and rewritten only when
   asked, with each reason; a program of several address spaces; a label with no place, not carried; a second pass finding
-  its text `existing`; an earlier form written over and another text a conflict; the journal line. `TransferIntegrationTests`
-  carries two citing comments between two real builds.
+  its text `existing` and counting none; a prefix with fewer digits, or with the digits of another space, left as a name;
+  each of the seven prefixes; an address inside a name flagged and not rewritten; a bare label and an overlay's; a C
+  suffix, an `h` and a `$`; a comment placed by hand `existing`; an earlier form written over where a transfer wrote it,
+  and a conflict after a line by hand, a line with no slot or no line; another text a conflict; the journal line.
+  `TransferIntegrationTests` carries two citing comments between two real builds, and writes over a comment an earlier pass
+  wrote while keeping the same text put back by hand.

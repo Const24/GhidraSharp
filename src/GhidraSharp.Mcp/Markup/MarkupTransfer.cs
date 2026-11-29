@@ -71,7 +71,7 @@ internal sealed record TransferRow
 /// <summary>Why a function was not matched, or a comment not placed.</summary>
 internal static class TransferReason
 {
-    /// <summary>No function of the target has the source function's code hash.</summary>
+    /// <summary>No function of the target has the source function's code hash, or each that has it is matched to another.</summary>
     public const string Unmatched = "unmatched";
 
     /// <summary>More than one function has the code hash, in the source, the target or both.</summary>
@@ -741,14 +741,18 @@ internal sealed class MarkupTransfer(
         + "min_instructions, are matched only on a second evidence, counted apart and named on each of their rows as "
         + "matched_by, with matched_through: callees, where every function one calls or forwards to is matched, the other "
         + "calls exactly those matches, and no other function of that text on either side calls the same; then call_sites, "
-        + "where a matched caller calls one from the instruction its match calls the other from, and no matched caller "
-        + "places either elsewhere. matched_through names the callees' entries, or the call sites' addresses, in the source, "
-        + "four at most. "
+        + "where a matched caller calls one from the instruction its match calls the other from. Every call of a matched "
+        + "caller is its word on the function it calls, whatever that function's text, and a pair needs every word on "
+        + "either of its two to name the other, the two to call as many functions, and what they call, where the pass "
+        + "matched it by text or by callees, to be the same in the target. A caller with a call that disagrees with a "
+        + "match by text or by callees has no word. matched_through names the callees' entries, or the call sites' "
+        + "addresses, in the source, four at most. "
         + (Completed ? "Every source function is counted once under source_functions, and "
             : "Every source function the pass read is counted once under source_functions, and ")
         + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
         + "the candidates where there are any, the functions of that text still unpaired on each side: carry those by hand "
-        + "with rename and comment once you know which is which. "
+        + "with rename and comment once you know which is which. A function whose text the target has, each such function "
+        + "matched to another, is unmatched: the target has none left for it. "
         + "A not_carried row of kind rename with reason name_taken is a matched function whose name another function of the "
         + "target holds at the end of the pass, or at the stop of a pass that stopped, at name_held_by: it is not written "
         + "under either on_conflict, since a name on two functions no longer says which, and either the match or the name "
@@ -758,16 +762,25 @@ internal sealed class MarkupTransfer(
             : dryRun ? "with dryRun false the source's goes over it. "
             : "the source's went over it, and the journal line holds what it replaced. ")
         + "A comment's text is written with the addresses of the source it cites placed in the target, where the pass holds "
-        + "the place: the entry of a matched function, or an instruction of one. A default label (FUN_, LAB_, DAT_, SUB_ and "
-        + "an address) is always placed; a number, 0x and digits or as many digits as an address is printed with, may be a "
-        + "constant, and is placed only with translateNumbers. A row whose text cites an address of the source lists "
+        + "the place: the entry of a matched function, or an instruction of one. Only a value inside the source's memory is "
+        + "an address, in a label as in a number. A default label (FUN_, LAB_, DAT_, SUB_, UNK_, EXT_ or OFF_, then the "
+        + "address as the program prints it, with thunk_ before it or the address space inside it or not) is always placed. "
+        + "A number may be a constant and is placed only with translateNumbers: 0x and digits, digits and h, $ and four "
+        + "digits or more, or as many digits as an address is printed with, which are read as hex whatever they are, a "
+        + "decimal number of that length too. An address inside a longer name, a label somebody typed or a decompiler's "
+        + "variable, is never rewritten and has reason in_a_name. A row whose text cites an address of the source lists "
         + "cited_addresses, each with its target where the pass holds one, with written where it is rewritten and reason "
         + "where it stands as the source has it, and source_value is the source's text where the pass writes another: read "
-        + "the reasons before relying on an address in a carried comment. A comment that cites a default label with no place "
+        + "the reasons before relying on an address in a carried comment. The cited_addresses counts beside the outcomes "
+        + "count what the rows list: a comment found existing has no row and is not counted, and a conflict the target "
+        + "keeps shows, and counts, what keep_source would write. A comment that cites a default label with no place "
         + "in the target is written under neither on_conflict, since that label is another place there or none: it has a "
-        + "not_carried row with reason cites_unplaced_label, to write by hand with comment. A comment in the target that is "
-        + "the source's with fewer of its addresses placed is what an earlier pass wrote, and this pass's text goes over it "
-        + "as applied, with target_holds saying what it replaces. "
+        + "not_carried row with reason cites_unplaced_label, where an address the pass does hold has reason "
+        + "comment_not_carried, to write by hand with comment. Once the target holds that text with an address where each "
+        + "such label stood, it is existing. A comment in the target that is the source's with fewer of its addresses "
+        + "placed is written over as applied, with target_holds saying what it replaces, only where the target's journal "
+        + "says a transfer wrote it and nothing changed it since; put there by hand, or with no journal line, it is a "
+        + "conflict, which the target keeps unless on_conflict is keep_source. "
         + "Only function names and the comments on a function's instructions are carried: labels, data, types, bookmarks and "
         + "comments outside functions are not.";
 }

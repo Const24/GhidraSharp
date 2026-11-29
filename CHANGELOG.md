@@ -707,13 +707,15 @@ below says what an older server answers, it is one that reports this client's wi
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions. Functions that share a hash, or are shorter than that, are matched
-  only where the matches of what they call, or the call sites of a matched caller, tell them apart, counted as
+  only where the matches of what they call, or the call sites of matched callers that all agree, tell them apart, counted as
   `matched_by_callees` and `matched_by_call_sites`. Every other source function that carries markup has a row saying
   why it stayed, with the candidates still unpaired on both sides. A comment's text is written with the default labels it
   cites placed in the target, and with `translateNumbers` the numbers too: the row lists them as `cited_addresses` and keeps
-  the source's text as `source_value`, and a comment whose label has no place in the target stays behind with reason
-  `cites_unplaced_label`. It defaults to a dry run, `onConflict` keeps the target's value unless told
-  `keep_source`, and each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`.
+  the source's text as `source_value`, an address inside a longer name is listed and left as it is, and a comment whose
+  label has no place in the target stays behind with reason `cites_unplaced_label`. It defaults to a dry run, `onConflict`
+  keeps the target's value unless told `keep_source`, except that a comment the target's journal says an earlier transfer
+  wrote, in which this pass places more addresses, is written over, and each write is a `rename` or `comment` line in the
+  target's journal with `from_program` and `from_address`.
   A name another function of the target holds when the pass ends is written under neither setting and has a `name_taken`
   row, or a `pass_stopped` row where a journal that refused a line stopped the pass first and the name is free there or a
   write the pass did not make could have freed it. Two programs in any two languages

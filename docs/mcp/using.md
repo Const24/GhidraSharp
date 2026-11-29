@@ -441,7 +441,10 @@ each side, are matched only on a second evidence, which is counted apart under `
   calls exactly those matches, and no other function of that text on either side calls the same. It goes round after round,
   so a stub of a stub follows its callee (D-B3-1).
 - **`call_sites`**, counted as `matched_by_call_sites`: a matched caller calls one from the instruction its match calls the
-  other from, and no matched caller places either elsewhere. It tells apart twins that call nothing (D-B3-2).
+  other from. Every call of a matched caller is its word on the function it calls, a function of another text too, and a pair
+  needs every word on either of its two to name the other. The two call as many functions, and what they call, where the
+  pass matched it by text or by callees, is the same in the target. A caller with a call that disagrees with such a match
+  has no word. It tells apart twins that call nothing (D-B3-2).
 
 The tool defaults to a dry run, like a replay, and counts each name and comment by kind:
 
@@ -450,7 +453,8 @@ The tool defaults to a dry run, like a replay, and counts each name and comment 
   instruction of a function to the nth of its match, its text with the addresses it cites placed in the target, as below.
 - **`not_carried`** has a row for each source function with a real name or a comment that was not matched. `reason` is
   `ambiguous` when more than one function has the hash on either side and nothing told this one apart, `unmatched` when none
-  has it in the target, which is what a function whose code changed looks like, `shape_differs`, `too_short` or
+  has it in the target, which is what a function whose code changed looks like, or when every function that has it there is
+  matched to another and none is left for this one, `shape_differs`, `too_short` or
   `no_code_hash`. `source_candidates` and `target_candidates` name the entries still unpaired where there are any, to settle
   by hand with `rename` and `comment`. A row of kind `comment` with reason `cites_unplaced_label` is a comment whose text names
   a default label the pass has no place for in the target. A row of kind
@@ -464,26 +468,48 @@ The tool defaults to a dry run, like a replay, and counts each name and comment 
   settles it once the journal takes lines. Held by one function no such write could rename, as under `keep_target`,
   where a holder keeps its name, it is `name_taken` with `name_held_by` (D149, D156).
 - **`conflict`** means the target holds another real name, or another comment in that slot. `onConflict` says whose stands:
-  `keep_target`, the default, or `keep_source` (D148).
+  `keep_target`, the default, or `keep_source` (D148). A comment an earlier pass wrote, in which this one places more
+  addresses, is no conflict, as below.
 - **`unmapped`** is a comment at an address no instruction of its function starts at.
 
 A comment says where things are by the source's addresses, so the pass reads each comment it carries for them (D-B3-3). An
-address is a default label, `FUN_`, `LAB_`, `DAT_` or `SUB_` and an address, or a number inside the source's memory, written as
-`0x` and digits or with as many digits as an address is printed with. The pass holds a place in the target for the entry of a
-matched function and for an instruction of one:
+address is a value inside the source's memory, a label's as much as a number's, written one of three ways:
+
+- **A default label:** `FUN_`, `LAB_`, `DAT_`, `SUB_`, `UNK_`, `EXT_` or `OFF_` and the address as the program prints it, with
+  exactly as many digits, after `thunk_` or not. A label with no address space names the space the program prints bare, and
+  an overlay's label carries its space, `FUN_bank1__00002000`. With fewer or more digits it is a name somebody gave, `DAT_2`
+  or `SUB_add`, and is left alone.
+- **A number:** `0x` and digits with a C suffix or none (`0x2004UL`), digits and `h` (`2004h`), `$` and four digits or more, or
+  as many digits as an address is printed with, each after an address space or not. The last form is read as hex whatever
+  its digits are: a decimal number of that length, a year in a program of four-digit addresses or a compact date in one of
+  eight, is taken for an address where its value lies in memory. A word of hex letters with no decimal digit, `dead` or
+  `face`, is not.
+- **An address inside a longer name:** as many digits as an address is printed with, against a letter or an underscore, as in
+  a typed data label `PTR_FUN_00002000_00009000`, a decompiler's `uRam0000a000`, or a label in another case, `fun_00002000`.
+
+The pass holds a place in the target for the entry of a matched function and for an instruction of one:
 
 - **A default label with a place is written as the target's.** `sibling of FUN_00002060` lands as `sibling of FUN_00002068`.
 - **A number may be a constant,** so it is flagged and written as the source has it. `translateNumbers` rewrites the numbers
   the pass holds a place for, as it does the labels.
+- **An address inside a name is flagged and never rewritten,** with `translateNumbers` or without, and it holds no comment
+  back: a name is not the pass's to change.
 - **The row says what was done.** `cited_addresses` lists each one with its `source`, its `target` where the pass holds one,
-  `written` where it was rewritten, and `reason` where it was not: `number`, `in_unmatched_function`, `not_an_instruction`,
-  `outside_functions`, or `in_several_spaces`. `source_value` is the source's text where the pass writes another, and
-  `cited_addresses` at the top of the reply counts the comments that cite and the addresses `translated` and `flagged`.
+  `written` where it was rewritten, and `reason` where it was not: `number`, `in_a_name`, `in_unmatched_function`,
+  `not_an_instruction`, `outside_functions`, `in_several_spaces`, or `comment_not_carried` for an address the pass holds a
+  place for in a comment it left behind. `source_value` is the source's text where the pass writes another.
+  `cited_addresses` at the top of the reply counts what the rows of all pages list: the comments that cite and the addresses
+  `translated` and `flagged`. A comment found `existing` has no row and is not counted; a conflict the target keeps shows the
+  text `keep_source` would write, and its addresses are counted as that row lists them.
 - **A comment whose label has no place is not written,** under either `onConflict`, since the same label is another place in
   the target or none. Its `not_carried` row has reason `cites_unplaced_label`, the text and what it cites: place it by hand
-  with `comment`.
+  with `comment`. Once the slot holds that text with an address where each such label stood, the pass finds it `existing`;
+  until then the row comes back on every pass.
 - **A second pass finds the text it wrote as `existing`.** A comment in the target that is the same text with fewer of its
-  addresses placed, the source's as it stands among them, is written over as `applied`, with `target_holds`.
+  addresses placed, the source's as it stands among them, is written over as `applied`, with `target_holds`, only where the
+  target's journal says a transfer wrote it and nothing has changed it since. The same text put there by hand, or one the
+  journal has no line for, is a `conflict` like any other comment and stays under `keep_target`. That is how to keep a
+  comment the pass would rewrite: write the text you want with `comment`, and a pass under `keep_target` leaves it.
 
 Labels, data, types, bookmarks and comments outside functions are not carried; `comments_outside_functions` counts those
 comments. Both programs hold a program slot for the whole pass, so the tool needs `--max-open` 2 or more and says so under 1.

@@ -134,8 +134,8 @@ What the lines say beyond their fields:
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
 - `replay`: a `replay_markup` that wrote to the program.
-- `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, and the value was at that address of
-  the program with that store key (D149).
+- `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, from that address of the program
+  with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D-B3-3).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
   `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
   The fold keeps no intent from it, and a replay does not run it (D138).
