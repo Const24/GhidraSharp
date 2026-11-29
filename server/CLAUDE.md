@@ -13,7 +13,9 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   out of a class in the jar (65 is Java 21): the build succeeds either way.
 - **The source-build loop:** `./gradlew writeServerArgs` writes the `@argfile` `build/ghidrasharp-java.args`;
   launch with `java @build/ghidrasharp-java.args`, or hand it to `GhidraServerOptions.ArgFile`. The tests
-  take this path, and `installDist` produces the shippable dist.
+  take this path, and `installDist` produces the shippable dist. Gradle writes the file in UTF-8, which is how
+  the client reads it; java itself reads an argfile through the ANSI code page of Windows, so by hand it
+  wants a checkout under a path that code page writes as UTF-8 does, plain ASCII for one.
 - **The dist is a build artifact.** After a new RPC, `./gradlew installDist`; without it a consumer calling
   the RPC fails at run time with "server does not implement 'X'", not at compile time. It installs over its
   own last install, and refuses a non-empty folder with no `lib/`, which is not one. The jar's manifest names
@@ -39,6 +41,18 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   install; any other value selects `GhidraLibraryEngine`.
 - **`GHIDRASHARP_PORT`** sets the listen port (default `50080`; 0 takes a free one). The line the server
   prints is a contract: the client reads its port from it.
+- **A start puts no jar on java's command line.** Java on Windows reads that line through the ANSI code page,
+  and Windows cuts it at 32,767 characters, so `GhidraServer` writes the classpath into the manifest of a small
+  jar under `ghidrasharp-launch` and runs `java -cp <name>.jar <main>` from that folder; an argfile it reads
+  itself, as UTF-8, and takes the classpath out of. Three things follow, and each breaks a start when dropped
+  ([B-D-1](../docs/bridge/decisions.md)):
+  - `main` calls `LaunchClassPath.expandProperty()` before anything of Ghidra runs. Ghidra finds its classes
+    through `java.class.path`, which under this launch names the one jar.
+  - `main` prints `[GhidraSharpServer] classpath from …` before the listening line. That line is a contract
+    too: a start that gave java a jar refuses a server that listens without it as older than the client.
+  - Java's working directory is the launch folder, not the client's. A path the server is sent arrives whole
+    from the client of a started server (`GhidraClient.OnDisk`), so a new request field that names a file goes
+    through it; whatever else the server reads from its environment has to be a full path.
 - **Server resolution** in `GhidraServer.StartAsync`: an explicit `ServerDirectory`, then an explicit
   `ArgFile`, then `GHIDRASHARP_SERVER_DIR`, then `AppContext.BaseDirectory/ghidrasharp-server`, which must
   contain `lib/`. Explicit options beat the environment, and `GhidraServer.Locate` says which won.

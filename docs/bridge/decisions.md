@@ -1267,3 +1267,84 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
 - **What holds it:** `ServerCommandLineTests` for the count, the limit's last character, three code pages, an argfile
   and a start refused before java runs; `ServerDiagnosticsTests` for the check and its remedy; `ToolPackageTests`
   for `ok` on the tool installed from its package.
+
+## B-D-1 — a start carries its classpath in a jar's manifest, off java's command line
+
+**Accepted.** B53 left a start refusing two launches it could measure and not make: a server or a Ghidra under a
+folder the machine's ANSI code page cannot write, and a classpath longer than the line Windows takes. Both came from
+one thing, every jar named by its whole path on java's command line, and a start no longer puts them there.
+
+- **Measured first,** on a machine of code page 1251 with JDK 25, under a folder named in Latin-1 and CJK letters
+  and a space. `-cp` with a path through that folder: `Could not find or load main class`. A jar that holds only a
+  manifest, named on the line relative to java's working directory, whose `Class-Path` is that path as an absolute
+  `file:` URL with every byte of its UTF-8 percent-encoded: the class loads, from a working directory named in
+  ASCII and from one named in CJK. A relative entry encoded the same way loads too, and is not needed. The same jar
+  named by its whole path fails as `-cp` does, and an entry written as a plain path with no scheme loads nothing. A
+  manifest of 401 entries and 60,000 characters loads: the 32,767 characters are the line's, not the classpath's.
+  An argument or a `-D` value holding such a letter reaches java with `?` in its place, and an environment variable
+  arrives whole. An `@argfile` is read through the code page as the line is: one written in UTF-8 fails even on a
+  Cyrillic path, which code page 1251 writes, and loads when written in 1251. A JDK reached through a folder named
+  in CJK exits with `Error: could not find java.dll`, and through one named in Cyrillic it runs.
+- **The launch** is `java <JVM options> -cp <name>.jar <main class>` on every system, run from the folder the jar is
+  in. The jar holds a manifest and nothing else, and its `Class-Path` is the server's jars and Ghidra's in the order
+  the line had them. Its name is the first 16 hex digits of the SHA-256 of its manifest, so one classpath is one
+  file: a start writes it under another name and renames it, and removes none. A file it finds under that name it
+  reads first, and takes when it holds this manifest: one cut short, or one that names other jars, is written
+  again. The folder is `ghidrasharp-launch`, under the user's temp folder on Windows and under the user's local
+  application data elsewhere, where the temp folder is everyone's and a jar another user wrote there under this
+  name would be this user's classpath.
+- **Ghidra reads `java.class.path`,** for the classes it searches and for the classpath a script is compiled
+  against, and under this launch the property names one jar. Measured with Ghidra 12.2 and the property left so,
+  which is what the server of 0.7.0 does under this launch: its log says
+  `AssertException: Unable to locate extension points!`, and its `Ping` never answers. So the server's `main`
+  writes the jar's `Class-Path` back into the property as file paths before anything of Ghidra runs
+  (`LaunchClassPath`). A classpath that is not one jar with a `Class-Path` is left as it is: a server run by hand,
+  by its launcher or by `java @argfile`, starts as it did.
+- **The server says it took the classpath, and a start waits for that.** A `main` that wrote the property prints
+  `[GhidraSharpServer] classpath from <name>.jar: <n> entries` before the line that says it listens, and a start
+  that gave java a jar and reads the second line without the first throws `GhidraServerTooOldException`, with no
+  call made. A server from before this launch is older than this client's wire too (B52) and was refused already,
+  by its `Ping`: under this launch that `Ping` is the one that never answers, and the start would have run out
+  its `StartupTimeout` and named no cause. A start with no port still fails such a server on the port it names,
+  as B24 has it, since that check comes first.
+- **An argfile is read by the client,** since java reads one through the code page. A start reads
+  `GhidraServerOptions.ArgFile` as UTF-8, or through the ANSI code page where its bytes are not UTF-8, which is how
+  java read such a file; parts it into arguments as the java launcher does; takes the classpath out into the
+  jar, `-cp`, `-classpath` or `--class-path`, the last one given, a `folder/*` entry as the jars of that folder and
+  a relative entry against the client's working directory; and hands java the rest on the line in its order. An
+  argfile that names no classpath is handed to java as `@file`, as before, with java run where the client runs.
+  Gradle writes both argfiles in UTF-8, the one of `writeServerArgs` and the one of a publish.
+- **The parting is the launcher's own, step for step,** and not its documentation's, since a file has to mean here
+  what it meant to java. Measured with JDK 25 on a main class that prints its arguments: a line's end closes an
+  open quote; a `#` outside quotes starts a comment wherever it stands and takes the unquoted text before it on
+  its line along, so `-Dname=a#b` is no argument at all; an empty quoted argument is one in the middle of the
+  file and none at its end. One thing differs by where the arguments now are: java opens no `@file` named inside
+  a file, and on its command line opens one that stands before the main class, so an argument there that starts
+  with `@` is handed over as `@@`, which java reads as the `@` itself.
+- **Java's working directory is the launch folder,** no longer the client's, so the client of a started server
+  sends each file a request names by its full path, taken against its own working directory when the call is
+  made: a binary to import, a project, the folder a project is created in, a script. A program named inside a
+  project is a name and is sent as given. A client from `Connect` or `FromChannel` sends every path as given, for a
+  server someone else started to read where it runs. `GHIDRA_INSTALL_DIR` reaches java as a full path. What still
+  moves with the working directory is what java itself resolves: a file a JVM option names relatively, the
+  `hs_err_pid` log of a crashed JVM, and a relative file a script writes are now in the launch folder.
+- **What a start still refuses,** by B53's measure and in words that now say this: a java under a path the code
+  page cannot write, which java finds its own runtime through; an argument left on the line that the code page
+  cannot write, which is a JVM option, from `JvmArgs` or an argfile, or an argfile that names no classpath; and a
+  line over the limit, which only JVM options can now fill. `ServerCommandLine.UnwritablePath` is the java's path
+  or that argument whole. `server_info`'s `command_line` check reads the same ([D-D-1](../mcp/decisions.md)).
+- **Left as they are:** the launchers the server package carries, which run a server by hand with the jars on
+  the line, and the wire, where no message changed.
+- **Measured after,** on the same machine with Ghidra 12.2. The server folder and the Ghidra install each reached
+  through a junction under the Latin-1 and CJK folder, named by `ServerDirectory` and by an argfile written in
+  UTF-8: the server starts, imports a hand-built image into a project under that folder, decompiles it, compiles
+  and runs a script from there, and opens the project again. Ghidra through a root of 150 characters, where the
+  jars by their whole paths are longer than the line Windows takes: the same. The MCP tool installed from its
+  package under such a folder, its Ghidra through one and its temp folder under it: it opens and decompiles.
+- **What holds it:** `LaunchJarTests` for the URL, the manifest's lines and the file; `ArgFileTests` for the
+  launcher's parting, each text with what java made of it, and the classpath taken out; `ServerCommandLineTests`
+  and `ServerDiagnosticsTests` for what is still refused and what no longer is; `RequestPathContractTests` for the
+  paths each kind of client sends; `LaunchClassPathTest` in the server for the property and the line;
+  `ServerLaunchPathTests` for the three measures above on the real engine and a start whose every path is
+  relative; `ReleasedOlderServerTests` for the server of 0.7.0 refused by name; `ToolPackageTests` for the
+  installed tool.
