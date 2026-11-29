@@ -773,6 +773,11 @@ below says what an older server answers, it is one that reports this client's wi
   function holds; until now a caller counted that from pages of rows. One call reads at most 50,000
   references and says `partial` and `next_start` past that. Every `xrefs` row now carries `to_function` and
   `to_function_entry` beside `from_function`. ([D-B2-6](docs/mcp/decisions.md))
+- **`list_comments` and `list_bookmarks`** are new tools, and read-only: the comments a program stores, over the whole
+  program, a range or one address, each row with the text of every slot the address has and the function that holds it;
+  and the bookmarks at an address, of every type, the Error bookmark decoding left among them. Until now a comment was
+  written and never read back except where `decompile` printed it, and a bookmark not at all.
+  ([D-B2-7](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to

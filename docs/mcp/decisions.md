@@ -4211,3 +4211,31 @@ there.
   the test, reads the sources in data under `outside_functions`, walks a range past a ceiling passed in small and
   refuses an address above it, and reads `to_function` on flat rows; `NavigationToolsTests` holds the refusal without
   `end`.
+
+## D-B2-7 — `list_comments` and `list_bookmarks` read stored markup back
+
+**Accepted.** `comment` and `bookmark` write, and no tool read either back: a comment showed only where `decompile`
+prints it, as a plate or pre comment in the C, and a bookmark nowhere, though `define_function`'s description sends the
+caller to the Error bookmark decoding left. `markup_history` is the journal of edits made through this server, which is
+another thing: analysis, a script and the importer write markup too, and an edit can be journaled and not in the
+program.
+
+- **Both read the program, through calls the client has.** `list_comments` is the client's paged list of commented
+  addresses; `list_bookmarks` is its read of the bookmarks at one address. Neither is a new RPC.
+- **`list_comments` takes one `address`, or `start` and `end`, or none for the whole program.** A row is an address
+  with the text of each slot it has, `eol`, `pre`, `post`, `plate` and `repeatable`, an empty slot left out, and the
+  function whose body holds the address, named from the function index only when the page has a row (D101). It pages
+  by `next_start`, as the other range tools do. `address` with `start` or `end` is refused: a caller who gave both
+  meant something by each.
+- **A comment is found at the very address it was set at.** One set on the second byte of an instruction is not at the
+  instruction's start, and the empty reply's `absence` says so.
+- **`list_bookmarks` reads one address, every type.** Each row has `type`, `category` and `text`. An empty reply says
+  the address as the server read it and whether it is in memory. Where decoding stopped outside memory the Error
+  bookmark is on the instruction that flowed there, which the description says.
+- **Not built here: bookmarks over a range or the whole program.** The server has no call that enumerates bookmarks,
+  and one per address of a range is a call per byte. A range needs an RPC, which is a wire change for the wave's
+  second phase; `start` and `end` join `address` then, and the tool's name already fits.
+- **Their hints are a read's:** read-only, not destructive, idempotent, closed world.
+- **What holds it:** `MarkupReadbackTests` reads back comments written into three slots at three addresses over the
+  whole program, a range in two pages and one address, and reads back a note, the Error bookmark where decoding
+  stopped inside memory and the one before the place where it stopped outside.

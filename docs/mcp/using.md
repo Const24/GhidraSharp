@@ -264,6 +264,7 @@ back reopens the program rather than importing a copy.
   `verify_image` `server_info`
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `find_values` `read_bytes` `compare_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
+  `list_comments` `list_bookmarks`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
@@ -404,6 +405,14 @@ A few are worth knowing about before you need them:
   function's listing. A call clears at most 1000 items, and a range that holds more is refused with where to split it.
   Each item cleared is a `set_type` line to `undefined` in the journal, at the item's start, so `replay_markup` clears
   it again on a program imported anew (D-B2-4).
+- **`list_comments` and `list_bookmarks`** — what the program holds now, read back. `list_comments` gives the commented
+  addresses of the whole program, of `start` through `end`, or the one `address`, each with the text of every slot it
+  has and the function that holds it; `decompile`'s C carries the plate and pre comments only, and no other reply
+  carries any, so the eol comment `comment` writes by default reads back here. `list_bookmarks` gives the bookmarks at
+  one address, of every type: the note `bookmark` wrote, and the Error bookmark Ghidra left where `define_function`'s
+  `decoding_stopped` points, or on the instruction before where that place is outside memory. It lists no range, so
+  the address comes from another reply. Both read what is in the program whoever wrote it; `markup_history` has the
+  edits made through this server (D-B2-7).
 - **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
   with a leading underscore, `_mov.l` for `mov.l`, so a count by mnemonic strips it. The branch's own `pcode` holds the slot's
   operations too, so a count over both counts the slot twice. A nop's `pcode` can be a `COPY` of a register onto itself, as

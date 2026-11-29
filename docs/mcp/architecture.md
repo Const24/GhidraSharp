@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 47 tools over one binary at a time, 48 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 49 tools over one binary at a time, 50 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -205,7 +205,7 @@ The tools, by group:
   `verify_image`, `server_info`
 - **Navigate**: `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`,
   `find_values`, `read_bytes`, `compare_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`,
-  `decode`
+  `decode`, `list_comments`, `list_bookmarks`
 - **Read code**: `decompile`, `decompile_all`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `call_arguments`, `field_access`, `anchors`, `function_fingerprint`,
   `function_fingerprints`, `survey_program`

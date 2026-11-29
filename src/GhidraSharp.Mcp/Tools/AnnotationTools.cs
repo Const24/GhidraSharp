@@ -72,8 +72,8 @@ public sealed partial class AnnotationTools
         "carved_from naming this function, and defining the target first, or analyze, does the same. " +
         "Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
-        "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
-        "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
+        "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program, where list_bookmarks " +
+        "reads it. decoding_stopped is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
         "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was, " +
         "except after not_a_function: Ghidra refused the function once the code was decoded, and that code stays, " +
