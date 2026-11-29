@@ -143,6 +143,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private static final int MAX_LIST_DATA = 10_000;
     // How much memory a value search reads at once; a value that starts in one read and ends in the next is read again.
     private static final int VALUE_SCAN_CHUNK = 1 << 16;
+
+    // Referring places listed on one value match; the match says how many there are.
+    private static final int MAX_VALUE_REFERRERS = 32;
+
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
     private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
     private static final int DEFAULT_CALL_SITES = 100;
@@ -1252,7 +1256,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+    public FindBytesResult findBytes(
+            byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -1318,8 +1323,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             searchedBytes += hit.subtract(low);
                             break search;
                         }
-                        matches.add(matchAt(memory, hit, pattern.length));
-                        at = hit.next();
+                        if (runs) {
+                            // The whole run is one match, so a fill longer than the cap does not end the page.
+                            Run run = runFrom(memory, hit, high, range.getMaxAddress(), pattern, compared, Math.max(alignment, 1));
+                            matches.add(matchAt(memory, hit, pattern.length).inRun(run.count(), run.last().toString()));
+                            at = run.last().next();
+                        } else {
+                            matches.add(matchAt(memory, hit, pattern.length));
+                            at = hit.next();
+                        }
                     }
                     searchedBytes += high.subtract(low) + 1;
                 }
@@ -1332,6 +1344,49 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (Exception e) {
             return FindBytesResult.failure(describe(e));
         }
+    }
+
+    private record Run(long count, Address last) {
+    }
+
+    // The match starts after first, each one stride after the last, up to high, the last place one may start. Compared
+    // here over chunks and not by a search per start: a fill is a start at every address, millions in one run.
+    private static Run runFrom(
+            Memory memory, Address first, Address high, Address rangeEnd, byte[] pattern, byte[] compared, int stride)
+            throws MemoryAccessException {
+        long count = 1;
+        Address last = first;
+        while (high.subtract(last) >= stride) {
+            Address chunk = last.add(stride);
+            long available = rangeEnd.subtract(chunk) + 1;
+            byte[] bytes = new byte[(int) Math.min(Math.max(VALUE_SCAN_CHUNK, pattern.length), available)];
+            int read = memory.getBytes(chunk, bytes);
+            long room = high.subtract(chunk);
+            boolean ended = false;
+            long at = 0;
+            for (; at + pattern.length <= read; at += stride) {
+                if (at > room || !matchesAt(bytes, (int) at, pattern, compared)) {
+                    ended = true;
+                    break;
+                }
+                last = chunk.add(at);
+                count++;
+            }
+            if (ended || at == 0) {
+                break;
+            }
+        }
+        return new Run(count, last);
+    }
+
+    // As Memory.findBytes compares: a bit takes part where the mask has it set.
+    private static boolean matchesAt(byte[] bytes, int at, byte[] pattern, byte[] compared) {
+        for (int i = 0; i < pattern.length; i++) {
+            if ((bytes[at + i] & compared[i]) != (pattern[i] & compared[i])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private record Coverage(
@@ -1366,7 +1421,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     @Override
     public FindValuesResult findValues(
-            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -1410,12 +1465,20 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 List<ValueMatch> matches = new ArrayList<>();
                 long searchedBytes = 0;
                 Address stoppedAt = null;
+                // With runs, the last match is a run still open: how many matches it stands for and where the last starts.
+                long runCount = 0;
+                Address runLast = null;
                 search:
                 for (AddressRange range : walkedByFindBytes(memory).getAddressRanges(true)) {
                     Address low = from != null && from.compareTo(range.getMinAddress()) > 0 ? from : range.getMinAddress();
                     Address high = to != null && to.compareTo(range.getMaxAddress()) < 0 ? to : range.getMaxAddress();
                     if (low.compareTo(high) > 0) {
                         continue;
+                    }
+                    // No run goes on from one range to the next: bytes the search does not walk lie between them.
+                    if (runLast != null) {
+                        matches.set(matches.size() - 1, matches.getLast().inRun(runCount, runLast.toString()));
+                        runLast = null;
                     }
                     long misaligned = Long.remainderUnsigned(low.getOffset(), step);
                     long toAligned = misaligned == 0 ? 0 : step - misaligned;
@@ -1436,12 +1499,25 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                                 }
                                 long value = valueAt(bytes, at, size, bigEndian);
                                 if (Long.compareUnsigned(value, minValue) >= 0 && Long.compareUnsigned(value, maxValue) <= 0) {
+                                    // Before the cap: a match that goes on with the open run adds no row.
+                                    if (runLast != null && here.subtract(runLast) == step) {
+                                        runCount++;
+                                        runLast = here;
+                                        continue;
+                                    }
                                     if (matches.size() == capped) {
                                         stoppedAt = here;
                                         searchedBytes += here.subtract(low);
                                         break search;
                                     }
+                                    if (runLast != null) {
+                                        matches.set(matches.size() - 1, matches.getLast().inRun(runCount, runLast.toString()));
+                                    }
                                     matches.add(valueMatchAt(memory, here, value));
+                                    if (runs) {
+                                        runCount = 1;
+                                        runLast = here;
+                                    }
                                 }
                             }
                             if (length == available || at == 0 || at >= available) {
@@ -1451,6 +1527,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         }
                     }
                     searchedBytes += high.subtract(low) + 1;
+                }
+                if (runLast != null) {
+                    matches.set(matches.size() - 1, matches.getLast().inRun(runCount, runLast.toString()));
                 }
                 Coverage covered = coverage(memory, from, to, stoppedAt);
                 return new FindValuesResult(
@@ -1479,6 +1558,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         MemoryBlock block = memory.getBlock(at);
         Function fn = program.getFunctionManager().getFunctionContaining(at);
         CodeUnit unit = program.getListing().getCodeUnitContaining(at);
+        List<ValueReferrer> referrers = new ArrayList<>();
+        int referrerCount = 0;
+        // A reference to an instruction is a jump or a call to it, and says nothing of a value in its bytes.
+        if (!(unit instanceof Instruction)) {
+            Address item = unit != null ? unit.getMinAddress() : at;
+            referrerCount = addReferrers(item, referrers);
+            if (!item.equals(at)) {
+                referrerCount += addReferrers(at, referrers);
+            }
+        }
         return new ValueMatch(
                 at.toString(),
                 value,
@@ -1486,7 +1575,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 fn != null ? fn.getName() : "",
                 fn != null ? fn.getEntryPoint().toString() : "",
                 codeUnitKind(unit),
-                unit != null ? unit.getMinAddress().toString() : "");
+                unit != null ? unit.getMinAddress().toString() : "",
+                0L,
+                "",
+                referrers,
+                referrerCount);
+    }
+
+    // Counts every reference to the address and keeps the first of them, up to the cap a match's list has.
+    private int addReferrers(Address to, List<ValueReferrer> out) {
+        ReferenceManager references = program.getReferenceManager();
+        if (out.size() < MAX_VALUE_REFERRERS) {
+            for (Reference ref : references.getReferencesTo(to)) {
+                if (out.size() == MAX_VALUE_REFERRERS) {
+                    break;
+                }
+                Address from = ref.getFromAddress();
+                Function holder = from.isMemoryAddress() ? program.getFunctionManager().getFunctionContaining(from) : null;
+                out.add(new ValueReferrer(
+                        from.toString(),
+                        ref.getReferenceType().getName(),
+                        holder != null ? holder.getName() : "",
+                        holder != null ? holder.getEntryPoint().toString() : ""));
+            }
+        }
+        return references.getReferenceCountTo(to);
     }
 
     // The set counts a mapped block as initialized when what it maps is, though the block itself says it is not.

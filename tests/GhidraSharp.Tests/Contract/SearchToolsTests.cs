@@ -78,8 +78,8 @@ public sealed class SearchToolsTests
             },
         });
 
-        var reply = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xFF], null, null, 0, 1, Ct);
-        var open = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xDF], null, null, 0, 1, Ct);
+        var reply = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xFF], null, null, 0, 1, false, Ct);
+        var open = await NavigationTools.FindBytesOf(server.Client, [0x41], [0xDF], null, null, 0, 1, false, Ct);
 
         var matches = ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).ToList();
         // A pattern with nothing left open is what every match holds, and a page of a thousand repeated it a thousand times.
@@ -89,6 +89,42 @@ public sealed class SearchToolsTests
             [(true, "parse"), (false, null)],
             matches.Select(m => ((bool)ToolReply.Field(m, "in_function")!, (string?)ToolReply.Field(m, "function"))));
     }
+
+    // The reply spells a value match's references as find_strings spells a string's, and a list cut at the server's
+    // cap says how many there are.
+    [Fact]
+    public async Task A_value_match_lists_what_refers_to_it_and_a_match_in_an_instruction_does_not()
+    {
+        await using var server = await FakeServer.StartAsync(new HappyFake());
+
+        var reply = await NavigationTools.FindValuesOf(server.Client, 0x2000, 0x2fff, 4, 0, "00001000", ".data", 0, false, Ct);
+
+        var matches = ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).ToList();
+        Assert.Equal(["00002004", "00003000"], (IEnumerable<string>)ToolReply.Field(matches[0], "xref_from")!);
+        var function = Assert.Single((IEnumerable<object>)ToolReply.Field(matches[0], "xref_functions")!);
+        Assert.Equal(("loader", "00002000"), ((string)ToolReply.Field(function, "name")!, (string)ToolReply.Field(function, "entry")!));
+        Assert.Equal(1, ToolReply.Field(matches[0], "xrefs_outside_functions"));
+        Assert.Equal(40, ToolReply.Field(matches[0], "xrefs_total"));
+        Assert.Null(ToolReply.Field(matches[0], "run_count"));
+        Assert.Null(ToolReply.Field(matches[1], "xref_from"));
+        Assert.Null(ToolReply.Field(matches[1], "xref_functions"));
+    }
+
+    // Each form is the low bytes of the value where the bytes above them are what a load would put there: zeros, or
+    // ones over a set top bit. 12345678 is no widening of anything shorter.
+    [Theory]
+    [InlineData(0xffff8000UL, 4, "0x8000/2")]
+    [InlineData(0xffffff80UL, 4, "0xff80/2 0x80/1")]
+    [InlineData(0x00001234UL, 4, "0x1234/2")]
+    [InlineData(0x00000080UL, 4, "0x0080/2 0x80/1")]
+    [InlineData(0x12345678UL, 4, "")]
+    [InlineData(0xff7fUL, 2, "")]
+    [InlineData(0xffffffffffff8000UL, 8, "0xffff8000/4 0x8000/2")]
+    [InlineData(0x80UL, 1, "")]
+    public void The_shorter_forms_of_a_value_are_the_words_a_load_widens_to_it(ulong value, int size, string expected) =>
+        Assert.Equal(
+            expected,
+            string.Join(' ', NavigationTools.ShorterForms(value, size).Select(f => $"{ToolReply.Field(f, "min")}/{ToolReply.Field(f, "size")}")));
 
     // A server older than the bytes of a match sends none and keeps matches at any address, so its reply would read as
     // aligned matches that hold nothing.

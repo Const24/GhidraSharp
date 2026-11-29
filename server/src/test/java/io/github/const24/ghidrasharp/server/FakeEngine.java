@@ -23,6 +23,7 @@ class FakeEngine implements GhidraEngine {
 
     /** The alignment the last byte search was given. */
     int findBytesAlignment;
+    boolean findBytesRuns;
 
     @Override
     public String name() {
@@ -172,11 +173,14 @@ class FakeEngine implements GhidraEngine {
 
     @Override
     public FindValuesResult findValues(
-            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs) {
         return new FindValuesResult(
                 true,
                 "",
-                List.of(new ValueMatch(start, maxValue, end, "w" + valueSize, "a" + alignment, "undefined", Long.toHexString(minValue))),
+                List.of(new ValueMatch(
+                        start, maxValue, end, "w" + valueSize, "a" + alignment, "undefined", Long.toHexString(minValue),
+                        runs ? 3L : 0L, runs ? "00001008" : "",
+                        List.of(new ValueReferrer("00002004", "READ", "loader", "00002000")), 5)),
                 Integer.toString(limit),
                 List.of(new BlockExtent(".text", "00001000", 4096L)),
                 16L,
@@ -217,12 +221,14 @@ class FakeEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+    public FindBytesResult findBytes(
+            byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {
         findBytesAlignment = alignment;
+        findBytesRuns = runs;
         return new FindBytesResult(
                 true,
                 "",
-                List.of(new ByteMatch("00001004", ".text", "main", "00001000", new byte[] {1, (byte) 0xAB})),
+                List.of(new ByteMatch("00001004", ".text", "main", "00001000", new byte[] {1, (byte) 0xAB}).inRun(29L, "00001020")),
                 "00001010",
                 List.of(new BlockExtent(".text", "00001000", 4096L)),
                 16L,

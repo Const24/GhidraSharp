@@ -391,6 +391,14 @@ below says what an older server answers, it is one that reports this client's wi
   the natural alignment of what is searched for: any address here, and the size of the value in `FindValuesAsync`. `Bytes` is
   what memory holds where the pattern matched, one byte per pattern byte. A page also ends before its matches hold 16 MiB of
   bytes, and a match that comes without its bytes throws `GhidraServerTooOldException`. ([B41, B42](docs/bridge/decisions.md))
+- **`FindBytesAsync` and `FindValuesAsync` take `runs`.** Starts that overlap are each a match, so a fill matched at every
+  address is a match per byte. With `runs`, matches that follow one another, each one `alignment` after the last, come back
+  as one: `RunCount` says how many and `RunLast` where the last starts, the rest is the first's, and `limit` counts runs.
+  Without it `RunCount` is 1 and `RunLast` the match's own address. ([D-A2-3](docs/mcp/decisions.md))
+- **A `FoundValue` names what refers to it.** `Referrers` lists up to 32 references to the data item or undefined byte
+  holding the match, each with the function whose body holds the referring address, and `ReferrerCount` says how many there
+  are. A literal pool lies in no function's body, so this is where the code loading a pool word is named. It is empty for a
+  match inside an instruction, and until analysis has made the references. ([D-A2-4](docs/mcp/decisions.md))
 - **`FunctionIndex.Holding(start, end)`** gives the functions whose body holds an address between two bounds, both included,
   from an index already read, for bounds in the form the server prints. ([D135](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
@@ -703,6 +711,15 @@ below says what an older server answers, it is one that reports this client's wi
   memory `find_bytes` walks, whatever the listing holds on those bytes. An `alignment` of 0, the default, is the size of the
   value. Each match gives its `value`, its function, and in `code_unit` whether an instruction, defined data or undefined
   bytes hold it, and `searched` says what was covered. ([D134, D145](docs/mcp/decisions.md))
+- **A `find_values` match names the functions that refer to it.** `in_function` is about the body, and a literal pool lies in
+  no body, so a pool word came back with no function at all. A match that data or an undefined byte holds now carries
+  `xref_from`, the referring addresses, and `xref_functions`, the functions they sit in, as `find_strings` does; both are
+  empty until `analyze` has made the references. The description also says what a value search cannot find: a value is
+  searched as the bytes store it, so one the code sign-extends from a shorter word is found at that size, and an empty
+  reply's `absence.shorter_forms` names those forms. ([D-A2-4](docs/mcp/decisions.md))
+- **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
+  last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
+  it was a row per address and a call per thousand of them. ([D-A2-3](docs/mcp/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.

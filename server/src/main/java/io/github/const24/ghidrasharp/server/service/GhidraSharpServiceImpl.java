@@ -19,6 +19,7 @@ import io.github.const24.ghidrasharp.proto.ListCommentsRequest;
 import io.github.const24.ghidrasharp.proto.ListReferencesReply;
 import io.github.const24.ghidrasharp.proto.ListReferencesRequest;
 import io.github.const24.ghidrasharp.proto.ValueMatch;
+import io.github.const24.ghidrasharp.proto.ValueReferrer;
 import io.github.const24.ghidrasharp.proto.DecompileFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.DescribeAddressReply;
 import io.github.const24.ghidrasharp.proto.DescribeAddressRequest;
@@ -444,7 +445,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getStart(),
                 request.getEnd(),
                 request.getLimit(),
-                request.getAlignment());
+                request.getAlignment(),
+                request.getRuns());
         FindBytesReply.Builder reply = FindBytesReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
@@ -456,7 +458,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setBlock(nullToEmpty(m.block()))
                     .setFunctionName(nullToEmpty(m.functionName()))
                     .setFunctionEntry(nullToEmpty(m.functionEntry()))
-                    .setBytes(ByteString.copyFrom(m.bytes() == null ? new byte[0] : m.bytes())));
+                    .setBytes(ByteString.copyFrom(m.bytes() == null ? new byte[0] : m.bytes()))
+                    .setRunCount(m.runCount())
+                    .setRunLast(nullToEmpty(m.runLast())));
         }
         r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
         r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));
@@ -475,21 +479,33 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 request.getAlignment(),
                 request.getStart(),
                 request.getEnd(),
-                request.getLimit());
+                request.getLimit(),
+                request.getRuns());
         FindValuesReply.Builder reply = FindValuesReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
                 .setNextStart(nullToEmpty(r.nextStart()))
                 .setSearchedBytes(r.searchedBytes());
         for (GhidraEngine.ValueMatch m : r.matches()) {
-            reply.addMatches(ValueMatch.newBuilder()
+            ValueMatch.Builder match = ValueMatch.newBuilder()
                     .setAddress(nullToEmpty(m.address()))
                     .setValue(m.value())
                     .setBlock(nullToEmpty(m.block()))
                     .setFunctionName(nullToEmpty(m.functionName()))
                     .setFunctionEntry(nullToEmpty(m.functionEntry()))
                     .setCodeUnit(nullToEmpty(m.codeUnit()))
-                    .setCodeUnitStart(nullToEmpty(m.codeUnitStart())));
+                    .setCodeUnitStart(nullToEmpty(m.codeUnitStart()))
+                    .setRunCount(m.runCount())
+                    .setRunLast(nullToEmpty(m.runLast()))
+                    .setReferrerCount(m.referrerCount());
+            for (GhidraEngine.ValueReferrer from : m.referrers()) {
+                match.addReferrers(ValueReferrer.newBuilder()
+                        .setFromAddress(nullToEmpty(from.fromAddress()))
+                        .setReferenceType(nullToEmpty(from.referenceType()))
+                        .setFunctionName(nullToEmpty(from.functionName()))
+                        .setFunctionEntry(nullToEmpty(from.functionEntry())));
+            }
+            reply.addMatches(match);
         }
         r.searchedBlocks().forEach(b -> reply.addSearchedBlocks(toExtent(b)));
         r.skippedUninitialized().forEach(b -> reply.addSkippedUninitialized(toExtent(b)));

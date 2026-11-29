@@ -263,6 +263,14 @@ internal sealed class HappyFake : CurrentWireFake
                     FunctionEntry = $"align{request.Alignment}",
                     CodeUnit = "undefined",
                     CodeUnitStart = request.MinValue.ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
+                    RunCount = request.Runs ? 3u : 0u,
+                    RunLast = request.Runs ? "00001008" : "",
+                    Referrers =
+                    {
+                        new Protocol.ValueReferrer { FromAddress = "00002004", ReferenceType = "READ", FunctionName = "loader", FunctionEntry = "00002000" },
+                        new Protocol.ValueReferrer { FromAddress = "00003000", ReferenceType = "DATA" },
+                    },
+                    ReferrerCount = 40,
                 },
                 new ValueMatch { Address = "00001010", Value = 7, Block = ".text", CodeUnit = "instruction", CodeUnitStart = "0000100e" },
             },
@@ -520,6 +528,7 @@ internal sealed class HappyFake : CurrentWireFake
     public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context)
     {
         AlignmentSearched = request.Alignment;
+        var runs = request.Runs;
         return Task.FromResult(new FindBytesReply
         {
             Success = true,
@@ -529,6 +538,8 @@ internal sealed class HappyFake : CurrentWireFake
                 {
                     Address = "00001004", Block = ".text", FunctionName = "main", FunctionEntry = "00001000",
                     Bytes = ByteString.CopyFrom(1, 0xAB),
+                    RunCount = runs ? 29u : 0u,
+                    RunLast = runs ? "00001020" : "",
                 },
             },
             NextStart = "00001010",

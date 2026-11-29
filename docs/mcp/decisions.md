@@ -4100,3 +4100,51 @@ made the old way. `open_program` refuses one of those, and the refusal names the
   server did, and holds the refusal and the re-import.
 - **Every path that opens a store entry refuses,** a snapshot and a separate copy too: they read the same program.
   The program is closed before the refusal is thrown, so the project's lock does not outlast it.
+
+## D-A2-3 — a search gives matches that follow one another as one run, counted on the server
+
+**Accepted.** `find_bytes` resumes one address after each hit, so a pattern of one byte value matches a fill of that
+value at every address: 32 bytes of `FF` are 29 matches of `FF FF FF FF`, and a 64 KiB erased region is 64 pages of a
+thousand rows. Each row is a true match, and `alignment`, `start` and `end` were the only ways around them.
+
+- **A request field, `runs`, on `FindBytes` and `FindValues`.** With it, matches whose starts follow one another, each
+  one alignment after the last (one byte where the alignment is 0 or 1), are one match: its `address` is the first,
+  `run_count` says how many and `run_last` where the last starts, and everything else on the row is the first's, a
+  wildcard's bytes and a value among them. `limit` counts runs, so a run longer than the limit does not end a page.
+- **On the server, because the page is cut there.** Rejected: folding the consecutive addresses of a page in the MCP
+  server. `limit` would still count matches, so a long fill would still cost a call per thousand starts, and the host
+  would add numbers to addresses, which the wire leaves to the server (B16).
+- **Off by default.** A caller that walks matches one by one, as a relocation scan does, keeps a row per start, and the
+  description now says that overlapping starts are each a match.
+- **A run is compared over reads of memory, not searched start by start.** A fill is a start at every address, and a
+  search call per start made a megabyte of fill a million calls. A run ends at `end`, at the first start that does
+  not match, and where the bytes the search walks end: adjacent blocks are one stretch, as for a match.
+- **`find_values` groups by position, not by value.** Its matches are values in a range, so a run there is a table:
+  consecutive words that are each in the range. The row's `value` is the first's.
+- **What holds it:** `Sh2ImageTests` on fills written in the test: 29 starts as one run and 31 rows without `runs`,
+  the aligned run, a page of one run, a run across two blocks, one longer than a read, and a table of pointers.
+
+## D-A2-4 — a value match names what refers to it, and the tool says what a value search cannot find
+
+**Accepted.** `find_values` advertised literal pools and named "the function holding" each match, and for a pool word
+named none: a function's body is its instructions, and a pool lies between or after them. The answer was one `xrefs`
+call per match away. It also left unsaid that a value the code widens or computes is not in the bytes as the code
+uses it.
+
+- **The server fills the references of the item holding the match:** to the data item or undefined byte at the match,
+  and to the match's own address when it lies inside a larger item. Each carries its type and the function whose body
+  holds the referring address. Rejected: a join in the MCP server, a reference call per match and a hundred a page.
+- **At most 32 per match, with the count beside them.** A word a thousand places read is rare and not what the search
+  is for; `referrer_count` says when the list is short of them.
+- **Not for a match inside an instruction.** A reference to an instruction is a jump or a call to it and says nothing
+  of a value in its bytes; such a match is in a body, and `in_function` names it.
+- **The MCP reply spells it as `find_strings` does:** `xref_from`, `xref_functions`, `xrefs_outside_functions`, and
+  `xrefs_total` when the list is cut. On a match that can be a pool the two lists are present and empty when nothing
+  refers to it, which is the state before analysis: on SuperH decoding alone makes no reference to a pool.
+- **The words on what is not found.** A value is found as stored. The description and `using.md` say that one
+  sign-extended from a shorter word is searched at that size and that a base plus a displacement is in no bytes, and
+  an empty reply's `absence` repeats it and, for a single value, lists in `shorter_forms` each shorter word a load
+  would widen to it, as `min` and `size` to search with.
+- **What holds it:** `Sh2ImageTests` on a function whose pool lies between the two ranges of its body: the pool word
+  names the function after analysis and nothing before, a value in an instruction names none, and `ffff8000` is
+  found as `0x8000` at size 2 through the form the empty reply names.

@@ -239,6 +239,16 @@ class GhidraSharpServiceImplTest {
         assertEquals("a2", m.getFunctionEntry());
         assertEquals("undefined", m.getCodeUnit());
         assertEquals("ffff8000", m.getCodeUnitStart());
+        assertEquals(0L, m.getRunCount());
+        assertEquals("", m.getRunLast());
+        assertEquals(5, m.getReferrerCount());
+        assertEquals("00002004", m.getReferrers(0).getFromAddress());
+        assertEquals("READ", m.getReferrers(0).getReferenceType());
+        assertEquals("loader", m.getReferrers(0).getFunctionName());
+        assertEquals("00002000", m.getReferrers(0).getFunctionEntry());
+        ValueMatch run = stub.findValues(FindValuesRequest.newBuilder().setRuns(true).build()).getMatches(0);
+        assertEquals(3L, run.getRunCount());
+        assertEquals("00001008", run.getRunLast());
         assertEquals("9", r.getNextStart());
         assertEquals(16L, r.getSearchedBytes());
         assertEquals(".text", r.getSearchedBlocks(0).getName());
@@ -489,9 +499,13 @@ class GhidraSharpServiceImplTest {
         FindBytesReply r = stub.findBytes(FindBytesRequest.newBuilder()
                 .setPattern(com.google.protobuf.ByteString.copyFrom(new byte[] {1, 2}))
                 .setAlignment(4)
+                .setRuns(true)
                 .build());
         assertTrue(r.getSuccess());
         assertEquals(4, engine.findBytesAlignment);
+        assertTrue(engine.findBytesRuns);
+        assertEquals(29L, r.getMatches(0).getRunCount());
+        assertEquals("00001020", r.getMatches(0).getRunLast());
         assertEquals("main", r.getMatches(0).getFunctionName());
         assertEquals(com.google.protobuf.ByteString.copyFrom(new byte[] {1, (byte) 0xAB}), r.getMatches(0).getBytes());
         assertEquals("00001010", r.getNextStart());

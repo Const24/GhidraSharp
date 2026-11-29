@@ -238,7 +238,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     public async Task FindValues_sends_the_search_and_maps_matches_and_coverage()
     {
         var r = await Client.FindValuesAsync(
-            0x2000, 0xFFFF_FFFF_0000_2fff, 8, 2, "00001000", ".data", 9, TestContext.Current.CancellationToken);
+            0x2000, 0xFFFF_FFFF_0000_2fff, 8, 2, "00001000", ".data", 9, ct: TestContext.Current.CancellationToken);
         Assert.Equal(2, r.Matches.Count);
         var m = r.Matches[0];
         Assert.Equal("00001000", m.Address);
@@ -248,10 +248,19 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("align2", m.FunctionEntry);
         Assert.Equal("undefined", m.CodeUnit);
         Assert.Equal("00002000", m.CodeUnitStart);
+        // Not asked for runs, a match stands for itself.
+        Assert.Equal((1L, "00001000"), (m.RunCount, m.RunLast));
+        Assert.Equal(40, m.ReferrerCount);
+        Assert.Equal(
+            [("00002004", "READ", "loader", "00002000"), ("00003000", "DATA", null, null)],
+            m.Referrers.Select(f => (f.FromAddress, f.ReferenceType, f.FunctionName, f.FunctionEntry)));
         var second = r.Matches[1];
         Assert.Null(second.FunctionName);
         Assert.Null(second.FunctionEntry);
         Assert.Equal("instruction", second.CodeUnit);
+        Assert.Empty(second.Referrers);
+        var run = (await Client.FindValuesAsync(0x2000, 0x2fff, runs: true, ct: TestContext.Current.CancellationToken)).Matches[0];
+        Assert.Equal((3L, "00001008"), (run.RunCount, run.RunLast));
         Assert.Equal("limit:9", r.NextStart);
         Assert.Equal(16UL, r.SearchedBytes);
         Assert.Equal(".text", Assert.Single(r.SearchedBlocks).Name);
@@ -534,6 +543,9 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var match = Assert.Single(found.Matches);
         Assert.Equal("main", match.FunctionName);
         Assert.Equal([1, 0xAB], match.Bytes);
+        Assert.Equal((1L, "00001004"), (match.RunCount, match.RunLast));
+        var run = Assert.Single((await server.Client.FindBytesAsync([1, 2], runs: true, ct: TestContext.Current.CancellationToken)).Matches);
+        Assert.Equal((29L, "00001020"), (run.RunCount, run.RunLast));
         Assert.Equal("00001010", found.NextStart);
         Assert.Equal(16UL, found.SearchedBytes);
         Assert.Equal(".text", Assert.Single(found.SearchedBlocks).Name);

@@ -320,6 +320,18 @@ A few are worth knowing about before you need them:
   no analysis decoded. `code_unit` says whether an instruction, defined data or undefined bytes hold each match. A match
   starts at a multiple of `alignment`. 0, the default in `find_values` and `find_bytes` alike, is the natural alignment of
   what is searched for: the size of a value, and any address for bytes.
+  - **A literal pool is in no function.** `in_function` is about the body, and a body is the function's instructions: a
+    pool lies between or after them, so a pool word is `in_function` false. A match that data or an undefined byte holds
+    names what refers to it instead: `xref_from` the addresses, up to 32, and `xref_functions` each function they sit
+    in, as `find_strings` gives them, with `xrefs_total` when there are more. Both are empty until `analyze` has made
+    the references, which decoding alone does not on every processor.
+  - **A value is found as the bytes store it.** One the code sign-extends from a shorter word is stored at that size:
+    `ffff8000` loaded by a 16-bit move is `0x8000` with `size` 2, and an empty reply's `absence.shorter_forms` names
+    those forms for one value. One the code computes from a base and a displacement is in no bytes.
+- **`runs`**, on `find_bytes` and `find_values` — starts that overlap are each a match, so a fill of one byte matches a
+  pattern of that byte at every address and `limit` counts each. With `runs` true, matches that follow one another, each
+  one `alignment` after the last, are one row: `address` the first, `run_count` how many, `run_last` the last, the
+  rest the first's. `limit` then counts runs, so an erased region or a table of pointers is one row however long.
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can

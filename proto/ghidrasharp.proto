@@ -1165,6 +1165,11 @@ message FindBytesRequest {
   // A match starts only at a byte offset in its address space that is a multiple of this; 0 = the natural alignment of
   // what is searched for, which for bytes is 1, any address.
   uint32 alignment = 6;
+
+  // Match starts that follow one another, each one alignment after the last (one byte where alignment is 0 or 1), come
+  // back as one match that says how many they are and where the last starts, and limit counts those: a fill the
+  // pattern matches at every address is one match, however long it is.
+  bool runs = 7;
 }
 
 message ByteMatch {
@@ -1173,6 +1178,11 @@ message ByteMatch {
   string function_name = 3;   // the function whose body holds it; empty if none does
   string function_entry = 4;
   bytes bytes = 5;            // what memory holds where the pattern matched, one byte per pattern byte
+
+  // With runs asked for: how many match starts this one stands for, itself included, and where the last of them starts.
+  // address is the first, and bytes is what that one holds. 0 and empty when runs was not asked for.
+  uint64 run_count = 6;
+  string run_last = 7;
 }
 
 message BlockExtent {
@@ -1207,6 +1217,17 @@ message FindValuesRequest {
   string start = 5;      // empty = from the lowest address
   string end = 6;        // the last address a match may start at; empty = up to the highest address
   int32 limit = 7;       // max matches (<= 0 = server default)
+  // As FindBytesRequest.runs: matches that follow one another, each one alignment after the last, are one match, and
+  // limit counts those. A table of pointers into the range is one match, as a fill of one value is.
+  bool runs = 8;
+}
+
+// A place that refers to what holds a value match.
+message ValueReferrer {
+  string from_address = 1;
+  string reference_type = 2;   // Ghidra RefType name, e.g. "READ", "DATA"
+  string function_name = 3;    // the function whose body holds from_address; empty if none does
+  string function_entry = 4;
 }
 
 message ValueMatch {
@@ -1219,6 +1240,18 @@ message ValueMatch {
   // nothing defines, which no analysis decoded.
   string code_unit = 6;
   string code_unit_start = 7;  // where that instruction or data item starts, below address when the match is inside it
+
+  // With runs asked for, as ByteMatch says them; value and everything else here is the first match's.
+  uint64 run_count = 8;
+  string run_last = 9;
+
+  // What refers to the match: the references to the data item or the undefined byte that holds it, and to the match's
+  // own address when it lies inside that item. This is how the code that loads a literal pool word is found, since a
+  // pool lies in no function's body; before analysis nothing refers to it. Never filled for a match inside an
+  // instruction, where a reference is a jump or a call to the instruction and says nothing of the value. At most 32,
+  // in the order Ghidra keeps them; referrer_count is how many there are.
+  repeated ValueReferrer referrers = 10;
+  uint32 referrer_count = 11;
 }
 
 // What FindValues found, and what it covered as FindBytesReply says it.

@@ -212,6 +212,15 @@ public sealed record FoundBytes
 
     /// <summary>What memory holds where the pattern matched, one byte per pattern byte: the value of each wildcard.</summary>
     public required byte[] Bytes { get; init; }
+
+    /// <summary>
+    /// How many match starts this one stands for, itself included: 1 unless the search was asked for runs, where starts
+    /// that follow one another, each one alignment after the last, are one match.
+    /// </summary>
+    public long RunCount { get; init; } = 1;
+
+    /// <summary>Where the last of those starts: <see cref="Address"/> for a match that stands for itself alone.</summary>
+    public required string RunLast { get; init; }
 }
 
 /// <summary>A memory block, as a byte search accounts for it.</summary>
@@ -278,6 +287,43 @@ public sealed record FoundValue
 
     /// <summary>Where that instruction or data item starts, below <see cref="Address"/> when the value is inside it.</summary>
     public string? CodeUnitStart { get; init; }
+
+    /// <summary>
+    /// How many matches this one stands for, itself included: 1 unless the search was asked for runs, where matches that
+    /// follow one another, each one alignment after the last, are one match. Everything else here is the first one's.
+    /// </summary>
+    public long RunCount { get; init; } = 1;
+
+    /// <summary>Where the last of those starts: <see cref="Address"/> for a match that stands for itself alone.</summary>
+    public required string RunLast { get; init; }
+
+    /// <summary>
+    /// What refers to the match: the references to the data item or the undefined byte holding it, and to its own
+    /// address when it lies inside that item. A literal pool lies in no function's body, so this is where the code
+    /// that loads a pool word is named; before analysis nothing refers to one. Empty for a match inside an
+    /// instruction, where a reference is a jump or a call to the instruction. At most 32 of them:
+    /// <see cref="ReferrerCount"/> is how many there are.
+    /// </summary>
+    public IReadOnlyList<ValueReferrer> Referrers { get; init; } = [];
+
+    /// <summary>How many references there are, which can be more than <see cref="Referrers"/> lists.</summary>
+    public int ReferrerCount { get; init; }
+}
+
+/// <summary>A place that refers to what holds a value <see cref="GhidraClient.FindValuesAsync"/> found.</summary>
+public sealed record ValueReferrer
+{
+    /// <summary>The referring address.</summary>
+    public required string FromAddress { get; init; }
+
+    /// <summary>Ghidra's name for the reference's type, such as <c>READ</c> or <c>DATA</c>.</summary>
+    public required string ReferenceType { get; init; }
+
+    /// <summary>The function whose body holds <see cref="FromAddress"/>, or <c>null</c> if none does.</summary>
+    public string? FunctionName { get; init; }
+
+    /// <summary>That function's entry, or <c>null</c>.</summary>
+    public string? FunctionEntry { get; init; }
 }
 
 /// <summary>What a value search found and what it covered, as <see cref="ByteSearchResult"/> says it.</summary>

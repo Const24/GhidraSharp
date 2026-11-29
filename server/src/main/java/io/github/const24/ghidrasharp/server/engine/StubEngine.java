@@ -85,7 +85,7 @@ public final class StubEngine implements GhidraEngine {
 
     @Override
     public FindValuesResult findValues(
-            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs) {
         return FindValuesResult.failure("FindValues not implemented yet (StubEngine)");
     }
 
@@ -110,7 +110,8 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+    public FindBytesResult findBytes(
+            byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {
         return FindBytesResult.failure("FindBytes not implemented yet (StubEngine)");
     }
 

@@ -374,6 +374,198 @@ public sealed class Sh2ImageTests
         Assert.Equal(["00001004"], Addresses(await bench.FindAsync("CA FE", alignment: 4)));
     }
 
+    // FF FF FF FF starts 29 times in the fill at 1020, once at 1048, and once in the image's last four bytes.
+    private static byte[] Fills()
+    {
+        var image = new byte[0x60];
+        image[1] = 0x0B;                        // 1000: rts
+        image[3] = 0x09;                        // 1002: nop
+        image.AsSpan(0x20, 0x20).Fill(0xFF);
+        image.AsSpan(0x48, 4).Fill(0xFF);
+        image.AsSpan(0x5C, 4).Fill(0xFF);
+        return image;
+    }
+
+    private static (string Address, long Count, string Last)[] Runs(object reply) =>
+        [.. ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).Select(m =>
+            ((string)ToolReply.Field(m, "address")!, (long)ToolReply.Field(m, "run_count")!, (string)ToolReply.Field(m, "run_last")!))];
+
+    // A fill matches a pattern of its byte at every address. A row for each of those starts made a page of a thousand
+    // cover a thousand bytes of fill, and a call for every thousand more.
+    [Fact]
+    public async Task Find_bytes_gives_starts_that_follow_one_another_as_one_run_and_counts_runs_against_the_limit()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Fills(), entry: "0x1000", baseAddress: "0x1000");
+
+        // The control: without runs every overlapping start is a row, and a page of five ends inside the fill.
+        var each = await bench.FindAsync("FF FF FF FF");
+        Assert.Equal(31, Addresses(each).Length);
+        Assert.All((IEnumerable<object>)ToolReply.Field(each, "matches")!, m => Assert.Null(ToolReply.Field(m, "run_count")));
+        Assert.Equal("00001025", ToolReply.Field(await bench.FindAsync("FF FF FF FF", limit: 5), "next_start"));
+
+        Assert.Equal(
+            [("00001020", 29L, "0000103c"), ("00001048", 1L, "00001048"), ("0000105c", 1L, "0000105c")],
+            Runs(await bench.FindAsync("FF FF FF FF", runs: true)));
+        // A run longer than the limit does not end the page: the limit counts runs, and the next start is the next run's.
+        var one = await bench.FindAsync("FF FF FF FF", limit: 1, runs: true);
+        Assert.Equal([("00001020", 29L, "0000103c")], Runs(one));
+        Assert.Equal("00001048", ToolReply.Field(one, "next_start"));
+        // Aligned, a run is the starts one alignment apart.
+        Assert.Equal(
+            [("00001020", 8L, "0000103c"), ("00001048", 1L, "00001048"), ("0000105c", 1L, "0000105c")],
+            Runs(await bench.FindAsync("FF FF FF FF", alignment: 4, runs: true)));
+        // end is the last place a match may start, inside a run too.
+        Assert.Equal([("00001020", 5L, "00001024")], Runs(await bench.FindAsync("FF FF FF FF", end: "0x1024", runs: true)));
+        // A wildcard's byte is read off the first start: the 00 before the fill, which no later start holds.
+        var open = await bench.FindAsync("?? FF FF FF", end: "0x1040", runs: true);
+        Assert.Equal([("0000101f", 30L, "0000103c")], Runs(open));
+        Assert.Equal(["00FFFFFF"], Rows(ToolReply.Field(open, "matches")!, "bytes_hex"));
+    }
+
+    [Fact]
+    public async Task A_run_goes_on_across_two_adjacent_blocks()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Fills(), entry: "0x1000", baseAddress: "0x1000", writable: true);
+        await bench.ScriptAsync("AddFill", """
+            currentProgram.getMemory().createInitializedBlock("next", toAddr(0x1060),
+                new java.io.ByteArrayInputStream(new byte[] {-1, -1, -1, -1, 0}), 5, monitor, false);
+            """);
+
+        Assert.Equal([("0000105c", 5L, "00001060")], Runs(await bench.FindAsync("FF FF FF FF", start: "0x1050", runs: true)));
+    }
+
+    // The server compares a run over reads of 64 KiB, and a stride of 3 puts no start on a read's first byte twice running.
+    [Fact]
+    public async Task A_run_longer_than_one_read_of_memory_is_one_run_of_bytes_and_of_values()
+    {
+        var image = new byte[0x20010];
+        image[1] = 0x0B;                        // 1000: rts
+        image[3] = 0x09;                        // 1002: nop
+        image.AsSpan(0x10).Fill(0x55);          // 1010 to 2100f
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, entry: "0x1000", baseAddress: "0x1000");
+
+        Assert.Equal([("00001010", 0x20000L - 3, "0002100c")], Runs(await bench.FindAsync("55 55 55 55", runs: true)));
+        Assert.Equal([("00001011", 43690L, "0002100c")], Runs(await bench.FindAsync("55 55 55 55", alignment: 3, runs: true)));
+
+        var bytes = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x55", size: 1, runs: true, ct: Ct);
+        Assert.Equal([("00001010", 0x20000L, "0002100f")], Runs(bytes));
+        var words = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x55555555", runs: true, ct: Ct);
+        Assert.Equal([("00001010", 0x8000L, "0002100c")], Runs(words));
+    }
+
+    // Four pointers into 2000-2fff in a row, a word that is none, and a fifth: two runs, and without runs five rows.
+    [Fact]
+    public async Task Find_values_gives_a_table_of_values_in_the_range_as_one_run()
+    {
+        var image = new byte[0x40];
+        image[1] = 0x0B;                        // 2000: rts
+        image[3] = 0x09;                        // 2002: nop
+        uint[] table = [0x2000, 0x2abc, 0x2000, 0x2ffc, 0x9000, 0x2004];
+        for (var i = 0; i < table.Length; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(image.AsSpan(0x10 + (4 * i)), table[i]);
+        }
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, entry: Sh2Image.Base);
+
+        var each = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x2000", "0x2fff", ct: Ct);
+        Assert.Equal(["00002010", "00002014", "00002018", "0000201c", "00002024"], Rows(ToolReply.Field(each, "matches")!, "address"));
+
+        var runs = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x2000", "0x2fff", runs: true, ct: Ct);
+        Assert.Equal([("00002010", 4L, "0000201c"), ("00002024", 1L, "00002024")], Runs(runs));
+        // The row is the first match's: its value, not the last's.
+        Assert.Equal(["0x00002000", "0x00002004"], Rows(ToolReply.Field(runs, "matches")!, "value"));
+        var one = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x2000", "0x2fff", limit: 1, runs: true, ct: Ct);
+        Assert.Equal([("00002010", 4L, "0000201c")], Runs(one));
+        Assert.Equal("00002024", ToolReply.Field(one, "next_start"));
+    }
+
+    // A function whose body is two ranges with its literal pool between them: a long the code loads whole, and a word it
+    // sign-extends to ffff8000. The import's entry is a stub past it, so nothing has decoded the function yet.
+    private static byte[] PoolBetweenTwoRanges()
+    {
+        ushort[] words =
+        [
+            0xD102,             // 2000: mov.l @(0x200c),r1
+            0x9205,             // 2002: mov.w @(0x2010),r2
+            0xA006,             // 2004: bra 0x2014
+            0x0009,             // 2006: nop, in its delay slot
+            0x0009, 0x0009,     // 2008: reached by nothing
+            0x1234, 0x5678,     // 200c: the long
+            0x8000,             // 2010: the word
+            0x0009,             // 2012: reached by nothing
+            0x000B, 0x0009,     // 2014: rts; nop
+            0x000B, 0x0009,     // 2018: the stub: rts; nop
+        ];
+        var image = new byte[2 * words.Length];
+        for (var i = 0; i < words.Length; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(2 * i), words[i]);
+        }
+        return image;
+    }
+
+    private static object OnlyMatch(object reply) => Assert.Single((IEnumerable<object>)ToolReply.Field(reply, "matches")!);
+
+    private static (string Name, string Entry)[] XrefFunctions(object match) =>
+        [.. ((IEnumerable<object>)ToolReply.Field(match, "xref_functions")!).Select(f =>
+            ((string)ToolReply.Field(f, "name")!, (string)ToolReply.Field(f, "entry")!))];
+
+    // A pool lies in no function's body, so in_function is false on it and nothing on the match named the code that
+    // loads it: a call to xrefs per match did.
+    [Fact]
+    public async Task Find_values_names_the_function_whose_code_refers_to_a_pool_word()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(PoolBetweenTwoRanges(), entry: "0x2018", writable: true);
+
+        // Before anything decoded the loader, nothing refers to the pool, and the lists say so by being empty.
+        var before = OnlyMatch(await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x12345678", ct: Ct));
+        Assert.Equal(("0000200c", false), ((string)ToolReply.Field(before, "address")!, (bool)ToolReply.Field(before, "in_function")!));
+        Assert.Empty((IEnumerable<string>)ToolReply.Field(before, "xref_from")!);
+        Assert.Empty(XrefFunctions(before));
+
+        await bench.DefineAsync("0x2000");
+        // Decoding the loader makes no reference to its pool on SuperH: analysis does.
+        var decoded = OnlyMatch(await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x12345678", ct: Ct));
+        Assert.Empty((IEnumerable<string>)ToolReply.Field(decoded, "xref_from")!);
+        await AnnotationTools.Analyze(bench.Sessions, bench.Journal, bench.ProgramId, ct: Ct);
+
+        var pool = OnlyMatch(await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x12345678", ct: Ct));
+        Assert.False((bool)ToolReply.Field(pool, "in_function")!);
+        Assert.Equal(["00002000"], (IEnumerable<string>)ToolReply.Field(pool, "xref_from")!);
+        Assert.Equal([("FUN_00002000", "00002000")], XrefFunctions(pool));
+        Assert.Null(ToolReply.Field(pool, "xrefs_outside_functions"));
+
+        // A value inside an instruction is in the body, and a reference to the instruction would be a jump to it.
+        var inCode = OnlyMatch(await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0xD102", size: 2, ct: Ct));
+        Assert.Equal(("instruction", true), ((string)ToolReply.Field(inCode, "code_unit")!, (bool)ToolReply.Field(inCode, "in_function")!));
+        Assert.Null(ToolReply.Field(inCode, "xref_from"));
+        Assert.Null(ToolReply.Field(inCode, "xref_functions"));
+    }
+
+    // mov.w loads 8000 and the register holds ffff8000: the value the code works with is in no four bytes.
+    [Fact]
+    public async Task Find_values_finds_a_sign_extended_word_at_its_stored_size_and_an_empty_search_names_that_form()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(PoolBetweenTwoRanges(), entry: "0x2018");
+
+        var widened = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0xffff8000", ct: Ct);
+
+        Assert.Empty((IEnumerable<object>)ToolReply.Field(widened, "matches")!);
+        var absence = ToolReply.Field(widened, "absence")!;
+        Assert.Contains("sign-extends", (string)ToolReply.Field(absence, "stored_form")!, StringComparison.Ordinal);
+        var shorter = Assert.Single((IEnumerable<object>)ToolReply.Field(absence, "shorter_forms")!);
+        Assert.Equal(("0x8000", 2), ((string)ToolReply.Field(shorter, "min")!, (int)ToolReply.Field(shorter, "size")!));
+        // The form it names finds the word.
+        var stored = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x8000", size: 2, ct: Ct);
+        Assert.Equal("00002010", ToolReply.Field(OnlyMatch(stored), "address"));
+    }
+
     // Each match carries its bytes, so the server ends a page at 16 MiB of them: two matches of a pattern just over
     // half that are two pages, and the first names the second as its next start. Both searches end at the second
     // match, since one that went on past it ran for minutes, each later start matching nearly all of the pattern.
@@ -1069,10 +1261,11 @@ public sealed class Sh2ImageTests
         public Task<object> DefineAsync(string address, string? name = null) =>
             AnnotationTools.DefineFunction(Sessions, Journal, ProgramId, address, name, Ct);
 
-        public Task<object> FindAsync(string pattern, string? start = null, string? end = null, int limit = 100, int? alignment = null) =>
+        public Task<object> FindAsync(
+            string pattern, string? start = null, string? end = null, int limit = 100, int? alignment = null, bool runs = false) =>
             alignment is { } stated
-                ? NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, alignment: stated, limit: limit, ct: Ct)
-                : NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, limit: limit, ct: Ct);
+                ? NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, alignment: stated, limit: limit, runs: runs, ct: Ct)
+                : NavigationTools.FindBytes(Sessions, ProgramId, pattern, start: start, end: end, limit: limit, runs: runs, ct: Ct);
 
         public async ValueTask DisposeAsync()
         {

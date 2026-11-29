@@ -158,9 +158,10 @@ unless its line names the client's methods in parentheses after the RPC.
   how many defined strings it read and which loaded blocks hold none
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered; each
   match carries the bytes it matched, and `alignment` keeps the ones that start where a word does (0, the default, is any
-  address)
+  address); with `runs`, starts that follow one another are one match, so a fill is one row
 - `FindValues` — integers of 1, 2, 4 or 8 bytes in a value range over the same memory, whatever the listing holds on
-  them, each saying the instruction or data it lies in
+  them, each saying the instruction or data it lies in and, for a literal pool word or other data, the places and
+  functions that refer to it; `runs` gives a table of them as one match
 - `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types; `ReadDataAs`
   reads the bytes at an address as a type with nothing written
 - `ListDataItems` — the defined data in an address range, or its bytes read one after another as a type

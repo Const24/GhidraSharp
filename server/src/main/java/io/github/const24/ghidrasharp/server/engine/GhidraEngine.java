@@ -81,7 +81,8 @@ public interface GhidraEngine {
      * Search what {@link #findBytes} walks for unsigned values of {@code valueSize} bytes, in the program's byte order,
      * between {@code minValue} and {@code maxValue} as unsigned numbers, at offsets that are multiples of {@code alignment}.
      */
-    FindValuesResult findValues(long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit);
+    FindValuesResult findValues(
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs);
 
     /** List symbols, optionally only those named {@code name}; {@code includeDynamic} adds auto-generated ones. */
     SymbolsResult listSymbols(boolean includeDynamic, String name);
@@ -102,7 +103,7 @@ public interface GhidraEngine {
      * Search initialized, loaded memory for {@code pattern} under {@code mask}; {@code end} bounds where a match starts, and
      * a match starts only at a byte offset that is a multiple of {@code alignment} (0 or 1: anywhere).
      */
-    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment);
+    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs);
 
     /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; in memory, on any open program. */
     RenameResult renameSymbol(String address, String oldName, String newName);
@@ -504,7 +505,18 @@ public interface GhidraEngine {
     }
 
     /** One place a byte pattern matched, with what memory holds there, so each wildcard's byte can be read. */
-    record ByteMatch(String address, String block, String functionName, String functionEntry, byte[] bytes) {
+    record ByteMatch(
+            String address, String block, String functionName, String functionEntry, byte[] bytes, long runCount, String runLast) {
+
+        /** One match start, as a search that was not asked for runs gives each. */
+        public ByteMatch(String address, String block, String functionName, String functionEntry, byte[] bytes) {
+            this(address, block, functionName, functionEntry, bytes, 0L, "");
+        }
+
+        /** This match as the first of {@code count} starts that follow one another, the last at {@code last}. */
+        public ByteMatch inRun(long count, String last) {
+            return new ByteMatch(address, block, functionName, functionEntry, bytes, count, last);
+        }
     }
 
     /** Which block, and how much of memory it is. */
@@ -536,7 +548,21 @@ public interface GhidraEngine {
             String functionName,
             String functionEntry,
             String codeUnit,
-            String codeUnitStart) {
+            String codeUnitStart,
+            long runCount,
+            String runLast,
+            List<ValueReferrer> referrers,
+            int referrerCount) {
+
+        /** This match as the first of {@code count} matches that follow one another, the last at {@code last}. */
+        public ValueMatch inRun(long count, String last) {
+            return new ValueMatch(
+                    address, value, block, functionName, functionEntry, codeUnit, codeUnitStart, count, last, referrers, referrerCount);
+        }
+    }
+
+    /** A place that refers to what holds a value match, with the function whose body holds that place. */
+    record ValueReferrer(String fromAddress, String referenceType, String functionName, String functionEntry) {
     }
 
     /** Result of a value search, with what it covered as a byte search reports it. */
