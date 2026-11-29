@@ -62,7 +62,8 @@ At start the server prints to stderr which Ghidra server it will run, what made 
 over, and any check that fails. `server_info` says the same and more, with no JVM: each check is `ok`, `failed`
 or `unknown`, and `unknown` means it could not be read, not that anything is wrong. It also names the tool's
 `version` and its `source_revision`, the commit it was built from, which tells two builds of one version
-apart. `list_store` lists every
+apart; a build made outside a git checkout has none, and a tree with changes not committed reports the commit
+it started from. `list_store` lists every
 placement of every binary in the cache, open or not: what each was imported as, and when and by which client.
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with, except that
@@ -101,8 +102,16 @@ or as flags, `"--java", "C:\\path\\to\\jdk-25\\bin\\java.exe", "--ghidra", "C:\\
 from its files without running it, and fails a 32-bit one. A start that fails says which java it ran and which of
 the two variables neither a flag nor the server's environment gives. A server older than this tool is refused at
 its start, and the refusal names the server's folder or argfile and what chose it; `server_info`'s `server_wire`
-check says the same with no start, from the `wire-revision` file in the server's jar or class folders. The server
-beside the dll is never that one: an older server is one a flag or `GHIDRASHARP_SERVER_DIR` names.
+check says the same with no start, from the `wire-revision` file in the server's jar or class folders. In an
+installed tool the server beside the dll is never that one: an older server is one a flag or
+`GHIDRASHARP_SERVER_DIR` names.
+
+On Windows java reads its command line through the machine's ANSI code page, and the line names every jar of the
+server and of Ghidra by its whole path. So a tool installed under a user profile whose name that code page cannot
+write, or a Ghidra install under a very long path, cannot start its server: `server_info`'s `command_line` check
+fails with the path or the length, and its remedy says what to move, which for the tool's own server is the tool,
+with `dotnet tool install --tool-path <folder>` and a folder named in plain ASCII. A start refuses the same before
+it runs java ([B53](../bridge/decisions.md)).
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is

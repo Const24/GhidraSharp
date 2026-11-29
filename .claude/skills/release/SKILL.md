@@ -35,12 +35,17 @@ cmd.exe, below.
   `ContinuousIntegrationBuild` for Release, and the shared core of `Directory.Build.props` keeps only its
   `GITHUB_ACTIONS` form. The mapping comes from the git checkout's root, so a Release build outside a
   checkout, such as an archive's extract, is refused: pack from a clone.
-- `(cd server && ./gradlew installDist)` comes before the pack, run again after any change under `server/`.
-  The server package and the MCP tool both carry whatever `server/build/install/ghidrasharp-server/` holds,
-  and each pack is refused where that has no `lib/`. Nothing else ships the server: the GitHub Release
-  attaches no file ([D162](../../../docs/mcp/decisions.md)).
+- `git status --porcelain` prints nothing before the pack. `source_revision` and the server jar's
+  `Server-Sources-Commit` each name a commit and not the tree, so a change not committed would go out under
+  the commit before it, with no mark ([D164, D165](../../../docs/mcp/decisions.md)).
+- `(cd server && ./gradlew installDist)` comes before the pack, run again after any commit that changes
+  `server/` or `proto/`. The server package and the MCP tool both carry the jars
+  `server/build/install/ghidrasharp-server/lib/` holds, and each pack is refused unless this version's server
+  jar is there and names the commit git gives for those two folders. Nothing else ships the server: the
+  GitHub Release attaches no file ([D162, D165](../../../docs/mcp/decisions.md)).
 - `dotnet pack -c Release` into a scratch folder, with no `-p:ReleaseRehearsal=true`: these are the
-  packages that go out. The environment turns the check off, or points it at another file, as the switches
+  packages that go out. The pack builds them, with no `--no-build`, so each assembly is of the commit and
+  the version packed. The environment turns the check off, or points it at another file, as the switches
   do, and so do MSBuild's own two that skip or replace `Directory.Build.targets`, so
   `env | grep -i -E '^(ReleaseRehearsal|ChangelogPath|ImportDirectoryBuildTargets|DirectoryBuildTargetsPath)='`
   prints nothing first, and the pack's command line names none of the four either; then a pack that
@@ -50,8 +55,14 @@ cmd.exe, below.
   release a restore there takes it for the published one.
   - Install the server package into a throwaway project and run the README quickstart.
   - Run the MCP tool as a host would, with no server named and no `GHIDRASHARP_SERVER_DIR` in the
-    environment:
-    `NUGET_PACKAGES=<scratch>/packages dotnet tool execute Const24.GhidraSharp.Mcp@X.Y.Z --source <pack folder> -- --ghidra <install>`.
+    environment, and with a data folder of the rehearsal's own: its open would otherwise leave a store entry
+    and a journal of an unpublished build among the user's.
+
+    ```sh
+    NUGET_PACKAGES=<scratch>/packages dotnet tool execute Const24.GhidraSharp.Mcp@X.Y.Z \
+      --source <pack folder> -- --ghidra <install> --data-dir <scratch>/data
+    ```
+
     Speak `initialize`, `tools/list`, `server_info` and one `open_program` to it. `server_info` names version
     `X.Y.Z`, the commit being released as `source_revision`, and the server's source `BesideApp` under the
     scratch packages folder; the open starts that server.

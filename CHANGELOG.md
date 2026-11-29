@@ -43,12 +43,16 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
 - **A candidate of a release packs under `-p:VersionSuffix=rc.N`.** With `-p:ReleaseRehearsal=true` beside it, a pack of the
   client, the server package or the MCP tool is `X.Y.Z-rc.N`, and the tool installed from it reports that version; 0.7.x
   ignored the switch. No file changes for a candidate, and the Java server's own version keeps `X.Y.Z`. Without the rehearsal
-  switch such a pack needs a heading of its own, `## X.Y.Z-rc.N — YYYY-MM-DD`. ([D163](docs/mcp/decisions.md))
-- **`dotnet pack src/GhidraSharp.Mcp` needs `./gradlew installDist` run first.** The tool's package carries that distribution,
-  as the server package does, and a pack with none under `server/build/install/ghidrasharp-server/` stops with an error. Pack
-  with `dotnet pack`: it keeps a server an earlier publish left in the publish folder out of the package, whose argfile names
-  the publishing machine's Ghidra, and `dotnet msbuild -t:Pack`, which cannot, stops with an error.
-  ([D162](docs/mcp/decisions.md))
+  switch such a pack needs a heading of its own, `## X.Y.Z-rc.N — YYYY-MM-DD`. A candidate's pack builds: with `--no-build`
+  after a build of another version, a pack stops with an error rather than name one version around an assembly of another.
+  Each candidate that is handed out takes a new N, since a packages folder keeps the first package of a version it was given,
+  and `source_revision` in `server_info` says which pack answered. ([D163, D165](docs/mcp/decisions.md))
+- **`dotnet pack src/GhidraSharp.Mcp` needs `./gradlew installDist` run first, and again after a change under `server/` or
+  `proto/`.** The tool's package carries that distribution's jars, and a pack of it or of the server package stops with an
+  error unless `server/build/install/ghidrasharp-server/lib/` holds this version's server jar, built from the checkout's
+  server sources as they were last committed. Pack with `dotnet pack`: it publishes into a folder of its own, so nothing an
+  earlier publish or build left behind reaches the package, and `dotnet msbuild -t:Pack`, which publishes a server with an
+  argfile naming this machine's Ghidra into the folder it packs, stops with an error. ([D162, D165](docs/mcp/decisions.md))
 
 #### The client
 
@@ -57,9 +61,14 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   the import as done. Now the first call other than `PingAsync` throws `GhidraServerTooOldException` with nothing sent, and so
   does `GhidraServer.StartAsync` given a port. A start given no port fails a 0.7.0 server as it did before, with
   `InvalidOperationException` on the port 0 that server names, so code that tells its user to update the server catches both.
-  Use the server of the client's version: the `Const24.GhidraSharp.Server` package or `ghidrasharp-server` from the release.
+  Use the server of the client's version, which the `Const24.GhidraSharp.Server` package of that version carries.
   `PingAsync` still answers, so `ServerInfo.ServerVersion` can be read from the refused server. A server newer than the client is taken.
   ([B52](docs/bridge/decisions.md))
+- **On Windows a start refuses a command line java would not take, before it runs java.** A server or a Ghidra install under
+  a folder the machine's ANSI code page cannot write, and a classpath that makes the line longer than 32,766 characters, throw
+  `InvalidOperationException` naming the path, or the length, and what to move. The first used to fail as a server that exited
+  before listening, on java's `Could not find or load main class`; the second as `Win32Exception` with error 206.
+  `GhidraServer.MeasureCommandLine` answers the same with no process started. ([B53](docs/bridge/decisions.md))
 - **On a client from `Connect` or `FromChannel`, the first call other than `PingAsync` waits at most two minutes for the server
   to say which wire it speaks,** and then fails with a `GhidraException`. A server someone else started loads Ghidra under its
   first `Ping`: where that takes longer, await `PingAsync` first, which waits as long as its token allows, and the call after it
@@ -186,8 +195,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   ([D162](docs/mcp/decisions.md), [B52](docs/bridge/decisions.md))
 - **The GitHub Release attaches no `ghidrasharp-server-<version>.zip`.** What was unzipped from it is the `ghidrasharp-server/`
   folder the `Const24.GhidraSharp.Server` package lays next to an app, and the one `./gradlew installDist` builds from source;
-  the launchers for running a server by hand are in both. The client's messages for a server not found, not reachable or too
-  old name that package and no download. ([D162](docs/mcp/decisions.md))
+  the launchers for running a server by hand are in both, and not in the tool's own folder, which holds the jars alone. The
+  client's messages for a server not found, not reachable or too old name that package and no download.
+  ([D162, D165](docs/mcp/decisions.md))
 - **The command line is strict.** An argument that is not one of its flags, a bare word such as `stdio` included, a flag with no
   value, and a number it cannot read or one too small for its flag, such as `--max-open 0`, stop it from starting, with a line
   on stderr and exit code 2. 0.7.0 skipped each of them and started on its defaults. `--version` and `--help` print and exit,
@@ -591,7 +601,8 @@ below says what an older server answers, it is one that reports this client's wi
   version and its architecture. A 32-bit java fails it; one whose files say no version stays `unknown`.
   ([D97](docs/mcp/decisions.md))
 - **`server_info` gains `source_revision`,** the commit the tool was built from, beside `version`: two builds of one version,
-  a release's candidates among them, differ in it. ([D164](docs/mcp/decisions.md))
+  a release's candidates among them, differ in it. A build that read no commit, as one made outside a git checkout, leaves the
+  field out, and a tree with changes not committed reports the commit it started from. ([D164](docs/mcp/decisions.md))
 - **`server_info` gains the `server_wire` check,** which fails a server older than the tool with no start. A start refused for
   the server's wire, or failed with the server's port or an early exit, names the server's folder or argfile and what chose it
   (`--server-dir`, `--argfile`, `GHIDRASHARP_SERVER_DIR`, the folder beside the dll), and calls the server older only after the
@@ -600,6 +611,13 @@ below says what an older server answers, it is one that reports this client's wi
   does, as in a build run from its output folder, the remedy names where this version's server is, beside the dll of the
   installed tool or of a published copy, or built by `installDist`; for an `--argfile` it says to write one for this version's
   server. ([B52](docs/bridge/decisions.md), [D162](docs/mcp/decisions.md))
+- **A `--server-dir` or `--argfile` naming a server that is gone is told what to do with the flag:** point it at one that
+  exists, or, where a server sits beside the dll, leave it out. `server_info`'s `server` check says so, and so does the open
+  that fails on it. ([D162](docs/mcp/decisions.md))
+- **`server_info` gains the `command_line` check on Windows,** which fails a launch java would not take: a server or a Ghidra
+  install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
+  tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
+  the line says the same. ([B53](docs/bridge/decisions.md))
 - **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.

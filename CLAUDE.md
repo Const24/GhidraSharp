@@ -37,9 +37,12 @@ disagree with each other or with what the MCP server reports in `server_info` an
 
 **A candidate changes none of the five.** `-p:VersionSuffix=rc.N` on a build or a pack makes `X.Y.Z-rc.N` of
 the three packages and of what the tool reports; Gradle's version takes no suffix. A candidate packs with
-`-p:ReleaseRehearsal=true` beside it and is never pushed. Two builds of one version are told apart by
-`source_revision`, the commit, in `server_info` and on every journal line
-([D163, D164](docs/mcp/decisions.md)).
+`-p:ReleaseRehearsal=true` beside it and is never pushed. Its pack builds: with `--no-build` the assembly keeps
+the version of the last build, and a pack whose assembly is of another version is refused. One pack, one N: a
+packages folder keeps the first package of a version it was given, so a candidate packed again under its
+suffix never reaches a host through `dotnet tool execute`; hand out a new N, or use a fresh packages folder.
+Two builds of one version are told apart by `source_revision`, the commit, in `server_info` and on every
+journal line, and that is the check of which pack answered ([D163, D164, D165](docs/mcp/decisions.md)).
 
 **The heading is `## X.Y.Z — not published` until the release, and a pack refuses it.** A release dates it,
 as `## X.Y.Z — YYYY-MM-DD`, and `dotnet pack` in any configuration stops with an error on any other newest
@@ -75,7 +78,9 @@ cd server && ./gradlew test
 - `PublishedCopyTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and the build in the source tree it
   publishes, which a build under `--artifacts-path` does not leave.
 - `ToolPackageTests` needs what `PublishedCopyTests` does, and the dist the tool packs,
-  `server/build/install/ghidrasharp-server/`, which `cd server && ./gradlew installDist` builds.
+  `server/build/install/ghidrasharp-server/`, which `cd server && ./gradlew installDist` builds. A pack
+  refuses a dist built before the last commit under `server/` or `proto/`, so run it again after one. The
+  three classes that pack need `git` on `PATH`, which a pack asks for that commit.
 - `ReleasedOlderServerTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and `GHIDRASHARP_V070_SERVER_DIR`, the
   unzipped `ghidrasharp-server` of release 0.7.0: the folder holding `lib/`, from that release's zip or
   from `installDist` at tag `v0.7.0`.
@@ -117,8 +122,8 @@ fail for the reason it names, restore. Two traps:
   path is the `Const24.GhidraSharp.Server` package, whose MSBuild `.targets` copy `ghidrasharp-server/`
   into the consumer's build output; one `dotnet add package Const24.GhidraSharp.Server` brings the client
   with it.
-- **The MCP tool carries its own server, and the Release attaches none.** The tool's package holds
-  `installDist`'s distribution in `ghidrasharp-server/` beside the dll, so an install, an update or
+- **The MCP tool carries its own server, and the Release attaches none.** The tool's package holds the jars of
+  `installDist`'s distribution in `ghidrasharp-server/lib/` beside the dll, so an install, an update or
   `dotnet tool execute` brings both halves of one version and a start needs no `--server-dir`. Never the
   folder a publish lays there: its argfile names the publishing machine's Ghidra
   ([D162](docs/mcp/decisions.md), which replaces the last bullet of D29).

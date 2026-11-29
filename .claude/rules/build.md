@@ -38,7 +38,13 @@ repository root, so a clone builds the same on a fork or a runner.
   file read, which is how the test hands the check a changelog of its own. MSBuild's own
   `ImportDirectoryBuildTargets=false` skips this file and the check with it, which is why the release
   skill looks for it. The heading's forms are defined here once, and `VersionAgreementTests` reads the
-  same strings through the test assembly's metadata.
+  same strings through the test assembly's metadata. The file also appends `-p:VersionSuffix` to the
+  `Version` a project states, which the SDK does only for a project that states none
+  ([D163](../../docs/mcp/decisions.md)), and holds two more refusals of a pack
+  ([D165](../../docs/mcp/decisions.md)): of a server dist, in the two projects that set
+  `GhidraServerDistDir`, that lacks this version's jar or whose jar names another commit than git gives for
+  `server/` and `proto/` (`ServerPackageTests`), and of an assembly that reports another version than the
+  package's, which a pack with `--no-build` after a build of another version carries (`ToolPackageTests`).
 - **`.editorconfig`** (`root = true`): the style canon at warning severity, so the language server and the
   build push the same way. Carve-outs live here: `CS1591` off for what is not a library (tests, bench, the
   sample, and the MCP server, whose tools are described by `[Description]`), and `CA1707` and `CA1711` off
@@ -70,12 +76,13 @@ friction, and consumers are pinned by the nuspec.
   says `end_of_line = lf` to match.
 - **`src/GhidraSharp.Server/build/` is a tracked MSBuild folder**: it holds the `.targets` that copy the
   server into a consumer's output, so a blanket `build/` rule in `.gitignore` must not hide it. The csproj
-  packs the Gradle dist and refuses a pack where the dist has no `lib/` (`ServerPackageTests`).
+  packs the Gradle dist, which `Directory.Build.targets` checks first (`ServerPackageTests`).
 - **`PublishJavaServerBesideApp`** in the MCP csproj runs after `Publish` and puts the Java server beside
   the published dll; why it runs there, and what it has to stay out of, is
   [D29](../../docs/mcp/decisions.md).
-- **The MCP csproj packs the Gradle dist too**, as `tools/net10.0/any/ghidrasharp-server/` in the tool's
-  package, so `./gradlew installDist` comes before `dotnet pack` of it. The pack refuses a dist with no
-  `lib/`, and refuses to carry a published server, whose argfile names this machine's Ghidra: `dotnet pack`
-  removes one an earlier publish left in the publish folder, and `dotnet msbuild -t:Pack`, whose own publish
-  lays one down, is refused ([D162](../../docs/mcp/decisions.md), `ToolPackageTests`).
+- **The MCP csproj packs the Gradle dist's jars too**, as `tools/net10.0/any/ghidrasharp-server/lib/` in the
+  tool's package and without the launchers, so `./gradlew installDist` comes before `dotnet pack` of it. A
+  tool's pack takes every file under `PublishDir`, so under `dotnet pack` the csproj publishes into
+  `obj/<Configuration>/tool-package/`, emptied first: nothing a publish or an older build left in the default
+  folder rides in. `dotnet msbuild -t:Pack`, whose own publish lays a server with this machine's argfile in
+  the default folder, is refused ([D162, D165](../../docs/mcp/decisions.md), `ToolPackageTests`).

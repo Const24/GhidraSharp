@@ -3938,8 +3938,7 @@ both halves at once.
 
 ## D163 — a candidate is the release's tree under a version suffix, and Gradle's version takes none
 
-**Accepted for the three packages. For Gradle's version it is the builder's proposal, built as proposed, and the
-maintainer accepts it or turns it in an entry after this one.** A release is tried in the field before it goes out, and
+**Accepted, for the three packages and for Gradle's version.** A release is tried in the field before it goes out, and
 D162 made a package version the unit of a copy, so a candidate needs a version of its own: `0.8.0-rc.1` beside the
 `0.8.0` it becomes. `dotnet pack -p:VersionSuffix=rc.1 -p:ReleaseRehearsal=true` now packs one, and the tool installed
 from it says `0.8.0-rc.1` in `server_info` and in its handshake.
@@ -3963,13 +3962,14 @@ Measured on 2026-11-29, with SDK 10.0.404:
 - **The five places keep the release's version.** No file changes for a candidate, so `VersionAgreementTests` in a tree
   built with the suffix takes that suffix, and only that one, off what `server_info` reports before it compares; with
   that taken out, the same build read `server_info=0.8.0-rc.1` against five places saying `0.8.0`.
-- **Proposed: Gradle's `version` takes no suffix,** so a candidate's server jar is `GhidraSharpServer-0.8.0.jar` and
+- **Gradle's `version` takes no suffix,** so a candidate's server jar is `GhidraSharpServer-0.8.0.jar` and
   its `Ping` answers `0.8.0`. The server's version is compared nowhere, since the wire revision is the gate (B52); it
   is written into a store entry's import record, shown as `analyzed_under` and `running_under`, and named in the
   refusal of an older server. A suffix there would come from a second switch, on a second command (`installDist` runs
   before the pack), and nothing holds the two together: a candidate whose halves name different candidates would be a
-  new way to be wrong, in a package that pairs them by carrying both. What tells one candidate's server from
-  another's is the tool's `source_revision` (D164), finer than a suffix, with `server.source` saying `BesideApp`.
+  new way to be wrong, in a package that pairs them by carrying both. What tells one candidate from another is the
+  tool's `source_revision` (D164), finer than a suffix. It names the commit of the tool's assembly: that the jar beside
+  it was built from that checkout's server sources is the pack's check (D165), with `server.source` saying `BesideApp`.
 - What that gives up: a store entry imported under a candidate records server `0.8.0`, as one imported under the
   release does. If that has to be told apart, the entry should record the source revision, not a suffix.
 - Rejected: the suffix written into the three csprojs and `build.gradle` for each candidate, which is five edits and a
@@ -3977,14 +3977,19 @@ Measured on 2026-11-29, with SDK 10.0.404:
 
 ## D164 — `source_revision`: the commit a build came from, in `server_info` and on every journal line
 
-**Accepted (the field's name and shape are the builder's).** A version names a release and every build of each of its
+**Accepted.** A version names a release and every build of each of its
 candidates alike, and a journal line outlives the build that wrote it. `server_info` now has `source_revision` beside
 `version`, and every journal line ends with it.
 
 - **The value is the whole commit hash,** 40 hexadecimal digits, as the build read it from its git checkout: the part
   of the assembly's informational version after the `+`, which the SDK's source control targets put there. Whole,
-  because a short form's length is the reader's choice and a whole one matches `git log` by prefix either way.
-  `null` where the build read none, as a Debug build outside a checkout does; a Release build there is refused.
+  because a short form's length is the reader's choice and a whole one matches `git log` by prefix either way. Only
+  a whole hash is taken, 40 digits or the 64 of a SHA-256 repository, and it is the last part of the build metadata
+  by its dots: a suffix with metadata of its own, `rc.1+lab`, makes the informational version end `+lab.<commit>`,
+  and the field is still the commit.
+- **Where the build read none,** as a Debug build outside a checkout does, a journal line carries `null` and
+  `server_info` leaves the field out, as that reply leaves out every value it does not have (D31). A Release build
+  there is refused.
 - **`server_info`: a field of its own, not a suffix on `version`,** which a host compares with a package's version.
 - **The journal: on every line, written in the one place every line passes.** All of the journal's writers end in
   `AppendLineAsync`, which adds the field, so no kind can lack it. On each line, and not once at an import or a start:
@@ -3997,8 +4002,50 @@ candidates alike, and a journal line outlives the build that wrote it. `server_i
 Measured: a build in this checkout stamps `0.8.0+<40 digits>` in Debug and in a pack alike. **It names the checkout's
 HEAD, not the tree:** a candidate packed from a tree with nine files changed and not committed reported HEAD's commit.
 So the field says which commit a build started from, and a release, packed from a clean tree, is that commit. Nothing
-marks a build of a changed tree; a mark would cost a `git status` in every build, and was not built.
+marks a build of a changed tree; a mark would cost a `git status` in every build, and was not built. The release
+skill asks instead that `git status --porcelain` print nothing before the pack that goes out.
 
 `ToolPackageTests` holds the candidate installed from its package to the suffixed version and to the checkout's HEAD;
-`MarkupJournalTests` holds every line a writer makes to end with the field, and each kind's line to its fields and
-that one.
+`VersionAgreementTests` holds what is taken for the commit, and `server_info` to leaving the field out where there is
+none. `MarkupJournalTests` holds the lines of four writers to end with the field as the build has it, and the lines of
+nine kinds to their own fields and that one. That no kind can lack it rests on the one place every line passes, which
+the code shows and no test walks kind by kind.
+
+## D165 — a pack checks the server and the assembly it carries, and the tool's package holds the jars alone
+
+**Accepted.** D162 put the Java server inside the tool's package, so a pack carries what two commands built, and a
+published version cannot be replaced. Each of these went through on the tree D162 to D164 left, and no longer does:
+
+- **A dist of another commit, or none.** Each pack asked only that the dist had a `lib/` folder. An empty one packed a
+  tool with no server, and a dist left from before a server change packed the older server under the new commit, which
+  `source_revision` (D164) then seemed to vouch for: it names the commit of the tool's assembly. Now Gradle writes
+  `Server-Sources-Commit` into the server jar's manifest, the commit `server/` and `proto/` last changed at, and a
+  pack asks for `lib/GhidraSharpServer-X.Y.Z.jar` of its own version, reads that line, asks git the same of the
+  checkout and refuses where the two differ. One target in `Directory.Build.targets` does it for the server package
+  and for the tool, and its refusal names `./gradlew installDist`.
+- **The commit the sources last changed at, not HEAD.** A commit of C# or of a document leaves a dist good, and a
+  release dates the changelog heading in a commit made after `installDist`. Outside a git checkout both sides name
+  no commit and the pack goes through, as a build there has no `source_revision`. It names a commit and not the
+  tree, as that field does: a dist built from server sources changed and not committed passes.
+- **An assembly of another version.** `dotnet pack --no-build -p:VersionSuffix=rc.2` after a plain build wrote
+  `Const24.GhidraSharp.Mcp.0.8.0-rc.2.nupkg` around a dll that reports `0.8.0`, and a plain pack with no build after
+  a candidate's build writes a release that reports a candidate. A pack now reads the informational version of the
+  assembly it would carry and refuses one that is not the package's version, saying to pack without `--no-build`.
+  The commit after the `+` is not compared: an assembly reports the commit it was built from, which stays true of
+  it in any package.
+- **The launchers.** The tool's package held the whole dist: `ghidrasharp-server.ps1`, `ghidrasharp-server.sh` and
+  `README.txt` beside `lib/`. They run a server by hand, and the tool starts java itself, so its package now holds
+  `lib/` alone, and `NU5111`, silenced there for the `.ps1`, is checked again. The server package keeps them.
+- **Whatever the publish folder held.** A tool's pack publishes and then packs every file under `PublishDir`, so a
+  file an older build or a `dotnet publish` left in the default folder rode into the package; D162 removed the one
+  such thing it knew of, the published server. Under `dotnet pack` the tool now publishes into a folder of the
+  pack's own, `obj/<Configuration>/tool-package/`, emptied first. `dotnet msbuild -t:Pack` sets no `_IsPacking`,
+  publishes into the default folder with its server, and stays refused.
+- **One pack, one N.** NuGet's packages folder keeps the first package of a version it was given, so a candidate
+  packed again under the same suffix does not reach a host through `dotnet tool execute`, which runs the copy that
+  folder already has. A candidate that is handed out takes a new N, or the host a fresh packages folder, and
+  `source_revision` in `server_info` is what says which pack answered.
+- **What holds it:** `ServerPackageTests` packs against a dist with no `lib/`, an empty one, the jar of another
+  version, a jar of another commit and a jar that names none, beside the one that packs; `ToolPackageTests` holds
+  the tool to the same target, its package to the dist's jars and to nothing left in either publish folder, and a
+  suffixed pack with no build to its refusal.

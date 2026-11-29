@@ -16,7 +16,10 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   take this path, and `installDist` produces the shippable dist.
 - **The dist is a build artifact.** After a new RPC, `./gradlew installDist`; without it a consumer calling
   the RPC fails at run time with "server does not implement 'X'", not at compile time. It installs over its
-  own last install, and refuses a non-empty folder with no `lib/`, which is not one.
+  own last install, and refuses a non-empty folder with no `lib/`, which is not one. The jar's manifest names
+  the commit this folder and `proto/` last changed at, as `Server-Sources-Commit`, and a `dotnet pack` refuses
+  a dist whose jar names another than git gives: after a commit here, `installDist` again before a pack or
+  the tests that pack ([D165](../docs/mcp/decisions.md)).
 - **Ghidra's jars are on the main classpath only, never the test set**, so the Gradle tests run no Ghidra
   code; they still compile against it, and need the install above.
 - **Protobuf is a pair.** C# `Google.Protobuf` 3.36.x and Java `protobuf-java` 4.36.x are one protobuf

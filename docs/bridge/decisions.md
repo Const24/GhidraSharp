@@ -1228,3 +1228,42 @@ same client. Such a server reads a `CreateProjectRequest` without the four field
   `VersionSkewTests` still reach B34's own checks; `OlderServerStartTests` and `ServerDiagnosticsTests` for the MCP
   server's words; `ReleasedOlderServerTests` on the server 0.7.0 shipped, through `Connect`, a start with a port, a
   default start and the MCP server's open; and the Java service test, which reads the resource and the reply together.
+
+## B53 — a start measures java's command line, and refuses one Windows would not carry
+
+**Accepted.** A launch from a server folder is `java -cp <every jar by its whole path> <main class>`, and on Windows two
+things about that line failed a start in words that named neither. The MCP tool's own server made both likely: it sits
+under the user's profile, in the tools store or the NuGet packages folder, and `server_info` called every check `ok`.
+
+- **java reads its command line through the ANSI code page.** A classpath entry holding a character the code page
+  lacks reaches java as another path, and it exits with `Could not find or load main class`: a profile named outside
+  the machine's code page is enough. Measured on a machine of code page 1251 with the stub engine, on a dist copied
+  under a folder named in Latin-1 and CJK letters: exit code 1 and that message.
+- **Windows takes a command line of 32,767 characters, the terminator among them.** Measured with Ghidra 12.2 through
+  `GhidraServer.MeasureCommandLine`: the classpath has 198 entries, 22 jars of the server and 176 of Ghidra, and the
+  line is `11,273 + 22·S + 176·G` characters, S the length of the server folder's path and G of the Ghidra install's;
+  the constant is the jars' names and their paths under those two roots, the JVM's default options and java's own
+  67-character path. With a 38-character Ghidra path that is 19,853 from a checkout's dist (S = 86), 21,459 from a
+  tool installed under a 55-character tool path (S = 159) and 20,711 through `dotnet tool execute` (S = 125). Each
+  character of the Ghidra path is spent 176 times: under the installed tool a 102-character path makes 32,723 and
+  starts, and a 103-character one fails in `CreateProcess` with error 206, `The filename or extension is too long`.
+- **A start asks first.** `GhidraServer.MeasureCommandLine(options)` returns the line's length, the limit, the code
+  page and the first path on the line that code page cannot write, with no process started. `StartAsync` asks the
+  same once it has found java, and throws an `InvalidOperationException` that names the path, or the two numbers,
+  and says what to move. The length is counted as `System.Diagnostics.Process` pastes an argument list. The paths
+  read are the classpath's entries and the path of an `@argfile`; what an argfile holds is not read. Off Windows
+  there is no limit and no code page to ask, and a machine whose code page is UTF-8 (65001) writes every path.
+- **`server_info` gains `command_line` on Windows:** `ok` with the two numbers, `failed` with the path or the length,
+  `unknown` where there is no launch to measure. Its remedy says which of the two roots to move, and for the tool's
+  own server how: `dotnet tool install --tool-path <folder>`, `NUGET_PACKAGES` for `dotnet tool execute`, or a copy
+  of the server folder named by `--server-dir`. An open that fails on the line says the same.
+- **Not built: a classpath java can always read.** Measured in that same folder: the launch listens when the
+  classpath is relative, `lib\*` or each jar as `lib\<name>`, and java's working directory is the server folder. A
+  relative entry holds no character of the folder's path, and the wildcard is one entry where there were 22. But the
+  server resolves a path a client sends against its working directory, a program's or a project folder's, so moving
+  that directory changes what a relative path means to every caller of the library. An argfile lifts the length
+  alone: java reads an argfile through the same code page. A launch on a relative classpath, with every path a
+  client sends made absolute first, changes the launch for every caller, and is an entry of its own.
+- **What holds it:** `ServerCommandLineTests` for the count, the limit's last character, three code pages, an argfile
+  and a start refused before java runs; `ServerDiagnosticsTests` for the check and its remedy; `ToolPackageTests`
+  for `ok` on the tool installed from its package.

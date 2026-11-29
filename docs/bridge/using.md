@@ -8,9 +8,10 @@ does not: running a server yourself, and running many at once.
 Worth doing when the server should outlive one program run — reused across many client runs, driven
 from something other than .NET, or run as a service.
 
-The launcher is in every `ghidrasharp-server/` folder: the one the `Const24.GhidraSharp.Server` package lays
-next to your app in its build output, or `server/build/install/ghidrasharp-server/` after
-`./gradlew installDist` in a checkout. Point `GHIDRA_INSTALL_DIR` at your Ghidra install and run it from that
+The launcher is in the `ghidrasharp-server/` folder the `Const24.GhidraSharp.Server` package lays
+next to your app in its build output, and in `server/build/install/ghidrasharp-server/` after
+`./gradlew installDist` in a checkout; the MCP tool's own folder, beside its dll, holds the jars alone.
+Point `GHIDRA_INSTALL_DIR` at your Ghidra install and run it from that
 folder. It runs the first `java` on `PATH`, and that has to be the JDK your
 Ghidra requires: 25 for 12.2 and later, 21 or later for 12.1.x.
 

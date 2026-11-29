@@ -284,7 +284,7 @@ internal static class ServerDiagnostics
 
     // Java on Windows reads its classpath through the ANSI code page, and the tool's own server sits under the user's
     // profile by default, so a profile name outside that code page is a server java cannot find; and Windows takes a
-    // command line of 32,767 characters, which the classpath spends a jar at a time (D165).
+    // command line of 32,767 characters, which the classpath spends a jar at a time (B53).
     [SupportedOSPlatform("windows")]
     private static Check CommandLine(GhidraServerOptions options)
     {
