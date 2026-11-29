@@ -25,6 +25,8 @@ public sealed class MarkupTransferTests : IDisposable
     private static readonly string[] Wrapper = ["PUSH EBP", "MOV EAX,0x1", "CALL ADDR", "ADD EAX,0x2", "POP EBP", "RET"];
     private static readonly string[] Stub = ["CALL ADDR", "RET"];
     private static readonly string[] Jump = ["JMP ADDR"];
+    private static readonly string[] TwoCalls = ["PUSH EBP", "CALL ADDR", "MOV EAX,0x7", "CALL ADDR", "POP EBP", "RET"];
+    private static readonly string[] Leaf = ["MOV EAX,0x5", "ADD EAX,0x6", "SHL EAX,0x1", "XOR EAX,0x2", "RET"];
 
     private sealed class Pass(BuildFake source, BuildFake target, FakeServer sourceServer, FakeServer targetServer) : IAsyncDisposable
     {
@@ -61,7 +63,7 @@ public sealed class MarkupTransferTests : IDisposable
     private static string Note(object report) => (string)ToolReply.Field(report, "note")!;
 
     private static readonly string[] MatchCounts =
-        ["matched", "matched_by_callees", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
+        ["matched", "matched_by_callees", "matched_by_call_sites", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
 
     // What the match counts under source_functions add up to: its total, once the pass has read every function.
     private static int Counted(object report) => MatchCounts.Sum(match => Functions(report, match));
@@ -308,6 +310,108 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Contains(("00007100", "to_sum"), target.Renames);
         Assert.Contains(("00007000", "to_parse"), target.Renames);
         Assert.Equal(2, Functions(report, "matched_by_callees"));
+    }
+
+    // Two identical functions that call nothing have no callee to go by, and a matched caller has: the function its nth
+    // instruction calls is the one its match calls from its nth. The target holds the twins in the other order, so their
+    // addresses' order would have crossed them.
+    [Fact]
+    public async Task Functions_of_one_text_that_call_nothing_are_paired_by_the_call_sites_of_a_matched_caller()
+    {
+        var source = new BuildFake().With("run_both", "00001000", TwoCalls, calls: ["00002000", "00002100"])
+            .With("first_leaf", "00002000", Leaf).With("second_leaf", "00002100", Leaf);
+        source.Comment("00002102", eol: "doubled");
+        var target = new BuildFake().With("FUN_00006000", "00006000", Leaf).With("FUN_00006100", "00006100", Leaf)
+            .With("FUN_00005000", "00005000", TwoCalls, calls: ["00006100", "00006000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal([("00005000", "run_both"), ("00006100", "first_leaf"), ("00006000", "second_leaf")], target.Renames);
+        Assert.Equal([("00006002", "Eol", "doubled")], target.CommentsSet);
+        Assert.Equal((1, 2, 0), (Functions(report, "matched"), Functions(report, "matched_by_call_sites"), Functions(report, "ambiguous")));
+        Assert.Equal(Functions(report, "total"), Counted(report));
+        Assert.All(Rows(report).Where(r => r.Function == "first_leaf"), r =>
+        {
+            Assert.Equal("call_sites", r.MatchedBy);
+            Assert.Equal(["00001002"], r.MatchedThrough);
+        });
+        Assert.Equal(["00001006"], Assert.Single(Rows(report), r => r.Value == "second_leaf").MatchedThrough);
+    }
+
+    // A call site is a witness only where no other matched caller places either function elsewhere, and only from a caller
+    // whose other calls agree with the matches made on stronger evidence: one whose first call reaches the parser where the
+    // source's reaches the checksum has a match that is wrong, or a call that changed, and says nothing of the leaf it calls next.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Functions_of_one_text_no_trusted_call_site_tells_apart_stay_ambiguous(bool callersDisagree)
+    {
+        var source = new BuildFake().With("first_leaf", "00002000", Leaf).With("second_leaf", "00002100", Leaf)
+            .With("checksum_block", "00003000", Checksum).With("parse_header", "00003100", Parser);
+        var target = new BuildFake().With("FUN_00006000", "00006000", Leaf).With("FUN_00006100", "00006100", Leaf)
+            .With("FUN_00007000", "00007000", Checksum).With("FUN_00007100", "00007100", Parser);
+        if (callersDisagree)
+        {
+            _ = source.With("run_one", "00001000", Wrapper, calls: ["00002000"]).With("run_both", "00001100", TwoCalls, calls: ["00002000", "00002100"]);
+            _ = target.With("FUN_00005000", "00005000", Wrapper, calls: ["00006000"]).With("FUN_00005100", "00005100", TwoCalls, calls: ["00006100", "00006000"]);
+        }
+        else
+        {
+            _ = source.With("run_both", "00001100", TwoCalls, calls: ["00003000", "00002000"]);
+            _ = target.With("FUN_00005100", "00005100", TwoCalls, calls: ["00007100", "00006000"]);
+        }
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(dryRun: true);
+
+        var leaves = Rows(report).Where(r => r.Function is "first_leaf" or "second_leaf").ToList();
+        Assert.Equal(2, leaves.Count);
+        Assert.All(leaves, r => Assert.Equal(("function", TransferReason.Ambiguous), (r.Kind, r.Reason)));
+        Assert.Equal(0, Functions(report, "matched_by_call_sites"));
+        Assert.Equal(Functions(report, "total"), Counted(report));
+    }
+
+    // A pair by call sites that a caller matched later disputes is undone with what was made through it, however early it
+    // was made: run_one's call places the first leaf at 6000 in the first round, the two stubs are paired in that round
+    // through run_both's calls, and the first stub's own call then places the first leaf at 6100.
+    [Fact]
+    public async Task A_pair_by_call_sites_that_a_caller_matched_later_disputes_is_undone()
+    {
+        var source = new BuildFake().With("run_one", "00001000", Wrapper, calls: ["00002000"])
+            .With("run_both", "00001100", TwoCalls, calls: ["00004000", "00004100"])
+            .With("first_leaf", "00002000", Leaf).With("second_leaf", "00002100", Leaf)
+            .With("first_stub", "00004000", Stub, calls: ["00002000"]).With("second_stub", "00004100", Stub, calls: ["00002100"]);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Wrapper, calls: ["00006000"])
+            .With("FUN_00005100", "00005100", TwoCalls, calls: ["00008000", "00008100"])
+            .With("FUN_00006000", "00006000", Leaf).With("FUN_00006100", "00006100", Leaf)
+            .With("FUN_00008000", "00008000", Stub, calls: ["00006100"]).With("FUN_00008100", "00008100", Stub, calls: ["00006000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal(
+            [("00005000", "run_one"), ("00005100", "run_both"), ("00008000", "first_stub"), ("00008100", "second_stub")],
+            target.Renames);
+        var leaves = Rows(report).Where(r => r.Kind == "function").ToList();
+        Assert.Equal(["first_leaf", "second_leaf"], leaves.Select(r => r.Function));
+        Assert.All(leaves, r => Assert.Equal(TransferReason.Ambiguous, r.Reason));
+        Assert.Equal((2, 2, 2), (Functions(report, "matched"), Functions(report, "matched_by_call_sites"), Functions(report, "ambiguous")));
+    }
+
+    // The floor holds a match made by text alone: the one function of a short text on each side that a matched caller calls
+    // from the same instruction has that call as its second evidence.
+    [Fact]
+    public async Task A_function_too_short_by_its_text_is_matched_where_a_matched_caller_calls_it_from_the_same_instruction()
+    {
+        var source = new BuildFake().With("run_one", "00001000", Wrapper, calls: ["00002000"]).With("get_mode", "00002000", Getter);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Wrapper, calls: ["00006000"]).With("FUN_00006000", "00006000", Getter);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal([("00005000", "run_one"), ("00006000", "get_mode")], target.Renames);
+        Assert.Equal((1, 1, 0), (Functions(report, "matched"), Functions(report, "matched_by_call_sites"), Functions(report, "too_short")));
     }
 
     [Fact]

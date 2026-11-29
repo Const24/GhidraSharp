@@ -25,6 +25,21 @@ public sealed class TransferIntegrationTests
     private static readonly ushort[] Formula = [0xE008, 0xE109, 0x301C, 0xE20A, 0x302C, 0x000B, 0x0009];
     private static readonly ushort[] FormulaRebuilt = [0xE008, 0xE109, 0x301C, 0xE20B, 0x302C, 0x000B, 0x0009];
 
+    // And, for what tells two functions of one text apart: a second function like no other, two wrappers of one text that
+    // call it and the first, and two more alike that call nothing, which one function calls one after the other.
+    private static readonly ushort[] Product = [0xE00C, 0xE10D, 0x301C, 0xE20E, 0x302C, 0x000B, 0x0009];
+    private static readonly ushort[] Echo = [0xE00F, 0xE110, 0x301C, 0xE211, 0x302C, 0x000B, 0x0009];
+
+    // bsr reaches its target from four bytes past itself, in words.
+    private static ushort Bsr(int at, int target) => (ushort)(0xB000 | (((target - (at + 4)) / 2) & 0xFFF));
+
+    // sts.l pr,@-r15; bsr callee; nop; lds.l @r15+,pr; rts; nop
+    private static ushort[] Wrapper(int at, int callee) => [0x4F22, Bsr(at + 2, callee), 0x0009, 0x4F26, 0x000B, 0x0009];
+
+    // The same around two calls.
+    private static ushort[] RunBoth(int at, int first, int second) =>
+        [0x4F22, Bsr(at + 2, first), 0x0009, Bsr(at + 6, second), 0x0009, 0x4F26, 0x000B, 0x0009];
+
     private const string OldSumThree = "00002040";
     private const string OldTwinOne = "00002060";
     private const string OldTwinTwo = "00002080";
@@ -37,9 +52,19 @@ public sealed class TransferIntegrationTests
     private const string NewSumThree = "000020a8";
     private const string NewTwinTwo = "000020c8";
 
+    private const string OldWrapSum = "00002100";
+    private const string OldWrapProduct = "00002120";
+    private const string OldEchoOne = "00002140";
+    private const string OldEchoTwo = "00002160";
+
+    private const string NewWrapProduct = "00002108";
+    private const string NewWrapSum = "00002128";
+    private const string NewEchoTwo = "00002148";
+    private const string NewEchoOne = "00002168";
+
     private static byte[] Build(params (int At, ushort[] Words)[] functions)
     {
-        var image = new byte[0x100];
+        var image = new byte[0x200];
         void Words(int at, IEnumerable<ushort> words)
         {
             foreach (var word in words)
@@ -49,11 +74,11 @@ public sealed class TransferIntegrationTests
             }
         }
 
-        // The entry calls each: bsr reaches its target from four bytes past itself, in words; then a nop for its delay slot.
+        // The entry calls each, with a nop for the call's delay slot.
         var entry = new List<ushort>();
         foreach (var (at, _) in functions)
         {
-            entry.Add((ushort)(0xB000 | (((at - ((entry.Count * 2) + 4)) / 2) & 0xFFF)));
+            entry.Add(Bsr(entry.Count * 2, at));
             entry.Add(0x0009);
         }
         entry.AddRange([0x000B, 0x0009]);
@@ -65,9 +90,14 @@ public sealed class TransferIntegrationTests
         return image;
     }
 
-    private static byte[] OldBuild() => Build((0x40, SumThree), (0x60, Twin), (0x80, Twin), (0xA0, Tiny), (0xC0, Formula));
+    private static byte[] OldBuild() => Build(
+        (0x40, SumThree), (0x60, Twin), (0x80, Twin), (0xA0, Tiny), (0xC0, Formula), (0xE0, Product),
+        (0x100, Wrapper(0x100, 0x40)), (0x120, Wrapper(0x120, 0xE0)), (0x140, Echo), (0x160, Echo), (0x180, RunBoth(0x180, 0x140, 0x160)));
 
-    private static byte[] NewBuild() => Build((0x48, FormulaRebuilt), (0x68, Tiny), (0x88, Twin), (0xA8, SumThree), (0xC8, Twin));
+    // The wrappers stand in the other order, and so do the two alike that the last function calls first and second.
+    private static byte[] NewBuild() => Build(
+        (0x48, FormulaRebuilt), (0x68, Tiny), (0x88, Twin), (0xA8, SumThree), (0xC8, Twin), (0xE8, Product),
+        (0x108, Wrapper(0x108, 0xE8)), (0x128, Wrapper(0x128, 0xA8)), (0x148, Echo), (0x168, Echo), (0x188, RunBoth(0x188, 0x168, 0x148)));
 
     private sealed class Bench : IAsyncDisposable
     {
@@ -184,6 +214,40 @@ public sealed class TransferIntegrationTests
         Assert.Equal(0, Count(again, MarkupTransfer.Applied, "comment"));
         Assert.Equal(2, Count(again, MarkupTransfer.Existing, "comment"));
         Assert.DoesNotContain(Rows(again), r => r.Outcome != MarkupTransfer.NotCarried);
+    }
+
+    // The entry is no witness for the twins it calls: its first call reaches the changed function where the old build's
+    // reaches the one matched by text. The wrappers have what they call, and the two the last function calls have its calls.
+    [Fact]
+    public async Task Functions_of_one_text_are_told_apart_by_what_they_call_and_by_where_a_matched_caller_calls_them()
+    {
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: true);
+        await bench.MarkUpAsync(old);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, old, "0x" + OldWrapSum, "wrap_sum", Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, old, "0x" + OldWrapProduct, "wrap_product", Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, old, "0x" + OldEchoOne, "echo_one", Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, old, "0x" + OldEchoTwo, "echo_two", Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, old, "00002106", "back from the sum", "Eol", Ct);
+
+        var report = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, ct: Ct);
+
+        Assert.Equal("wrap_sum", await bench.NameAsync(rebuilt, NewWrapSum));
+        Assert.Equal("wrap_product", await bench.NameAsync(rebuilt, NewWrapProduct));
+        Assert.Equal("back from the sum", (await bench.CommentsAsync(rebuilt, "0000212e")).Eol);
+        Assert.Equal("echo_one", await bench.NameAsync(rebuilt, NewEchoOne));
+        Assert.Equal("echo_two", await bench.NameAsync(rebuilt, NewEchoTwo));
+        var functions = ToolReply.Field(report, "source_functions")!;
+        Assert.Equal((2, 2), (ToolReply.Field(functions, "matched_by_callees"), ToolReply.Field(functions, "matched_by_call_sites")));
+        var wrapper = Assert.Single(Rows(report), r => r.Value == "wrap_sum");
+        Assert.Equal(("callees", OldSumThree), (wrapper.MatchedBy, Assert.Single(wrapper.MatchedThrough!)));
+        var echo = Assert.Single(Rows(report), r => r.Value == "echo_two");
+        Assert.Equal(("call_sites", "00002186"), (echo.MatchedBy, Assert.Single(echo.MatchedThrough!)));
+        // The twins only the entry calls stay as they were.
+        var twin = Assert.Single(Rows(report), r => r.Function == "twin_one");
+        Assert.Equal((TransferReason.Ambiguous, 2), (twin.Reason, twin.TargetCandidates!.Count));
+        Assert.Equal("FUN_" + NewTwinOne, await bench.NameAsync(rebuilt, NewTwinOne));
     }
 
     [Fact]

@@ -47,11 +47,15 @@ internal sealed record TransferRow
     [JsonPropertyName("name_held_by")] public IReadOnlyList<string>? NameHeldBy { get; init; }
 
     /// <summary>
-    /// What paired the function where its text alone did not: <c>callees</c>. Absent on a match by the code hash alone.
+    /// What paired the function where its text alone did not: <c>callees</c> or <c>call_sites</c>. Absent on a match by
+    /// the code hash alone.
     /// </summary>
     [JsonPropertyName("matched_by")] public string? MatchedBy { get; init; }
 
-    /// <summary>Where in the source that evidence is, the first few: the entries of the callees whose matches decided.</summary>
+    /// <summary>
+    /// Where in the source that evidence is, the first few: the entries of the callees whose matches decided, or the
+    /// addresses of the calls from matched callers.
+    /// </summary>
     [JsonPropertyName("matched_through")] public IReadOnlyList<string>? MatchedThrough { get; init; }
 
     /// <summary>What the engine said, on a failure.</summary>
@@ -117,7 +121,7 @@ internal sealed class MarkupTransfer(
     private static readonly string[] Buckets = [Applied, Existing, Conflict, Failed, Unmapped, NotCarried];
     private static readonly string[] Matches =
     [
-        Matched, TransferMatching.MatchedByCallees, TransferReason.Ambiguous, TransferReason.Unmatched,
+        Matched, TransferMatching.MatchedByCallees, TransferMatching.MatchedByCallSites, TransferReason.Ambiguous, TransferReason.Unmatched,
         TransferReason.ShapeDiffers, TransferReason.TooShort, TransferReason.NoCodeHash,
     ];
 
@@ -182,7 +186,7 @@ internal sealed class MarkupTransfer(
         _source = await ReadAsync(source, ct).ConfigureAwait(false);
         _target = await ReadAsync(target, ct).ConfigureAwait(false);
         // Every match is made before anything is carried: the names waiting at a stop and the comments ask for the same table.
-        _matching = await TransferMatching.ComputeAsync(_source, _target, minInstructions, ct).ConfigureAwait(false);
+        _matching = await TransferMatching.ComputeAsync(_source, _target, source, target, minInstructions, ct).ConfigureAwait(false);
         foreach (var held in _target.Functions)
         {
             HoldersOf(held.Function.Name).Add(held.Function.EntryPoint);
@@ -545,6 +549,7 @@ internal sealed class MarkupTransfer(
             carrying_markup = _carrying,
             matched = _functions[Matched],
             matched_by_callees = _functions[TransferMatching.MatchedByCallees],
+            matched_by_call_sites = _functions[TransferMatching.MatchedByCallSites],
             ambiguous = _functions[TransferReason.Ambiguous],
             unmatched = _functions[TransferReason.Unmatched],
             shape_differs = _functions[TransferReason.ShapeDiffers],
