@@ -14,7 +14,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed partial class ScriptTools
 {
-    [McpServerTool(Name = "run_script", Destructive = true, OpenWorld = true)]
+    [McpServerTool(Name = "run_script", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true)]
     [Description(
         "Run an arbitrary GhidraScript (Java) against the program, capture its output and say what its change " +
         "events reported under effects — the escape hatch for anything the typed tools don't cover. inlineText takes either a bare statement body " +

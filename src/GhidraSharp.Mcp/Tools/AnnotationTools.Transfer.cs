@@ -17,7 +17,7 @@ public sealed partial class AnnotationTools
     internal static bool SameProcessor(string language, string other) =>
         string.Equals(language.Split(':')[0], other.Split(':')[0], StringComparison.OrdinalIgnoreCase);
 
-    [McpServerTool(Name = "transfer_markup", Destructive = true)]
+    [McpServerTool(Name = "transfer_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Carry function names and the comments on functions' instructions from one open program to another build of it, " +
         "and with dryRun false write them. Functions are matched by function_fingerprints' code_hash, and only where " +

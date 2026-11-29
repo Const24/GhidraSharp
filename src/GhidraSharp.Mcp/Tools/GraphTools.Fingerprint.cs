@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 public sealed partial class GraphTools
 {
-    [McpServerTool(Name = "function_fingerprint", ReadOnly = true)]
+    [McpServerTool(Name = "function_fingerprint", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Two signatures of a function, for different questions. code_hash hashes the instructions of its " +
         "whole body, in address order, as Ghidra prints them by default: mnemonics and operands as " +
@@ -65,7 +65,7 @@ public sealed partial class GraphTools
         };
     }
 
-    [McpServerTool(Name = "function_fingerprints", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [McpServerTool(Name = "function_fingerprints", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "function_fingerprint for every function this program defines, in the order list_functions gives: a paged row " +
         "each, or with toFile all of them in one tab-separated file, whose path the reply gives. For matching the " +

@@ -95,22 +95,93 @@ public sealed class ToolsListTests
         Assert.Equal([.. Listed.Append("run_script").Order(StringComparer.Ordinal)], Names(await ToolsAsync("--dangerously-allow-scripts")));
     }
 
-    private static readonly string[] WriteAFile = ["decompile_all", "function_fingerprints"];
-
-    // A host that lets read-only tools run unasked would let these two write a file with nobody asked (D146).
-    [Fact]
-    public async Task A_tool_that_writes_a_file_is_not_declared_read_only()
+    private readonly record struct Hints(bool? ReadOnly, bool? Destructive, bool? Idempotent, bool? OpenWorld)
     {
-        var tools = await ToolsAsync();
-
-        Assert.All(WriteAFile, name =>
+        // One line per hint that differs, as the protocol spells it: a collection assert cuts each entry short of the value.
+        internal IEnumerable<string> DifferFrom(Hints table, string tool)
         {
-            var hints = tools.Single(t => t.Name == name).ProtocolTool.Annotations!;
-            Assert.False(hints.ReadOnlyHint, name);
-            Assert.False(hints.DestructiveHint, name);
-            Assert.True(hints.IdempotentHint, name);
-        });
-        Assert.True(tools.Single(t => t.Name == "decompile").ProtocolTool.Annotations!.ReadOnlyHint);
+            (string Hint, bool? Sent, bool? Table)[] pairs =
+            [
+                ("readOnlyHint", ReadOnly, table.ReadOnly),
+                ("destructiveHint", Destructive, table.Destructive),
+                ("idempotentHint", Idempotent, table.Idempotent),
+                ("openWorldHint", OpenWorld, table.OpenWorld),
+            ];
+            return pairs.Where(p => p.Sent != p.Table).Select(p => $"{tool}: {p.Hint} is {Said(p.Sent)}, and the table has {Said(p.Table)}");
+        }
+
+        private static string Said(bool? hint) => hint switch { true => "true", false => "false", null => "absent" };
+    }
+
+    private static readonly Hints Reads = new(true, false, true, false);
+
+    // What each tool does, as (readOnly, destructive, idempotent, openWorld), decided by hand (D159): a tool added takes
+    // its row here before it ships, so none goes out on the protocol's defaults, which say destructive and open world.
+    private static readonly Dictionary<string, Hints> Declared = new(StringComparer.Ordinal)
+    {
+        ["analyze"] = new(false, true, false, false),
+        ["anchors"] = Reads,
+        ["bookmark"] = new(false, true, true, false),
+        ["call_arguments"] = Reads,
+        ["call_graph"] = Reads,
+        ["close_program"] = new(false, true, true, false),
+        ["comment"] = new(false, true, true, false),
+        ["data_at"] = Reads,
+        ["data_type"] = Reads,
+        ["decode"] = Reads,
+        ["decompile"] = Reads,
+        ["decompile_all"] = new(false, false, true, false),
+        ["define_function"] = new(false, true, true, false),
+        ["exports"] = Reads,
+        ["field_access"] = Reads,
+        ["find_bytes"] = Reads,
+        ["find_strings"] = Reads,
+        ["find_values"] = Reads,
+        ["function"] = Reads,
+        ["function_fingerprint"] = Reads,
+        ["function_fingerprints"] = new(false, false, true, false),
+        ["imports"] = Reads,
+        ["instruction_detail"] = Reads,
+        ["list_data"] = Reads,
+        ["list_functions"] = Reads,
+        ["list_languages"] = Reads,
+        ["list_programs"] = Reads,
+        ["list_store"] = Reads,
+        ["list_symbols"] = Reads,
+        ["listing"] = Reads,
+        ["markup_history"] = Reads,
+        ["memory_map"] = Reads,
+        ["open_program"] = new(false, false, false, false),
+        ["read_bytes"] = Reads,
+        ["read_string"] = Reads,
+        ["rename"] = new(false, true, true, false),
+        ["replay_markup"] = new(false, true, true, false),
+        ["resources"] = Reads,
+        ["run_script"] = new(false, true, false, true),
+        ["save_program"] = new(false, true, true, false),
+        ["server_info"] = new(false, false, true, false),
+        ["set_type"] = new(false, true, true, false),
+        ["survey_program"] = Reads,
+        ["transfer_markup"] = new(false, true, true, false),
+        ["verify_image"] = Reads,
+        ["xrefs"] = Reads,
+    };
+
+    // A hint left out reaches a host as the protocol's default, not as nothing: save_program and server_info, which declared
+    // none, were read as destructive, not idempotent and open world, and every other tool but run_script as open world.
+    [Fact]
+    public async Task Every_tool_declares_all_four_hints_as_the_table_gives_them()
+    {
+        var tools = await ToolsAsync("--dangerously-allow-scripts");
+
+        var sent = tools.ToDictionary(
+            t => t.Name,
+            t => t.ProtocolTool.Annotations is { } a ? new Hints(a.ReadOnlyHint, a.DestructiveHint, a.IdempotentHint, a.OpenWorldHint) : default,
+            StringComparer.Ordinal);
+
+        Assert.Equal(Declared.Keys.Order(StringComparer.Ordinal), sent.Keys.Order(StringComparer.Ordinal));
+        var differing = sent.OrderBy(s => s.Key, StringComparer.Ordinal).SelectMany(s => s.Value.DifferFrom(Declared[s.Key], s.Key)).ToList();
+        Assert.True(differing.Count == 0, string.Join(Environment.NewLine, differing));
     }
 
     private static readonly string[] CountingDocs = ["README.md", "docs/mcp/architecture.md", "docs/mcp/using.md"];

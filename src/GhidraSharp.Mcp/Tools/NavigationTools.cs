@@ -17,7 +17,7 @@ public sealed partial class NavigationTools
     private const string RangeReferencesScope =
         ReferencesScope + " The range is read as given, so one off the memory map is empty too; memory_map says what is mapped.";
 
-    [McpServerTool(Name = "data_at", ReadOnly = true)]
+    [McpServerTool(Name = "data_at", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The defined data item at an address: its type, length, value, and pointer target if it is a pointer, " +
         "with pointer_target_function and its pointer_target_function_entry, the function whose body holds the target: " +
         "a slot of a method table read with asType 'pointer' names its method. " +
@@ -84,7 +84,7 @@ public sealed partial class NavigationTools
         }
     }
 
-    [McpServerTool(Name = "list_data", ReadOnly = true)]
+    [McpServerTool(Name = "list_data", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The data items from start to end, in address order, each row as data_at gives it. With no asType, the " +
         "items the program defines that start in the range, leaving out code and the bytes nothing defines. With asType, " +
         "the bytes read one after another as that type, writing nothing, so defined is false and a table reads in one " +
@@ -182,7 +182,7 @@ public sealed partial class NavigationTools
         _ => $"no data item starts at {address}. asType reads the bytes there as a type.",
     };
 
-    [McpServerTool(Name = "data_type", ReadOnly = true)]
+    [McpServerTool(Name = "data_type", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Get the full member layout of a named data type — struct/union fields with offsets, or enum constants.")]
     public static async Task<object> DataType(
         SessionManager sessions,
@@ -218,7 +218,7 @@ public sealed partial class NavigationTools
         };
     }
 
-    [McpServerTool(Name = "instruction_detail", ReadOnly = true)]
+    [McpServerTool(Name = "instruction_detail", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "One instruction in full: structured operands and raw PCode — reach for it when the decompiler hides what an " +
         "instruction really does (e.g. register arguments it drops). An instruction in a branch's delay slot has a " +
@@ -253,7 +253,7 @@ public sealed partial class NavigationTools
         };
     }
 
-    [McpServerTool(Name = "list_functions", ReadOnly = true)]
+    [McpServerTool(Name = "list_functions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "List the functions this program defines, optionally filtered by a case-insensitive name substring; " +
         "paginated. With no filter, total is the count open_program calls functions and survey_program calls " +
@@ -339,7 +339,7 @@ public sealed partial class NavigationTools
         }
     }
 
-    [McpServerTool(Name = "list_symbols", ReadOnly = true)]
+    [McpServerTool(Name = "list_symbols", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List named (non-dynamic) symbols, optionally filtered by a case-insensitive name substring; paginated.")]
     public static async Task<object> ListSymbols(
         SessionManager sessions,
@@ -359,7 +359,7 @@ public sealed partial class NavigationTools
         return Paginate.Of(rows, offset, limit);
     }
 
-    [McpServerTool(Name = "imports", ReadOnly = true)]
+    [McpServerTool(Name = "imports", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "List imported functions/symbols with their library attribution; optionally filtered by library. " +
         "Paginated. To reach an import's CALL SITES give xrefs its xref_address, which also finds calls " +
@@ -392,7 +392,7 @@ public sealed partial class NavigationTools
         return Paginate.Of(rows, offset, limit);
     }
 
-    [McpServerTool(Name = "exports", ReadOnly = true)]
+    [McpServerTool(Name = "exports", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List the program's exported / entry-point symbols (address + name); paginated.")]
     public static async Task<object> Exports(
         SessionManager sessions,
@@ -408,7 +408,7 @@ public sealed partial class NavigationTools
         return Paginate.Of(rows, offset, limit);
     }
 
-    [McpServerTool(Name = "xrefs", ReadOnly = true)]
+    [McpServerTool(Name = "xrefs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +
         "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +

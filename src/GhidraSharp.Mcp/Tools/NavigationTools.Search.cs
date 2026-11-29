@@ -27,7 +27,7 @@ public sealed partial class NavigationTools
     private const string BytesScope =
         "the blocks under searched and nothing else: a skipped block can still hold these bytes on the device or in the file";
 
-    [McpServerTool(Name = "find_strings", ReadOnly = true)]
+    [McpServerTool(Name = "find_strings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Find defined strings whose text contains a substring (null = all), each with the addresses that " +
         "reference it in xref_from, and in xref_functions each function those addresses sit in, once, with its entry. " +
@@ -106,7 +106,7 @@ public sealed partial class NavigationTools
 
     private static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
 
-    [McpServerTool(Name = "find_bytes", ReadOnly = true)]
+    [McpServerTool(Name = "find_bytes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Search the program's memory for a byte pattern: hex, with ?? for any byte and ? for any nibble, as in " +
         "'DE AD ?? 4?'; or for text, written in an encoding with no terminator, which finds it whether or not " +
@@ -181,7 +181,7 @@ public sealed partial class NavigationTools
         };
     }
 
-    [McpServerTool(Name = "find_values", ReadOnly = true)]
+    [McpServerTool(Name = "find_values", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Search the program's memory for numbers in a range: each place whose size bytes, read as an unsigned integer " +
         "in the program's byte order, lie from min to max, as one constant does or every pointer into a region. The " +

@@ -10,7 +10,7 @@ public sealed partial class NavigationTools
 {
     private const int StringTableType = 6;
 
-    [McpServerTool(Name = "resources", ReadOnly = true)]
+    [McpServerTool(Name = "resources", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "A PE image's resources, read from the resource directory in program memory, not from what the loader " +
         "marked up. A string table gives a row per string, with the id a program loads it by and its block; a " +

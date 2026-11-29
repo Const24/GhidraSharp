@@ -15,7 +15,7 @@ public sealed partial class GraphTools
         "its caller pushes or loads before it, and a call can show fewer than the function reads: decompile gives the " +
         "function's own inputs.";
 
-    [McpServerTool(Name = "call_arguments", ReadOnly = true)]
+    [McpServerTool(Name = "call_arguments", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "What each recorded call to a function passes, as the decompiler reads the caller: for each call site, its " +
         "caller and each argument's data_type, its decompiler name, and its constant where the decompiler's " +
