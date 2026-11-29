@@ -156,4 +156,133 @@ public sealed partial class GhidraClient
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
         };
     }
+
+    /// <summary>
+    /// Runs of bytes the listing holds as nothing, in initialized executable memory, that read as instructions from
+    /// their start to one that ends a flow: code no flow reached, as a lead and not a verdict, since on a dense
+    /// instruction set data reads that way too. Fill, one value repeated over 16 bytes or more, is never a run.
+    /// </summary>
+    /// <param name="start">The first address swept (hex); <c>null</c> for the program's lowest.</param>
+    /// <param name="end">The last address swept (hex); <c>null</c> for the program's highest.</param>
+    /// <param name="minInstructions">
+    /// The fewest instructions a run holds, the one that ends it and its delay slots counted, at most 4096; 0 or less
+    /// takes the server's default of 3.
+    /// </param>
+    /// <param name="limit">Rows per page, at most 1000; 0 or less takes the server's default of 100.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, an address is invalid, the range runs backwards, or a number is out of range.</exception>
+    /// <returns>One page, with how many runs the sweep found and where the next page starts.</returns>
+    public async Task<UndefinedCodePage> FindUndefinedCodeAsync(
+        string? start = null, string? end = null, int minInstructions = 0, int limit = 0, CancellationToken ct = default)
+    {
+        var reply = await _client.FindUndefinedCodeAsync(
+            new UndefinedCodeRequest
+            {
+                Start = start ?? "",
+                End = end ?? "",
+                MinInstructions = minInstructions <= 0 ? 0u : (uint)minInstructions,
+                Limit = limit <= 0 ? 0u : (uint)limit,
+            },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"FindUndefinedCode failed: {reply.Error}");
+        }
+        return new UndefinedCodePage
+        {
+            Runs = [.. reply.Runs.Select(run => new UndefinedCodeRun
+            {
+                Address = run.Address,
+                Length = run.Length,
+                Instructions = checked((int)run.Instructions),
+                EndsWith = run.EndsWith,
+            })],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+            Total = checked((int)reply.Total),
+            Complete = reply.Complete,
+        };
+    }
+
+    /// <summary>
+    /// Count the instructions of a range on the server: by mnemonic, the ones another language reads where the
+    /// program's reads none, and the values loaded from addresses the instructions fix, by value range.
+    /// </summary>
+    /// <param name="start">The first address counted (hex); <c>null</c> for the program's lowest.</param>
+    /// <param name="end">The last address counted (hex); <c>null</c> for the program's highest.</param>
+    /// <param name="languageId">The language to read the bytes under; <c>null</c> for the program's own.</param>
+    /// <param name="walk">
+    /// <c>listing</c>, the instructions the listing holds, or <c>bytes</c>, every initialized executable byte the
+    /// listing does not hold as data, read as instructions; <c>null</c> takes listing with no language named and
+    /// bytes with one.
+    /// </param>
+    /// <param name="valueBits">
+    /// How many low bits one range of loaded values spans, at most 64; 0 or less takes the server's default of 16.
+    /// </param>
+    /// <param name="limit">Rows in each list, at most 1000; 0 or less takes the server's default of 100.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">
+    /// No program is open, no language has the id, an address is invalid, the walk is unknown or is the listing under
+    /// another language, or the language's address space does not hold the range.
+    /// </exception>
+    public async Task<InstructionCensus> GetInstructionCensusAsync(
+        string? start = null,
+        string? end = null,
+        string? languageId = null,
+        string? walk = null,
+        int valueBits = 0,
+        int limit = 0,
+        CancellationToken ct = default)
+    {
+        var reply = await _client.GetInstructionCensusAsync(
+            new InstructionCensusRequest
+            {
+                Start = start ?? "",
+                End = end ?? "",
+                LanguageId = languageId ?? "",
+                Walk = walk ?? "",
+                ValueBits = valueBits <= 0 ? 0u : (uint)valueBits,
+                Limit = limit <= 0 ? 0u : (uint)limit,
+            },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"GetInstructionCensus failed: {reply.Error}");
+        }
+        static MnemonicCount Row(CensusMnemonic row) =>
+            new() { Mnemonic = row.Mnemonic, Count = checked((long)row.Count), Samples = [.. row.Samples] };
+        return new InstructionCensus
+        {
+            LanguageId = reply.LanguageId,
+            Walk = reply.Walk,
+            Alignment = checked((int)reply.Alignment),
+            Instructions = checked((long)reply.Instructions),
+            InstructionBytes = checked((long)reply.InstructionBytes),
+            UndecodableBytes = checked((long)reply.UndecodableBytes),
+            FillBytes = checked((long)reply.FillBytes),
+            DataBytes = checked((long)reply.DataBytes),
+            MisalignedInstructions = checked((long)reply.MisalignedInstructions),
+            MnemonicsTotal = checked((int)reply.MnemonicsTotal),
+            Mnemonics = [.. reply.Mnemonics.Select(Row)],
+            VariantOnlyInstructions = checked((long)reply.VariantOnlyInstructions),
+            VariantOnlyMnemonics = checked((int)reply.VariantOnlyMnemonics),
+            VariantOnly = [.. reply.VariantOnly.Select(Row)],
+            Loads = checked((long)reply.Loads),
+            LoadsWithoutValue = checked((long)reply.LoadsWithoutValue),
+            ValueRangesTotal = checked((int)reply.ValueRangesTotal),
+            ValueRanges = [.. reply.ValueRanges.Select(range => new LoadedValueRange
+            {
+                Start = range.Start,
+                End = range.End,
+                Loads = checked((long)range.Loads),
+                Samples = [.. range.Samples.Select(load => new FixedAddressLoad
+                {
+                    Address = load.Address,
+                    ReadAddress = load.ReadAddress,
+                    Value = load.Value,
+                    Size = checked((int)load.Size),
+                })],
+            })],
+            NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
+        };
+    }
 }

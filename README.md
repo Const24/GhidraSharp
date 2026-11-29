@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 46 tools, 47 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 48 tools, 49 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -192,6 +192,10 @@ when the program closes. `RenameSymbol`, `SetComment` and `SetBookmark` return t
   function holds, flows into the middle of an instruction, misaligned instructions and places a flow goes on to that do not
   decode, with the languages and the context settings that decode them, over functions or the whole program
 - `ListFlowGapSites` — the instructions behind those counts by kind, each with its function, a page at a time over a range
+- `FindUndefinedCode` — runs of undefined bytes in executable blocks that decode as code no flow reached, a lead, a page at
+  a time over a range
+- `GetInstructionCensus` — the instructions of a range by mnemonic, the ones only another language reads, and the values
+  loaded from fixed addresses, counted on the server
 
 Architecture-agnostic by construction: it forwards a Ghidra language id, so the same code drives any
 processor Ghidra supports. Every result is a hand-written, documented record — the generated gRPC
@@ -220,11 +224,11 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 46 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 48 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 47th tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 49th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh

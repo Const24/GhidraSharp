@@ -271,6 +271,49 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task FindUndefinedCode_sends_the_range_floor_and_limit_and_maps_the_runs_the_total_and_the_next_start()
+    {
+        var page = await Client.FindUndefinedCodeAsync("00002300", "00002320", 4, 7, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            ["00002300 4 7 return", "00002320 6 3 computed_jump"],
+            page.Runs.Select(run => $"{run.Address} {run.Length} {run.Instructions} {run.EndsWith}"));
+        Assert.Equal(("00002340", 3, true), (page.NextStart, page.Total, page.Complete));
+
+        // Empty on the wire is no next page, which a caller tests as null.
+        var whole = await Client.FindUndefinedCodeAsync(ct: TestContext.Current.CancellationToken);
+        Assert.Equal((null, false), (whole.NextStart, whole.Complete));
+    }
+
+    [Fact]
+    public async Task GetInstructionCensus_sends_every_field_asked_and_maps_each_count_and_row()
+    {
+        var census = await Client.GetInstructionCensusAsync(
+            "00002000", "00002fff", "SuperH:BE:32:SH-2A", "bytes", 12, 9, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("SuperH:BE:32:SH-2A", "bytes", 2), (census.LanguageId, census.Walk, census.Alignment));
+        Assert.Equal(
+            (100L, 200L, 3L, 4L, 5L, 6L, 7),
+            (census.Instructions, census.InstructionBytes, census.UndecodableBytes, census.FillBytes, census.DataBytes,
+                census.MisalignedInstructions, census.MnemonicsTotal));
+        var mnemonic = Assert.Single(census.Mnemonics);
+        Assert.Equal(("00002000", 12L), (mnemonic.Mnemonic, mnemonic.Count));
+        Assert.Empty(mnemonic.Samples);
+        Assert.Equal((8L, 9), (census.VariantOnlyInstructions, census.VariantOnlyMnemonics));
+        var only = Assert.Single(census.VariantOnly);
+        Assert.Equal(("00002fff", 9L), (only.Mnemonic, only.Count));
+        Assert.Equal(["00002100", "00002180"], only.Samples);
+        Assert.Equal((10L, 11L, 12), (census.Loads, census.LoadsWithoutValue, census.ValueRangesTotal));
+        var range = Assert.Single(census.ValueRanges);
+        Assert.Equal((0xFFFF0000UL, 0xFFFFFFFFUL, 13L), (range.Start, range.End, range.Loads));
+        var load = Assert.Single(range.Samples);
+        Assert.Equal(("00002000", "0000200c", 0xFFFF8000UL, 4), (load.Address, load.ReadAddress, load.Value, load.Size));
+        Assert.Equal("00003000", census.NextStart);
+
+        Assert.Null((await Client.GetInstructionCensusAsync(ct: TestContext.Current.CancellationToken)).NextStart);
+    }
+
+    [Fact]
     public async Task FindValues_sends_the_search_and_maps_matches_and_coverage()
     {
         var r = await Client.FindValuesAsync(

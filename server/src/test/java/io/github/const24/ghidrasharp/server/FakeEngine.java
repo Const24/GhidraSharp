@@ -75,6 +75,21 @@ class FakeEngine implements GhidraEngine {
     }
 
     @Override
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit) {
+        return new UndefinedCodeResult(true, "",
+                List.of(new UndefinedCodeRun(start, minInstructions, limit, "return:" + end)), "00002320", 3, true);
+    }
+
+    @Override
+    public CensusResult instructionCensus(String start, String end, String languageId, String walk, int valueBits, int limit) {
+        return new CensusResult(true, "", languageId, walk, 2, 100, 200, 3, 4, 5, 6, 7,
+                List.of(new CensusMnemonic(start, valueBits, List.of())), 8, 9,
+                List.of(new CensusMnemonic(end, limit, List.of("00002100", "00002180"))), 10, 11, 12,
+                List.of(new CensusValueRange(0xFFFF0000L, 0xFFFFFFFFL, 13,
+                        List.of(new CensusLoad("00002000", "0000200c", 0xFFFF8000L, 4)))), "00003000");
+    }
+
+    @Override
     public FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit) {
         return new FlowGapSitesResult(true, "",
                 List.of(new FlowGapSite(String.join("+", kinds), start, "00002000", "FUN_00002000", end)), "next:" + limit);

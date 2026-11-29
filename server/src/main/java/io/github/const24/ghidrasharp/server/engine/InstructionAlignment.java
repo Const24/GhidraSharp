@@ -30,7 +30,8 @@ final class InstructionAlignment {
 
     /**
      * The greatest power of two, at most 16, that divides the length of every instruction of the program, and where,
-     * modulo it, most of them start. Instructions in a space that counts words are left out, and are never off it.
+     * modulo it, most of them start. Instructions in a space that counts words are left out, and are never off it. A
+     * program with no instruction has the alignment its language declares.
      */
     static InstructionAlignment of(Program program) {
         synchronized (CACHE) {
@@ -46,11 +47,13 @@ final class InstructionAlignment {
     private static InstructionAlignment measure(Program program) {
         int width = WIDEST;
         long[] starts = new long[WIDEST];
+        boolean any = false;
         for (Instruction instruction : program.getListing().getInstructions(true)) {
             Address at = instruction.getMinAddress();
             if (at.getAddressSpace().getAddressableUnitSize() != 1) {
                 continue;
             }
+            any = true;
             while (width > 1 && instruction.getLength() % width != 0) {
                 width /= 2;
             }
@@ -58,6 +61,11 @@ final class InstructionAlignment {
                 return new InstructionAlignment(1, 0);
             }
             starts[(int) (at.getOffset() & (WIDEST - 1))]++;
+        }
+        if (!any) {
+            // No instruction keeps any alignment, and the language's own is all there is to go by.
+            int declared = Integer.highestOneBit(Math.max(1, program.getLanguage().getInstructionAlignment()));
+            return new InstructionAlignment(Math.min(WIDEST, declared), 0);
         }
         long[] modulo = new long[width];
         for (int i = 0; i < WIDEST; i++) {
@@ -74,6 +82,12 @@ final class InstructionAlignment {
 
     int width() {
         return width;
+    }
+
+    /** The first address at or above this one where an instruction of the program starts, by its alignment. */
+    Address atOrAbove(Address at) throws ghidra.program.model.address.AddressOverflowException {
+        long off = (residue - at.getOffset()) & (width - 1);
+        return off == 0 ? at : at.addNoWrap(off);
     }
 
     boolean isOff(Address at) {

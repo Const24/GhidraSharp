@@ -251,6 +251,54 @@ internal sealed class HappyFake : CurrentWireFake
         return Task.FromResult(reply);
     }
 
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context) =>
+        Task.FromResult(new UndefinedCodeReply
+        {
+            Success = true,
+            Runs =
+            {
+                new Protocol.UndefinedCodeRun { Address = request.Start, Length = request.MinInstructions, Instructions = request.Limit, EndsWith = "return" },
+                new Protocol.UndefinedCodeRun { Address = request.End, Length = 6, Instructions = 3, EndsWith = "computed_jump" },
+            },
+            NextStart = request.Limit == 0 ? "" : "00002340",
+            Total = 3,
+            Complete = request.Limit != 0,
+        });
+
+    public override Task<InstructionCensusReply> GetInstructionCensus(InstructionCensusRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionCensusReply
+        {
+            Success = true,
+            LanguageId = request.LanguageId.Length == 0 ? "SuperH:BE:32:SH-2" : request.LanguageId,
+            Walk = request.Walk.Length == 0 ? "listing" : request.Walk,
+            Alignment = 2,
+            Instructions = 100,
+            InstructionBytes = 200,
+            UndecodableBytes = 3,
+            FillBytes = 4,
+            DataBytes = 5,
+            MisalignedInstructions = 6,
+            MnemonicsTotal = 7,
+            Mnemonics = { new Protocol.CensusMnemonic { Mnemonic = request.Start, Count = request.ValueBits } },
+            VariantOnlyInstructions = 8,
+            VariantOnlyMnemonics = 9,
+            VariantOnly = { new Protocol.CensusMnemonic { Mnemonic = request.End, Count = request.Limit, Samples = { "00002100", "00002180" } } },
+            Loads = 10,
+            LoadsWithoutValue = 11,
+            ValueRangesTotal = 12,
+            ValueRanges =
+            {
+                new Protocol.CensusValueRange
+                {
+                    Start = 0xFFFF0000,
+                    End = 0xFFFFFFFF,
+                    Loads = 13,
+                    Samples = { new Protocol.CensusLoad { Address = "00002000", ReadAddress = "0000200c", Value = 0xFFFF8000, Size = 4 } },
+                },
+            },
+            NextStart = request.Limit == 0 ? "" : "00003000",
+        });
+
     public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapSitesReply
         {
@@ -986,6 +1034,12 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapSitesReply { Success = false, Error = Boom });
+
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context) =>
+        Task.FromResult(new UndefinedCodeReply { Success = false, Error = Boom });
+
+    public override Task<InstructionCensusReply> GetInstructionCensus(InstructionCensusRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionCensusReply { Success = false, Error = Boom });
 
     public override Task<FindValuesReply> FindValues(FindValuesRequest request, ServerCallContext context) =>
         Task.FromResult(new FindValuesReply { Success = false, Error = Boom });

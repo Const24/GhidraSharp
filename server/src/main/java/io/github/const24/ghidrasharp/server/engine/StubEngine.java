@@ -175,6 +175,16 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit) {
+        return UndefinedCodeResult.failure("FindUndefinedCode not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public CensusResult instructionCensus(String start, String end, String languageId, String walk, int valueBits, int limit) {
+        return CensusResult.failure("GetInstructionCensus not implemented yet (StubEngine)");
+    }
+
+    @Override
     public CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds) {
         return CallArgumentsResult.failure("CallArguments not implemented yet (StubEngine)");
     }

@@ -216,16 +216,35 @@ say where the loader put the program, which for a container is nothing to state,
 journal kept it, states nothing. To give such a binary its placement back, append a line like
 `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"import","actor":"you","placement":{"language":"SuperH:BE:32:SH-2","base":"0x1000"}}`.
 
-`function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, and `unresolved_call_sites`, their
-calls with
-no known target. Read them before believing an empty callers list. They count what is known to be missing, and zero does not mean complete.
-`survey_program` answers `unresolved_computed_jumps`: each may hide code behind it, and on a raw image a writable block is the first suspect.
+`function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, `unresolved_call_sites`, their
+calls with no known target, and `calls_into_no_function`, their calls to a known address where no function starts, with the lowest
+call sites. Such a call is on record and is no edge until `define_function` makes its target a function, so read the three before
+believing an empty walk or an empty callers list. They count what is known to be missing, and zero does not mean complete.
+`survey_program` answers `calls_into_no_function` for the whole program and `unresolved_computed_jumps`: each jump may hide code
+behind it, and on a raw image a writable block is the first suspect. Each count comes with its lowest ten addresses, and
+`flow_gaps` lists every instruction behind a count, by kind and over a range, with the function holding it.
 
 The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
 jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
-decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`, how many of them each other language of the
-processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
-decode under some language too, so a count is a lead and not a verdict.
+decode. Above zero, `undecodable` gives the lowest ten and says what decodes them. `constant_fill` counts the places whose 16 bytes
+are one value repeated: fill decodes under a wider language as readily as code does, so those are credited to nothing.
+`decoded_under_context` counts the places the program's own language decodes once one field of its context register holds another
+value, as `TMode=1` does for Thumb code imported as ARM: there the context the import decoded under is wrong, and no other language
+is needed. `decoded_by_variants` counts the places each other language of the processor decodes, and each language you name in
+`survey_program`'s `languageIds`, of any processor, which has its row even at 0. A language there that decodes most of them is the
+first suspect for a wrong variant; bytes that are data decode under some language too, so a count is a lead and not a verdict.
+
+`survey_program` answers two more counts of code that was read wrong. `flows_into_instructions` counts the places a flow lands
+inside an instruction: one of the two readings is wrong. `misaligned_instructions` counts the instructions that start off the
+alignment the program's instructions keep, measured from the instructions and not taken from the language, so an instruction at an
+odd address counts on a processor whose every instruction is two bytes even where the language declares an alignment of 1.
+
+`undefined_code_runs` on `survey_program` counts the other direction, code no flow reached: runs of bytes in initialized executable
+blocks that hold no instruction and no defined data, and decode from their start for at least three instructions to a return, a
+jump or a call that does not return. `find_undefined_code` lists them a page at a time, over a range and with the floor you give in
+`minInstructions`. It is a lead: a routine reached only through a table looks like this, and so does data on a processor whose
+every word is an instruction, so raise the floor there. Fill is never a run. One call reads two million instructions at most;
+`complete` false says the sweep stopped at `next_start`, and `total` counts up to there.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
@@ -265,8 +284,8 @@ back reopens the program rather than importing a copy.
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
   `find_values` `read_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
-- **structure**: `survey_program` `call_graph` `flow_gaps` `call_arguments` `field_access` `anchors` `function_fingerprint`
-  `function_fingerprints`
+- **structure**: `survey_program` `call_graph` `flow_gaps` `find_undefined_code` `instruction_census` `call_arguments`
+  `field_access` `anchors` `function_fingerprint` `function_fingerprints`
 - **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
   `transfer_markup`
 - **gated**: `run_script`
@@ -275,6 +294,15 @@ A few are worth knowing about before you need them:
 
 - **`survey_program`** — one-call triage. Call it first instead of chaining `list_functions` and
   `imports`.
+- **`instruction_census`** — what the instructions of a range are, counted on the server, where a script over the listing was
+  the only way. `mnemonics` counts them by mnemonic, an instruction in a delay slot under the name it has outside one.
+  `loads` counts the reads from an address the instruction itself fixes, as a load relative to the program counter is, by the
+  range the loaded value lies in, `valueBits` wide, with sample loads: a literal pool's addresses show as a few ranges. With a
+  `languageId` that is not the program's, `variant_only` gives the instructions that language reads where the program's reads
+  none, by mnemonic with the lowest addresses. `walked` says what was counted: `listing`, the instructions the listing holds,
+  with those off the alignment counted apart, or `bytes`, every initialized executable byte the listing does not hold as data,
+  where data in code reads as instructions too, so the counts are a lead. `next_start` says one call read as much as it reads:
+  pass it as `start` and add the counts.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
   import's call sites are not reachable from its IAT slot, which is the usual dead end. `targets` accounts for each name
   it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
@@ -358,6 +386,12 @@ A few are worth knowing about before you need them:
   under an index: `xrefs` has it where the program has memory at the address, and nothing has it where the program has
   none. Two things near that are rows: a local array under an index, on the stack pointer, and on a 64-bit target a table
   under a 32-bit index, with no base and the table's address as its `offset`.
+- **`decompile` and a write the C does not show** — the decompiler drops a write to a register nothing it can see reads
+  again, so an instruction that only sets a status or control register, as one that masks interrupts does, can be absent from
+  the C with nothing marking the place. The reply does not flag such instructions: measured on compiled code, the instructions
+  the C keeps no operation for are mostly compares folded into a branch (D-A1-5). Where one matters, `instruction_census`
+  counts the mnemonic over the range, `find_bytes` with the encoding, `?` for a byte that varies, finds the sites, and
+  `listing` shows each in its function.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

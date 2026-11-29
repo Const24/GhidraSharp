@@ -170,6 +170,30 @@ public interface GhidraEngine {
     FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit);
 
     /**
+     * Runs of undefined bytes in initialized executable memory that read as instructions from their start to one that
+     * ends a flow, a page at a time in address order.
+     *
+     * @param start the first address swept; empty for the lowest.
+     * @param end the last address swept; empty for the highest.
+     * @param minInstructions the fewest instructions a run holds; 0 for 3.
+     * @param limit how many rows at most; 0 for 100.
+     */
+    UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit);
+
+    /**
+     * Count the instructions of a range by mnemonic, the ones another language reads and the program's does not, and
+     * the values loaded from addresses the instructions fix.
+     *
+     * @param start the first address counted; empty for the lowest.
+     * @param end the last address counted; empty for the highest.
+     * @param languageId the language to read under; empty for the program's own.
+     * @param walk {@code listing}, {@code bytes}, or empty for the one the language takes.
+     * @param valueBits the low bits a range of loaded values spans; 0 for 16.
+     * @param limit how many rows at most in each list; 0 for 100.
+     */
+    CensusResult instructionCensus(String start, String end, String languageId, String walk, int valueBits, int limit);
+
+    /**
      * What the decompiler passes at each recorded call to the function holding {@code address}, from {@code offset}
      * in address order, decompiling each caller once a page.
      */
@@ -838,6 +862,42 @@ public interface GhidraEngine {
 
         public static FlowGapSitesResult failure(String error) {
             return new FlowGapSitesResult(false, error, List.of(), "");
+        }
+    }
+
+    /** A run of undefined bytes that reads as instructions to one that ends a flow. */
+    record UndefinedCodeRun(String address, long length, int instructions, String endsWith) {
+    }
+
+    /** A page of such runs; complete is false when the sweep stopped short of the end of its range. */
+    record UndefinedCodeResult(boolean success, String error, List<UndefinedCodeRun> runs, String nextStart, int total, boolean complete) {
+
+        public static UndefinedCodeResult failure(String error) {
+            return new UndefinedCodeResult(false, error, List.of(), "", 0, false);
+        }
+    }
+
+    /** A mnemonic and how many instructions have it; samples are the lowest addresses, where a list gives them. */
+    record CensusMnemonic(String mnemonic, long count, List<String> samples) {
+    }
+
+    /** One read from an address its instruction fixes, and the value the program's bytes hold there. */
+    record CensusLoad(String address, String readAddress, long value, int size) {
+    }
+
+    /** The loads whose values lie in one range, both ends included. */
+    record CensusValueRange(long start, long end, long loads, List<CensusLoad> samples) {
+    }
+
+    /** What the instructions of a range are, by count. */
+    record CensusResult(boolean success, String error, String languageId, String walk, int alignment, long instructions, long instructionBytes,
+                        long undecodableBytes, long fillBytes, long dataBytes, long misalignedInstructions, int mnemonicsTotal,
+                        List<CensusMnemonic> mnemonics, long variantOnlyInstructions, int variantOnlyMnemonics,
+                        List<CensusMnemonic> variantOnly, long loads, long loadsWithoutValue, int valueRangesTotal,
+                        List<CensusValueRange> valueRanges, String nextStart) {
+
+        public static CensusResult failure(String error) {
+            return new CensusResult(false, error, "", "", 0, 0, 0, 0, 0, 0, 0, 0, List.of(), 0, 0, List.of(), 0, 0, 0, List.of(), "");
         }
     }
 

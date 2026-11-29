@@ -393,6 +393,20 @@ below says what an older server answers, it is one that reports this client's wi
   flow goes on to whose bytes the program's language does not decode, `UndecodableFlowSamples` gives the lowest ten, and
   `DecodedByVariants` how many of them each other language of the processor decodes. ([D126](docs/mcp/decisions.md),
   [B36](docs/bridge/decisions.md))
+- **`GetFlowGapsAsync` also counts what was read wrong,** each count with its lowest ten addresses: `CallsIntoNoFunction`, calls
+  to a known address where no function starts; `FlowsIntoInstructions`, flows that land inside an instruction; and
+  `MisalignedInstructions`, starts off `InstructionAlignment`, the alignment the program's instructions keep. Of the
+  undecodable places, `UndecodableFillTargets` says how many are fill, which no language is credited with, and
+  `DecodedUnderContext` which settings of the language's context register decode them; an overload takes `languageIds`, of
+  any processor, each with a row in `DecodedByVariants`. **`ListFlowGapSitesAsync`** lists the instructions behind every
+  count, by kind and over a range, each with its function. ([D-A1-1, D-A1-2](docs/mcp/decisions.md),
+  [B-A1-1](docs/bridge/decisions.md))
+- **`FindUndefinedCodeAsync`** sweeps the executable blocks for runs of undefined bytes that decode from their start to a
+  return or a jump, code no flow reached, a page at a time; `Complete` false says it stopped at `NextStart`.
+  **`GetInstructionCensusAsync`** counts the instructions of a range by mnemonic, the ones only a language you name reads,
+  and the values loaded from addresses the instructions fix, over the listing or over the bytes. Both are leads the server
+  walks under a bound, where a script was the only way. ([D-A1-3, D-A1-4](docs/mcp/decisions.md),
+  [B-A1-1](docs/bridge/decisions.md))
 - **`ListLanguagesAsync(nameContains, compareVariants: true)`** fills `GhidraLanguage.NotDecoded`: for each other language of
   the same processor, byte order and size, how many of 65,536 encodings tried it decodes and this one does not, and the
   mnemonics they decode to that this one has none of, most encodings first. ([D126](docs/mcp/decisions.md),
@@ -572,6 +586,23 @@ below says what an older server answers, it is one that reports this client's wi
   does not decode, and above zero `undecodable`, with the lowest ten and `decoded_by_variants`, the other languages of the
   processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
+- **`undecodable` says what its places are:** `constant_fill`, the ones that are fill and credited to no language, and
+  `decoded_under_context`, the ones the program's own language decodes under another setting of its context register, as
+  `TMode=1` for Thumb code imported as ARM. `survey_program` takes `languageIds`, languages of any processor to try beside
+  the variants, and answers `flows_into_instructions` and `misaligned_instructions`, code that was read wrong. Each flow
+  count comes with its lowest ten addresses. ([D-A1-1](docs/mcp/decisions.md))
+- **`function`, `call_graph` and `survey_program` answer `calls_into_no_function`,** the calls to a known address where no
+  function starts, which are no edge, and an empty walk no longer says no call is recorded beside one. **`flow_gaps`** is a
+  new tool: the instructions behind every flow count, by kind and over a range, each with the function holding it.
+  ([D-A1-2](docs/mcp/decisions.md))
+- **`find_undefined_code`** is a new tool: runs of undefined bytes in executable blocks that decode from their start to a
+  return or a jump, code no flow reached, with a floor you set and a note that it is a lead. `survey_program` carries the
+  count as `undefined_code_runs`. **`instruction_census`** is a new tool: the instructions of a range by mnemonic, the ones
+  only a language you name reads, and the values loaded from fixed addresses by range, counted on the server.
+  ([D-A1-3, D-A1-4](docs/mcp/decisions.md))
+- **`docs/mcp/using.md` says that decompiled C drops a write to a register nothing reads again,** as one that masks
+  interrupts, and how to find such an instruction; the reply does not list them, since on compiled code the list is mostly
+  compares. ([D-A1-5](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
@@ -618,7 +649,7 @@ below says what an older server answers, it is one that reports this client's wi
   install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
   tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
   the line says the same. ([B53](docs/bridge/decisions.md))
-- **`tools/list` lists 47 tools, 46 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+- **`tools/list` lists 49 tools, 48 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and

@@ -49,13 +49,11 @@ final class InstructionDecoder {
         }
         Language language;
         try {
-            language = languageId == null || languageId.isBlank()
-                    ? program.getLanguage()
-                    : DefaultLanguageService.getLanguageService().getLanguage(new LanguageID(languageId.trim()));
-        } catch (LanguageNotFoundException e) {
-            return DecodeResult.failure("no language " + languageId + "; list_languages gives the ids");
+            language = languageOf(program, languageId);
+        } catch (IllegalArgumentException e) {
+            return DecodeResult.failure(e.getMessage());
         }
-        Under under = language.getLanguageID().equals(program.getLanguageID()) ? new OwnLanguage(program) : new OtherLanguage(program, language);
+        Under under = under(program, language);
         Listing listing = program.getListing();
         List<DecodedInstruction> out = new ArrayList<>();
         Address at = start;
@@ -103,6 +101,22 @@ final class InstructionDecoder {
         return new DecodeResult(true, "", language.getLanguageID().getIdAsString(), out, at.toString(), reason);
     }
 
+    /** The language of an id, or the program's own for none; an id no language has throws, in words for the caller. */
+    static Language languageOf(Program program, String languageId) {
+        try {
+            return languageId == null || languageId.isBlank()
+                    ? program.getLanguage()
+                    : DefaultLanguageService.getLanguageService().getLanguage(new LanguageID(languageId.trim()));
+        } catch (LanguageNotFoundException | IllegalArgumentException e) {
+            throw new IllegalArgumentException("no language " + languageId + "; list_languages gives the ids");
+        }
+    }
+
+    /** How a language reads the program's bytes: its own under the context the program records, another under its defaults. */
+    static Under under(Program program, Language language) {
+        return language.getLanguageID().equals(program.getLanguageID()) ? new OwnLanguage(program) : new OtherLanguage(program, language);
+    }
+
     /**
      * Why decoding cannot start at an address, or null when it can: the bytes there are no code a decoder can read
      * from, or the listing puts it somewhere a flow cannot begin.
@@ -145,9 +159,19 @@ final class InstructionDecoder {
         return listing.getDefinedDataContaining(at) != null ? "data" : "undefined";
     }
 
-    private interface Under {
+    interface Under {
         Instruction decode(Address at, boolean inDelaySlot) throws InsufficientBytesException, UnknownInstructionException,
                 UnknownContextException, MemoryAccessException, AddressOverflowException;
+
+        /** The instruction at an address, or null where the bytes are none this language reads there. */
+        default Instruction read(Address at, boolean inDelaySlot) {
+            try {
+                return decode(at, inDelaySlot);
+            } catch (Exception e) {
+                // too few bytes, no instruction, a context it cannot decode under, or an offset its space does not hold
+                return null;
+            }
+        }
 
         /** Whether the listing holds the instruction at this address as one in a delay slot, under this language. */
         boolean listedInDelaySlot(Address at);

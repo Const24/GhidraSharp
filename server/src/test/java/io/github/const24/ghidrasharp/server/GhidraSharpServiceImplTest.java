@@ -682,6 +682,48 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void findUndefinedCode_passes_its_range_floor_and_limit_and_carries_each_run_the_total_and_where_it_stopped() {
+        var reply = stub.findUndefinedCode(UndefinedCodeRequest.newBuilder()
+                .setStart("2300").setEnd("23ff").setMinInstructions(4).setLimit(7).build());
+
+        var run = reply.getRuns(0);
+        assertEquals("2300", run.getAddress());
+        assertEquals(4, run.getLength());
+        assertEquals(7, run.getInstructions());
+        assertEquals("return:23ff", run.getEndsWith());
+        assertEquals("00002320", reply.getNextStart());
+        assertEquals(3, reply.getTotal());
+        assertTrue(reply.getComplete());
+    }
+
+    @Test
+    void getInstructionCensus_passes_every_field_asked_and_carries_each_count_and_row_under_its_own_name() {
+        var reply = stub.getInstructionCensus(InstructionCensusRequest.newBuilder()
+                .setStart("2000").setEnd("2fff").setLanguageId("SuperH:BE:32:SH-2A").setWalk("bytes").setValueBits(12).setLimit(9).build());
+
+        assertEquals("SuperH:BE:32:SH-2A", reply.getLanguageId());
+        assertEquals("bytes", reply.getWalk());
+        assertEquals(List.of(2L, 100L, 200L, 3L, 4L, 5L, 6L, 7L), List.of((long) reply.getAlignment(), reply.getInstructions(),
+                reply.getInstructionBytes(), reply.getUndecodableBytes(), reply.getFillBytes(), reply.getDataBytes(),
+                reply.getMisalignedInstructions(), (long) reply.getMnemonicsTotal()));
+        assertEquals("2000", reply.getMnemonics(0).getMnemonic());
+        assertEquals(12, reply.getMnemonics(0).getCount());
+        assertEquals(List.of(8L, 9L), List.of(reply.getVariantOnlyInstructions(), (long) reply.getVariantOnlyMnemonics()));
+        assertEquals("2fff", reply.getVariantOnly(0).getMnemonic());
+        assertEquals(9, reply.getVariantOnly(0).getCount());
+        assertEquals(List.of("00002100", "00002180"), reply.getVariantOnly(0).getSamplesList());
+        assertEquals(List.of(10L, 11L, 12L), List.of(reply.getLoads(), reply.getLoadsWithoutValue(), (long) reply.getValueRangesTotal()));
+        var range = reply.getValueRanges(0);
+        assertEquals(List.of(0xFFFF0000L, 0xFFFFFFFFL, 13L), List.of(range.getStart(), range.getEnd(), range.getLoads()));
+        var load = range.getSamples(0);
+        assertEquals("00002000", load.getAddress());
+        assertEquals("0000200c", load.getReadAddress());
+        assertEquals(0xFFFF8000L, load.getValue());
+        assertEquals(4, load.getSize());
+        assertEquals("00003000", reply.getNextStart());
+    }
+
+    @Test
     void runScript_carries_what_the_change_events_said() {
         var reply = stub.runScript(RunScriptRequest.newBuilder().setScriptPath("any.java").build());
 

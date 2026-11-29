@@ -13,7 +13,8 @@ public sealed partial class GraphTools
         "records cannot show, each a count with its lowest addresses: unresolved computed jumps, calls into code no " +
         "function holds, places code flows to whose bytes the language decodes to nothing, with the languages and the " +
         "context settings that decode them, flows that land inside an instruction, and instructions off the alignment " +
-        "the program's instructions keep. flow_gaps lists every one by kind. Call this first for triage instead of " +
+        "the program's instructions keep. flow_gaps lists every one by kind. undefined_code_runs counts runs of undefined " +
+        "bytes that decode as code no flow reached, a lead that find_undefined_code lists. Call this first for triage instead of " +
         "chaining list_functions and imports.")]
     public static async Task<object> SurveyProgram(
         SessionManager sessions,
@@ -35,6 +36,7 @@ public sealed partial class GraphTools
         var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync(null, languageIds, ct).ConfigureAwait(false);
+        var undefinedCode = await client.FindUndefinedCodeAsync(limit: UndefinedCodeSamples, ct: ct).ConfigureAwait(false);
 
         return new
         {
@@ -66,6 +68,8 @@ public sealed partial class GraphTools
             flows_into_instruction_samples = Samples(gaps.FlowsIntoInstructionSamples),
             misaligned_instructions = gaps.MisalignedInstructions,
             misaligned = Misaligned(gaps),
+            undefined_code_runs = undefinedCode.Total,
+            undefined_code = UndefinedCode(undefinedCode),
             import_libraries = imports
                 .Select(i => i.Library)
                 .Where(l => !string.IsNullOrEmpty(l))
@@ -98,6 +102,9 @@ public sealed partial class GraphTools
             + (gaps.DecodedByVariants.Count == 0 ? "" : UndecodableByVariantNote)
             + (gaps.DecodedUnderContext.Count == 0 ? "" : UndecodableUnderContextNote),
     };
+
+    // As many as the other counts sample.
+    private const int UndefinedCodeSamples = 10;
 
     // Null, which the transport drops, when every instruction starts where the rest do.
     internal static object? Misaligned(FlowGaps gaps) => gaps.MisalignedInstructions == 0 ? null : new

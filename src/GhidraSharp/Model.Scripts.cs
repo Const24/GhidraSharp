@@ -179,3 +179,159 @@ public sealed record FlowGapSitePage
     /// <summary>Where the next page starts; <c>null</c> when the walk reached the end of its range.</summary>
     public string? NextStart { get; init; }
 }
+
+/// <summary>
+/// A run of bytes the listing holds as nothing that reads as instructions from its start to one that ends a flow, as
+/// <see cref="GhidraClient.FindUndefinedCodeAsync"/> finds it. A lead: data reads as instructions too.
+/// </summary>
+public sealed record UndefinedCodeRun
+{
+    /// <summary>Where the run starts, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Its bytes, to the end of the instruction that ends it or of that instruction's delay slots.</summary>
+    public required ulong Length { get; init; }
+
+    /// <summary>How many instructions it holds, the one that ends it and its delay slots counted.</summary>
+    public required int Instructions { get; init; }
+
+    /// <summary>How it ends: <c>return</c>, <c>jump</c>, <c>computed_jump</c>, or <c>call</c> for a call that does not return.</summary>
+    public required string EndsWith { get; init; }
+}
+
+/// <summary>A page of <see cref="UndefinedCodeRun"/> rows in address order.</summary>
+public sealed record UndefinedCodePage
+{
+    /// <summary>The lowest runs of the range.</summary>
+    public required IReadOnlyList<UndefinedCodeRun> Runs { get; init; }
+
+    /// <summary>
+    /// Where the next page starts: the first run not in <see cref="Runs"/>, or where a sweep that is not
+    /// <see cref="Complete"/> stopped. <c>null</c> when <see cref="Runs"/> holds every run of the range.
+    /// </summary>
+    public string? NextStart { get; init; }
+
+    /// <summary>How many runs the sweep found from its start, the ones in <see cref="Runs"/> included.</summary>
+    public required int Total { get; init; }
+
+    /// <summary>
+    /// False when the sweep stopped short of the end of its range, having read as many instructions as one call
+    /// reads: <see cref="Total"/> then counts the runs up to <see cref="NextStart"/> or beyond it, not to the end.
+    /// </summary>
+    public required bool Complete { get; init; }
+}
+
+/// <summary>What the instructions of a range are, by count, as <see cref="GhidraClient.GetInstructionCensusAsync"/> answers.</summary>
+public sealed record InstructionCensus
+{
+    /// <summary>The language the bytes were read under.</summary>
+    public required string LanguageId { get; init; }
+
+    /// <summary>
+    /// What was walked: <c>listing</c>, the instructions the listing holds, or <c>bytes</c>, every initialized
+    /// executable byte the listing does not hold as data, read as instructions from the start of each run of them.
+    /// </summary>
+    public required string Walk { get; init; }
+
+    /// <summary>
+    /// For a listing walk, the alignment the program's instructions keep, as <see cref="FlowGaps.InstructionAlignment"/>
+    /// has it; for a walk of bytes, how far the walk steps past a place that reads as nothing.
+    /// </summary>
+    public required int Alignment { get; init; }
+
+    /// <summary>The instructions counted.</summary>
+    public required long Instructions { get; init; }
+
+    /// <summary>Their bytes.</summary>
+    public required long InstructionBytes { get; init; }
+
+    /// <summary>In a walk of bytes, the bytes at places that read as no instruction.</summary>
+    public required long UndecodableBytes { get; init; }
+
+    /// <summary>In a walk of bytes, the bytes of fill, one value repeated over 16 bytes or more, which are not read.</summary>
+    public required long FillBytes { get; init; }
+
+    /// <summary>In a walk of bytes, the bytes the listing holds as data, which are not read.</summary>
+    public required long DataBytes { get; init; }
+
+    /// <summary>In a listing walk, the instructions that start off <see cref="Alignment"/>: counted here and in nothing else.</summary>
+    public required long MisalignedInstructions { get; init; }
+
+    /// <summary>How many mnemonics the instructions have; <see cref="Mnemonics"/> holds the most frequent.</summary>
+    public required int MnemonicsTotal { get; init; }
+
+    /// <summary>Instructions by mnemonic, most first; one in a delay slot counts under the name it has outside one.</summary>
+    public required IReadOnlyList<MnemonicCount> Mnemonics { get; init; }
+
+    /// <summary>Under a language that is not the program's: the instructions it reads where the program's language reads none.</summary>
+    public required long VariantOnlyInstructions { get; init; }
+
+    /// <summary>How many mnemonics those have.</summary>
+    public required int VariantOnlyMnemonics { get; init; }
+
+    /// <summary>Those instructions by mnemonic, most first, each with its lowest addresses.</summary>
+    public required IReadOnlyList<MnemonicCount> VariantOnly { get; init; }
+
+    /// <summary>Reads from an address the instruction fixes, as a load relative to the program counter is.</summary>
+    public required long Loads { get; init; }
+
+    /// <summary>Of <see cref="Loads"/>, the ones that read where the program has no bytes, or more than 8: they are in no range.</summary>
+    public required long LoadsWithoutValue { get; init; }
+
+    /// <summary>How many ranges the loaded values fall in; <see cref="ValueRanges"/> holds the most loaded.</summary>
+    public required int ValueRangesTotal { get; init; }
+
+    /// <summary>The loads by the range their value lies in, most loads first.</summary>
+    public required IReadOnlyList<LoadedValueRange> ValueRanges { get; init; }
+
+    /// <summary>
+    /// Where the next call goes on: the walk stopped there, having read as many instructions as one call reads.
+    /// <c>null</c> when it reached the end of the range.
+    /// </summary>
+    public string? NextStart { get; init; }
+}
+
+/// <summary>A mnemonic and how many instructions have it.</summary>
+public sealed record MnemonicCount
+{
+    /// <summary>The mnemonic, as the language writes it.</summary>
+    public required string Mnemonic { get; init; }
+
+    /// <summary>How many instructions have it.</summary>
+    public required long Count { get; init; }
+
+    /// <summary>The lowest addresses, at most 5, where the list gives them; empty where it does not.</summary>
+    public IReadOnlyList<string> Samples { get; init; } = [];
+}
+
+/// <summary>The loads whose values lie in one range.</summary>
+public sealed record LoadedValueRange
+{
+    /// <summary>The lowest value of the range.</summary>
+    public required ulong Start { get; init; }
+
+    /// <summary>The highest value of the range, included.</summary>
+    public required ulong End { get; init; }
+
+    /// <summary>How many loads read a value in it.</summary>
+    public required long Loads { get; init; }
+
+    /// <summary>The lowest of them by instruction, at most 3.</summary>
+    public required IReadOnlyList<FixedAddressLoad> Samples { get; init; }
+}
+
+/// <summary>One read from an address its instruction fixes.</summary>
+public sealed record FixedAddressLoad
+{
+    /// <summary>The instruction, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>The address it reads, as hex.</summary>
+    public required string ReadAddress { get; init; }
+
+    /// <summary>What the program's bytes hold there, in the byte order of the language read under.</summary>
+    public required ulong Value { get; init; }
+
+    /// <summary>How many bytes it reads.</summary>
+    public required int Size { get; init; }
+}

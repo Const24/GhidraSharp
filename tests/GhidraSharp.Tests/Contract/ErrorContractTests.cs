@@ -53,6 +53,8 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "FieldAccess", c => c.GetFieldAccessesAsync() },
         { "GetFlowGaps", c => c.GetFlowGapsAsync() },
         { "ListFlowGapSites", c => c.ListFlowGapSitesAsync() },
+        { "FindUndefinedCode", c => c.FindUndefinedCodeAsync() },
+        { "GetInstructionCensus", c => c.GetInstructionCensusAsync() },
     };
 
     [Theory]

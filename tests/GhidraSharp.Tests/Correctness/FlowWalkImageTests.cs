@@ -132,6 +132,11 @@ public sealed class FlowWalkImageTests
         Assert.Equal(2, ToolReply.Field(misaligned, "alignment"));
         Assert.Equal(["00002201", "00002203", "00002205"], (IEnumerable<string>)ToolReply.Field(misaligned, "samples")!);
         Assert.Equal((3, 0), (odds.MisalignedInstructions, evens.MisalignedInstructions));
+
+        // A census of the listing leaves the three out of its counts, the one mov among them, and says how many it left.
+        var census = await bench.WithClientAsync(c => c.GetInstructionCensusAsync(ct: Ct));
+        Assert.Equal((8L, 3L), (census.Instructions, census.MisalignedInstructions));
+        Assert.DoesNotContain(census.Mnemonics, row => row.Mnemonic == "mov");
     }
 
     [Fact]
@@ -187,6 +192,190 @@ public sealed class FlowWalkImageTests
         Assert.Equal(0, ToolReply.Field(edges, "calls_into_no_function"));
     }
 
+    // Three handlers a table would reach sat undefined in an executable block, and nothing pointed at them (D-A1-3).
+    private static byte[] ImageWithUndefinedCode() => FlowImage.Of(
+        0x600,
+        (0x000, [0xD0DF, 0x000B, 0x0009]),          // mov.l @(0x2380),r0; rts; nop: the one function, whose pool word is data
+        (0x040, [.. Enumerable.Repeat((ushort)0xE0E0, 16)]),  // fill that decodes: mov #-32,r0, sixteen times
+        (0x060, [0x000B, 0x0009]),                  // rts; nop: two instructions, below the floor
+        (0x300, [0xE001, 0x000B, 0x0009]),          // mov #1,r0; rts; nop
+        (0x320, [0xE002, 0x000B, 0x0009]),          // mov #2,r0; rts; nop
+        (0x340, [0xE003, 0x402B, 0x0009]),          // mov #3,r0; jmp @r0; nop
+        (0x360, [0x000B, 0x0009]),                  // rts; nop: below the floor
+        (0x380, [0xE004, 0x000B, 0x0009]),          // the pool word the function reads, and so defined data
+        (0x3A0, [0xE005, 0xE006, 0xE007, 0xFFFF]),  // three instructions and a word that decodes to nothing
+        (0x400, [0xE008, 0x000B, 0x0009]),          // a handler in the block with no execute permission
+        (0x500, [0xE009, 0x000B, 0x0009]));         // mov #9,r0; rts; nop, in a second executable block
+
+    private static readonly MemoryPlanEntry[] ThreeBlocks =
+    [
+        new("code", "0x2000", "0x400", "rx"),
+        new("tables", "0x2400", "0x100", "r"),
+        new("more", "0x2500", "0x100", "rx"),
+    ];
+
+    private static List<string> RunsOf(object reply) =>
+        [.. ((IEnumerable<object>)ToolReply.Field(reply, "runs")!).Select(run =>
+            $"{ToolReply.Field(run, "address")} {ToolReply.Field(run, "length")} {ToolReply.Field(run, "instructions")} {ToolReply.Field(run, "ends_with")}")];
+
+    [Fact]
+    public async Task Undefined_runs_that_decode_to_an_end_are_found_and_fill_short_runs_data_and_other_blocks_are_not()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithUndefinedCode(), plan: ThreeBlocks);
+        // The control on the control: the pool word is data, so its bytes are not undefined.
+        Assert.True((await bench.WithClientAsync(c => c.GetDataAtAsync("00002380", Ct)))!.Defined);
+
+        var found = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, ct: Ct);
+
+        Assert.Equal(
+            ["00002300 6 3 return", "00002320 6 3 return", "00002340 6 3 computed_jump", "00002500 6 3 return"],
+            RunsOf(found));
+        Assert.Equal(4, ToolReply.Field(found, "total"));
+        Assert.Equal(true, ToolReply.Field(found, "complete"));
+        Assert.Null(ToolReply.Field(found, "next_start"));
+        Assert.Contains("A lead, not a verdict", (string)ToolReply.Field(found, "notice")!, StringComparison.Ordinal);
+
+        // The floor is what kept the two short runs out, and nothing else of the controls comes in under it.
+        var lower = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, minInstructions: 2, ct: Ct);
+        Assert.Equal(
+            "00002060 00002300 00002320 00002340 00002360 00002500",
+            string.Join(' ', RunsOf(lower).Select(run => run[..8])));
+        var higher = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, minInstructions: 4, ct: Ct);
+        Assert.Empty(RunsOf(higher));
+        Assert.Contains("no undefined bytes", (string)ToolReply.Field(higher, "notice")!, StringComparison.Ordinal);
+
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
+        Assert.Equal(4, ToolReply.Field(survey, "undefined_code_runs"));
+        var undefined = ToolReply.Field(survey, "undefined_code")!;
+        Assert.Equal(["00002300", "00002320", "00002340", "00002500"], (IEnumerable<string>)ToolReply.Field(undefined, "samples")!);
+        Assert.Contains("A lead, not a verdict", (string)ToolReply.Field(undefined, "note")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_page_of_runs_goes_on_over_a_block_boundary_and_a_range_bounds_the_sweep()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithUndefinedCode(), plan: ThreeBlocks);
+
+        var first = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, limit: 3, ct: Ct);
+        Assert.Equal(["00002300", "00002320", "00002340"], RunsOf(first).Select(run => run[..8]));
+        Assert.Equal((4, "00002500"), (ToolReply.Field(first, "total"), ToolReply.Field(first, "next_start")));
+        var second = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, start: "00002500", limit: 3, ct: Ct);
+        Assert.Equal(["00002500 6 3 return"], RunsOf(second));
+        Assert.Equal((1, null), (ToolReply.Field(second, "total"), ToolReply.Field(second, "next_start")));
+
+        // Both ends are included, and a run the range cuts is not one.
+        var within = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, start: "0x2320", end: "0x2325", ct: Ct);
+        Assert.Equal(["00002320 6 3 return"], RunsOf(within));
+        var cut = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, start: "0x2320", end: "0x2324", ct: Ct);
+        Assert.Empty(RunsOf(cut));
+
+        var wide = await Assert.ThrowsAsync<GhidraException>(
+            () => bench.WithClientAsync(c => c.FindUndefinedCodeAsync(limit: 1001, ct: Ct)));
+        Assert.Contains("1000", wide.Message, StringComparison.Ordinal);
+        var deep = await Assert.ThrowsAsync<GhidraException>(
+            () => GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, minInstructions: 5000, ct: Ct));
+        Assert.Contains("4096", deep.Message, StringComparison.Ordinal);
+    }
+
+    // Counting instructions by mnemonic, the ones only a variant reads and what the literal pools hold took a script each (D-A1-4).
+    private static byte[] ImageForACensus() => FlowImage.Of(
+        0x220,
+        (0x000, [0xD004, 0xD105, 0x920A, 0x7001, 0x7101, 0x0009, 0x000B, 0xD304]),  // mov.l pool,r0; mov.l pool,r1; mov.w pool,r2; add #1,r0; add #1,r1; nop; rts; mov.l pool,r3 in the slot
+        (0x014, [0xFFFF, 0x8000, 0x0000, 0x2100, 0x1234, 0x0000, 0xFFFF, 0x8004]),  // pool: ffff8000, 00002100, 1234, pad, ffff8004
+        (0x100, [0xF120, 0xF121, 0xF120, 0xE001, 0x000B, 0x0009]));                 // fadd fr2,fr1; fsub fr2,fr1; fadd fr2,fr1; mov #1,r0; rts; nop
+
+    [Fact]
+    public async Task A_census_of_the_listing_counts_each_mnemonic_and_each_literal_load_once_with_the_value_it_reads()
+    {
+        await using var bench = await Bench.OpenAsync(ImageForACensus());
+
+        var census = await bench.WithClientAsync(c => c.GetInstructionCensusAsync(ct: Ct));
+
+        Assert.Equal((Sh2Image.Language, "listing", 2), (census.LanguageId, census.Walk, census.Alignment));
+        Assert.Equal((8L, 16L, 0L), (census.Instructions, census.InstructionBytes, census.MisalignedInstructions));
+        // The load in the slot is _mov.l in the listing, and the same instruction.
+        Assert.Equal(
+            ["mov.l 3", "add 2", "mov.w 1", "nop 1", "rts 1"],
+            census.Mnemonics.Select(row => $"{row.Mnemonic} {row.Count}"));
+        Assert.Equal(5, census.MnemonicsTotal);
+        Assert.Equal((4L, 0L, 2), (census.Loads, census.LoadsWithoutValue, census.ValueRangesTotal));
+        Assert.Equal(
+            ["00000000-0000ffff 2: 00002002 reads 00002018 = 00002100/4, 00002004 reads 0000201c = 00001234/2",
+             "ffff0000-ffffffff 2: 00002000 reads 00002014 = ffff8000/4, 0000200e reads 00002020 = ffff8004/4"],
+            census.ValueRanges
+                .OrderBy(range => range.Start)
+                .Select(range => $"{range.Start:x8}-{range.End:x8} {range.Loads}: " +
+                    string.Join(", ", range.Samples.Select(load => $"{load.Address} reads {load.ReadAddress} = {load.Value:x8}/{load.Size}"))));
+
+        // The same count as reading the function's listing.
+        var listed = await bench.WithClientAsync(c => c.GetInstructionsAsync(Sh2Image.Entry, ct: Ct));
+        Assert.Equal(listed.Count, census.Instructions);
+        Assert.Equal(
+            listed.GroupBy(i => i.Mnemonic.TrimStart('_')).ToDictionary(g => g.Key, g => (long)g.Count()),
+            census.Mnemonics.ToDictionary(row => row.Mnemonic, row => row.Count));
+
+        // A page bounds the rows, and the total says how many there are.
+        var one = await bench.WithClientAsync(c => c.GetInstructionCensusAsync(limit: 1, valueBits: 32, ct: Ct));
+        Assert.Equal(("mov.l", 5), (Assert.Single(one.Mnemonics).Mnemonic, one.MnemonicsTotal));
+        Assert.Equal((0UL, 0xFFFFFFFFUL, 4L, 1), (one.ValueRanges[0].Start, one.ValueRanges[0].End, one.ValueRanges[0].Loads, one.ValueRangesTotal));
+
+        // A range the listing holds no instruction in, and one outside memory, count nothing.
+        var empty = await bench.WithClientAsync(c => c.GetInstructionCensusAsync("0x2100", "0x21ff", ct: Ct));
+        var outside = await bench.WithClientAsync(c => c.GetInstructionCensusAsync("0x9000", "0x9fff", walk: "bytes", ct: Ct));
+        Assert.Equal((0L, 0L, 0L), (empty.Instructions, outside.Instructions, outside.FillBytes + outside.UndecodableBytes));
+    }
+
+    [Fact]
+    public async Task A_census_of_bytes_under_a_variant_names_the_instructions_only_it_reads_and_passes_over_fill()
+    {
+        await using var bench = await Bench.OpenAsync(ImageForACensus());
+
+        var census = await GraphTools.InstructionCensus(bench.Sessions, bench.ProgramId, "0x2100", "0x21ff", Sh2Image.Sh2A, ct: Ct);
+
+        Assert.Equal(Sh2Image.Sh2A, ToolReply.Field(census, "language"));
+        Assert.StartsWith("bytes:", (string)ToolReply.Field(census, "walked")!, StringComparison.Ordinal);
+        Assert.Equal(6L, ToolReply.Field(census, "instructions"));
+        Assert.Equal(
+            new Dictionary<string, long> { ["fadd"] = 2, ["fsub"] = 1, ["mov"] = 1, ["rts"] = 1, ["nop"] = 1 },
+            (Dictionary<string, long>)ToolReply.Field(census, "mnemonics")!);
+        // The zeros after the code read as movi20 under SH-2A, which SH-2 lacks: fill, and counted as nothing else.
+        Assert.Equal((0xF4L, 0L), (ToolReply.Field(census, "fill_bytes"), ToolReply.Field(census, "undecodable_bytes")));
+        var only = ToolReply.Field(census, "variant_only")!;
+        Assert.Equal(3L, ToolReply.Field(only, "instructions"));
+        Assert.Equal(
+            ["fadd 2 00002100,00002104", "fsub 1 00002102"],
+            ((IEnumerable<object>)ToolReply.Field(only, "mnemonics")!).Select(row =>
+                $"{ToolReply.Field(row, "mnemonic")} {ToolReply.Field(row, "count")} {string.Join(',', (IEnumerable<string>)ToolReply.Field(row, "samples")!)}"));
+
+        // The program's own language over the same bytes: the three words are places that read as nothing.
+        var own = await bench.WithClientAsync(c => c.GetInstructionCensusAsync("0x2100", "0x21ff", walk: "bytes", ct: Ct));
+        Assert.Equal((3L, 6L, 0L), (own.Instructions, own.UndecodableBytes, own.VariantOnlyInstructions));
+
+        var listing = await Assert.ThrowsAsync<GhidraException>(
+            () => GraphTools.InstructionCensus(bench.Sessions, bench.ProgramId, languageId: Sh2Image.Sh2A, walk: "listing", ct: Ct));
+        Assert.Contains("takes a walk of bytes", listing.Message, StringComparison.Ordinal);
+        var unknown = await Assert.ThrowsAsync<GhidraException>(
+            () => GraphTools.InstructionCensus(bench.Sessions, bench.ProgramId, walk: "functions", ct: Ct));
+        Assert.Contains("listing or bytes", unknown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_census_refuses_a_language_whose_space_does_not_hold_the_range_and_rows_or_bits_out_of_range()
+    {
+        await using var bench = await Bench.OpenAsync(ImageForACensus(), baseAddress: "0x12000");
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(
+            () => bench.WithClientAsync(c => c.GetInstructionCensusAsync(languageId: "6502:LE:16:default", ct: Ct)));
+        Assert.Contains("the address space of 6502:LE:16:default ends at", refused.Message, StringComparison.Ordinal);
+
+        var rows = await Assert.ThrowsAsync<GhidraException>(() => bench.WithClientAsync(c => c.GetInstructionCensusAsync(limit: 1001, ct: Ct)));
+        Assert.Contains("limit 1001 is out of range", rows.Message, StringComparison.Ordinal);
+        var bits = await Assert.ThrowsAsync<GhidraException>(() => bench.WithClientAsync(c => c.GetInstructionCensusAsync(valueBits: 65, ct: Ct)));
+        Assert.Contains("value_bits 65 is out of range", bits.Message, StringComparison.Ordinal);
+        var language = await Assert.ThrowsAsync<GhidraException>(() => bench.WithClientAsync(c => c.GetInstructionCensusAsync(languageId: "no:such:language", ct: Ct)));
+        Assert.Contains("no language no:such:language", language.Message, StringComparison.Ordinal);
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _work = Directory.CreateTempSubdirectory("ghs_flow_").FullName;
@@ -203,12 +392,17 @@ public sealed class FlowWalkImageTests
         }
 
         public static async Task<Bench> OpenAsync(
-            byte[] image, string language = Sh2Image.Language, string baseAddress = Sh2Image.Base, bool writable = false)
+            byte[] image,
+            string language = Sh2Image.Language,
+            string baseAddress = Sh2Image.Base,
+            bool writable = false,
+            IReadOnlyList<MemoryPlanEntry>? plan = null)
         {
             var bench = new Bench();
             var path = Path.Combine(bench._work, "image.bin");
             await File.WriteAllBytesAsync(path, image, Ct);
-            var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, path, writable, language, baseAddress, baseAddress, ct: Ct);
+            var opened = await ProgramTools.OpenProgram(
+                bench.Sessions, bench.Journal, path, writable, language, baseAddress, baseAddress, memoryPlan: plan, ct: Ct);
             bench.ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return bench;
         }
