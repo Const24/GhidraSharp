@@ -235,7 +235,8 @@ public sealed class PublishedCopyTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = launch[0],
-            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}")],
+            // Its launch check makes sure of the jar in the launch folder, as a start does: in this run's, not the user's.
+            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}"), "--launch-dir", Path.Combine(work, "launch")],
             WorkingDirectory = work,
             EnvironmentVariables = new Dictionary<string, string?> { ["GHIDRASHARP_SERVER_DIR"] = serverDirVariable },
         });
