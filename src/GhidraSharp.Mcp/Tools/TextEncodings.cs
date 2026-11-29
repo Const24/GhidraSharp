@@ -12,7 +12,7 @@ internal static class TextEncodings
 
     /// <summary>How the names may be spelled, for a description and for the refusal of an unknown one.</summary>
     public const string Spellings =
-        "ascii, utf-8, utf-16le or utf-16be, each with or without the hyphen; utf-16 alone is utf-16le";
+        "ascii, utf-8, utf-16le or utf-16be, a utf name with or without its hyphen; utf-16 or utf16 alone is utf-16le";
 
     // Every spelling a schema lists, the advertised names first. A client that validates a call against the schema
     // sends no other, so a spelling the docs promise is a row here (D160).
@@ -24,7 +24,8 @@ internal static class TextEncodings
 
     /// <summary>
     /// The advertised name for a spelling of it: the hyphen optional, and <c>utf16</c> little-endian, which is how
-    /// <c>read_string</c> read it in 0.7.0; null for any other text. Case is folded, which no schema says.
+    /// <c>read_string</c> read it in 0.7.0; null for any other text. Case is folded and the space around a name
+    /// dropped, which no schema says.
     /// </summary>
     public static string? Canonical(string? spelled)
     {

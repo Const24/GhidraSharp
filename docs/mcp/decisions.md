@@ -3861,7 +3861,7 @@ declares the four, by what a call does on its own account, at its worst over the
 
 ## D160 — an `encoding` schema lists every spelling the docs promise
 
-**Accepted (amends D118 on what the `enum` holds; the matching D32 keeps stands).** D118 gave the `enum` four names and
+**Accepted (amends D118 on what the `enum` holds; D32's matching of a value in any case stands).** D118 gave the `enum` four names and
 had each tool take five more spellings beside them, and D32 has an option with an `enum` match its value in any case. Both
 hold where nothing stands between the caller and the tool: called through the SDK's own client over stdio, `utf16` and
 `UTF8` for `encoding`, `FULL` for `detail`, `UP` for `direction` and `eol` for `commentType` each reached the tool, because
@@ -3871,12 +3871,21 @@ name `read_string` documented in 0.7.0, which had no `enum`, so such a host refu
 
 - **Every spelling the docs promise is in the `enum`:** the four advertised names first, then `utf8`, `utf16le`,
   `utf16be`, `utf-16` and `utf16`. D118 declined this as two spellings of each reading as eight encodings; the
-  description says which spellings are one encoding, and a reply still names only the four.
-- **Case is folded, and promised to nobody.** A tool still reads `UTF-8`, `FULL` or `eol` when one arrives. No `enum` can
-  list every case, so the docs name the spellings a schema lists and no others, and a client that validates sends
-  those.
+  description says which spellings are one encoding, `utf16` beside `utf-16` among them, and a reply still names only
+  the four.
+- **Case is folded, and promised to nobody.** A tool still reads `UTF-8`, `FULL` or `eol` when one arrives, and an
+  encoding with space around its name. No `enum` can list every case, so the docs name the spellings a schema lists and
+  no others, and a client that validates sends those. The `slot` of a journal line has no schema before it, and the guide
+  still says it is read in any case.
 - **The spellings are written once.** `TextEncodings` holds one table, which `Canonical` reads a name by and both
-  schemas take their `enum` from, so a spelling a tool takes and a schema omits is a case fold and nothing else.
+  schemas take their `enum` from, so a spelling a tool takes and a schema omits differs from a listed one in case or in
+  the space around it, and in nothing else.
+- **An option that may be null lists null.** `find_bytes` leaves `encoding` null for ASCII, and the SDK writes no null
+  into an `enum`, so its schema allowed null by `type`, stated it as the `default` and refused it by `enum`. The filter
+  that closes each schema adds null to the `enum` of an option whose `type` allows it, here and for any option after it.
 
-`ToolsListTests.Each_encoding_spelling_the_docs_promise_validates_against_the_schema` holds it for both tools against the
-schema a real server process lists: each of the nine validates, and `UTF-8` and an unknown name do not.
+`ToolsListTests` holds it against the schema a real server process lists.
+`Each_encoding_spelling_the_docs_promise_validates_against_the_schema` has each of the nine validate for both tools, and
+`UTF-8` and an unknown name not; `Each_option_advertises_the_values_it_takes` holds both lists whole and in order, which
+D118 cites it for; and `Each_option_with_an_enum_validates_its_own_default` holds every such option to the default it
+states, the null among them.

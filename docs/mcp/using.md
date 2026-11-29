@@ -277,8 +277,8 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
-  `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, each with or without the hyphen, with `utf-16`
-  alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
+  `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, a UTF name with or without its hyphen, with `utf-16` or
+  `utf16` alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
   find it. A row without one comes from outside every function, as a pointer in data does. Ghidra types a jump that
   does not come back as a call, so a tail call by `bra` or `jmp @r1` reads `UNCONDITIONAL_CALL` or `COMPUTED_CALL`, the
@@ -414,8 +414,8 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
   `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
   such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `address` is the
   format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
-  that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes a name as `comment`
-  takes its `commentType`, in any case; a slot that is no such name settles nothing.
+  that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes one of the names
+  `comment` lists for its `commentType`, in any case; a slot that is no such name settles nothing.
 
 `transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
 `replay_markup` has nothing to go by. It fingerprints both programs and writes only on a match: a `code_hash` one function
