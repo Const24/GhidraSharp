@@ -136,23 +136,72 @@ public sealed partial class NavigationTools
         return end;
     }
 
-    [McpServerTool(Name = "read_bytes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "read_bytes", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Read raw program memory as a classic hexdump: offset, hex, and the decoded-text column. " +
         "Read text out of the text column — never transcribe it from the hex yourself. hex gives the same " +
         "bytes as one unbroken string, for copying them exactly, and is left out above 4096 bytes, with " +
         "hex_omitted true. A read gives at most 8192 bytes, and stopped_by says why it came back short of " +
         "requested_length: length_ceiling, or end_of_memory at a block boundary. next_address is where the bytes " +
-        "after these start: read on from there, as adding length to address is wrong where addresses count words.")]
+        "after these start: read on from there, as adding length to address is wrong where addresses count words. " +
+        "sha256 is the SHA-256 of the bytes this reply holds, so two ranges compare by it without their bytes, and " +
+        "compare_bytes names where two differ. With toFile the bytes go to a file under the server's export folder " +
+        "instead, as many as asked for with no ceiling but a block's end, named by the range it holds, " +
+        "bytes_<address>_<length>.bin, and the reply gives its path and sha256 and no dump: the way to hand a range " +
+        "to another tool whole. Writing that file is the one thing here that is not a read.")]
     public static async Task<object> ReadBytes(
         SessionManager sessions,
+        McpOptions options,
         [Description("The program_id to query.")] string programId,
         [Description("Start address (hex).")] string address,
-        [Description("Number of bytes to read, at most 8192.")] int length = 256,
+        [Description("Number of bytes to read, at most 8192 in a reply; toFile takes more.")] int length = 256,
+        [Description("Write the raw bytes to a file under the server's export folder and reply with its path, instead of a dump.")] bool toFile = false,
         CancellationToken ct = default)
     {
+        if (toFile && length < 1)
+        {
+            throw new McpException($"length {length} names no bytes to write: give how many, from 1");
+        }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await ReadBytesOf(lease.Session.Client, address, length, ct).ConfigureAwait(false);
+        return toFile
+            ? await ByteRanges.ToFileAsync(lease.Session.Client, ExportFiles.FolderFor(options, programId), address, length, ct).ConfigureAwait(false)
+            : await ReadBytesOf(lease.Session.Client, address, length, ct).ConfigureAwait(false);
+    }
+
+    [McpServerTool(Name = "compare_bytes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Compare two byte ranges of one length, in one program or two, without their bytes passing through a reply: " +
+        "equal, the SHA-256 of each side, differing_bytes, and the first 64 runs of bytes that differ, each as its offset " +
+        "from the start, its address on each side and its length; more_differences says there are further runs, whose " +
+        "bytes differing_bytes still counts. Give otherProgramId for a second program, otherAddress for a second place, " +
+        "or both; left out, each is the first one's. A range ends at its block's end: the compare then stops there with " +
+        "stopped_by end_of_memory, length says how many bytes it compared, and equal is left out unless a difference " +
+        "was already found, since the rest was not read. Reads only, so it works on programs opened read-only.")]
+    public static async Task<object> CompareBytes(
+        SessionManager sessions,
+        [Description("The program_id that holds the first range.")] string programId,
+        [Description("Where the first range starts, hex.")] string address,
+        [Description("How many bytes to compare.")] long length,
+        [Description("The program_id that holds the second range; omitted, the same program.")] string? otherProgramId = null,
+        [Description("Where the second range starts, hex; omitted, the same address, in the other program.")] string? otherAddress = null,
+        CancellationToken ct = default)
+    {
+        if (length < 1)
+        {
+            throw new McpException($"length {length} names no bytes to compare: give how many, from 1");
+        }
+        var sameProgram = string.IsNullOrWhiteSpace(otherProgramId) || otherProgramId == programId;
+        if (sameProgram && (string.IsNullOrWhiteSpace(otherAddress) || otherAddress == address))
+        {
+            throw new McpException(
+                "that compares a range with itself: give otherProgramId for the same place in another program, otherAddress for " +
+                "another place in this one, or both");
+        }
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        using var otherLease = sameProgram ? null : await sessions.LeaseAsync(otherProgramId!, ct).ConfigureAwait(false);
+        return await ByteRanges.CompareAsync(
+            lease.Session.Client, address, (otherLease ?? lease).Session.Client, string.IsNullOrWhiteSpace(otherAddress) ? address : otherAddress, length, ct)
+            .ConfigureAwait(false);
     }
 
     internal static async Task<object> ReadBytesOf(GhidraClient client, string address, int length, CancellationToken ct)
@@ -178,6 +227,7 @@ public sealed partial class NavigationTools
             requested_length = length,
             stopped_by = stoppedBy,
             next_address = read.NextAddress,
+            sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
             dump = HexDump(bytes),
             hex = hexFits ? Convert.ToHexString(bytes) : null,
             hex_omitted = hexFits ? (bool?)null : true,

@@ -7,14 +7,21 @@ namespace Const24.GhidraSharp.Mcp;
 internal static class ExportFiles
 {
     /// <summary>The file of <paramref name="kind"/> for <paramref name="programId"/>, its folder created.</summary>
-    internal static string PathFor(McpOptions options, string programId, string kind)
+    internal static string PathFor(McpOptions options, string programId, string kind) =>
+        Path.Combine(FolderFor(options, programId), kind);
+
+    /// <summary>The folder of <paramref name="programId"/>'s files, created.</summary>
+    internal static string FolderFor(McpOptions options, string programId)
     {
         // A program_id comes from content, and this keeps it a file name whatever it holds.
-        var folder = string.Concat(programId.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-        var directory = Path.Combine(options.ExportDir, folder);
+        var directory = Path.Combine(options.ExportDir, FileName(programId));
         Directory.CreateDirectory(directory);
-        return Path.Combine(directory, kind);
+        return directory;
     }
+
+    /// <summary><paramref name="text"/> as one file name, whatever it holds: a separator or a colon in it becomes an underscore.</summary>
+    internal static string FileName(string text) =>
+        string.Concat(text.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
     /// <summary>
     /// Writes beside the file and then moves it there, so a call cut off leaves the last whole file rather than a short one that

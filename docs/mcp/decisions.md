@@ -4093,3 +4093,41 @@ sat on the last page, which a caller reached only after a first call gave `total
   view, which would make `kinds` mean something other than what it says.
 - **What holds it:** `MarkupHistoryFilterTests` filters a journal whose lines are written with instants of their own,
   and holds the filter's kinds to those the journal's source writes; `ToolsListTests` reads the entries' values.
+
+## D-B2-3 — `compare_bytes`, and a `read_bytes` range as a hash or a file
+
+**Accepted (extends D136, narrows D159 for `read_bytes`).** A reply of `read_bytes` holds at most 8192 bytes, and no tool
+took two programs for bytes, so comparing a range of two builds meant carrying it through the caller's context, page by
+page, and a hand transcription on that route lost 40 bytes. `verify_image` compares a raw import with its own source file
+and nothing else.
+
+- **`compare_bytes`, composed in the host.** The client reads memory in pieces and says where the bytes after each start,
+  so the walk needs no new RPC: two ranges of one length, read a chunk at a time on each side, hashed and compared as
+  they come, with nothing kept but the runs.
+- **`address`, `length`, `otherProgramId`, `otherAddress`.** A range of bytes is a place and a count, as `read_bytes`
+  takes it, and not `start` and `end`: where addresses count words only the server can turn two addresses into a count
+  (B16, B17). The second place is named by its role. Left out, the other program is the first one and the other address
+  the first one's, the usual case of two imports of two builds; both left out compares a range with itself and is
+  refused.
+- **Each run's address comes from the server on each side,** as `verify_image`'s does, never from a number added to the
+  start. The first 64 runs are named and `more_differences` says there are further ones; `differing_bytes` counts every
+  byte that differs, named or not.
+- **A range ends at its block's end.** A read returns short there, and the next chunk's read is refused outright where
+  memory ended on a chunk's edge; both are an end, with `stopped_by` `end_of_memory` and `length` the bytes compared.
+  `equal` then speaks for the range asked for: false once a difference is found, and left out when none was and the rest
+  was never read, since equal so far is not equal.
+- **`read_bytes` answers `sha256` of the bytes its reply holds,** not of what was asked for: a caller checks a hash
+  against the bytes it has, and two ranges within a reply's ceiling compare by it alone.
+- **`read_bytes` takes `toFile`,** for a tool outside this server: the raw bytes, as many as asked for, written beside
+  and moved into place as D136's files are, in the program's export folder. The file is named by the range it holds,
+  `bytes_<address>_<length>.bin`, with the address as the server prints it and the length written, so two callers
+  reading two ranges write two files, and one range read again is the same file with the same bytes. A fixed name per
+  kind, D136's rule for a whole program's export, would have every caller rewrite one file. The caller still names no
+  path, and a character a file name cannot hold, the colon of an address in a named space among them, becomes `_`.
+- **`read_bytes` is no longer declared read-only.** A tool that can write a file under `--export-dir` is not (D146), and
+  a hint cannot depend on an option. Rejected: a second verb for the file, which would keep `read_bytes` read-only. It
+  would split one read in two for the sake of the hint, and D146 already settled the same shape on
+  `function_fingerprints`.
+- **What holds it:** `ByteRangesTests` compares the memory of servers written in the test, two builds that differ in 40
+  bytes among them, and holds the file to the export folder whatever the program id and the address spell;
+  `AddressSpaceEdgeTests` compares and writes where addresses count words.

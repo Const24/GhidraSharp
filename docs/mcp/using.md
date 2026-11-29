@@ -263,7 +263,7 @@ back reopens the program rather than importing a copy.
 - **program**: `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store`
   `verify_image` `server_info`
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
-  `find_values` `read_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
+  `find_values` `read_bytes` `compare_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
@@ -289,6 +289,15 @@ A few are worth knowing about before you need them:
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
+- **`read_bytes` and `compare_bytes`** — a reply holds at most 8192 bytes, and a range larger than that never needs to
+  pass through one. `read_bytes` gives the `sha256` of the bytes it returns. `compare_bytes` compares two ranges of one
+  length, at two places of one program or in two programs, and answers `equal`, the SHA-256 of each side,
+  `differing_bytes` and the first 64 runs that differ, each with its address on both sides: two builds of an image
+  compare in one call. A range ends at its block's end; the compare then stops with `stopped_by` `end_of_memory`, and
+  `equal` is left out unless a difference was already found. `read_bytes` with `toFile` writes the raw bytes, as many
+  as asked for, to `bytes_<address>_<length>.bin` in the program's export folder and replies with the path and hash
+  instead of a dump, for a tool outside this server; the length in the name is decimal, and a colon in an address is
+  written `_` (D-B2-3).
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
   `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, a UTF name with or without its hyphen, with `utf-16` or
   `utf16` alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.

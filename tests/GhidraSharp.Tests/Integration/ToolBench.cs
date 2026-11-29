@@ -47,6 +47,9 @@ internal sealed class ToolBench : IAsyncDisposable
 
     public string ProgramId { get; }
 
+    public McpOptions Options =>
+        new() { ExportDir = Path.Combine(Work, "exports"), StoreDir = Path.Combine(Work, "store"), JournalDir = Path.Combine(Work, "markup") };
+
     public static async Task<ToolBench> OpenAsync(byte[] image, bool writable, string? baseAddress = X86Image.Base, string? language = X86Image.Language)
     {
         var engine = RealEngine();

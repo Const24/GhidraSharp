@@ -161,7 +161,7 @@ public sealed class ToolsListTests
     // and the test below then says which counts and lists in the docs still name the old set.
     private static readonly string[] Listed =
     [
-        "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "close_program", "comment", "data_at", "data_type",
+        "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "close_program", "comment", "compare_bytes", "data_at", "data_type",
         "decode", "decompile", "decompile_all", "define_function", "exports", "field_access", "find_bytes", "find_strings",
         "find_values", "function", "function_fingerprint", "function_fingerprints", "imports", "instruction_detail",
         "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing", "markup_history",
@@ -208,6 +208,7 @@ public sealed class ToolsListTests
         ["call_graph"] = Reads,
         ["close_program"] = new(false, true, true, false),
         ["comment"] = new(false, true, true, false),
+        ["compare_bytes"] = Reads,
         ["data_at"] = Reads,
         ["data_type"] = Reads,
         ["decode"] = Reads,
@@ -234,7 +235,7 @@ public sealed class ToolsListTests
         ["markup_history"] = Reads,
         ["memory_map"] = Reads,
         ["open_program"] = new(false, false, false, false),
-        ["read_bytes"] = Reads,
+        ["read_bytes"] = new(false, false, true, false),
         ["read_string"] = Reads,
         ["rename"] = new(false, true, true, false),
         ["replay_markup"] = new(false, true, true, false),

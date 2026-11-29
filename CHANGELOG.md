@@ -749,6 +749,14 @@ below says what an older server answers, it is one that reports this client's wi
   `total` then counts the lines kept and `unfiltered_total` the whole journal. `newestFirst` pages from the last line back.
   A filter by kind or source leaves out the `import`, `writable_open`, `save_attempt` and `save` lines that say whether an
   edit reached the project, so read those kinds too before calling an edit saved or lost. ([D-B2-2](docs/mcp/decisions.md))
+- **`compare_bytes`** is a new tool: two byte ranges of one length, in one program or two, compared where they are. It
+  answers `equal`, the SHA-256 of each side, `differing_bytes` and the first 64 runs that differ, each with its offset and
+  its address on both sides, and stops at a block's end with `stopped_by` `end_of_memory`. **`read_bytes` answers
+  `sha256`,** the hash of the bytes its reply holds, **and takes `toFile`:** the raw bytes, with no 8192-byte ceiling, go
+  to `bytes_<address>_<length>.bin` in the program's export folder, and the reply gives the path and hash instead of a
+  dump. As it can write that file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does
+  not: a host that runs only read-only tools in some mode does not call it there.
+  ([D-B2-3](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to
