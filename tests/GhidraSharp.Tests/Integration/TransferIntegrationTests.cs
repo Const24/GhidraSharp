@@ -250,6 +250,51 @@ public sealed class TransferIntegrationTests
         Assert.Equal("FUN_" + NewTwinOne, await bench.NameAsync(rebuilt, NewTwinOne));
     }
 
+    private static IEnumerable<string> Cited(TransferRow row) =>
+        row.CitedAddresses!.Select(c => $"{c.Cited} {c.Source}>{c.Target ?? "-"} {c.Written ?? c.Reason ?? "-"}");
+
+    // Two comments that say where things are by the old build's addresses: a wrapper the callee tier moved, a function
+    // under its default label, and the instruction a call returns to. The label is written as the new build's; a number
+    // may be a constant, so it is held out with its place and written only when the caller asks. 0x30 is no address here.
+    [Fact]
+    public async Task The_addresses_a_comment_cites_are_written_as_the_targets_and_numbers_only_when_the_caller_asks()
+    {
+        const string Plate = "called only from the wrapper at 0x2100; sibling of FUN_000020e0";
+        const string Eol = "second addend; result returned to 0x2106, mask 0x30";
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: true);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, old, OldSumThree, Plate, "Plate", Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, old, "00002044", Eol, "Eol", Ct);
+
+        var dry = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, ct: Ct);
+
+        var plate = Assert.Single(Rows(dry), r => r.Slot == "Plate");
+        Assert.Equal(("called only from the wrapper at 0x2100; sibling of FUN_000020e8", Plate), (plate.Value, plate.SourceValue));
+        Assert.Equal([$"0x2100 {OldWrapSum}>{NewWrapSum} number", "FUN_000020e0 000020e0>000020e8 FUN_000020e8"], Cited(plate));
+        var eol = Assert.Single(Rows(dry), r => r.Slot == "Eol");
+        Assert.Equal((Eol, null), (eol.Value, eol.SourceValue));
+        Assert.Equal(["0x2106 00002106>0000212e number"], Cited(eol));
+
+        var report = await AnnotationTools.TransferMarkup(
+            bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, translateNumbers: true, ct: Ct);
+
+        string[] written = ["called only from the wrapper at 0x2128; sibling of FUN_000020e8", "second addend; result returned to 0x212e, mask 0x30"];
+        Assert.Equal(written[0], (await bench.CommentsAsync(rebuilt, NewSumThree)).Plate);
+        Assert.Equal(written[1], (await bench.CommentsAsync(rebuilt, "000020ac")).Eol);
+        var cited = ToolReply.Field(report, "cited_addresses")!;
+        Assert.Equal((2, 3, 0), (ToolReply.Field(cited, "comments"), ToolReply.Field(cited, "translated"), ToolReply.Field(cited, "flagged")));
+        // The journal holds what is in the target, so a replay after a rebuild writes that and not the old build's addresses.
+        var history = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, rebuilt, ct: Ct);
+        Assert.Equal(written, history.Items.Where(e => e.Detail("from_program") is not null).Select(e => e.New).Order(StringComparer.Ordinal));
+
+        // A pass that leaves numbers alone finds both as it would have written them, and more.
+        var again = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, ct: Ct);
+
+        Assert.Equal((2, 0), (Count(again, MarkupTransfer.Existing, "comment"), Count(again, MarkupTransfer.Conflict, "comment")));
+        Assert.DoesNotContain(Rows(again), r => r.Kind == "comment");
+    }
+
     [Fact]
     public async Task Writing_needs_the_target_writable_and_two_programs()
     {

@@ -52,6 +52,7 @@ public sealed partial class AnnotationTools
         [Description("Read and report, writing nothing. Defaults to true.")] bool dryRun = true,
         [Description("Who wins where the target holds another real name or another comment: keep_target (default), or keep_source, which writes the source's over it."), AllowedValues("keep_target", "keep_source")] string onConflict = "keep_target",
         [Description("The fewest instructions a matched function may have. A function of a few instructions is mostly masked operands, and one hash can stand for unrelated ones.")] int minInstructions = DefaultMinInstructions,
+        [Description("Rewrite the numbers in a carried comment that are addresses of the source program with a known place in the target, as default labels are rewritten. Off, such a number is flagged in the row and written as the source has it, since a number may be a constant. Defaults to false.")] bool translateNumbers = false,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
@@ -97,6 +98,7 @@ public sealed partial class AnnotationTools
             dryRun,
             onConflict == "keep_source",
             minInstructions,
+            translateNumbers,
             write =>
             {
                 to.NoteEdit();

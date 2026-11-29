@@ -28,10 +28,16 @@ internal sealed record TransferRow
     /// <summary>A comment's type.</summary>
     [JsonPropertyName("slot")] public string? Slot { get; init; }
 
-    /// <summary>The name or the comment's text the source holds.</summary>
+    /// <summary>The name, or the comment's text as the pass writes it: the source's, with the cited addresses it placed.</summary>
     [JsonPropertyName("value")] public string? Value { get; init; }
 
-    /// <summary>What the target holds there, on a conflict.</summary>
+    /// <summary>The comment's text as the source holds it, where the pass writes another.</summary>
+    [JsonPropertyName("source_value")] public string? SourceValue { get; init; }
+
+    /// <summary>The addresses of the source program the comment's text cites, in the order they stand in it (D-B3-3).</summary>
+    [JsonPropertyName("cited_addresses")] public IReadOnlyList<CitedAddress>? CitedAddresses { get; init; }
+
+    /// <summary>What the target holds there, where the pass writes over it, would, or leaves it.</summary>
     [JsonPropertyName("target_holds")] public string? TargetHolds { get; init; }
 
     /// <summary>On a function row, how many names and comments stayed behind with it.</summary>
@@ -91,6 +97,9 @@ internal static class TransferReason
 
     /// <summary>The comment is in a matched function's body, at an address none of its instructions starts at.</summary>
     public const string NotAnInstruction = "not_an_instruction";
+
+    /// <summary>The comment names a default label of the source that the pass has no place for in the target (D-B3-3).</summary>
+    public const string CitesUnplacedLabel = "cites_unplaced_label";
 }
 
 /// <summary>
@@ -103,6 +112,7 @@ internal sealed class MarkupTransfer(
     bool dryRun,
     bool keepSource,
     int minInstructions,
+    bool translateNumbers,
     Func<TransferWrite, Task<string?>>? record,
     CancellationToken writing)
 {
@@ -137,6 +147,13 @@ internal sealed class MarkupTransfer(
     private TransferSide? _source;
     private TransferSide? _target;
     private TransferMatching? _matching;
+    private CommentCitations? _citations;
+
+    // The instruction addresses of a matched function and of its match, by the source's entry.
+    private readonly Dictionary<string, (List<string> Source, List<string> Target)> _instructionsOf = new(StringComparer.Ordinal);
+    private int _citingComments;
+    private int _citedTranslated;
+    private int _citedFlagged;
     private int _carrying;
     private int _reached;
     private int _commentsOutsideFunctions;
@@ -407,11 +424,22 @@ internal sealed class MarkupTransfer(
             }).ConfigureAwait(false);
     }
 
+    // Equal hashes are equal instruction texts in the same order, so the nth instruction of one is the nth of the other.
+    private async Task<(List<string> Source, List<string> Target)> InstructionsAsync(
+        TransferFunction from, TransferFunction to, CancellationToken ct)
+    {
+        if (!_instructionsOf.TryGetValue(from.Entry, out var at))
+        {
+            _instructionsOf[from.Entry] = at = (
+                [.. (await source.GetInstructionsAsync(from.Entry, 0, ct).ConfigureAwait(false)).Select(i => i.Address)],
+                [.. (await target.GetInstructionsAsync(to.Entry, 0, ct).ConfigureAwait(false)).Select(i => i.Address)]);
+        }
+        return at;
+    }
+
     private async Task<bool> CarryCommentsAsync(TransferFunction from, TransferFunction to, List<string> commented, CancellationToken ct)
     {
-        // Equal hashes are equal instruction texts in the same order, so the nth instruction of one is the nth of the other.
-        var sourceAt = (await source.GetInstructionsAsync(from.Function.EntryPoint, 0, ct).ConfigureAwait(false)).Select(i => i.Address).ToList();
-        var targetAt = (await target.GetInstructionsAsync(to.Function.EntryPoint, 0, ct).ConfigureAwait(false)).Select(i => i.Address).ToList();
+        var (sourceAt, targetAt) = await InstructionsAsync(from, to, ct).ConfigureAwait(false);
         foreach (var address in commented.Order(StringComparer.Ordinal))
         {
             var nth = sourceAt.IndexOf(address);
@@ -436,22 +464,52 @@ internal sealed class MarkupTransfer(
                     _rows.Add(row with { Outcome = Unmapped, Reason = TransferReason.NotAnInstruction });
                     continue;
                 }
+                // The text names places by their addresses in the source, and the target has the same places elsewhere (D-B3-3).
+                _citations ??= await CommentCitations.ReadAsync(_source, _matching, source, InstructionsAsync, ct).ConfigureAwait(false);
+                var cited = await _citations.ReadAsync(text, ct).ConfigureAwait(false);
                 var holds = _target!.Comments.TryGetValue(there, out var held) ? Slot(held, slot) : "";
-                if (holds == text)
+                if (cited.HasUnplacedLabel)
                 {
-                    Count(Existing, CommentKind);
+                    // A default label is an address by its form, and in the target the same label is another place or none:
+                    // written as it stands, the comment would say what the source's never did.
+                    Count(NotCarried, CommentKind);
+                    _rows.Add(row with
+                    {
+                        Outcome = NotCarried,
+                        Reason = TransferReason.CitesUnplacedLabel,
+                        TargetHolds = holds.Length > 0 ? holds : null,
+                        CitedAddresses = Cited(cited, written: false, numbers: false),
+                    });
                     continue;
                 }
-                var conflict = holds.Length > 0;
-                if (conflict)
+                var placed = translateNumbers ? cited.NumbersPlaced : cited.LabelsPlaced;
+                // A pass that placed the numbers too wrote what this one would have, and more: nothing is taken back.
+                var numbersHeld = holds == cited.NumbersPlaced;
+                if (holds == placed || numbersHeld)
                 {
-                    row = row with { Outcome = Conflict, TargetHolds = holds };
+                    Count(Existing, CommentKind);
+                    _ = Cited(cited, written: true, numbers: numbersHeld || translateNumbers);
+                    continue;
+                }
+                row = row with
+                {
+                    Value = placed,
+                    SourceValue = placed == text ? null : text,
+                    CitedAddresses = Cited(cited, written: true, numbers: translateNumbers),
+                };
+                // The same comment as an earlier pass wrote it, with fewer of its addresses placed, is not a second
+                // opinion: this pass's text goes over it under either on_conflict, and the row says what it replaced.
+                var earlier = holds == text || holds == cited.LabelsPlaced;
+                var conflict = holds.Length > 0 && !earlier;
+                if (holds.Length > 0)
+                {
+                    row = row with { Outcome = conflict ? Conflict : Applied, TargetHolds = holds };
                 }
                 var wrote = await WriteAsync(
                     row,
                     conflict,
-                    () => target.SetCommentAsync(there, slot, text, writing),
-                    replaced => new TransferWrite(CommentKind, there, slot.ToString(), replaced, text, address)).ConfigureAwait(false);
+                    () => target.SetCommentAsync(there, slot, placed, writing),
+                    replaced => new TransferWrite(CommentKind, there, slot.ToString(), replaced, placed, address)).ConfigureAwait(false);
                 if (!wrote)
                 {
                     return false;
@@ -459,6 +517,39 @@ internal sealed class MarkupTransfer(
             }
         }
         return true;
+    }
+
+    // The row's list of what the text cites, counted: written says the comment is in the target or goes there, numbers
+    // that the numbers are placed as the labels are.
+    private List<CitedAddress>? Cited(CitedComment cited, bool written, bool numbers)
+    {
+        if (cited.Citations.Count == 0)
+        {
+            return null;
+        }
+        _citingComments++;
+        var list = new List<CitedAddress>();
+        foreach (var citation in cited.Citations)
+        {
+            var rewritten = written && citation.Target is not null && (citation.IsLabel || numbers);
+            if (rewritten)
+            {
+                _citedTranslated++;
+            }
+            else
+            {
+                _citedFlagged++;
+            }
+            list.Add(new CitedAddress
+            {
+                Cited = citation.Cited,
+                Source = citation.Source,
+                Target = citation.Target,
+                Written = rewritten ? citation.Rewritten : null,
+                Reason = rewritten ? null : citation.Unplaced ?? (citation.IsLabel ? null : CitationReason.Number),
+            });
+        }
+        return list;
     }
 
     // False only when the journal refused the line of a write that landed: the pass stops there, as a replay does (D120).
@@ -558,6 +649,8 @@ internal sealed class MarkupTransfer(
         },
         target_functions = new { total = _target?.Functions.Count ?? 0, no_code_hash = _target?.WithoutCodeHash ?? 0 },
         comments_outside_functions = _commentsOutsideFunctions,
+        translate_numbers = translateNumbers,
+        cited_addresses = new { comments = _citingComments, translated = _citedTranslated, flagged = _citedFlagged },
         applied = _counts[Applied],
         existing = _counts[Existing],
         conflict = _counts[Conflict],
