@@ -43,10 +43,10 @@ internal sealed record TransferRow
     /// <summary>On a function row, how many names and comments stayed behind with it.</summary>
     [JsonPropertyName("left_behind")] public int? LeftBehind { get; init; }
 
-    /// <summary>The entries of the source functions that share the code hash, the row's own among them, when more than one does.</summary>
+    /// <summary>The entries of the source functions that share the code hash and are still unpaired, the row's own among them, when more than one is.</summary>
     [JsonPropertyName("source_candidates")] public IReadOnlyList<string>? SourceCandidates { get; init; }
 
-    /// <summary>The entries of the target functions that hold the code hash.</summary>
+    /// <summary>The entries of the target functions that hold the code hash and are no function's match.</summary>
     [JsonPropertyName("target_candidates")] public IReadOnlyList<string>? TargetCandidates { get; init; }
 
     /// <summary>The entries of the other target functions that hold the name already, where that kept it from being written.</summary>
@@ -104,7 +104,8 @@ internal static class TransferReason
 
 /// <summary>
 /// Carries function names and the comments in function bodies from one program to another build of it, to the
-/// functions whose code hash one function holds on each side (D147), and says of everything else why it stayed.
+/// functions <see cref="TransferMatching"/> matched, and says of everything else why it stayed. A comment's text goes
+/// with the addresses it cites placed in the target (<see cref="CommentCitations"/>).
 /// </summary>
 internal sealed class MarkupTransfer(
     GhidraClient source,
@@ -670,7 +671,7 @@ internal sealed class MarkupTransfer(
             : "The journal refused the line of a write that landed, as notice says, and the pass stopped there: that write is "
               + "in the target and has its row. A stop among the functions leaves what follows it in the source's order "
               + "uncounted and without a row: the functions after it, if any, are missing from source_functions, whose "
-              + "matched, ambiguous, unmatched, shape_differs, too_short and no_code_hash then add up to less than its total. "
+              + "eight counts, matched to no_code_hash, then add up to less than its total. "
               + "A stop among the names written at the end of the pass, once every function was read, leaves every function "
               + "counted. A name that waited for the end of the pass, to see whether a write would free it, has a not_carried "
               + "row with reason pass_stopped where it is free at the stop or a write the pass did not make could have freed "
@@ -678,11 +679,18 @@ internal sealed class MarkupTransfer(
         + "A function is matched when exactly one function on each side has its code_hash, they call the same number of "
         + "functions, and it has at least min_instructions instructions. Equal code_hash is equal instruction text with what "
         + "moves masked, and where a masked operand points is not compared, so a match is strong evidence and not proof: read "
-        + "the applied rows before relying on a name. "
+        + "the applied rows before relying on a name. Functions that share a code_hash, and one on each side shorter than "
+        + "min_instructions, are matched only on a second evidence, counted apart and named on each of their rows as "
+        + "matched_by, with matched_through: callees, where every function one calls or forwards to is matched, the other "
+        + "calls exactly those matches, and no other function of that text on either side calls the same; then call_sites, "
+        + "where a matched caller calls one from the instruction its match calls the other from, and no matched caller "
+        + "places either elsewhere. matched_through names the callees' entries, or the call sites' addresses, in the source, "
+        + "four at most. "
         + (Completed ? "Every source function is counted once under source_functions, and "
             : "Every source function the pass read is counted once under source_functions, and ")
         + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
-        + "the candidates where there are any: carry those by hand with rename and comment once you know which is which. "
+        + "the candidates where there are any, the functions of that text still unpaired on each side: carry those by hand "
+        + "with rename and comment once you know which is which. "
         + "A not_carried row of kind rename with reason name_taken is a matched function whose name another function of the "
         + "target holds at the end of the pass, or at the stop of a pass that stopped, at name_held_by: it is not written "
         + "under either on_conflict, since a name on two functions no longer says which, and either the match or the name "
@@ -691,6 +699,17 @@ internal sealed class MarkupTransfer(
         + (!keepSource ? "the target's stayed. "
             : dryRun ? "with dryRun false the source's goes over it. "
             : "the source's went over it, and the journal line holds what it replaced. ")
+        + "A comment's text is written with the addresses of the source it cites placed in the target, where the pass holds "
+        + "the place: the entry of a matched function, or an instruction of one. A default label (FUN_, LAB_, DAT_, SUB_ and "
+        + "an address) is always placed; a number, 0x and digits or as many digits as an address is printed with, may be a "
+        + "constant, and is placed only with translateNumbers. A row whose text cites an address of the source lists "
+        + "cited_addresses, each with its target where the pass holds one, with written where it is rewritten and reason "
+        + "where it stands as the source has it, and source_value is the source's text where the pass writes another: read "
+        + "the reasons before relying on an address in a carried comment. A comment that cites a default label with no place "
+        + "in the target is written under neither on_conflict, since that label is another place there or none: it has a "
+        + "not_carried row with reason cites_unplaced_label, to write by hand with comment. A comment in the target that is "
+        + "the source's with fewer of its addresses placed is what an earlier pass wrote, and this pass's text goes over it "
+        + "as applied, with target_holds saying what it replaces. "
         + "Only function names and the comments on a function's instructions are carried: labels, data, types, bookmarks and "
         + "comments outside functions are not.";
 }
