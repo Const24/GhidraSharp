@@ -41,6 +41,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.False(p.Analyzed);
         Assert.Equal(7, p.FunctionsBeforeAnalysis);
         Assert.Null(p.PathInProject);
+        var displaced = Assert.Single(p.DisplacedBlocks);
+        Assert.Equal(("STM0", "70000000", "f0000000"), (displaced.Name, displaced.Address, displaced.DefinedAddress));
     }
 
     [Fact]

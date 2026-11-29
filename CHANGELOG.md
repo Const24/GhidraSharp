@@ -325,6 +325,13 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
   against the schema too. The reply's `encoding` is one of the first four: `ascii`, not `us-ascii`; `utf-16le`, not `utf-16`;
   `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118, D160](docs/mcp/decisions.md))
+- **Re-import a raw image that was opened with a `baseAddress` under a language whose definition places memory blocks.**
+  Until this release the base moved those blocks and the labels in them with the image (Fixed, below), and the store keeps the
+  programs imported that way. `open_program` now refuses such an import, naming a block, where it is and where the processor
+  has it, and the folder to move out of the store; the next open with the same placement imports it afresh under the same
+  `program_id`, and `replay_markup` puts the journal's edits back. Only an import that has a displaced block is refused: one
+  under a language that places none, SuperH and PowerPC among them, opens as before. A library reads the same from
+  `ProgramInfo.DisplacedBlocks`, and is not refused. ([D-A2-2](docs/mcp/decisions.md), [B-A2-1](docs/bridge/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -882,6 +889,13 @@ below says what an older server answers, it is one that reports this client's wi
   once `RunScriptAsync` has returned.
 - The XML doc of `CreateProjectAsync`'s `entryPoint` and the proto comment said an import with no entry point finds no code; a
   headerless import with none stated is decoded from its base.
+- **A raw import with a base keeps the processor's own blocks where the processor has them.** `CreateProjectAsync` with a
+  `baseAddress`, and `open_program` with one, moved every block of the default address space by the base, the blocks a
+  language's definition places among them: under `tricore:LE:32:tc29x` at base `0x80000000` the timer registers the processor
+  has at `f0000000` sat at `70000000` with their labels, so a peripheral access resolved to another block's names or to no
+  block. The image's block now goes to the base and the processor's blocks and labels stay; one the image lies over is not
+  made, and the import's warnings say so. The reported base is still the stated one. A program imported before the fix is not
+  repaired: import it again (What you have to change, above). ([B-A2-1](docs/bridge/decisions.md))
 
 ### Under the hood
 

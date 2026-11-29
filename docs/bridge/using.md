@@ -62,6 +62,10 @@ var plan = new ImportPlan
 await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2", baseAddress: "0x2000", plan: plan, ct: ct);
 ```
 
+- **The base moves the image and nothing else.** Blocks and labels the language's definition places, such as a
+  microcontroller's peripheral registers, stay at the processor's addresses, and one the image lies over is not made:
+  `ImportReport.Warnings` names it. A program imported by a server before 0.8.0 has them moved with the base, and
+  `ProgramInfo.DisplacedBlocks` lists them on every open; import such a program again.
 - **Read-only code** lets the decompiler read a literal pool or a jump table as constants; a raw import's one block is
   writable, where it will not.
 - **`Volatile`** marks bytes that change without the program writing them, as a peripheral register's do. Without it

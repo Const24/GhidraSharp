@@ -248,16 +248,18 @@ public sealed partial class SessionManager
 
     // Every open of a project goes through here, the first and each resume, as another process can take it in between.
     private static Task<ProgramInfo> OpenProjectAsync(
-        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct) =>
-        TakeProjectAsync(server, gprPath, writable, () => server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct));
+        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct, string? storeEntry = null) =>
+        TakeProjectAsync(
+            server, gprPath, writable, storeEntry, () => server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct));
 
     // For an entry whose name marker went: the server takes the project's lock and only then reads it for the program
     // that records this binary's hash, so a project another process holds is refused unread (D115).
     private static Task<ProgramInfo> OpenProjectBySha256Async(
-        GhidraServer server, string sha, string gprPath, bool writable, CancellationToken ct) =>
-        TakeProjectAsync(server, gprPath, writable, () => server.Client.OpenProgramBySha256Async(gprPath, sha, writable, ct));
+        GhidraServer server, string sha, string gprPath, bool writable, CancellationToken ct, string? storeEntry = null) =>
+        TakeProjectAsync(server, gprPath, writable, storeEntry, () => server.Client.OpenProgramBySha256Async(gprPath, sha, writable, ct));
 
-    private static async Task<ProgramInfo> TakeProjectAsync(GhidraServer server, string gprPath, bool writable, Func<Task<ProgramInfo>> open)
+    private static async Task<ProgramInfo> TakeProjectAsync(
+        GhidraServer server, string gprPath, bool writable, string? storeEntry, Func<Task<ProgramInfo>> open)
     {
         ProgramInfo opened;
         try
@@ -268,8 +270,29 @@ public sealed partial class SessionManager
         {
             throw new ProjectHeldException(ProjectHolder.Refusal(gprPath), e);
         }
+        if (opened.DisplacedBlocks.Count > 0)
+        {
+            // Not held open for a caller that was refused it: the project's lock would outlast the refusal.
+            await server.Client.CloseProgramAsync(CancellationToken.None).ConfigureAwait(false);
+            throw DisplacedBlocksRefusal(opened.DisplacedBlocks, storeEntry ?? Path.GetDirectoryName(gprPath)!);
+        }
         ProjectHolder.Write(Path.GetDirectoryName(gprPath)!, server, writable);
         return opened;
+    }
+
+    // An import made before a raw image's base stopped moving the processor's blocks (D-A2-2). It keeps its key, and
+    // what the key opens would answer for the processor's addresses with another block's names, so it is not opened.
+    internal static McpException DisplacedBlocksRefusal(IReadOnlyList<DisplacedBlock> displaced, string storeEntry)
+    {
+        var first = displaced[0];
+        var others = displaced.Count == 1 ? "" : $", and {displaced.Count - 1} more likewise";
+        return new McpException(
+            "This import was made by a server that moved the blocks the processor's definition places along with the image's " +
+            $"base, as every release before 0.8.0 did: {first.Name} starts at {first.Address} and the processor has it at " +
+            $"{first.DefinedAddress}{others}. Code that reaches the processor's own addresses resolves to the wrong block there, " +
+            $"or to none, so the import is not opened. Move its folder {storeEntry} out of the store and open the program " +
+            "again with the same placement: that imports it afresh with those blocks where the processor has them, and " +
+            "replay_markup puts the journal's edits back.");
     }
 
     // An open that succeeds says this in prior_markup. One that fails gives its caller no program_id, and so

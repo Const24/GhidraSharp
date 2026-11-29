@@ -77,7 +77,9 @@ public sealed class ImportPlanIntegrationTests
 
         public string NamedSeedFile(string text) => WriteSeeds(text, Path.Combine(_work, "named.seeds.tsv"));
 
-        public string ImportMarkerText() => File.ReadAllText(Path.Combine(_store.DirectoryFor(Sha), ".import"));
+        public string ImportMarkerPath => Path.Combine(_store.DirectoryFor(Sha), ".import");
+
+        public string ImportMarkerText() => File.ReadAllText(ImportMarkerPath);
 
         public async Task CloseAsync()
         {
@@ -235,6 +237,89 @@ public sealed class ImportPlanIntegrationTests
         // false is what leaving it out says, so it is the first import and no third.
         await bench.OpenAsync([plain[0], plain[1] with { Volatile = false }]);
         Assert.Equal(first, bench.ProgramId);
+    }
+
+    // A processor whose definition places blocks of its own: flash at 80000000, RAM at 70000000, a timer's registers
+    // at f0000000 with a label on each. The image is `ret` in every word.
+    private const string PlacesBlocks = "tricore:LE:32:tc29x";
+
+    private static byte[] ReturnsEverywhere()
+    {
+        var image = new byte[0x40];
+        for (var at = 0; at < image.Length; at += 2)
+        {
+            image[at + 1] = 0x90;
+        }
+        return image;
+    }
+
+    private static Dictionary<string, string> ProcessorBlocks(IReadOnlyList<GhidraMemoryBlock> blocks) =>
+        blocks.Where(b => !b.FileBacked).ToDictionary(b => b.Name, b => b.Start);
+
+    [Fact]
+    public async Task A_raw_image_at_a_stated_base_leaves_the_processors_blocks_and_labels_where_the_processor_has_them()
+    {
+        await using var atZero = new Bench(ReturnsEverywhere());
+        await atZero.OpenAsync(placement: (PlacesBlocks, "0x0"));
+        var defined = ProcessorBlocks(await atZero.BlocksAsync());
+        Assert.Equal(("f0000000", "70000000", "80000000"), (defined["STM0"], defined["CPU0_DSPR"], defined["PFLASH0"]));
+
+        await using var based = new Bench(ReturnsEverywhere());
+        var opened = await based.OpenAsync(placement: (PlacesBlocks, "0x80000000"));
+
+        var blocks = await based.BlocksAsync();
+        Assert.Equal("80000000", Assert.Single(blocks, b => b.FileBacked).Start);
+        Assert.Equal("80000000", ToolReply.Field(opened, "base_address"));
+        // The image lies where the processor has its flash, so that block is not made, and the import says so. Every
+        // other block is where an import that moved nothing has it.
+        var kept = ProcessorBlocks(blocks);
+        Assert.Equal(defined.Where(b => b.Key != "PFLASH0").OrderBy(b => b.Key), kept.OrderBy(b => b.Key));
+        Assert.Contains("PFLASH0 is not made", Rendered(ToolReply.Field(Import(opened), "warnings")!), StringComparison.Ordinal);
+        var label = await based.WithClientAsync(c => c.ListSymbolsAsync(exactName: "STM0_CLC", ct: Ct));
+        Assert.Equal("f0000000", Assert.Single(label).Address);
+    }
+
+    private const string MovesTheBaseAsAnOlderServerDid = """
+        import ghidra.app.script.GhidraScript;
+
+        public class MovesTheBase extends GhidraScript {
+            @Override protected void run() throws Exception {
+                currentProgram.setImageBase(toAddr(0x80000000L), true);
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task An_import_whose_base_moved_the_processors_blocks_is_refused_and_the_refusal_names_the_way_out()
+    {
+        await using var bench = new Bench(ReturnsEverywhere());
+        await bench.OpenAsync(placement: (PlacesBlocks, "0x0"));
+        // What a server before this one did to a raw image with a base: the loader's layout, moved as a whole.
+        var script = Path.Combine(Directory.CreateTempSubdirectory("ghs_moves_base_").FullName, "MovesTheBase.java");
+        await File.WriteAllTextAsync(script, MovesTheBaseAsAnOlderServerDid, Ct);
+        await bench.WithClientAsync(async client =>
+        {
+            await client.RunScriptAsync(script, ct: Ct);
+            await client.SaveProgramAsync(Ct);
+            return 0;
+        });
+        await bench.CloseAsync();
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync(placement: (PlacesBlocks, "0x0")));
+
+        var named = Regex.Match(refused.Message, @"(\w+) starts at ([0-9a-f]{8}) and the processor has it at ([0-9a-f]{8}), and \d+ more");
+        Assert.True(named.Success, refused.Message);
+        Assert.Equal(
+            Convert.ToUInt32(named.Groups[3].Value, 16) + 0x80000000u, Convert.ToUInt32(named.Groups[2].Value, 16));
+        Assert.Contains(Path.GetDirectoryName(bench.ImportMarkerPath)!, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("replay_markup", refused.Message, StringComparison.Ordinal);
+
+        // The way out it names: with the folder gone the same placement imports afresh, under the key it had.
+        var id = bench.ProgramId;
+        await bench.WipeStoreAsync();
+        await bench.OpenAsync(placement: (PlacesBlocks, "0x0"));
+        Assert.Equal(id, bench.ProgramId);
+        Assert.Equal("f0000000", ProcessorBlocks(await bench.BlocksAsync())["STM0"]);
     }
 
     [Fact]

@@ -253,16 +253,22 @@ public interface GhidraEngine {
             boolean rawImage,
             long instructionCount,
             ImportReport importReport,
-            String pathInProject) {
+            String pathInProject,
+            List<DisplacedBlock> displacedBlocks) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null, "");
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null, "", List.of());
         }
 
         /** An open that ran no analysis — reopening an already-analyzed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
-            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null, "");
+            return new OpenResult(
+                    true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null, "", List.of());
         }
+    }
+
+    /** A block of the processor's definition that starts at address where the definition starts it at definedAddress. */
+    record DisplacedBlock(String name, String address, String definedAddress) {
     }
 
     /**

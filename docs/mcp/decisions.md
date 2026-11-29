@@ -4076,3 +4076,27 @@ plan, and `memory_map` reports the flag for every block.
 - **Not built: volatility of one data item.** A mutability setting on a defined datum does the same for one register,
   and could follow on `set_type`. The block form answers the case measured, and a register block is what a caller
   knows from a datasheet's memory map.
+
+## D-A2-2 — an import whose base moved the processor's blocks keeps its key and is refused, naming the re-import
+
+**Accepted.** Until 0.8.0 a raw import with a `baseAddress` moved the blocks its language's definition places along with
+the image (B-A2-1). The fix changes what an import under an existing key produces, and the store still holds the programs
+made the old way. `open_program` refuses one of those, and the refusal names the way out.
+
+- **Told by the program, not by a version.** The server compares each block of the processor's definition with where
+  the definition places it and reports the ones that sit exactly one image base away (`displaced_blocks` in the open
+  reply). A candidate of 0.8.0 imported the old way as much as 0.7.x did, and an `.import` record's server version
+  cannot tell them apart; the blocks can. An import under a language that places no blocks, or at base 0, has nothing
+  displaced and opens as it always did.
+- **A refusal, and the key stays.** Rejected: a new key for raw imports with a base. It would move every such import
+  to a new `program_id`, markup and journal, the many under languages with no blocks of their own among them, to
+  mark the few that are wrong. Rejected too: opening it with a notice. Every answer about the processor's own
+  addresses would carry another block's names, which is the wrong result a caller cannot see, and a notice on one
+  reply does not reach the calls after it.
+- **The way out is the store's own.** The refusal names one displaced block, where it is and where the processor has
+  it, how many more there are, and the entry's folder. Moved out of the store, the same placement imports afresh
+  under the same key, as any wiped entry does, and `replay_markup` puts the journal's edits back (D86).
+  `ImportPlanIntegrationTests` makes such a program by moving the base of an import after the fact, as the old
+  server did, and holds the refusal and the re-import.
+- **Every path that opens a store entry refuses,** a snapshot and a separate copy too: they read the same program.
+  The program is closed before the refusal is thrown, so the project's lock does not outlast it.

@@ -237,8 +237,8 @@ public sealed partial class SessionManager
                 // With the marker gone the copy is opened by the hash its program records, and no marker is written into an
                 // entry another process holds.
                 var opened = markedName is null
-                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), copy.GprPath, writable: false, ct).ConfigureAwait(false)
-                    : await OpenProjectAsync(server, markedName, copy.GprPath, writable: false, ct).ConfigureAwait(false);
+                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), copy.GprPath, writable: false, ct, store.DirectoryFor(key)).ConfigureAwait(false)
+                    : await OpenProjectAsync(server, markedName, copy.GprPath, writable: false, ct, store.DirectoryFor(key)).ConfigureAwait(false);
                 var name = markedName ?? NameInProject(opened);
                 await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                 try

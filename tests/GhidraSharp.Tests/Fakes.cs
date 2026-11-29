@@ -35,7 +35,7 @@ internal sealed class HappyFake : CurrentWireFake
     public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
     {
         Opened = request;
-        return Task.FromResult(new OpenProgramReply
+        var reply = new OpenProgramReply
         {
             Success = true,
             ProgramName = "prog.bin",
@@ -46,7 +46,13 @@ internal sealed class HappyFake : CurrentWireFake
             Analyzed = false,
             FunctionsBeforeAnalysis = 7,
             PathInProject = request.ProjectPath.Length == 0 ? "" : "/older/prog.bin",
-        });
+        };
+        // Only on an open with no project, which the MCP server never makes: it refuses a program that has these.
+        if (request.ProjectPath.Length == 0)
+        {
+            reply.DisplacedBlocks.Add(new Protocol.DisplacedBlock { Name = "STM0", Address = "70000000", DefinedAddress = "f0000000" });
+        }
+        return Task.FromResult(reply);
     }
 
     public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context) =>

@@ -243,6 +243,8 @@ public sealed partial class GhidraClient
         },
         InstructionCount = checked((long)reply.InstructionCount),
         PathInProject = NullIfEmpty(reply.PathInProject),
+        DisplacedBlocks =
+            [.. reply.DisplacedBlocks.Select(b => new DisplacedBlock { Name = b.Name, Address = b.Address, DefinedAddress = b.DefinedAddress })],
         ImportReport = reply.ImportReport is not { } report ? null : new ImportReport
         {
             Warnings = [.. report.Warnings],

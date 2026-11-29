@@ -571,6 +571,10 @@ class GhidraSharpServiceImplTest {
 
         assertEquals("cd".repeat(32), engine.openProgramSha256);
         assertEquals("/older/prog.bin", r.getPathInProject());
+        assertEquals(1, r.getDisplacedBlocksCount());
+        assertEquals("STM0", r.getDisplacedBlocks(0).getName());
+        assertEquals("70000000", r.getDisplacedBlocks(0).getAddress());
+        assertEquals("f0000000", r.getDisplacedBlocks(0).getDefinedAddress());
         assertEquals("/created.bin", stub.createProject(CreateProjectRequest.getDefaultInstance()).getPathInProject());
     }
 

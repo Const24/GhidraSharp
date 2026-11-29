@@ -1267,3 +1267,31 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
 - **What holds it:** `ServerCommandLineTests` for the count, the limit's last character, three code pages, an argfile
   and a start refused before java runs; `ServerDiagnosticsTests` for the check and its remedy; `ToolPackageTests`
   for `ok` on the tool installed from its package.
+
+## B-A2-1 — a raw image's base moves the image, and the processor's blocks and labels stay
+
+**Accepted.** `CreateProject` placed a raw image by calling Ghidra's `setImageBase` after the load, and that moves every
+address of the default space. The raw loader has by then made what the language's definition places: memory blocks such
+as a microcontroller's peripheral registers, and the labels in them. So under `tricore:LE:32:tc29x` at base
+`0x80000000` the block the processor has at `f0000000` sat at `70000000`, labels and all, a memory plan range at the
+true peripheral address was refused as overlapping something else, and nothing in the reply said so.
+
+- **Taken out before the move, made again after it.** For a raw import with a base, the engine removes the blocks and
+  labels the definition placed, moves the base, and makes them again by the loader's own rules
+  (`AbstractProgramLoader.createDefaultMemoryBlocks` and `applyProcessorLabels`, under the options a load with none
+  stated runs with). That is what the loader would have made around an image already at its base. A block the image
+  lies over is not made, as the loader skips one, and the import's warnings name it.
+- **Rejected: moving the processor's blocks back.** Two blocks can each sit where the other belongs after the move,
+  which the measured case has, and a block cannot pass through a wrapped range on its way.
+- **Rejected: the raw loader's own base option with the image base left at 0.** It places the blocks right, and the
+  program then reports base 0. The base in every reply, in the store's record and in a script's
+  `currentProgram.getImageBase()` is the stated one, and stays so.
+- **A container's import is unchanged.** A loader that read a container placed everything in one layout, and a
+  stated base moves that layout as one.
+- **An older import is reported, not repaired.** `OpenProgramReply.displaced_blocks` lists each block of the
+  definition that sits exactly one image base from where the definition places it, on a raw program whose base is not
+  0. The definition says where a block goes only by making it, so the engine makes the blocks in a program nothing
+  keeps and reads their starts. The client gives it as `ProgramInfo.DisplacedBlocks` and leaves the choice to the
+  caller; the MCP server refuses such a program (D-A2-2).
+- **What holds it:** `ImportPlanIntegrationTests` compares the processor's blocks of an import at base 0 with one at
+  `0x80000000`, block by block, and the label of a timer register.

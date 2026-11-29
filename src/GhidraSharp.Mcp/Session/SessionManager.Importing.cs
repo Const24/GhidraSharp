@@ -106,8 +106,8 @@ public sealed partial class SessionManager
             try
             {
                 opened = marked is null
-                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), store.GprPathFor(key), writable, ct).ConfigureAwait(false)
-                    : await OpenProjectAsync(server, marked, store.GprPathFor(key), writable, ct).ConfigureAwait(false);
+                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), store.GprPathFor(key), writable, ct, store.DirectoryFor(key)).ConfigureAwait(false)
+                    : await OpenProjectAsync(server, marked, store.GprPathFor(key), writable, ct, store.DirectoryFor(key)).ConfigureAwait(false);
             }
             catch (GhidraException ex) when (imported is null && CouldBeTheCachedProject(ex))
             {

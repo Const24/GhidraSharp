@@ -281,6 +281,17 @@ message OpenProgramReply {
   // The program's path in its project's folders, e.g. "/target", as ListProjectPrograms gives it; empty for a binary
   // opened without a project.
   string path_in_project = 15;
+
+  // Blocks of the processor's definition that a raw image's base moved with it, as an import made before wire
+  // revision 2 left them: accesses to the processor's own addresses then resolve to the wrong block or to none.
+  // Empty for a program imported since, and for one whose language places no blocks.
+  repeated DisplacedBlock displaced_blocks = 16;
+}
+
+message DisplacedBlock {
+  string name = 1;
+  string address = 2;          // where the block starts in this program
+  string defined_address = 3;  // where the processor's definition starts it
 }
 
 message ImportReport {

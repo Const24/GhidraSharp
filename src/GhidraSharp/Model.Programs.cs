@@ -74,6 +74,27 @@ public sealed record ProgramInfo
     /// <see cref="GhidraClient.OpenProgramAsync"/> takes it back; <c>null</c> for a binary opened without a project.
     /// </summary>
     public string? PathInProject { get; init; }
+
+    /// <summary>
+    /// Blocks of the processor's definition that a raw image's base moved with it, as an import made by a server
+    /// before 0.8.0 left them: code that reaches the processor's own addresses resolves to the wrong block there, or
+    /// to none. Empty for a program imported since, for one whose language places no blocks, and from an older server.
+    /// Such a program is cured by importing it again.
+    /// </summary>
+    public IReadOnlyList<DisplacedBlock> DisplacedBlocks { get; init; } = [];
+}
+
+/// <summary>A block of the processor's definition that is not where the definition places it.</summary>
+public sealed record DisplacedBlock
+{
+    /// <summary>The block's name, such as a peripheral's.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Where the block starts in this program, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Where the processor's definition starts it, as hex.</summary>
+    public required string DefinedAddress { get; init; }
 }
 
 /// <summary>What an import is told beyond where the image runs. Nothing here can be changed by reopening.</summary>

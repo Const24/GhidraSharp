@@ -289,7 +289,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
                             null,
-                            inProject ? program.getDomainFile().getPathname() : "");
+                            inProject ? program.getDomainFile().getPathname() : "",
+                            ProcessorDefaults.displacedBy(program, isRawImage(program)));
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -1911,7 +1912,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
                             report,
-                            program.getDomainFile().getPathname());
+                            program.getDomainFile().getPathname(),
+                            ProcessorDefaults.displacedBy(program, isRawImage(program)));
                 } finally {
                     if (!opened) {
                         try {
@@ -2393,7 +2395,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (at == null) {
                     throw new IllegalArgumentException("bad base_address: " + baseAddress);
                 }
-                p.setImageBase(at, true);
+                // A container's loader placed everything in one layout, which moves as one. A raw image is the file's
+                // bytes alone, and what else is in the program is the processor's, at the processor's addresses.
+                if (raw) {
+                    ProcessorDefaults.rebaseRawImage(p, at, warnings);
+                } else {
+                    p.setImageBase(at, true);
+                }
             }
             if (raw) {
                 // A raw block arrives without the execute permission, and a non-executable block is
@@ -2445,7 +2453,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return BinaryLoader.BINARY_NAME.equals(p.getExecutableFormat());
     }
 
-    private static boolean holdsFileBytes(MemoryBlock block) {
+    static boolean holdsFileBytes(MemoryBlock block) {
         return block.getSourceInfos().stream().anyMatch(info -> info.getFileBytes().isPresent());
     }
 

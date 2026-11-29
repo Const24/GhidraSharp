@@ -173,7 +173,9 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 `list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not
 `sh2`). The base matters as much as the processor: at the loader's default of 0 the image's own
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
-the base unless `entryPoint` says otherwise, and a raw block is marked executable.
+the base unless `entryPoint` says otherwise, and a raw block is marked executable. Blocks the processor's definition places,
+such as a microcontroller's peripheral registers, stay at the processor's addresses whatever the base; one the image lies over
+is not made, and `import.warnings` says so.
 
 The language variant matters too. Under a language that lacks an instruction the image uses, decoding stops at the first one, and the
 code behind it is never reached. `list_languages` with a `filter` says, for each language it matches, what each other language
