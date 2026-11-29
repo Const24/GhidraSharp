@@ -14,7 +14,6 @@ internal sealed class ToolBench : IAsyncDisposable
     private readonly string? _baseAddress;
     private readonly string? _language;
     private readonly bool _writable;
-    private readonly MarkupJournal _journal;
 
     private ToolBench(SessionManager sessions, string work, string imagePath, string? baseAddress, string? language, bool writable, string programId)
     {
@@ -25,7 +24,7 @@ internal sealed class ToolBench : IAsyncDisposable
         _language = language;
         _writable = writable;
         ProgramId = programId;
-        _journal = new MarkupJournal(Path.Combine(work, "markup"));
+        Journal = new MarkupJournal(Path.Combine(work, "markup"));
     }
 
     public static GhidraServerOptions RealEngine()
@@ -46,6 +45,8 @@ internal sealed class ToolBench : IAsyncDisposable
     public string Work { get; }
 
     public string ProgramId { get; }
+
+    public MarkupJournal Journal { get; }
 
     public McpOptions Options =>
         new() { ExportDir = Path.Combine(Work, "exports"), StoreDir = Path.Combine(Work, "store"), JournalDir = Path.Combine(Work, "markup") };
@@ -81,10 +82,10 @@ internal sealed class ToolBench : IAsyncDisposable
 
     // Through the tool, which is what marks the program as running a script.
     public Task<object> RunScriptToolAsync(string inlineText) =>
-        ScriptTools.RunScript(Sessions, _journal, ProgramId, inlineText: inlineText, ct: Ct);
+        ScriptTools.RunScript(Sessions, Journal, ProgramId, inlineText: inlineText, ct: Ct);
 
     public Task<string> RenameToolAsync(string target, string newName) =>
-        AnnotationTools.Rename(Sessions, _journal, ProgramId, target, newName, Ct);
+        AnnotationTools.Rename(Sessions, Journal, ProgramId, target, newName, Ct);
 
     public Task<object> DecompileAllToolAsync() =>
         CodeTools.DecompileAll(
@@ -97,7 +98,7 @@ internal sealed class ToolBench : IAsyncDisposable
         GraphTools.FunctionFingerprint(Sessions, ProgramId, address, Ct);
 
     public Task<object> OpenToolAsync() =>
-        ProgramTools.OpenProgram(Sessions, _journal, _imagePath, _writable, _language, _baseAddress, ct: Ct);
+        ProgramTools.OpenProgram(Sessions, Journal, _imagePath, _writable, _language, _baseAddress, ct: Ct);
 
     public async Task<int> RecordedFunctionCountAsync()
     {

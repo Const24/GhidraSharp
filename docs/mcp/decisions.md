@@ -4160,3 +4160,25 @@ cleared it, leaving a function whose listing starts past its entry.
 - **What holds it:** `ClearDataTests` clears an array from its start and from inside, a range of three items, a range
   with code in it and a range past the ceiling, on an image written in the test; `ReplayIntegrationTests` clears an item
   analysis typed, builds the project again and replays.
+
+## D-B2-5 — `define_function` names the ranges a jump took into the body
+
+**Accepted (extends D68 and D93).** Ghidra's function command follows a jump into code no function holds and stops at a call.
+So a routine that the new function ends by jumping to, a tail call, becomes part of its body, and neither the
+description nor the reply said so: a caller read a function of two routines as one, or took the second range in `body`
+for a defect.
+
+- **Words, in the description and `using.md`:** a jump is followed where a call is not, the routine jumped to is
+  absorbed, and three things take it out or keep it out: `define_function` at its start afterwards, which answers
+  `carved_from`; defining the target first; and `analyze`.
+- **A notice when `body` has more than one range.** It gives the count and the start of each range that does not start
+  at the entry, as places to define if they are routines of their own. It names and does not judge: a body is in
+  several ranges for other reasons too, and only the reader of the code knows which this is.
+- **Nothing is split by the tool.** Carving every further range out would make functions of blocks that one function
+  jumps between, and the caller has the verb that does it where it is right.
+- **Rejected: stopping the flow at a jump out of the first range.** That needs the server's command changed, and a
+  forward jump over a literal pool inside one routine looks the same from the outside.
+- **What holds it:** `TailCallBodyTests`, on an SH-2 image written in the test, defines a routine that calls one
+  routine and jumps to another: two ranges and the notice, with the routine called outside it; `carved_from` and one
+  range after defining the target; one range and no notice with the target defined first; and one range each after
+  `analyze`.

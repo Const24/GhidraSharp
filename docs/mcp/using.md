@@ -381,7 +381,11 @@ A few are worth knowing about before you need them:
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
   left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
-  and no journal line holds it, so `replay_markup` does not put it back (D119).
+  and no journal line holds it, so `replay_markup` does not put it back (D119). A jump is followed where a call is not:
+  a jump into code no function holds takes that code into the body, so a routine the new function ends by jumping to, a
+  tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
+  `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
+  defining the target first keeps it out, and `analyze` splits it off too (D-B2-5).
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal

@@ -66,7 +66,11 @@ public sealed partial class AnnotationTools
     [Description(
         "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
         "the flow from that address and nothing is re-analyzed, so what the new function calls is decoded but not " +
-        "made a function: define those too, or run analyze. Decoding also stops where the flow meets a word that does not decode, " +
+        "made a function: define those too, or run analyze. A jump is followed where a call is not: one into code no function " +
+        "holds takes that code into the body, so a routine this one ends by jumping to, a tail call, is absorbed. body then has " +
+        "more than one range and notice names where each further one starts; define_function there takes it out again, with " +
+        "carved_from naming this function, and defining the target first, or analyze, does the same. " +
+        "Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
         "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
@@ -159,6 +163,7 @@ public sealed partial class AnnotationTools
             s.NoteEdit();
             notice = await RecordAsync(
                 () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
+            notice = Joined(AbsorbedByJump(outcome), notice);
         }
         else if (DecodedBeforeRefusing(outcome))
         {
@@ -180,6 +185,22 @@ public sealed partial class AnnotationTools
             notice,
         };
     }
+
+    // Ghidra follows a jump into code no function holds and stops at a call, so a body in more than one range is the usual
+    // mark of a tail-called routine taken in. The ranges are named, not judged: a function can be split for other reasons.
+    internal static string? AbsorbedByJump(DefineFunctionOutcome outcome)
+    {
+        var elsewhere = outcome.Body.Where(r => r.Start != outcome.Entry).Select(r => r.Start).ToList();
+        return elsewhere.Count == 0 || outcome.Body.Count < 2
+            ? null
+            : $"The body is {outcome.Body.Count} ranges. A jump into code no function holds is followed into the body, so a range " +
+              $"that starts elsewhere than the entry can be another routine, one this function ends by jumping to: {string.Join(", ", elsewhere)}. " +
+              $"If one is, define_function at its start takes it out of this function, with carved_from naming {outcome.Entry}, and " +
+              "analyze splits it off too.";
+    }
+
+    private static string? Joined(string? first, string? second) =>
+        first is null ? second : second is null ? first : $"{first} {second}";
 
     // Which symbol the caller meant, as an address — so the journal records where the edit landed and
     // not whatever spelling reached the tool. "abcd0000" is both a valid address and a legal name, and

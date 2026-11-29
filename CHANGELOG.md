@@ -763,6 +763,10 @@ below says what an older server answers, it is one that reports this client's wi
   `includeInstructions` is true. `set_type` with the type `undefined`, the only way until now, clears an instruction
   without asking, and its description now says what it clears. Each item cleared is journaled as a `set_type` line to
   `undefined`, so `replay_markup` clears it again and the journal gains no kind. ([D-B2-4](docs/mcp/decisions.md))
+- **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
+  holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply always showed
+  that as a second range in `body`; `notice` now names where each further range starts and how to take it out,
+  `define_function` at that start or `analyze`, and the description says it. ([D-B2-5](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to
