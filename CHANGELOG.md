@@ -767,6 +767,12 @@ below says what an older server answers, it is one that reports this client's wi
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply always showed
   that as a second range in `body`; `notice` now names where each further range starts and how to take it out,
   `define_function` at that start or `analyze`, and the description says it. ([D-B2-5](docs/mcp/decisions.md))
+- **`xrefs` takes `byFunction` with a range, and names the function at the `to` end.** With `end` and `byFunction` the
+  references of a region come as one row per function that holds a source, with its `references`, `calls`,
+  `tail_calls`, `jumps`, `data` and `other` counts and its first 5 `sites`, and `outside_functions` for the sources no
+  function holds; until now a caller counted that from pages of rows. One call reads at most 50,000
+  references and says `partial` and `next_start` past that. Every `xrefs` row now carries `to_function` and
+  `to_function_entry` beside `from_function`. ([D-B2-6](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to

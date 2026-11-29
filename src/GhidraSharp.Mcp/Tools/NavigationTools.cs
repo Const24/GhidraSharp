@@ -415,7 +415,8 @@ public sealed partial class NavigationTools
         "xref_address from imports — its IAT slot has no incoming references; a call through a stub analysis " +
         "made a thunk of the import comes back with the stub in 'to' — or use anchors, which does the lookup by name. " +
         "A row names from_function with its from_function_entry, the function whose body holds from; a row without " +
-        "them comes from outside every function, as a pointer in data does. tail_call true marks a call made by a jump, " +
+        "them comes from outside every function, as a pointer in data does. to_function and to_function_entry name the " +
+        "function whose body holds to in the same way. tail_call true marks a call made by a jump, " +
         "a jmp or bra to another function, which Ghidra types as a call: control does not come back after it. " +
         "An empty reply carries absence, saying what the address is: " +
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
@@ -423,7 +424,13 @@ public sealed partial class NavigationTools
         "With end, address and end bound a range: 'to' gives every reference into it, in target order, and 'from' every " +
         "reference made from it, in source order, the graph of a region in one call. That page holds at most limit rows " +
         "and goes on from next_start and next_offset, passed as address and offset: it can end inside one address's " +
-        "references, as on a function's entry with many callers, and next_offset is how many of them came before.")]
+        "references, as on a function's entry with many callers, and next_offset is how many of them came before. " +
+        "With end and byFunction the range's references come as one row per function that holds a from, in the order the " +
+        "walk meets them: function, function_entry, references, with calls, tail_calls among the calls, jumps, data and other " +
+        "counted apart, and the first 5 sites, each with to_function. outside_functions is that row for the sources no " +
+        "function holds. total counts the functions, offset and limit page them, and references counts what was read. One " +
+        "call reads at most 50000 references: a range with more answers partial true, counting every address before " +
+        "next_start, and a call with next_start as address counts the rest.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -431,10 +438,12 @@ public sealed partial class NavigationTools
         [Description("'to', 'from', or 'function'; a range takes 'to' or 'from'."), AllowedValues("to", "from", "function")]
         string direction = "to",
         [Description("Row offset to start the page at; with end, how many of address's own references to pass over, " +
-            "the next_offset of the page before.")] int offset = 0,
+            "the next_offset of the page before; with byFunction, the row offset among the functions.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         [Description("The last address of a range, hex, to list the references of every address from address to " +
             "here.")] string? end = null,
+        [Description("With end, group the range's references by the function that holds each from: one row per function, " +
+            "with counts by kind and its first sites, instead of one row per reference.")] bool byFunction = false,
         CancellationToken ct = default)
     {
         var kind = direction?.ToLowerInvariant();
@@ -447,10 +456,17 @@ public sealed partial class NavigationTools
         {
             throw new McpException("a range takes direction 'to' or 'from'; 'function' lists one function's references");
         }
+        // Refused rather than ignored: one address's rows would read as the grouping that was asked for.
+        if (byFunction && end is null)
+        {
+            throw new McpException("byFunction groups the references of a range: give end, the last address of it");
+        }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         return end is null
             ? await XrefsOf(lease.Session.Client, address, kind, offset, limit, ct).ConfigureAwait(false)
-            : await XrefsInRange(lease.Session.Client, address, end, kind, offset, limit, ct).ConfigureAwait(false);
+            : byFunction
+                ? await XrefsByFunction(lease.Session.Client, address, end, kind, offset, limit, GroupedReferencesAtMost, ct).ConfigureAwait(false)
+                : await XrefsInRange(lease.Session.Client, address, end, kind, offset, limit, ct).ConfigureAwait(false);
     }
 
     internal static async Task<object> XrefsInRange(
@@ -476,12 +492,15 @@ public sealed partial class NavigationTools
     private static object XrefRow(GhidraReference r, FunctionIndex? functions)
     {
         var holder = functions?.Containing(r.FromAddress);
+        var target = functions?.Containing(r.ToAddress);
         return new
         {
             from = r.FromAddress,
             from_function = holder?.Name,
             from_function_entry = holder?.EntryPoint,
             to = r.ToAddress,
+            to_function = target?.Name,
+            to_function_entry = target?.EntryPoint,
             type = r.ReferenceType,
             is_call = r.IsCall,
             is_jump = r.IsJump,

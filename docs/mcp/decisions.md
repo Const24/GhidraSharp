@@ -4182,3 +4182,32 @@ for a defect.
   routine and jumps to another: two ranges and the notice, with the routine called outside it; `carved_from` and one
   range after defining the target; one range and no notice with the target defined first; and one range each after
   `analyze`.
+
+## D-B2-6 — `xrefs` groups a range's references by function, under a stated ceiling
+
+**Accepted (extends D101).** A ranged `xrefs` answers one row per reference, each with its `from_function`. For the
+picture of a region, which functions refer into it and how often, a caller paged every row into its context and counted
+there.
+
+- **`byFunction`, with `end` only.** The host walks every page of the client's range call and answers one row per
+  function whose body holds a `from`: `function`, `function_entry`, `references`, and that count apart as `calls`, with
+  `tail_calls` among them, `jumps`, `data` and `other`, each reference counted once, a call first. Without `end` the
+  option is refused: one address's rows would read as the grouping that was asked for.
+- **The first 5 sites of each function,** with `from`, `to`, the function at `to` and the type, and `more_sites` where
+  there are more. The count says how many; a flat `xrefs` over the function's own range lists the rest.
+- **`outside_functions` is a row of its own,** for sources in no function, as pointers in data are. It is not among
+  `items`, so `total` counts functions.
+- **Rows come in the order the walk first meets each function,** which is by target for `to` and by source for `from`,
+  and `offset` and `limit` page them. Sorting by count would be a second opinion about what matters.
+- **A ceiling of 50,000 references a call, stated in the description.** Past it the reply says `partial` and
+  `next_start`, and counts whole addresses only: the references read into the address the walk stopped in go back, so
+  a call from `next_start` counts none twice. A function with references on both sides is in both replies. One address
+  with more references than the ceiling is refused, with the flat call that pages it. No call is unbounded: the walk
+  holds every reference it read until it has grouped them.
+- **`to_function` and `to_function_entry` on every row,** the flat range's and the one address's too, from the function
+  index the reply already pays for. A `from` range is then grouped by the function referenced without a call per row.
+- **No RPC.** The server's range call and the host's function index give all of it, so nothing on the wire changed.
+- **What holds it:** `ReferencesImageTests` compares the grouped reply with the flat rows of the same range grouped in
+  the test, reads the sources in data under `outside_functions`, walks a range past a ceiling passed in small and
+  refuses an address above it, and reads `to_function` on flat rows; `NavigationToolsTests` holds the refusal without
+  `end`.

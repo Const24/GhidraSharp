@@ -1,5 +1,6 @@
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Integration;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Correctness;
 
@@ -296,6 +297,96 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
         Assert.Equal(["00002064", "00002068", ReferencesImage.StrayAligned], ValueRows(rest).Select(r => r[..8]));
         Assert.Null(ToolReply.Field(rest, "next_start"));
     }
+
+    // The same references the flat range gives, one row per function that holds a source.
+    [Fact]
+    public async Task A_range_by_function_counts_each_functions_references_by_kind_and_the_sources_no_function_holds_apart()
+    {
+        var bench = await fixture.BenchAsync();
+        var flat = await NavigationTools.Xrefs(
+            bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", end: ReferencesImage.Target, ct: Ct);
+
+        var grouped = await NavigationTools.Xrefs(
+            bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", end: ReferencesImage.Target, byFunction: true, ct: Ct);
+
+        // In the order the walk, which goes by target, first meets each function.
+        Assert.Equal(
+            [
+                "FUN_00002000@00002000 references=3 calls=3 tail_calls=0 jumps=0 data=0 other=0",
+                "thunk_FUN_00002050@00002030 references=2 calls=1 tail_calls=1 jumps=0 data=1 other=0",
+                "FUN_00002020@00002020 references=1 calls=1 tail_calls=1 jumps=0 data=0 other=0",
+            ],
+            ToolReply.Items(grouped).Select(Counts));
+        // The pool and the table slot, which no function holds.
+        Assert.Equal("@ references=2 calls=0 tail_calls=0 jumps=0 data=2 other=0", Counts(ToolReply.Field(grouped, "outside_functions")!));
+        Assert.Equal(
+            (3, ToolReply.Items(flat).Count, null, null),
+            (ToolReply.Field(grouped, "total"), ToolReply.Field(grouped, "references"), ToolReply.Field(grouped, "partial"), ToolReply.Field(grouped, "next_start")));
+        // Every row of the flat reply is in the group its from_function names, and nowhere else.
+        Assert.Equal(
+            ToolReply.Items(flat)
+                .GroupBy(r => (string?)ToolReply.Field(r, "from_function_entry") ?? "")
+                .ToDictionary(g => g.Key, g => (g.Count(), g.Count(r => (bool)ToolReply.Field(r, "is_call")!), g.Count(r => (bool)ToolReply.Field(r, "tail_call")!))),
+            ToolReply.Items(grouped).Append(ToolReply.Field(grouped, "outside_functions")!).ToDictionary(
+                g => (string?)ToolReply.Field(g, "function_entry") ?? "",
+                g => ((int)ToolReply.Field(g, "references")!, (int)ToolReply.Field(g, "calls")!, (int)ToolReply.Field(g, "tail_calls")!)));
+        var sites = Rows(ToolReply.Field(ToolReply.Items(grouped)[0], "sites")!)
+            .Select(s => $"{ToolReply.Field(s, "from")}>{ToolReply.Field(s, "to")} {ToolReply.Field(s, "to_function")}@{ToolReply.Field(s, "to_function_entry")}");
+        Assert.Equal(
+            ["00002002>00002020 FUN_00002020@00002020", "00002006>00002030 thunk_FUN_00002050@00002030", "0000200a>00002050 FUN_00002050@00002050"],
+            sites);
+    }
+
+    // The ceiling is passed in here, small: the tool's own is 50000 references, more than a hand-written image holds.
+    [Fact]
+    public async Task A_range_by_function_past_its_ceiling_counts_whole_addresses_and_the_rest_from_next_start()
+    {
+        var bench = await fixture.BenchAsync();
+        Task<object> GroupedAsync(string start, int ceiling) => bench.ClientCallAsync(
+            c => NavigationTools.XrefsByFunction(c, start, ReferencesImage.Target, "to", 0, 100, ceiling, Ct));
+
+        // Four references are the three into the first three targets and the first of the five into Target, which goes back.
+        var first = await GroupedAsync(ReferencesImage.Branches, 4);
+        var rest = await GroupedAsync((string)ToolReply.Field(first, "next_start")!, 5);
+        var tooMany = await Assert.ThrowsAsync<McpException>(() => GroupedAsync(ReferencesImage.Target, 4));
+
+        Assert.Equal((3, true, ReferencesImage.Target), (ToolReply.Field(first, "references"), ToolReply.Field(first, "partial"), ToolReply.Field(first, "next_start")));
+        Assert.Contains("before 00002050", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
+        Assert.Equal((5, null, null), (ToolReply.Field(rest, "references"), ToolReply.Field(rest, "partial"), ToolReply.Field(rest, "next_start")));
+        Assert.Equal(
+            ["FUN_00002000@00002000 references=2 calls=2 tail_calls=0 jumps=0 data=0 other=0", "thunk_FUN_00002050@00002030 references=1 calls=0 tail_calls=0 jumps=0 data=1 other=0"],
+            ToolReply.Items(first).Select(Counts));
+        Assert.Equal(
+            [
+                "FUN_00002000@00002000 references=1 calls=1 tail_calls=0 jumps=0 data=0 other=0",
+                "FUN_00002020@00002020 references=1 calls=1 tail_calls=1 jumps=0 data=0 other=0",
+                "thunk_FUN_00002050@00002030 references=1 calls=1 tail_calls=1 jumps=0 data=0 other=0",
+            ],
+            ToolReply.Items(rest).Select(Counts).Order(StringComparer.Ordinal));
+        Assert.Contains("00002050 alone has more than 4 references to it", tooMany.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_row_names_the_function_that_holds_its_to_and_none_where_no_function_does()
+    {
+        var bench = await fixture.BenchAsync();
+
+        var page = await NavigationTools.Xrefs(
+            bench.Sessions, bench.ProgramId, ReferencesImage.Thunk, "from", end: "0000206b", ct: Ct);
+
+        var targets = ToolReply.Items(page).ToDictionary(
+            r => $"{ToolReply.Field(r, "from")}>{ToolReply.Field(r, "to")}",
+            r => $"{ToolReply.Field(r, "to_function")}@{ToolReply.Field(r, "to_function_entry")}");
+        // The pool is outside the thunk's body; the table's first slot points at a function's entry.
+        Assert.Equal("@", targets["00002030>00002038"]);
+        Assert.Equal("FUN_00002050@00002050", targets["00002032>00002050"]);
+        Assert.Equal("FUN_00002000@00002000", targets["00002060>00002000"]);
+    }
+
+    private static string Counts(object group) =>
+        $"{ToolReply.Field(group, "function")}@{ToolReply.Field(group, "function_entry")} references={ToolReply.Field(group, "references")} " +
+        $"calls={ToolReply.Field(group, "calls")} tail_calls={ToolReply.Field(group, "tail_calls")} jumps={ToolReply.Field(group, "jumps")} " +
+        $"data={ToolReply.Field(group, "data")} other={ToolReply.Field(group, "other")}";
 
     private static List<object> Rows(object rows) => [.. (IEnumerable<object>)rows];
 

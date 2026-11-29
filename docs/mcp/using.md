@@ -307,7 +307,13 @@ A few are worth knowing about before you need them:
   types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. With `end`, `address` and `end`
   bound a range, and `to` or `from` gives every reference into it or made from it, the reference graph of a region in
   one call. That reply holds at most `limit` rows and goes on from `next_start` and `next_offset`, passed as `address`
-  and `offset`: a page can end inside one address's references, as on a function's entry with many callers.
+  and `offset`: a page can end inside one address's references, as on a function's entry with many callers. A row
+  names the function that holds its `to` as well, in `to_function` and `to_function_entry`. With `end` and `byFunction`
+  the range comes as one row per function that holds a `from`: its `references`, counted apart as `calls`, with
+  `tail_calls` among them, `jumps`, `data` and `other`, and its first 5 `sites`; `outside_functions` is the same row
+  for the sources no function holds, such as pointers in data. A call reads at most 50,000 references: past that the
+  reply says `partial`, counts every address before `next_start` whole, and a call from `next_start` counts the rest
+  (D-B2-6).
 - **`list_data`** — the data items of a range, each row as `data_at` gives it. Without `asType` it lists what the
   program defines; with one it reads the bytes one item after another as that type, writing nothing. A pointer's row
   names in `pointer_target_function` the function whose body holds the target, as `data_at` does, so a table of method
