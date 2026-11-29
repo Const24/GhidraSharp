@@ -4192,3 +4192,48 @@ nothing in a path said which call's rows it held.
   reads two names, two whole files and both times; ages files of both kinds, a cut-off call's file, a user's file and one a
   reader holds, and reads which went and the count; reads the pair of names `decompile_all` writes; and reads the folder of
   an id that holds separators.
+
+## D-B1-5 — an import's entry says what its head holds, and an import that decoded nothing samples the image
+
+**Accepted (adds to D67's report on a defaulted entry and to D126; D67's refusal of a stated entry stands).** Two field
+reports of one kind: the import's numbers were true, and read two ways.
+
+`entry.decoded` true was read as "the image opens with code". A raw image whose head is eight addresses of its own code,
+imported under SH-2A with no entry, answered `decoded` true and one function over the table: SH-2A decodes each such word
+as an instruction, and nothing flagged it. The description claimed the other direction only, and that falsely: `decoded`
+false on a defaulted entry "means the image does not open with code", where an image that opens with another language's
+code answers the same.
+
+An import that decoded nothing read the same for a wrong language and for a wrong entry: zero functions, zero
+instructions, `decoded` false, under PowerPC and under SH-2 alike, with nothing but the caller's own input differing.
+
+- **The description says what `decoded` is.** An instruction of this language decodes at the entry, or none does. False
+  means data at the base or code of another language; true is no proof of code.
+- **On a defaulted entry, `entry.head_pointers` counts addresses.** Of the first eight words of the language's address size
+  there, in its byte order, `into_image` is how many hold an address inside the blocks the file's bytes are in. A vector
+  table answers eight under any language, and a `note` then says the image opens with a table and names `entryPoint` and a
+  `pointers` seed. It is read through `ReadBytes` and the memory blocks, on the open that imported. A stated entry has
+  none: D67 already refuses one that decodes nothing, and one that decodes is the caller's word.
+- **An import with no instruction at all adds `decode_sample`.** Sixteen places, the middles of sixteen equal parts of the
+  image's bytes, each on a multiple of four from its block's start. A place where sixteen bytes are one value is fill and is
+  counted, not decoded: a dense encoding decodes fill, as PowerPC does all ones. The others are decoded through the
+  existing decode call, which writes nothing, and `starting_a_run` counts those that give eight instructions in a row,
+  with the `first`. The `note` says what the count points at: runs elsewhere at the entry, none at the language and
+  `list_languages`, and all fill at nothing.
+- **Both are leads, and say so.** Data decodes under a dense encoding, code can sit between sixteen places, and a head of
+  small numbers at a base of zero counts as addresses. The witness that would settle it is a census of what each range
+  holds, which is another entry's work and a new call on the wire.
+- **A base is not in it.** Bytes decode the same at any base, so the sample cannot blame one, and its note says so. A wrong
+  base shows where it did before: in an analysis that adds nothing to what the entry found.
+- **Rejected: the wording alone.** It gives up the one witness that costs a read, and leaves the caller to find a vector
+  table by decoding it.
+- **Not built: the same sample on a refused stated entry.** The refused import leaves no program, and the decode call needs
+  one. It takes a field on the wire, so it waits for the wave that changes the wire.
+- **`survey_program` gives the same sample** for a program with no function: a caller that reopens a kept import has no
+  import reply to read, and the survey is where triage starts. Its gate is the function count, the number it already has.
+- **What holds it:** `Sh2ImageTests` imports an image that opens with eight addresses of its code under SH-2A and SH-2, and
+  reads `decoded` true and false over the same `into_image` of eight; imports a code image with no entry and reads one
+  address of eight, its first function's literal, no note, and no sample from the import or the survey, and no count on a
+  stated entry; imports the table image under SH-2 and PowerPC and reads sixteen places, ten of them fill, six runs with
+  the first under one and none under the other, from the import and from the survey; and imports an image of zeros under
+  both and reads sixteen fill. With the fill decoded, PowerPC answered ten runs on the table image.

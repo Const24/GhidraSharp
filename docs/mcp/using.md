@@ -231,6 +231,17 @@ decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`
 processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
 decode under some language too, so a count is a lead and not a verdict.
 
+A raw image's import says two more things where its numbers read two ways. `entry.decoded` says only whether an instruction of the
+language decodes at the entry: false on a defaulted entry means data at the base or another language's code, and true is no proof
+of code, since a dense encoding decodes a table of addresses too. On a defaulted entry `entry.head_pointers` counts, of the first
+eight address-size words there, those that hold an address inside the image, `into_image` of `words`. When most do, its `note` says
+the image opens with a table, as a vector table does: state `entryPoint`, or give the table to `seedFile` as a `pointers` row. An
+import that decoded no instruction at all adds `decode_sample`, and `survey_program` gives the same for a program with no function:
+16 places spread over the image's bytes, `uniform_fill` of them one byte value repeated and not tried, and `starting_a_run`, those
+that start eight instructions in a row under the program's language, with the `first`. Runs elsewhere point at the entry, none at
+the language and `list_languages`, and all fill at neither; a base is never the cause, since bytes decode the same at any base.
+Each is a lead: data decodes too, and code can sit between the places.
+
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
 instruction in the delay slot of a branch the walk passed starts with an underscore. A slot whose branch the walk did not read, as

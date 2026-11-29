@@ -80,6 +80,39 @@ internal static class Sh2Image
         return image;
     }
 
+    public const string PowerPc = "PowerPC:BE:32:default";
+
+    // Where OpeningWithAVectorTable keeps its code, and the first place of sixteen spread over its 0x800 bytes that is in it.
+    public const string TableCode = "00002100";
+    public const string FirstSampledInTableCode = "00002140";
+
+    /// <summary>
+    /// An image that opens with eight addresses of its own code, as a vector table does, with fill on both sides of the
+    /// code. Every code word pair begins with a nop, whose first byte no PowerPC instruction begins with.
+    /// </summary>
+    public static byte[] OpeningWithAVectorTable()
+    {
+        var image = new byte[0x800];
+        Array.Fill(image, (byte)0xFF);
+        for (var vector = 0; vector < 8; vector++)
+        {
+            // 0x00002100, 0x00002110, ...: under SH-2A each reads as movi20 #imm,r0, so the table decodes there.
+            var target = 0x2100 + (0x10 * vector);
+            image[4 * vector] = 0;
+            image[(4 * vector) + 1] = 0;
+            image[(4 * vector) + 2] = (byte)(target >> 8);
+            image[(4 * vector) + 3] = (byte)target;
+        }
+        for (var at = 0x100; at < 0x400; at += 4)
+        {
+            image[at] = 0x00;       // nop
+            image[at + 1] = 0x09;
+            image[at + 2] = 0xE0;   // mov #1,r0
+            image[at + 3] = 0x01;
+        }
+        return image;
+    }
+
     /// <summary>The same image, except that it opens with words that decode to nothing, as a vector table can.</summary>
     public static byte[] OpeningWithNoCode()
     {

@@ -11,6 +11,11 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class ProgramTools
 {
+    private const string HeadIsATableNote =
+        "most of the words at this entry are addresses inside the image, so the image opens with a table of addresses, as a " +
+        "vector table is, whatever decoded says: a language with a dense encoding decodes a table too. State entryPoint, " +
+        "one of the table's targets, or give the table to seedFile as a pointers row.";
+
     [McpServerTool(Name = "open_program", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
@@ -33,8 +38,15 @@ public sealed class ProgramTools
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
         "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
         "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
-        "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
-        "decodes nothing is refused. An import counts in undecodable_flow_targets the places code flows on to whose bytes the " +
+        "says only whether an instruction of this language decodes there. False on an entry defaulted to the base means " +
+        "the image opens with data, or its code is another language's; true is no proof of code, since a language with a " +
+        "dense encoding decodes a table of addresses and fill too. On a defaulted entry, entry.head_pointers says how many " +
+        "of the first eight address-size words there are addresses inside the image, as a vector table's are under any " +
+        "language. A stated entry that decodes nothing is refused. An import that decodes no instruction at all adds " +
+        "decode_sample: places spread over the image's bytes, how many were fill and not tried, and how many start eight " +
+        "instructions in a row under this language, with the first. Runs elsewhere point at the entry, none at the " +
+        "language, and either is a lead, since data decodes too. survey_program gives the same sample for a program with " +
+        "no function. An import counts in undecodable_flow_targets the places code flows on to whose bytes the " +
         "language decodes to nothing, and names each other variant of the processor that decodes them: an image for a " +
         "variant with instructions this language lacks loses its code there. A project another process holds open is refused, naming that process; snapshot:true then " +
         "opens a read-only copy of what it last saved. separateCopy:true opens such a copy under a program_id of its own even " +
@@ -163,6 +175,13 @@ public sealed class ProgramTools
         var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
         // On the open that imported, where the language was just chosen and a wrong one shows as code that stops (D126).
         var gaps = imported is not null && counted ? await lease.Session.Client.GetFlowGapsAsync(null, ct).ConfigureAwait(false) : null;
+        // Two places where the import's own numbers read two ways: an entry left to the base, and no code at all (D-B1-5).
+        var head = counted && imported?.Placed is { Stated: false } defaulted
+            ? await ImportLeads.HeadPointersAsync(lease.Session.Client, s.Language, defaulted.Address, ct).ConfigureAwait(false)
+            : null;
+        var sample = counted && imported is { Instructions: 0 }
+            ? await ImportLeads.DecodeSampleAsync(lease.Session.Client, ct).ConfigureAwait(false)
+            : null;
         return new
         {
             program_id = s.ProgramId,
@@ -219,7 +238,14 @@ public sealed class ProgramTools
                     stated = e.Stated,
                     decoded = e.Decoded,
                     function_created = e.FunctionCreated,
+                    head_pointers = head is null ? null : new
+                    {
+                        words = head.Words,
+                        into_image = head.IntoImage,
+                        note = head.IntoImage * 2 > head.Words ? HeadIsATableNote : null,
+                    },
                 },
+                decode_sample = sample is null ? null : ImportLeads.Reply(sample, s.Language),
             },
             // Null — which the transport drops — when there is none: a first open has nothing to say,
             // and an "edits: 0" on every open trains a reader to skip the field on the open that matters.

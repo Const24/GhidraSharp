@@ -325,6 +325,18 @@ public sealed class ToolsListTests
         Assert.Empty(misnamed);
     }
 
+    // open_program said that entry.decoded false on a defaulted entry "means the image does not open with code". An image
+    // that opens with another language's code answers false too, and true was read as the proof it never was (D-B1-5).
+    [Fact]
+    public async Task Open_program_says_of_entry_decoded_only_that_an_instruction_of_the_language_decodes_there()
+    {
+        var description = (await ToolsAsync()).Single(t => t.Name == "open_program").Description;
+
+        Assert.DoesNotContain("does not open with code", description, StringComparison.Ordinal);
+        Assert.Contains("or its code is another language's", description, StringComparison.Ordinal);
+        Assert.Contains("true is no proof of code", description, StringComparison.Ordinal);
+    }
+
     // Ignored, each of these answers as if the option had not been given: a summary, a comment in the wrong
     // slot, references in the other direction.
     [Theory]

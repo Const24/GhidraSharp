@@ -61,6 +61,91 @@ public sealed class Sh2ImageTests
         Assert.Equal(false, ToolReply.Field(entry, "function_created"));
     }
 
+    // A language with a dense encoding decodes a table of addresses, so decoded true said "opens with code" of a vector
+    // table. The words at the head are addresses inside the image under any language (D-B1-5).
+    [Theory]
+    [InlineData(Sh2Image.Sh2A, true)]
+    [InlineData(Sh2Image.Language, false)]
+    public async Task A_defaulted_entry_on_a_vector_table_counts_its_words_as_addresses_inside_the_image_whatever_decodes(
+        string language, bool decodes)
+    {
+        await using var bench = Bench.Create();
+
+        var entry = EntryReport(await bench.OpenAsync(Sh2Image.OpeningWithAVectorTable(), entry: null, language));
+
+        Assert.Equal(decodes, ToolReply.Field(entry, "decoded"));
+        var head = ToolReply.Field(entry, "head_pointers")!;
+        Assert.Equal(8, ToolReply.Field(head, "words"));
+        Assert.Equal(8, ToolReply.Field(head, "into_image"));
+        Assert.Contains("table of addresses", (string)ToolReply.Field(head, "note")!, StringComparison.Ordinal);
+    }
+
+    // Code holds addresses too: the first function's literal is one of the eight words. One of eight is no table.
+    [Fact]
+    public async Task A_defaulted_entry_on_code_is_no_table_and_an_import_that_decoded_has_no_sample()
+    {
+        await using var bench = Bench.Create();
+
+        var import = ToolReply.Field(await bench.OpenAsync(Sh2Image.Build(), entry: null), "import")!;
+
+        var head = ToolReply.Field(ToolReply.Field(import, "entry")!, "head_pointers")!;
+        Assert.Equal(8, ToolReply.Field(head, "words"));
+        Assert.Equal(1, ToolReply.Field(head, "into_image"));
+        Assert.Null(ToolReply.Field(head, "note"));
+        Assert.Null(ToolReply.Field(import, "decode_sample"));
+        Assert.Null(ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "decode_sample"));
+        await using var stated = Bench.Create();
+        Assert.Null(ToolReply.Field(EntryReport(await stated.OpenAsync(Sh2Image.Build(), Sh2Image.Base)), "head_pointers"));
+    }
+
+    // An import that decoded nothing read the same for another processor's image and for a wrong entry. Sixteen places
+    // spread over the image tell them apart: the table image has code of SH-2 at six of them, and of PowerPC at none.
+    [Theory]
+    [InlineData(Sh2Image.Language, 6, Sh2Image.FirstSampledInTableCode, "the entry is what to change")]
+    [InlineData(Sh2Image.PowerPc, 0, null, "doubt the language first")]
+    public async Task An_import_that_decodes_nothing_samples_the_image_for_runs_of_its_language_and_skips_fill(
+        string language, int runs, string? first, string points)
+    {
+        await using var bench = Bench.Create();
+
+        var import = ToolReply.Field(await bench.OpenAsync(Sh2Image.OpeningWithAVectorTable(), entry: null, language), "import")!;
+
+        Assert.Equal(0L, ToolReply.Field(import, "instructions"));
+        var sample = ToolReply.Field(import, "decode_sample")!;
+        Assert.Equal(16, ToolReply.Field(sample, "places"));
+        // PowerPC decodes the fill of all ones: counted as runs, it would send the caller to the entry.
+        Assert.Equal(runs, ToolReply.Field(sample, "starting_a_run"));
+        Assert.Equal(first, ToolReply.Field(sample, "first"));
+        // Two between the table and the code, and eight past the code.
+        Assert.Equal(10, ToolReply.Field(sample, "uniform_fill"));
+        Assert.Contains(points, (string)ToolReply.Field(sample, "note")!, StringComparison.Ordinal);
+
+        // A caller that no longer has the import's reply gets the sample from the survey of a program with no function.
+        var surveyed = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "decode_sample")!;
+        Assert.Equal(runs, ToolReply.Field(surveyed, "starting_a_run"));
+        Assert.Equal(10, ToolReply.Field(surveyed, "uniform_fill"));
+        Assert.Contains(points, (string)ToolReply.Field(surveyed, "note")!, StringComparison.Ordinal);
+    }
+
+    // The control: an image of one byte value has nothing to decode, and the sample says so rather than blame the language.
+    [Theory]
+    [InlineData(Sh2Image.Language)]
+    [InlineData(Sh2Image.PowerPc)]
+    public async Task An_image_of_fill_alone_is_sampled_as_fill_under_either_language(string language)
+    {
+        await using var bench = Bench.Create();
+
+        // Zeros, which neither language decodes: all ones decode under PowerPC at the entry, and that import has instructions.
+        var import = ToolReply.Field(await bench.OpenAsync(new byte[0x800], entry: null, language), "import")!;
+
+        var sample = ToolReply.Field(import, "decode_sample")!;
+        Assert.Equal(0, ToolReply.Field(sample, "starting_a_run"));
+        Assert.Equal(16, ToolReply.Field(sample, "uniform_fill"));
+        Assert.Null(ToolReply.Field(sample, "first"));
+        Assert.Contains("says nothing of the language", (string)ToolReply.Field(sample, "note")!, StringComparison.Ordinal);
+        Assert.Equal(0, ToolReply.Field(ToolReply.Field(ToolReply.Field(import, "entry")!, "head_pointers")!, "into_image"));
+    }
+
     [Fact]
     public async Task A_stated_entry_is_reported_and_exported()
     {
