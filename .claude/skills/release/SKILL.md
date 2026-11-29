@@ -24,7 +24,8 @@ cmd.exe, below.
   is pushed.
 - `GHIDRASHARP_REQUIRE_INTEGRATION=1 dotnet test --solution GhidraSharp.slnx` is green on **this** build,
   so the integration tier ran rather than skipped. Two things come before it, and the forced run fails on
-  either one missing: `(cd server && ./gradlew writeServerArgs)`, because a fresh clone has no argfile, and
+  either one missing: `(cd server && ./gradlew writeServerArgs installDist)`, because a fresh clone has
+  neither the argfile nor the dist that `ToolPackageTests` packs into the tool, and
   `GHIDRASHARP_V070_SERVER_DIR` set to the unzipped `ghidrasharp-server` of release 0.7.0, the folder
   holding `lib/`, which `ReleasedOlderServerTests` runs this client against (`CLAUDE.md`, on the silent skip).
 - The server jar's class files read major 65 (`server/CLAUDE.md`, on `options.release`).
@@ -34,18 +35,25 @@ cmd.exe, below.
   `ContinuousIntegrationBuild` for Release, and the shared core of `Directory.Build.props` keeps only its
   `GITHUB_ACTIONS` form. The mapping comes from the git checkout's root, so a Release build outside a
   checkout, such as an archive's extract, is refused: pack from a clone.
-- `(cd server && ./gradlew installDist distZip)` comes before the pack. The server package carries whatever
-  `server/build/install/ghidrasharp-server/` holds, and its pack is refused where that has no `lib/`; the
-  zip is what the GitHub Release attaches.
+- `(cd server && ./gradlew installDist)` comes before the pack, run again after any change under `server/`.
+  The server package and the MCP tool both carry whatever `server/build/install/ghidrasharp-server/` holds,
+  and each pack is refused where that has no `lib/`. Nothing else ships the server: the GitHub Release
+  attaches no file ([D162](../../../docs/mcp/decisions.md)).
 - `dotnet pack -c Release` into a scratch folder, with no `-p:ReleaseRehearsal=true`: these are the
   packages that go out. The environment turns the check off, or points it at another file, as the switches
   do, and so do MSBuild's own two that skip or replace `Directory.Build.targets`, so
   `env | grep -i -E '^(ReleaseRehearsal|ChangelogPath|ImportDirectoryBuildTargets|DirectoryBuildTargetsPath)='`
   prints nothing first, and the pack's command line names none of the four either; then a pack that
-  goes through with no `GHS0001` in its output says the heading is dated. Then install from it into a
-  throwaway project and run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP
-  tool and speak one `initialize` and `tools/list` to it (D18: the install path is rehearsed, not reasoned
-  about).
+  goes through with no `GHS0001` in its output says the heading is dated. Then rehearse both installs from
+  that folder (D18: the install path is rehearsed, not reasoned about), each with `NUGET_PACKAGES` set to a
+  scratch folder of its own: the user's packages folder would keep this rehearsal's `X.Y.Z`, and after the
+  release a restore there takes it for the published one.
+  - Install the server package into a throwaway project and run the README quickstart.
+  - Run the MCP tool as a host would, with no server named and no `GHIDRASHARP_SERVER_DIR` in the
+    environment:
+    `NUGET_PACKAGES=<scratch>/packages dotnet tool execute Const24.GhidraSharp.Mcp@X.Y.Z --source <pack folder> -- --ghidra <install>`.
+    Speak `initialize`, `tools/list`, `server_info` and one `open_program` to it. `server_info` names version
+    `X.Y.Z` and the server's source `BesideApp` under the scratch packages folder; the open starts that server.
 - Every commit the remote lacks is scanned for downstream terms, in its message, identity, added lines and
   file names, and the maintainer approves the result. This comes last, because a commit made after it goes
   out unread.
@@ -87,18 +95,18 @@ cmd.exe, below.
   command reads. A hit in a commit is removed by rewriting the unpushed commit that carries it: a follow-up
   commit leaves that commit inside `origin/main..HEAD`, and the scan hits again. Any change to HEAD after
   the tag, that rewrite too, means the tag is deleted with `git tag -d vX.Y.Z`, and the server dist
-  (`installDist distZip` and the major-65 check), the pack with its `/_/` path check, its install
+  (`installDist` and the major-65 check), the pack with its `/_/` path check, its install
   rehearsal and the scan run again on the new HEAD, with the tests and `bench/verify.py` too where the change touched code: each package
   records the commit it was built from and carries the README, so a package from before the fix points at
-  a commit the remote never gets, and may carry the term itself; and the server package packs whatever
-  dist it finds. A hit in the tag itself, its tagger, leaves HEAD as it is: the identity is fixed, the
+  a commit the remote never gets, and may carry the term itself; and the server package and the tool pack
+  whatever dist they find. A hit in the tag itself, its tagger, leaves HEAD as it is: the identity is fixed, the
   tag deleted and made again, and its scan run again.
 
 ## Going out, in order
 
 The maintainer runs these steps in cmd.exe at the clone's root, and pushes the packages the install
 rehearsal used. The order keeps the step that cannot be taken back for last: a version on nuget.org
-stays there, so the commit, the tag and the server zip are in place before the first package is. The
+stays there, so the commit, the tag and the Release are in place before the first package is. The
 three `set` lines are typed at the prompt first, never saved in this file or anywhere in the clone: the
 key is a secret and this repository is public. Every command block after them then runs unchanged:
 
@@ -115,10 +123,9 @@ set NUGET_API_KEY=PASTE-THE-KEY-HERE
    git push origin main v%VERSION%
    ```
 
-2. Create the **GitHub Release** for that tag in the web UI and attach
-   `server\build\distributions\ghidrasharp-server-X.Y.Z.zip`; this step has no command block and is done by
-   hand. The usage docs and the client's run-time errors, the refusal of an older server among them, send
-   users to Releases for the server, so the zip is there before any package that points at it.
+2. Create the **GitHub Release** for that tag in the web UI, with its notes and no file attached; this step
+   has no command block and is done by hand. The server ships inside the server package and the MCP tool,
+   and no doc or message sends a user to Releases for it (D162).
 
 3. `dotnet nuget push` the **client**, the first of the three packages; the `.snupkg` beside it goes with
    it. The server package depends on the client, so its dependency would not resolve otherwise.
@@ -134,9 +141,8 @@ set NUGET_API_KEY=PASTE-THE-KEY-HERE
    ```
 
 5. `dotnet nuget push` the **MCP tool** (`Const24.GhidraSharp.Mcp`). As a tool package it bundles the
-   client it was built with and declares no NuGet dependency, so no restore waits on the pushes before
-   it. It still goes after the server: it runs against a server of its own version, and published first
-   it would send users to a server package not there yet.
+   client it was built with and its own server, and declares no NuGet dependency, so it waits on neither
+   push before it.
 
    ```bat
    dotnet nuget push "%PACK%\Const24.GhidraSharp.Mcp.%VERSION%.nupkg" -k %NUGET_API_KEY% -s https://api.nuget.org/v3/index.json
