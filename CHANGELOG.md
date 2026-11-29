@@ -5,8 +5,8 @@ in [`docs/`](docs/) — this file states, and links.
 
 ## 0.8.0 — not published
 
-The client, the server and the MCP tool move together in this release: a client of this version refuses or fails several calls
-against an older server, so update the server with the client.
+The client, the server and the MCP tool move together in this release: a client of this version refuses a server that speaks
+an older wire at its first call other than `Ping`, so update the server with the client.
 
 ### What you have to change
 
@@ -23,10 +23,16 @@ against an older server, so update the server with the client.
   from a clone. A Debug build does not ask for one, except under GitHub Actions, where `ContinuousIntegrationBuild` is always
   set. The Gradle build has no built-in Ghidra path either, and fails at configuration, whatever the task, `test` included,
   when `GHIDRA_INSTALL_DIR` is unset or names no Ghidra install.
+- **A pack needs the changelog's newest heading dated.** `dotnet pack` of the client, the server package or the MCP tool, in any
+  configuration, stops with an error unless the newest heading of `CHANGELOG.md` is `## X.Y.Z — YYYY-MM-DD`, with the package's
+  version, a prerelease's with its suffix, and a date the calendar has. The heading is read as the file's first line that starts
+  `##`, so a pack also refuses a line above it that opens a code fence, an HTML block or a comment, or underlines a heading. A
+  tree whose heading still says `not published` packs with `-p:ReleaseRehearsal=true`, which turns the check off and puts
+  warning `GHS0001` in the pack's output: do not push what it packs.
 - **`GhidraServer.StartAsync` returns once the JVM it spawned has answered.** It reads the port from the server's stdout and
   pings under `StartupTimeout`, so Ghidra's load is paid at the start, across a whole `GhidraServerPool` at once. If 120 seconds
   is short on a slow machine, raise `StartupTimeout`. A Ghidra that cannot load fails the start, and so does a server older than
-  this client. ([B24](docs/bridge/decisions.md))
+  this client (see The client below). ([B24, B52](docs/bridge/decisions.md))
 - **`dotnet publish src/GhidraSharp.Mcp` builds the Java server, and needs `GHIDRA_INSTALL_DIR` and `JAVA_HOME`.** It lays the
   server in `ghidrasharp-server/` beside the dll, with an argfile naming those copies, so a published copy runs on its own and a
   rebuild of the checkout cannot change it. Point a host at it with `--server-dir <copy>/ghidrasharp-server --ghidra <install>`,
@@ -35,6 +41,21 @@ against an older server, so update the server with the client.
 
 #### The client
 
+- **A client refuses a server that speaks an older wire before its first call.** `GhidraClient.Connect`, `FromChannel` and
+  `GhidraServer.StartAsync` with a port used to take a 0.7.0 server, which read an import plan's fields as nothing and reported
+  the import as done. Now the first call other than `PingAsync` throws `GhidraServerTooOldException` with nothing sent, and so
+  does `GhidraServer.StartAsync` given a port. A start given no port fails a 0.7.0 server as it did before, with
+  `InvalidOperationException` on the port 0 that server names, so code that tells its user to update the server catches both.
+  Use the server of the client's version: the `Const24.GhidraSharp.Server` package or `ghidrasharp-server` from the release.
+  `PingAsync` still answers, so `ServerInfo.ServerVersion` can be read from the refused server. A server newer than the client is taken.
+  ([B52](docs/bridge/decisions.md))
+- **On a client from `Connect` or `FromChannel`, the first call other than `PingAsync` waits at most two minutes for the server
+  to say which wire it speaks,** and then fails with a `GhidraException`. A server someone else started loads Ghidra under its
+  first `Ping`: where that takes longer, await `PingAsync` first, which waits as long as its token allows, and the call after it
+  asks nothing more. A client from `GhidraServer.StartAsync` has asked already, under `StartupTimeout`.
+  ([B52](docs/bridge/decisions.md))
+- **A custom server or test double that answers `Ping` must set `PingReply.wire_revision`** to at least
+  `GhidraClient.WireRevision`, or every other call is refused. ([B52](docs/bridge/decisions.md))
 - **Function counts mean the functions the program defines.** `ProgramInfo.FunctionCount` and `FunctionsBeforeAnalysis`, and
   `BinaryExtractSummary.FunctionCount`, leave out imported functions, so they equal `ListFunctionsAsync().Count`. To get the old
   number, add the imports with `IsFunction` set. `ListFunctionsAsync`, those counts and `DecompileManyAsync(all: true)` also
@@ -52,10 +73,11 @@ against an older server, so update the server with the client.
   `ExitCode`, `LastOutput`, `Server` and `KilledFor`. One still running that does not answer says that. Code reading the old
   message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
 - **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
-  one: an RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no
-  body, a read that does not say where it goes on, a `ReadDataAsAsync` answered with what the program holds, and a `FindBytesAsync`
-  match that comes without its bytes. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException`
-  there has to change. ([B34, B42](docs/bridge/decisions.md))
+  one: first at the wire revision above, and past it, for a server built between two releases, at an RPC the server lacks, an
+  open by hash it answered without the hash, callees without their entries, a function with no body, a read that does not say
+  where it goes on, a `ReadDataAsAsync` answered with what the program holds, and a `FindBytesAsync` match that comes without
+  its bytes. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to change.
+  ([B34, B42, B52](docs/bridge/decisions.md))
 - **A failed script throws `GhidraScriptFailedException`,** a `GhidraException`, from `RunScriptAsync`, where it threw
   `GhidraException` itself. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has
   to change.
@@ -103,7 +125,10 @@ against an older server, so update the server with the client.
   takes the binary's `programSha256`; for `listLanguages`, which takes `compareVariants`; for `runScript`, which takes a
   `BooleanSupplier` that says the call was canceled; and for `dataAt`, which takes a data type, with the program's own item when
   it is empty. The engine implements `scriptRunning()`, which `Ping` reports, and answers the new RPCs below. The MCP tools call
-  `GetFlowGaps` from `open_program` on an import, `function`, `call_graph` and `survey_program`. Records gain components:
+  `GetFlowGaps` from `open_program` on an import, `function`, `call_graph` and `survey_program`. `GhidraSharpServiceImpl`
+  answers `Ping` with the wire revision from the `wire-revision` resource of its jar, and does not load without it; register the
+  service as `GhidraSharpServiceImpl.definition(engine)`, as the server does, so that a `LinkageError` reaches the client with
+  its cause. Records gain components:
   - These keep no constructor of their 0.7.0 shape, so an engine that builds them has to pass the new components:
     - `OpenResult`: `compilerSpec`, `createdWith`, `entry`, `rawImage`, `instructionCount`, `importReport` and `pathInProject`.
     - `FunctionSummary`: `callEntries`, `thunkTargetName`, `thunkTargetEntry` and `body`.
@@ -177,10 +202,12 @@ against an older server, so update the server with the client.
   ([D55](docs/mcp/decisions.md))
 - **Every tool refuses an option under a name it does not have,** and says which names it has. So does a `memoryPlan` entry for
   a field it does not have, matched in any case as the entry binds it, where a `file_offset` was dropped and left an unmapped
-  range with no bytes. `detail`, `direction` and `commentType` refuse a value outside their `enum`, matched in any case.
-  `encoding` also takes each `enum` name without its hyphen, and `utf-16` or `utf16` alone as `utf-16le`, and refuses any other.
-  Every schema in `tools/list` has `additionalProperties: false`, as does the schema of a `memoryPlan` entry. Each `limit`
-  states its ceiling of 1000, and no order of tools is promised. ([D32, D38, D118](docs/mcp/decisions.md))
+  range with no bytes. `detail`, `direction`, `commentType` and `encoding` list the values they take in an `enum`, and the tool
+  refuses an unknown value and names the ones it takes. A client that validates a call against `tools/list` sends only a
+  spelling the `enum` lists and refuses any other itself, `FULL`, `eol` or `UTF-8` among them, which 0.7.0 had no `enum` to
+  refuse by: write a value as its `enum` lists it. Every schema in `tools/list` has `additionalProperties: false`, as does the
+  schema of a `memoryPlan` entry. Each `limit` states its ceiling of 1000, and no order of tools is promised.
+  ([D32, D38, D118, D160](docs/mcp/decisions.md))
 - **`call_graph` returns paged edge rows, not a tree.** `root` is `{name, entry}`, and `items` holds
   `{from, from_entry, to, to_entry, level}`, from caller to callee in either direction, paged by `offset` and `limit`. There is no
   node cap, and functions are told apart by entry. `stopped_by` says why a walk ended, and a row with `edges_past_depth` says how
@@ -259,10 +286,11 @@ against an older server, so update the server with the client.
   `Tool`, `Action` or `Sha256` and no positional constructor; `ProgramSession.IsDirty` has no setter;
   `SessionManager.CloseAsync` returns a death of the JVM where it returned nothing; and `ImportOutcome` takes more
   arguments.
-- **`read_string` names encodings as `find_bytes` does.** Its schema advertises `ascii`, `utf-8`, `utf-16le` and `utf-16be`, and
-  both tools take each in any case and with or without the hyphen, and `utf-16` alone as `utf-16le`, so `utf8`, `utf16`,
-  `utf16le` and `utf16be` still work. The reply's `encoding` is the advertised name: `ascii`, not `us-ascii`; `utf-16le`, not
-  `utf-16`; `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118](docs/mcp/decisions.md))
+- **`read_string` names encodings as `find_bytes` does.** Both schemas list `ascii`, `utf-8`, `utf-16le` and `utf-16be`, then
+  the UTF names without their hyphen, `utf8`, `utf16le` and `utf16be`, and `utf-16` and `utf16`, which both tools read as
+  `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
+  against the schema too. The reply's `encoding` is one of the first four: `ascii`, not `us-ascii`; `utf-16le`, not `utf-16`;
+  `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118, D160](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -461,6 +489,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`AnalyzeAsync`** runs auto-analysis again on the open program, over all of it or over one range, with analyzers switched on
   or off for that run alone and put back after it. `AnalysisRun` counts functions and instructions before and after; what the
   run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
+- **`GhidraClient.WireRevision`** is the wire this client speaks, which `PingReply.wire_revision` gives for a server and the
+  `wire-revision` resource in the server jar holds. ([B52](docs/bridge/decisions.md))
 
 #### New in the MCP server
 
@@ -530,6 +560,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`server_info`'s `jdk` check reads the java a start would run, wherever it was found**, and names it with what chose it, its
   version and its architecture. A 32-bit java fails it; one whose files say no version stays `unknown`.
   ([D97](docs/mcp/decisions.md))
+- **`server_info` gains the `server_wire` check,** which fails a server older than the tool with no start. A start refused for
+  the server's wire, or failed with the server's port or an early exit, names the server's folder or argfile and what chose it
+  (`--server-dir`, `--argfile`, `GHIDRASHARP_SERVER_DIR`, the folder beside the dll), and calls the server older only after the
+  wire refusal. Where no server sits beside the dll, as with the NuGet tool, the remedy names `ghidrasharp-server-<version>.zip`
+  from the release. ([B52](docs/bridge/decisions.md))
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
   `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
 - **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the
@@ -543,10 +578,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   the project meanwhile the copy takes its place under the same `program_id`, with `jvm_death` saying what a dead JVM took with
   it. ([D99](docs/mcp/decisions.md))
 - **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it: `ascii` when
-  omitted, `utf-8`, `utf-16le` or `utf-16be`, named as `read_string` takes them, with no terminator and no byte order mark.
-  `ignoreCase` matches its ASCII letters in either case and every other character exactly. It finds the text whether or not
-  Ghidra defined it as a string, in the loaded blocks `find_bytes` walks. `ascii` refuses a character outside it, and `encoding`
-  or `ignoreCase` beside a hex `pattern` is refused. ([D103, D118](docs/mcp/decisions.md))
+  omitted or null, which its `enum` lists beside the names, `utf-8`, `utf-16le` or `utf-16be`, named as `read_string` takes
+  them, with no terminator and no byte order mark. `ignoreCase` matches its ASCII letters in either case and every other
+  character exactly. It finds the text whether or not Ghidra defined it as a string, in the loaded blocks `find_bytes` walks.
+  `ascii` refuses a character outside it, and `encoding` or `ignoreCase` beside a hex `pattern` is refused.
+  ([D103, D118, D160](docs/mcp/decisions.md))
 - **`find_bytes` takes `alignment` and says what each match holds.** `alignment` keeps the matches that start at an address a
   multiple of it; 0, the default, is the natural alignment of what is searched for, which for bytes is any address, and a
   negative one is refused. `bytes_hex` on a match gives the value of each wildcard, and is left out when the pattern leaves no
@@ -652,6 +688,19 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
   has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
   and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
+- **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
+  0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
+  says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to
+  change, and one that asks its user before an open-world call asks less. ([D159](docs/mcp/decisions.md))
+- **`rename`, `comment`, `bookmark`, `set_type`, `save_program` and `close_program` say they are idempotent,** and stay
+  destructive: the same call again changes nothing more in the program or its project. `open_program` says it is not
+  destructive, and stays not read-only and not idempotent. `run_script` reads as it did: destructive, not idempotent, open world.
+- **`server_info` says it is not destructive and is idempotent, and is not read-only, as in 0.7.0,** where it declared no hint
+  and a host read the default. Its `store` and `journal` checks create each folder where it is missing and write and delete an
+  empty probe file there, which its description now says. A host that calls only read-only tools in some mode does not call it
+  there, as before.
+- **A read tool's `destructiveHint: false` and `idempotentHint: true` change nothing for a host:** the protocol gives those two
+  a meaning only for a tool that is not read-only. For a read, the closed world is the one hint that reads differently.
 
 ### Fixed
 
@@ -752,6 +801,23 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `decompile` and `function` cut a page of code that has no line break in reach between the two halves of a character outside
   the BMP, such as an emoji. The transport sent each half as U+FFFD, so following `next_offset` lost the character. That cut
   ends a character earlier. ([D31](docs/mcp/decisions.md))
+- The docs said a write needs a program opened with `writable: true` and fails on a read-only one; it does not. The server
+  runs a write on any open program. On a project's program opened read-only, by name or by `OpenProgramBySha256Async`, or on a
+  binary imported with no project, each write succeeds and shows in later reads until the program closes. `SaveProgram` is the
+  call that fails, and nothing reaches the project. 0.7.0 made the promise for `RenameSymbol`, `ApplyDataType`, `SetComment`
+  and `SetBookmark`, and its server ran them on a read-only program as this one does. `CreateLabel`, `DefineFunction` and
+  `Analyze`, new in this release, run the same way. The client's XML docs and the README now say what happens. No reply says
+  how a program was opened, so a caller that must not change a read-only program remembers how it opened it and holds back the
+  write itself; the MCP server already refuses these writes there ([B40](docs/bridge/decisions.md),
+  [D138](docs/mcp/decisions.md)).
+- `writable` on `OpenProgramAsync` is ignored for a binary imported with no project. Such a program takes writes either way
+  and can never be saved; use `CreateProjectAsync` for one that can. The docs no longer call that import a scratch project: none
+  is created.
+- A script cannot save the program it runs on. Its own save of the current program throws on every open, on a program
+  opened writable too, where a script runs inside a transaction. What it changed stays in memory; save with `SaveProgramAsync`
+  once `RunScriptAsync` has returned.
+- The XML doc of `CreateProjectAsync`'s `entryPoint` and the proto comment said an import with no entry point finds no code; a
+  headerless import with none stated is decoded from its base.
 
 ### Under the hood
 
@@ -760,6 +826,15 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - `bench/GhidraSharp.HeldProjectView` reruns the measurement of a held project listed beside its holder, against this
   server or the one before the list took the lock; `bench/README.md` says how. ([B33](docs/bridge/decisions.md),
   [D121](docs/mcp/decisions.md))
+- `bench/verify.py` excuses decompiler nondeterminism per function, and by name. It excused a target's whole decompile dump
+  when two pyghidra runs differed anywhere, so a bridge difference at one function passed behind a flap at another. A function
+  is now excused only when the two pyghidra runs differ at it and the bridge's text equals one of them, with the same functions
+  in all three dumps; `bench/REPORT.md` names each excused address, and a flap the bridge matches over unequal dumps is
+  reported as one, not as a bridge difference. Two runs can miss a function that differs rarely: run again before reading a
+  decompile mismatch as a bridge bug.
+- `TrackedFilesTests` refuses a NUL byte in any tracked file but the Gradle wrapper jar, on disk and in the staged copy. A raw
+  NUL inside a string literal had made git keep `ImportPlanIntegrationTests.cs` as binary, outside the line-ending rule; the
+  literal now says `\0`, and the compiled string is the same.
 - `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
   a `bin/` folder, and this dist keeps its launchers at its root.
 
