@@ -17,8 +17,8 @@ internal sealed record TransferSide(
 /// <summary>What the pass decided about one source function: its match, or why it has none.</summary>
 /// <param name="Outcome"><see cref="MarkupTransfer.Matched"/>, or a reason from <see cref="TransferReason"/>.</param>
 /// <param name="To">The target function, on a match, and where one function on each side holds the hash.</param>
-/// <param name="SourceSharing">The source functions that share the hash, where the hash alone did not decide.</param>
-/// <param name="TargetHolding">The target functions that hold the hash, where the function is not matched.</param>
+/// <param name="SourceSharing">The source functions that share the hash and have no match, where the hash alone did not decide.</param>
+/// <param name="TargetHolding">The target functions that hold the hash and are no function's match, where the function is not matched.</param>
 internal sealed record TransferMatch(
     string Outcome, TransferFunction? To, List<TransferFunction>? SourceSharing, List<TransferFunction>? TargetHolding)
 {
@@ -169,6 +169,27 @@ internal sealed class TransferMatching
                 }
                 await ReadCallSitesAsync(ct).ConfigureAwait(false);
                 (paired, again) = PairByCallSites();
+            }
+        }
+        LeaveCandidates();
+    }
+
+    // A function of a shared text that no evidence paired names the functions of that text still unpaired on each side:
+    // one the pass gave to another function is no candidate for this one. One left alone on each side is not a pair for
+    // that: being what is left says nothing of a function that was added or removed.
+    private void LeaveCandidates()
+    {
+        foreach (var group in _groups)
+        {
+            var sources = group.Source.Select(member => member.Function).Where(function => !_matches[function.Entry].IsMatch).ToList();
+            if (sources.Count == group.Source.Count)
+            {
+                continue;
+            }
+            var targets = group.Target.Select(member => member.Function).Where(function => !_sourceOf.ContainsKey(function.Entry)).ToList();
+            foreach (var left in sources)
+            {
+                _matches[left.Entry] = _matches[left.Entry] with { SourceSharing = sources, TargetHolding = targets };
             }
         }
     }

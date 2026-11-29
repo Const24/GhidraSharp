@@ -198,11 +198,12 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(carried, target.Renames);
         var left = Rows(report).Where(r => r.Kind == "function" && r.Function!.StartsWith("wrap_", StringComparison.Ordinal)).ToList();
         Assert.Equal(callees == "changed" ? ["wrap_parse"] : ["wrap_sum", "wrap_parse"], left.Select(r => r.Function));
+        // The candidates are the functions of the text still unpaired: the wrapper the pass paired is not one for the other.
         Assert.All(left, r =>
         {
             Assert.Equal(TransferReason.Ambiguous, r.Reason);
-            Assert.Equal(["00003000", "00003100"], r.SourceCandidates);
-            Assert.Equal(["00007000", "00007100"], r.TargetCandidates);
+            Assert.Equal(callees == "changed" ? null : ["00003000", "00003100"], r.SourceCandidates);
+            Assert.Equal(callees == "changed" ? ["00007000"] : ["00007000", "00007100"], r.TargetCandidates);
         });
         Assert.Equal(Functions(report, "total"), Counted(report));
     }
@@ -231,7 +232,12 @@ public sealed class MarkupTransferTests : IDisposable
             (paired.Function, paired.Target, paired.TargetHolds));
         var left = Rows(report).Where(r => r.Kind == "function").ToList();
         Assert.Equal(surplusInSource ? ["wrap_parse", "wrap_parse_too"] : ["parse_caller"], left.Select(r => r.Function));
-        Assert.All(left, r => Assert.Equal(TransferReason.Ambiguous, r.Reason));
+        Assert.All(left, r =>
+        {
+            Assert.Equal(TransferReason.Ambiguous, r.Reason);
+            Assert.Equal(surplusInSource ? ["00003000", "00003200"] : null, r.SourceCandidates);
+            Assert.Equal(surplusInSource ? ["00007100"] : ["00003000", "00003200"], r.TargetCandidates);
+        });
         Assert.Equal((1, surplusInSource ? 2 : 1), (Functions(report, "matched_by_callees"), Functions(report, "ambiguous")));
     }
 
