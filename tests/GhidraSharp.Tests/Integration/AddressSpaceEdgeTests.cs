@@ -106,7 +106,9 @@ public sealed class AddressSpaceEdgeTests
     [Fact]
     public async Task Two_programs_compare_at_one_address_and_a_range_goes_to_a_file_named_by_it()
     {
-        var image = new byte[128];
+        // More than a reply holds: the ceiling of a reply is not the ceiling of the file.
+        const int Length = NavigationTools.MaxReadBytes + 808;
+        var image = new byte[0x4000];
         Array.Fill(image, (byte)0x11);
         var rebuilt = (byte[])image.Clone();
         rebuilt[100] = 0x22;
@@ -116,16 +118,16 @@ public sealed class AddressSpaceEdgeTests
         var other = await bench.Sessions.OpenAsync(
             otherPath, false, new Const24.GhidraSharp.Mcp.Session.PersistStore.ImportSpec(WordAddressed, "0x0", null), Ct);
 
-        var compared = await NavigationTools.CompareBytes(bench.Sessions, bench.ProgramId, "code:0000", 128, otherProgramId: other.ProgramId, ct: Ct);
-        var written = await NavigationTools.ReadBytes(bench.Sessions, bench.Options, other.ProgramId, "code:0000", 128, toFile: true, ct: Ct);
+        var compared = await NavigationTools.CompareBytes(bench.Sessions, bench.ProgramId, "code:0000", Length, otherProgramId: other.ProgramId, ct: Ct);
+        var written = await NavigationTools.ReadBytes(bench.Sessions, bench.Options, other.ProgramId, "code:0000", Length, toFile: true, ct: Ct);
 
         var run = Assert.Single((IEnumerable<object>)ToolReply.Field(compared, "differences")!);
         Assert.Equal((100L, "code:0032", "code:0032"), ((long)ToolReply.Field(run, "offset")!, ToolReply.Field(run, "address"), ToolReply.Field(run, "other_address")));
         Assert.Equal(1L, ToolReply.Field(compared, "differing_bytes"));
         // A colon is no part of a file name, so the address's own becomes an underscore.
         var path = (string)ToolReply.Field(written, "path")!;
-        Assert.Equal(Path.Combine(bench.Options.ExportDir, other.ProgramId, "bytes_code_0000_128.bin"), path);
-        Assert.Equal(rebuilt, await File.ReadAllBytesAsync(path, Ct));
+        Assert.Equal(Path.Combine(bench.Options.ExportDir, other.ProgramId, "bytes_code_0000_9000.bin"), path);
+        Assert.Equal(rebuilt[..Length], await File.ReadAllBytesAsync(path, Ct));
         Assert.Equal(ToolReply.Field(compared, "other_sha256"), ToolReply.Field(written, "sha256"));
     }
 

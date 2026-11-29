@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
 
@@ -135,7 +136,23 @@ internal static class ByteRanges
             // By the range it holds, so two callers reading two ranges write two files, and one range read twice is one file
             // with the same bytes. An address can hold a colon, which a file name cannot.
             var path = Path.Combine(folder, ExportFiles.FileName($"bytes_{from}_{written}.bin"));
-            File.Move(temp, path, overwrite: true);
+            var sha256 = Convert.ToHexStringLower(hash.GetHashAndReset());
+            try
+            {
+                File.Move(temp, path, overwrite: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A file another process holds open is not replaced on Windows, and the tool this range was handed to holds it.
+                // The range read again is the same bytes, so a file that holds them already is the answer.
+                if (!await HoldsAsync(path, sha256, ct).ConfigureAwait(false))
+                {
+                    throw new McpException(
+                        $"{path} could not be replaced: {e.Message} A file another process holds open cannot be, and this one does " +
+                        "not hold the bytes the range has now. Close it there and call again; this call left nothing beside it.",
+                        e);
+                }
+            }
             return new
             {
                 address = from,
@@ -143,7 +160,7 @@ internal static class ByteRanges
                 requested_length = length,
                 stopped_by = written < length ? "end_of_memory" : null,
                 next_address = next,
-                sha256 = Convert.ToHexStringLower(hash.GetHashAndReset()),
+                sha256,
                 path,
                 notice = written < length ? $"readable memory ended after {written} bytes, and the file holds those." : null,
             };
@@ -151,6 +168,22 @@ internal static class ByteRanges
         finally
         {
             File.Delete(temp);
+        }
+    }
+
+    private static async Task<bool> HoldsAsync(string path, string sha256, CancellationToken ct)
+    {
+        try
+        {
+            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            await using (file.ConfigureAwait(false))
+            {
+                return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)) == sha256;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

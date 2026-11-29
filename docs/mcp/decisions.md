@@ -4124,13 +4124,19 @@ and nothing else.
   reading two ranges write two files, and one range read again is the same file with the same bytes. A fixed name per
   kind, D136's rule for a whole program's export, would have every caller rewrite one file. The caller still names no
   path, and a character a file name cannot hold, the colon of an address in a named space among them, becomes `_`.
+- **A file a reader holds is answered, not replaced.** Windows replaces no file another process holds open, and the
+  tool a range was handed to holds it. The range read again is the same bytes, so where the file that is there has this
+  call's hash the reply names it as if written now. Where it holds other bytes the call is refused with the path: a
+  reply that named that file would say it holds this range. Rejected: a name of its own for each call. A caller finds
+  a range's file by the range, and one range read twice would be two files.
 - **`read_bytes` is no longer declared read-only.** A tool that can write a file under `--export-dir` is not (D146), and
   a hint cannot depend on an option. Rejected: a second verb for the file, which would keep `read_bytes` read-only. It
   would split one read in two for the sake of the hint, and D146 already settled the same shape on
   `function_fingerprints`.
 - **What holds it:** `ByteRangesTests` compares the memory of servers written in the test, two builds that differ in 40
-  bytes among them, and holds the file to the export folder whatever the program id and the address spell;
-  `AddressSpaceEdgeTests` compares and writes where addresses count words.
+  bytes among them, holds the file to the export folder whatever the program id and the address spell, and writes
+  onto a file held open; `AddressSpaceEdgeTests` compares and writes where addresses count words, through the tools
+  and past a reply's ceiling.
 
 ## D-B2-4 — `clear_data` clears defined data only, and journals each item as `set_type` to `undefined`
 

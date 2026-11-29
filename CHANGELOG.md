@@ -760,7 +760,8 @@ below says what an older server answers, it is one that reports this client's wi
   its address on both sides, and stops at a block's end with `stopped_by` `end_of_memory`. **`read_bytes` answers
   `sha256`,** the hash of the bytes its reply holds, **and takes `toFile`:** the raw bytes, with no 8192-byte ceiling, go
   to `bytes_<address>_<length>.bin` in the program's export folder, and the reply gives the path and hash instead of a
-  dump. As it can write that file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does
+  dump. A range read again is the same file, and one another tool holds open is answered as it is where it holds the
+  same bytes. As it can write that file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does
   not: a host that runs only read-only tools in some mode does not call it there.
   ([D-B2-3](docs/mcp/decisions.md))
 - **`clear_data`** is a new tool: it takes a type off bytes. The defined data at or around `address`, or with `end` every

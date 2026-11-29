@@ -4,6 +4,7 @@ using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -244,6 +245,37 @@ public sealed class ByteRangesTests : IDisposable
         Assert.Equal(Path.Combine(folder, "bytes_00001000_500.bin"), ToolReply.Field(reply, "path"));
         Assert.Equal(("end_of_memory", 500L, 9_000), (ToolReply.Field(reply, "stopped_by"), ToolReply.Field(reply, "length"), ToolReply.Field(reply, "requested_length")));
         Assert.Equal(image, await File.ReadAllBytesAsync(Path.Combine(folder, "bytes_00001000_500.bin"), Ct));
+    }
+
+    // A range goes to a file for another tool, which then holds it open, and Windows replaces no file that is held. The
+    // range read again is the same bytes, so the file that is there answers; one that holds other bytes is refused by name.
+    [Fact]
+    public async Task ToFile_onto_a_file_a_reader_holds_answers_it_where_it_holds_the_range_and_refuses_where_it_does_not()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "a file held open is replaced where the system allows it");
+        await using var server = await FakeServer.StartAsync(new MemoryFake(Base, Image(4_000)));
+        var folder = ExportFiles.FolderFor(Options, "prog_1");
+        var first = await ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 3_000, Ct);
+        var path = (string)ToolReply.Field(first, "path")!;
+
+        object again;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            again = await ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 3_000, Ct);
+        }
+        Assert.Equal((path, ToolReply.Field(first, "sha256")), (ToolReply.Field(again, "path"), ToolReply.Field(again, "sha256")));
+
+        var other = new byte[3_000];
+        await File.WriteAllBytesAsync(path, other, Ct);
+        McpException refused;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            refused = await Assert.ThrowsAsync<McpException>(() => ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 3_000, Ct));
+        }
+        Assert.Contains(path, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(other, await File.ReadAllBytesAsync(path, Ct));
+        // Neither call left its own copy beside the file.
+        Assert.Equal([path], Directory.GetFiles(folder));
     }
 
     // A program_id comes from content, and so does the spelling of an address: neither may steer the write (D136). The export
