@@ -101,6 +101,14 @@ public sealed class ProgramTools
             "list_programs shows the copy the first one left. Close each when done. " +
             "Needs the program in the store already.")]
         bool separateCopy = false,
+        [Description(
+            "Open a read-only copy of the program as its import left it, under a program_id of its own: the analysis alone, with " +
+            "none of the edits, script runs or analyses anyone saved into the project since, which separateCopy does hold. The " +
+            "store keeps that state aside before a program's first save, and list_store says of each entry whether the store " +
+            "has it; one saved before the store kept it is refused, and the refusal names the way round. Nothing done on the " +
+            "copy reaches the project or the journal, close_program deletes it, and each call takes another copy on a JVM of its " +
+            "own. Needs the program in the store already.")]
+        bool asImported = false,
         CancellationToken ct = default)
     {
         if ((snapshot || separateCopy) && writable)
@@ -108,6 +116,13 @@ public sealed class ProgramTools
             throw new McpException(separateCopy
                 ? "a separate copy is one that nothing saves, so it opens read-only; drop writable or separateCopy"
                 : "a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
+        }
+        if (asImported && (writable || snapshot || separateCopy))
+        {
+            throw new McpException(writable
+                ? "a copy as imported is one that nothing saves, so it opens read-only; drop writable or asImported"
+                : "asImported opens the program as its import left it, and snapshot and separateCopy open it as last saved: " +
+                  "state one of them");
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
         // it, and one naming a different one opens the import made with what it names (D123).
@@ -117,7 +132,9 @@ public sealed class ProgramTools
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
         };
-        var opened = separateCopy
+        var opened = asImported
+            ? new SessionManager.Opened(await sessions.OpenAsImportedAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
+            : separateCopy
             ? new SessionManager.Opened(await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
             : snapshot
                 ? new SessionManager.Opened(await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
@@ -128,7 +145,11 @@ public sealed class ProgramTools
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
-        var prior = MarkupSummary.Of(await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), sessions.Store, s.StoreKey);
+        var prior = MarkupSummary.Of(
+            await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false),
+            sessions.Store,
+            s.StoreKey,
+            s.Snapshot is { } readAs ? new MarkupSummary.CopyOf(ProgramSession.IdFor(s.StoreKey), readAs.AsImported) : null);
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
         // before the lease, which would refuse this call to say the same thing.
         var death = s.ClaimUntoldDeath();
@@ -169,7 +190,8 @@ public sealed class ProgramTools
                 of_project = copy.OfProject,
                 taken_at = copy.TakenUtc,
                 separate_copy = s.IsSeparateCopy ? true : (bool?)null,
-                note = s.IsSeparateCopy ? SeparateCopyNote : SnapshotNote,
+                as_imported = copy.AsImported ? true : (bool?)null,
+                note = copy.AsImported ? AsImportedNote : s.IsSeparateCopy ? SeparateCopyNote : SnapshotNote,
             },
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
@@ -241,6 +263,12 @@ public sealed class ProgramTools
         "A read-only copy of the project as it was last saved, taken at taken_at, under a program_id of its own: what any session " +
         "holds unsaved, this server's own of the program among them, is not in it, nothing done on it reaches the project or " +
         "the journal, and close_program deletes it.";
+
+    private const string AsImportedNote =
+        "A read-only copy of the program as its import left it, taken at taken_at, under a program_id of its own: the analysis " +
+        "alone. None of the edits, script runs or analyses on record for the program are in it, saved or not; prior_markup " +
+        "counts them for the project, which the id without _copy opens. Nothing done on the copy reaches the project or the " +
+        "journal, and close_program deletes it.";
 
     // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
     private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
@@ -345,7 +373,8 @@ public sealed class ProgramTools
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
         "canceled it with nothing answered since: canceling ends the wait and not the work, so the JVM may " +
         "still be on it, with later calls queued behind it. A script keeps running after its caller leaves. snapshot marks a " +
-        "read-only copy of a project, which open_program made when asked for one, and separate_copy one under an id of its own.")]
+        "read-only copy of a project, which open_program made when asked for one, separate_copy one under an id of its own, and " +
+        "as_imported one of the program as its import left it rather than as last saved.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -357,7 +386,13 @@ public sealed class ProgramTools
             writable = s.Writable,
             made_writable_at = s.MadeWritableUtc,
             snapshot = s.Snapshot is { } copy
-                ? new { of_project = copy.OfProject, taken_at = copy.TakenUtc, separate_copy = s.IsSeparateCopy ? true : (bool?)null }
+                ? new
+                {
+                    of_project = copy.OfProject,
+                    taken_at = copy.TakenUtc,
+                    separate_copy = s.IsSeparateCopy ? true : (bool?)null,
+                    as_imported = copy.AsImported ? true : (bool?)null,
+                }
                 : null,
             unsaved_changes = s.IsDirty,
             language = s.Language,
@@ -382,7 +417,10 @@ public sealed class ProgramTools
         "first import), its program name (null when its marker went: the next open reads it from the project), what it " +
         "was imported as (language, base_address and entry_point as the import placed them, and what the caller " +
         "stated of the rest), when and by whom (the MCP client, server process and machine; this_process when that " +
-        "process is this one), and the server version that imported it. A field an older import did not record is " +
+        "process is this one), and the server version that imported it. as_imported says what open_program asImported " +
+        "would open: 'the project, not saved since its import', 'a copy kept before the first save', or null when the " +
+        "store holds the program only as saved. binary_kept says whether the store holds the binary itself, so that " +
+        "open_program by sha can make another import of it with no path. A field an older import did not record is " +
         "null. list_programs knows only what this process opened. Starts no JVM.")]
     public static object ListStore(
         SessionManager sessions,
@@ -412,6 +450,14 @@ public sealed class ProgramTools
                     this_process = by.IsThisProcess(),
                 },
                 analyzed_by_server = e.AnalyzedByServer,
+                as_imported = sessions.Store.AsImported(e.Key) switch
+                {
+                    PersistStore.AsImportedSource.UnsavedProject => "the project, not saved since its import",
+                    PersistStore.AsImportedSource.KeptCopy => "a copy kept before the first save",
+                    PersistStore.AsImportedSource.None => null,
+                    _ => null,
+                },
+                binary_kept = sessions.Store.KeptBinaryPath(e.Sha256) is not null,
             })],
             offset,
             limit);

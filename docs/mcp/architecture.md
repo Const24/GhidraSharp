@@ -94,6 +94,16 @@ with any death of its JVM nobody has been told of. `separateCopy` takes the same
 program, under `prog_<16 hex digits>_copy<n>` (`prog_<16 hex digits>-<tag>_copy<n>` for an import after the first), which an
 open by content never finds, and leaves that session as it is (D139).
 
+Two more folders at the store's root hold what no project keeps, and neither is an entry: no key is under them, and
+`list_store` reads the two-letter folders alone. `as-imported/<aa>/<key>/` holds a `record` of the database files
+an import left, by name and length, and of the import it was. While the project's files are those, the project is the
+program as imported; `save_program` copies it to `project/` there before the first save replaces them, and `asImported`
+opens a copy of whichever of the two holds it, as `separateCopy` opens one of the project. A record of an import the entry
+no longer is of counts for nothing, and the next import of that key deletes it with its copy (D-B1-2).
+`binaries/<aa>/<sha>/<file name>` is the binary of the first import of a sha, kept once the import is recorded, or at the
+first open by path of a binary the store holds an import of. An import that has no path and no `--source-dir` file reads
+it, after hashing it again: a kept file that no longer hashes to its sha is deleted and named in the refusal (D-B1-3).
+
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
 import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
 happened to the program through this server, opens with `v`, `ts`, `kind` and `actor`, and ends with `source_revision`, the

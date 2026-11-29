@@ -767,6 +767,16 @@ below says what an older server answers, it is one that reports this client's wi
   repeat the time. `run_script` with `expectReadOnly: true` is refused on a writable program before the script is stored,
   journaled or run, and the refusal names `separateCopy`; without it, the reply's `notice` says when the program was made
   writable. ([D-B1-1](docs/mcp/decisions.md))
+- **`open_program` takes `asImported`,** a read-only copy of the program as its import left it, under a `_copy` id like
+  `separateCopy`'s: the analysis alone, with none of the edits, script runs or analyses saved since. The store copies a
+  project aside before its first save, so a program that was saved takes its room in the store twice. `list_store` says
+  under `as_imported` what the option would open, and `list_programs` marks such a copy. A program a server older than
+  0.8.0 saved has no such copy; the refusal names a second import under an `import_tag` of its own as the way to the
+  analysis alone. ([D-B1-2](docs/mcp/decisions.md))
+- **The store keeps the binary of each import,** under `binaries/` at its root, so `open_program` by sha makes another
+  placement of a binary the store holds with no path and no `--source-dir`. `list_store` says `binary_kept`. An entry a
+  server older than 0.8.0 imported has no binary until its first open by path, which keeps it. A store grows by the size
+  of each binary. ([D-B1-3](docs/mcp/decisions.md))
 
 ### Fixed
 
@@ -784,6 +794,12 @@ below says what an older server answers, it is one that reports this client's wi
 - `run_script` on a read-only program marked it as holding unsaved changes that could never clear.
 - A script that did not compile left a writable program marked as holding unsaved changes, though it never started. Its
   attempt stays in the journal, and the program stays as clean as it was. ([D-B1-1](docs/mcp/decisions.md))
+- `open_program` by sha with a placement the store did not hold was refused as "is not cached" for a sha `list_store`
+  listed. The refusal says how many imports of the sha the store holds, that none is placed as the open states, and that
+  the new import needs the binary. ([D-B1-3](docs/mcp/decisions.md))
+- On a `snapshot` or `separateCopy`, `prior_markup` sent its reader to `unsaved_changes` on the copy for edits no save
+  followed, which a copy never holds. Its `note` says what the copy holds of the counts, and the unsaved line names the
+  program whose `list_programs` row shows them. ([D-B1-2](docs/mcp/decisions.md))
 - A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
   items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.

@@ -6,7 +6,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// The MCP server's <see cref="AnalysisStore"/>: the store's layout, locks and repair are the library's, and what this adds
 /// is the placement a caller states for an import (D123), which names the import's folder and is checked on every reopen.
 /// </summary>
-public sealed class PersistStore(string baseDir) : AnalysisStore(baseDir)
+public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir)
 {
     /// <summary>
     /// The tag of an import placed as <paramref name="stated"/> says: eight hex digits of the hash of what was stated, in

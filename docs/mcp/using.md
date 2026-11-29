@@ -53,6 +53,8 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 
 - `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
 - `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an import after the first, and script sources under `scripts/`.
+- `--source-dir`: needed only for a sha the store has never imported. The store keeps the binary of every import it makes,
+  under `binaries/`, so another placement of a sha it holds opens by the sha alone ([D-B1-3](decisions.md)).
 - `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
   on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
 - `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
@@ -65,6 +67,8 @@ or `unknown`, and `unknown` means it could not be read, not that anything is wro
 apart; a build made outside a git checkout has none, and a tree with changes not committed reports the commit
 it started from. `list_store` lists every
 placement of every binary in the cache, open or not: what each was imported as, and when and by which client.
+Its `as_imported` says whether `open_program` with `asImported` has the program as its import left it, and its
+`binary_kept` whether the store holds the binary, which a new placement of that sha is imported from.
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with, except that
 `transfer_markup` holds two programs resident for its whole pass and needs 2 or more. Past it the
@@ -513,6 +517,15 @@ The same copy can be had beside a program this server has open: `separateCopy: t
 read-only and on a JVM of its own, under the program's `program_id` with `_copy` and a number after it. The session the
 server has open keeps its unsaved work, a script's decoding for one, and other agents keep using it, so this is how to see
 the program as saved without `close_program` with `force`. Close the copy when done; each call takes another (D139).
+
+A copy as saved holds what every save wrote: once one agent saves a script's decoding, no agent can see what the analysis
+alone had found. `asImported: true` opens that instead: a read-only copy of the program as its import left it, under a
+`_copy` id as above, with none of the edits, script runs or analyses saved since. The store keeps it by copying the
+project aside before the program's first save, so the store holds such a program twice, and until that save the project
+itself is the program as imported. `list_store` says which under `as_imported`. An entry saved by a server older than
+0.8.0 has no such copy, and the refusal names the way round: a second import of the binary under an `import_tag` of its
+own, which a changed `analyzerOptions` gives. On a copy, `prior_markup` counts what the program it was taken of holds, and
+its `note` says how much of that the copy has ([D-B1-2](decisions.md)).
 
 ## run_script is off by default and not even listed
 

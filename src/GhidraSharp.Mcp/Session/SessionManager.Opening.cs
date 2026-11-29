@@ -181,7 +181,8 @@ public sealed partial class SessionManager
                 throw new PlacementTakenException();
             }
             RefuseImportChange(key, spec);
-            var (server, name, opened, imported) = await OpenOrCreateAsync(key, sourcePath, writable, spec, ct).ConfigureAwait(false);
+            (var server, var name, var opened, var imported, sourcePath) =
+                await OpenOrCreateAsync(key, sourcePath, writable, spec, ct).ConfigureAwait(false);
 
             await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
@@ -305,7 +306,14 @@ public sealed partial class SessionManager
         if (File.Exists(shaOrPath))
         {
             var full = Path.GetFullPath(shaOrPath);
-            return (PersistStore.Sha256OfFile(full), full);
+            var hashed = PersistStore.Sha256OfFile(full);
+            // An entry stored before the store kept binaries gets its own at the first open with the file in hand, so a
+            // later placement of the sha needs no path (D-B1-3). A binary not imported yet is kept once its import is.
+            if (store.IsImportFinished(hashed) || store.OtherImportKeys(hashed).Any(store.IsImportFinished))
+            {
+                _ = store.KeepBinary(hashed, full);
+            }
+            return (hashed, full);
         }
         // A folder and a mistyped path both used to read "neither a file nor a sha", which sent a caller to check a
         // spelling that was right.

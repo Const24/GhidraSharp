@@ -4087,3 +4087,76 @@ same open was refused with advice to `save_program`, which told a reader to save
   guarded script's refusal with no line and no `scripts/` folder, and the unguarded one's notice; opens writable, renames, and
   takes a default open that is not refused and leaves the edit and the writability; and runs a script that does not compile
   beside one that throws once started, with `unsaved_changes` false after the first and true after the second.
+
+## D-B1-2 — the store keeps a program as its import left it, and `asImported` opens a copy of that
+
+**Accepted (adds to D139, whose copy "as last saved" stands; D99's copy is the mechanism; D3 stands).** D139 answered a field
+report: an agent could not see what the analysis had found before another agent's script ran. Its copy is of the project as
+last saved, so it answers only until somebody saves. Agents on one server share a program and its saves (D3), and after the
+first `save_program` with a script's decoding in it, no option of any tool gave the analysis alone, and nothing said so.
+
+- **The store records what an import left.** Once an import's markers are written, `as-imported/<aa>/<key>/record` names the
+  import, by the time in its `.import`, and the project's database files by path and length. Measured on Ghidra 12.2: an
+  import leaves `db.1.gbf`, a save adds `db.2.gbf`, the next adds `db.3.gbf` and drops `db.1.gbf`, and a writable open closed
+  with no save changes none of them. So a project whose files are the recorded ones has not been saved, whatever opened it.
+- **`save_program` copies the project aside before the first save,** to `project/` beside the record, by a temporary folder
+  and one rename, so that a kill during the copy leaves no half of one to be read. Later saves find the copy and take nothing.
+  A copy that cannot be taken does not hold the save back: the save is its caller's work, and the reply says that `asImported`
+  has nothing to open for the program.
+- **`asImported: true` on `open_program`** opens a copy of whichever holds the program as imported, the project while nothing
+  has saved it or the copy kept aside, as D139 opens one of the project: read-only, on a JVM of its own, under
+  `prog_<16 hex digits>_copy<n>`, reaching no journal line, deleted at `close_program`. It is refused with `writable`,
+  `snapshot` or `separateCopy`. `list_store` says under `as_imported` which of the two an entry has, and `list_programs` marks
+  the copy.
+- **An entry with no record has nothing as imported, and the refusal names the way round.** That is every entry stored before
+  this, and one an older server sharing the store saved, whose files are no longer the recorded ones. The way round is a
+  second import of the binary under an `import_tag` of its own (D123), which one more stated analyzer option gives.
+- **Rejected: reading an old entry that holds only `db.1.gbf` as never saved.** The numbering is Ghidra's, measured on one
+  version and promised by none. A wrong guess hands a program with saved edits to a caller who asked for the analysis alone,
+  a clean reply over a wrong program (D86), where a refusal costs an import.
+- **Rejected: a copy at every import.** It doubles every entry, most of which are never saved, and until a save the project is
+  the copy. The cost taken instead: a program that was saved takes its room in the store twice, once.
+- **Rejected: importing again behind the option.** It takes as long as the first import, and a newer Ghidra or analyzer set
+  need not find what the stored import found, so the reply would be another analysis under the first one's name.
+- **A copy's `prior_markup` is worded against the program it was taken of.** The counts are of that program's journal. On a
+  copy the `note` says whether the copy holds none of what is counted (`asImported`) or what a save reached (`snapshot`,
+  `separateCopy`), and the line on unsaved edits names the id whose `list_programs` row shows them, where it used to send
+  the copy's reader to `unsaved_changes` on the copy, which a copy never has.
+- **No key moves.** `as-imported/` is not a two-letter folder, so nothing under it is an entry, and an entry stored before
+  this opens as it did.
+- **What holds it:** `PersistStoreKeptTests` reads the three states off files a test writes as an import and two saves leave
+  them, the record of an import made again, and a key computed for a fixed placement against the value it had before this.
+  `AsImportedTests` imports, saves twice under two renames, restarts the server and opens the copy with neither name beside
+  a `separateCopy` holding both; opens a copy before any save beside a session holding an unsaved rename; and deletes the
+  record, saves, and reads the refusal. `MarkupSummaryTests` reads a copy's note and its unsaved line.
+
+## D-B1-3 — the store keeps the binary of an import, so a new placement of a stored sha needs no path
+
+**Accepted (adds to D123; the resolver and `--source-dir` stand).** `open_program` by sha with another base, language or
+memory plan is a new import (D123), and an import reads the binary. For a sha `list_store` listed, it was refused as "is not
+cached and its source binary could not be located": false in its first half, and the caller's only way on was a path the
+caller might no longer have, on a machine the binary was imported on.
+
+- **The binary is kept once per sha,** at `binaries/<aa>/<sha>/<file name>` in the store, under the name the import named its
+  program by. It is copied after the import is recorded, by a temporary file whose hash is read before the rename, so a
+  source that changed after it was hashed for the key is not kept under that key. An import whose binary could not be kept
+  stands, with a warning in its `import` report.
+- **An entry stored before this gets its binary at the first open by path.** Such an open hashes the file anyway, and where
+  the store holds an import of that hash and no binary, it keeps the file, of a program open already too.
+- **An import with no path reads the resolver's file first and the kept one second.** The kept file is hashed again before
+  it is used, since an import under a sha's key must read the bytes the sha names. One that hashes to something else is
+  deleted, the refusal names it, and the next open by path keeps a whole one. A file that cannot be read now is left.
+- **What remains refused says which half is missing.** A sha the store has no import of: not in the store, and a sha alone
+  opens only what the store holds. A sha it has imports of and no binary: how many imports and their ids, that none is placed
+  as this open states, that the new import needs the binary, and that the store keeps one from 0.8.0 on. Both name the
+  path and `--source-dir`. `list_store` says `binary_kept` for each entry.
+- **Rejected: hashing every file a resolver returns.** A resolver is the embedder's word on where a sha's bytes are, as
+  `--source-dir` is the operator's, and its tree is theirs to keep right; the store checks what the store wrote.
+- **Rejected: a kept binary per placement.** One sha has one content.
+- **The cost is the binary's size per sha,** small beside its project. Deleting `binaries/` loses only the opens above.
+- **No key moves.** `binaries/` is not a two-letter folder, and `list_store` lists what it listed.
+- **What holds it:** `KeptBinaryTests` imports by path, deletes the file and opens the sha at another base, with a resolver
+  that finds nothing, and reads the session's source as the kept file; overwrites the kept file and reads the refusal and
+  the file's absence; reads the refusal for a stored sha with no binary and for a sha never stored; and writes the file back
+  and opens by path, after which `binary_kept` is true. `PersistStoreKeptTests` keeps a binary once and refuses a source
+  that hashes to something else.

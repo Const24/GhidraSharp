@@ -546,6 +546,8 @@ public sealed class HonestLossTests
         await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct);
         File.Delete(Path.Combine(run.Sessions.Store.DirectoryFor(run.Sha), ".program"));
         File.Delete(Path.Combine(run.Sessions.Store.DirectoryFor(run.Sha), ".import"));
+        // With no binary to import again from, as an entry stored before the store kept one has: with it the open imports.
+        Directory.Delete(Path.Combine(run.Root, "store", PersistStore.BinariesFolder), recursive: true);
 
         for (var open = 0; open < 2; open++)
         {
