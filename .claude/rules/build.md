@@ -29,13 +29,15 @@ repository root, so a clone builds the same on a fork or a runner.
   package's version and a date the calendar has (`DatedChangelogHeadingTests`). That version is
   `PackageVersion`, which is `Version` unless a switch or the environment sets it apart, and a prerelease
   keeps its suffix in the heading. The refusal comes before the build and names the part of the heading
-  that is wrong. The heading is read as a line, the file's first that starts `##`, and not as Markdown, so
-  a pack also refuses a line above it that opens a code fence, an HTML block or a comment, or underlines a
-  heading. `-p:ReleaseRehearsal=true` turns the check off, for a tree still `not published`: a test that
-  packs this tree's changelog passes it, and so does a rehearsal before the release dates the heading. A
-  `ReleaseRehearsal` left in the environment does the same, so such a pack warns `GHS0001`, and nothing
-  packed with it is pushed. `ChangelogPath` names the file read, which is how the test hands the check a
-  changelog of its own. The heading's forms are defined here once, and `VersionAgreementTests` reads the
+  that is wrong. The heading is read as a line, the file's first that starts `##` after at most three
+  spaces, and not as Markdown, so a pack also refuses a line above it that starts `<`, a fence, a quote,
+  or a list item holding a heading, or that underlines one. `-p:ReleaseRehearsal=true` turns the check
+  off, for a tree still `not published`: a test that packs this tree's changelog passes it, and so does a
+  rehearsal before the release dates the heading. A `ReleaseRehearsal` left in the environment does the
+  same, so such a pack warns `GHS0001`, and nothing packed with it is pushed. `ChangelogPath` names the
+  file read, which is how the test hands the check a changelog of its own. MSBuild's own
+  `ImportDirectoryBuildTargets=false` skips this file and the check with it, which is why the release
+  skill looks for it. The heading's forms are defined here once, and `VersionAgreementTests` reads the
   same strings through the test assembly's metadata.
 - **`.editorconfig`** (`root = true`): the style canon at warning severity, so the language server and the
   build push the same way. Carve-outs live here: `CS1591` off for what is not a library (tests, bench, the

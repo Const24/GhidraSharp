@@ -3889,3 +3889,16 @@ name `read_string` documented in 0.7.0, which had no `enum`, so such a host refu
 `UTF-8` and an unknown name not; `Each_option_advertises_the_values_it_takes` holds both lists whole and in order, which
 D118 cites it for; and `Each_option_with_an_enum_validates_its_own_default` holds every such option to the default it
 states, the null among them.
+
+## D161 — the older viewer of D121 runs on its own tree's client
+
+**Accepted (narrows D121: the viewer before B33's lock no longer runs beside this tree's client).** B52's gate refuses a
+server that names no wire before any call but `Ping`, and the server from before the lock names none, so passing it to
+this tree's program as `--viewer-args` ended in `GhidraServerTooOldException` at the viewer's start. `bench/README.md`
+now unpacks that commit whole, adds this tree's program to it and runs the program there, so the client, the holder and
+the viewer are all that commit's, the server B33's figures came from.
+
+- **No way past the gate.** B52 gives a caller that must reach an older server that server's client, and the bench is
+  a caller like any other.
+- **`--viewer-args` stays,** for a viewer of another build that speaks this tree's wire.
+- Rejected: building the old server alone and patching it to name a wire, which would measure a server no commit holds.

@@ -184,8 +184,8 @@ moment's refusal from another server on the directory or a tool reading the file
 Composed where composition saves the agent a turn, not mapped 1:1 onto the client (D7).
 
 Every tool declares all four MCP hints, because a hint left out reaches a host as the protocol's default, which is
-destructive, not idempotent and open world (D159). A tool that changes no program, no project's contents and no file a
-caller names is `ReadOnly`. Such a read can still make the server write its record of an open made earlier: a read of a
+destructive, not idempotent and open world (D159). A tool is `ReadOnly` when a call of it writes nothing on its own
+account, at its worst over its options. Such a read can still make the server write its record of an open made earlier: a read of a
 program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the project and, for a
 program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for a JVM found dead.
 Three that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file

@@ -38,6 +38,9 @@ public sealed class DatedChangelogHeadingTests
     [InlineData("## {0} — not published", "-p:BeforePack=", false)]
     // A dated line Markdown does not show, above the heading it does.
     [InlineData("<!--\n## {0} — 2026-03-09\n-->\n\n## {0} — not published", null, false)]
+    // An undated heading Markdown shows first, though no line starts with its `##`.
+    [InlineData("> ## {0} — not published\n\n## {0} — 2026-03-09", null, false)]
+    [InlineData("- ## {0} — not published\n\n## {0} — 2026-03-09", null, false)]
     public async Task A_pack_needs_the_newest_changelog_heading_dated_and_of_its_own_version(string newestHeading, string? withSwitch, bool packs)
     {
         var (exit, output, packages) = await PackAsync(newestHeading, withSwitch, build: false);

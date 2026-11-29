@@ -13,8 +13,9 @@
     <_ChangelogHeadingLine>^ ? ? ?##(?!#)</_ChangelogHeadingLine>
     <ChangelogNewestHeading>(?m)$(_ChangelogHeadingLine)[^\r\n]*</ChangelogNewestHeading>
     <!-- Markdown can hide a line that starts `##`, in a code fence or an HTML block or comment, and can make a heading
-         with no `##` by underlining it. This matches the first line above the newest heading that starts one of those. -->
-    <ChangelogLineHidingAHeading>(?m)^(?= ? ? ?(?:```|~~~|&lt;|[=-]+[ \t]*\r?$))(?&lt;=\A(?:(?!$(_ChangelogHeadingLine))[^\n]*\n)*)[^\r\n]*</ChangelogLineHidingAHeading>
+         that no line starts with `##`: by underlining it, or inside a quote or a list item. This matches the first line
+         above the newest heading that starts one of those. -->
+    <ChangelogLineHidingAHeading>(?m)^(?= ? ? ?(?:```|~~~|&lt;|&gt;|(?:[-*+]|[0-9]{1,9}[.)])[ \t]+#{1,6}(?:[ \t]|\r?$)|[=-]+[ \t]*\r?$))(?&lt;=\A(?:(?!$(_ChangelogHeadingLine))[^\n]*\n)*)[^\r\n]*</ChangelogLineHidingAHeading>
 
     <_ChangelogVersion>[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*)?</_ChangelogVersion>
     <_ChangelogVersionAlone>^$(_ChangelogVersion)$</_ChangelogVersionAlone>
@@ -54,7 +55,7 @@
     <Error Condition="'$(_NewestChangelogHeading)' == ''"
            Text="$(_PackNeeds), and the file has no line that starts with '##'. $(_PackRefusalEnd)" />
     <Error Condition="'$(_LineHidingAHeading)' != ''"
-           Text="$(_PackNeeds), and the line '$(_LineHidingAHeading)' stands above the file's first line that starts with '##'. This check reads lines, not Markdown, and such a line can hide a heading from Markdown (a code fence, an HTML block or comment) or make one with no '##' (an underline). Move it below the newest heading. $(_PackRefusalEnd)" />
+           Text="$(_PackNeeds), and the line '$(_LineHidingAHeading)' stands above the file's first line that starts with '##'. This check reads lines, not Markdown, and such a line can hide a heading from Markdown (a code fence, an HTML block or comment) or make one no line starts with '##' (an underline, a quote, a list item). Move it below the newest heading. $(_PackRefusalEnd)" />
 
     <PropertyGroup>
       <_HeadingHasVersion>$([System.Text.RegularExpressions.Regex]::IsMatch($(_NewestChangelogHeading), $(_ChangelogHeadingVersion)))</_HeadingHasVersion>

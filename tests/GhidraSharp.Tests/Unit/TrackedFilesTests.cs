@@ -28,7 +28,8 @@ public sealed class TrackedFilesTests
 
     /// <summary>
     /// A commit takes the staged copy, which the file on disk no longer shows once it is edited again. Git's own
-    /// verdict on that copy is the check: a NUL anywhere in it gives <c>i/-text</c>, and so does a CR with no LF.
+    /// verdict on that copy is the check: a NUL anywhere in it gives <c>i/-text</c>, and so do a CR with no LF and more
+    /// than one control byte in 128 printable ones.
     /// </summary>
     [Fact]
     public async Task Git_takes_no_staged_file_but_the_Gradle_wrapper_jar_for_binary()
@@ -40,7 +41,7 @@ public sealed class TrackedFilesTests
 
         Assert.Contains(WrapperJar, binary);
         binary.Remove(WrapperJar);
-        Assert.True(binary.Count == 0, "a NUL or a lone CR is staged in: " + string.Join(", ", binary));
+        Assert.True(binary.Count == 0, "git takes the staged copy for binary (a NUL, a lone CR or too many control bytes) of: " + string.Join(", ", binary));
     }
 
     /// <summary>Every tracked file, with what <c>git ls-files --eol</c> says of its bytes in the index and on disk.</summary>

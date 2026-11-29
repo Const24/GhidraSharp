@@ -39,7 +39,9 @@ cmd.exe, below.
   zip is what the GitHub Release attaches.
 - `dotnet pack -c Release` into a scratch folder, with no `-p:ReleaseRehearsal=true`: these are the
   packages that go out. The environment turns the check off, or points it at another file, as the switches
-  do, so `env | grep -i -E '^(ReleaseRehearsal|ChangelogPath)='` prints nothing first; then a pack that
+  do, and so do MSBuild's own two that skip or replace `Directory.Build.targets`, so
+  `env | grep -i -E '^(ReleaseRehearsal|ChangelogPath|ImportDirectoryBuildTargets|DirectoryBuildTargetsPath)='`
+  prints nothing first, and the pack's command line names none of the four either; then a pack that
   goes through with no `GHS0001` in its output says the heading is dated. Then install from it into a
   throwaway project and run the README quickstart, and `dotnet tool install --tool-path <scratch>` the MCP
   tool and speak one `initialize` and `tools/list` to it (D18: the install path is rehearsed, not reasoned

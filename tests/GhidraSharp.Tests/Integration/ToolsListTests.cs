@@ -58,9 +58,10 @@ public sealed class ToolsListTests
     [Fact]
     public async Task Each_option_with_an_enum_validates_its_own_default()
     {
+        // A required option states no default, so it has none to validate.
         var options = (from tool in await ToolsAsync("--dangerously-allow-scripts")
                        from option in Properties(tool).EnumerateObject()
-                       where option.Value.TryGetProperty("enum", out _)
+                       where option.Value.TryGetProperty("enum", out _) && option.Value.TryGetProperty("default", out _)
                        select (Name: $"{tool.Name}.{option.Name}", Schema: option.Value)).ToList();
 
         Assert.All(options, option => Assert.True(Validates(option.Schema, option.Schema.GetProperty("default")), option.Name));

@@ -25,10 +25,10 @@ an older wire at its first call other than `Ping`, so update the server with the
   when `GHIDRA_INSTALL_DIR` is unset or names no Ghidra install.
 - **A pack needs the changelog's newest heading dated.** `dotnet pack` of the client, the server package or the MCP tool, in any
   configuration, stops with an error unless the newest heading of `CHANGELOG.md` is `## X.Y.Z — YYYY-MM-DD`, with the package's
-  version, a prerelease's with its suffix, and a date the calendar has. The heading is read as the file's first line that starts
-  `##`, so a pack also refuses a line above it that opens a code fence, an HTML block or a comment, or underlines a heading. A
-  tree whose heading still says `not published` packs with `-p:ReleaseRehearsal=true`, which turns the check off and puts
-  warning `GHS0001` in the pack's output: do not push what it packs.
+  version, a prerelease's with its suffix, and a date the calendar has. The heading is the file's first line that starts `##`
+  after at most three spaces, so a pack also refuses a line above it that starts `<`, a fence, a quote, a list item holding a
+  heading, or an underline. A tree whose heading still says `not published` packs with `-p:ReleaseRehearsal=true`, which turns
+  the check off and puts warning `GHS0001` in the pack's output: do not push what it packs.
 - **`GhidraServer.StartAsync` returns once the JVM it spawned has answered.** It reads the port from the server's stdout and
   pings under `StartupTimeout`, so Ghidra's load is paid at the start, across a whole `GhidraServerPool` at once. If 120 seconds
   is short on a slow machine, raise `StartupTimeout`. A Ghidra that cannot load fails the start, and so does a server older than
@@ -165,11 +165,11 @@ an older wire at its first call other than `Ping`, so update the server with the
 
 #### The MCP server
 
-- **A host entry that names a 0.7.x server stops working at the first `open_program`.** The NuGet tool carries no server, so
-  a 0.7.x install names one through `--server-dir`, `GHIDRASHARP_SERVER_DIR` or `--argfile`. After `dotnet tool update`, the
-  open fails to start that server, the error names it and what chose it, and `server_info`'s `server_wire` check fails it. Unzip
-  `ghidrasharp-server-0.8.0.zip` from the release and point the entry at it, or at an argfile written for it.
-  ([B52](docs/bridge/decisions.md))
+- **A host entry that names a 0.7.x server stops working at the first call that starts a server, such as `open_program`.** The
+  NuGet tool carries no server, so a 0.7.x install names one through `--server-dir`, `GHIDRASHARP_SERVER_DIR` or `--argfile`.
+  After `dotnet tool update`, that call fails to start the server, the error names it and what chose it, and `server_info`'s
+  `server_wire` check fails it. Unzip `ghidrasharp-server-0.8.0.zip` from the release and point the entry at it, or at an
+  argfile written for it. ([B52](docs/bridge/decisions.md))
 - **The command line is strict.** An argument that is not one of its flags, a bare word such as `stdio` included, a flag with no
   value, and a number it cannot read or one too small for its flag, such as `--max-open 0`, stop it from starting, with a line
   on stderr and exit code 2. 0.7.0 skipped each of them and started on its defaults. `--version` and `--help` print and exit,
@@ -335,8 +335,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 
 #### New in the client and the server
 
-A released server older than this client is refused at its first call (The client, above), so where an item below says what an
-older server answers, it is one that reports this client's wire but lacks part of it, as a custom server or a test double can.
+A released server older than this client is refused at its first call but `PingAsync` (The client, above), so where an item
+below says what an older server answers, it is one that reports this client's wire but lacks part of it, as a custom server can.
 
 - **`DescribeAddressAsync`** returns the memory block and the function holding an address, where having neither is an answer.
   ([D60](docs/mcp/decisions.md))
@@ -464,8 +464,8 @@ older server answers, it is one that reports this client's wire but lacks part o
 - **`OpenProgramBySha256Async(projectPath, sha256)`** opens the program in a project that records that SHA-256 of the file it was
   imported from, in whichever folder it sits. It takes the project's lock before it reads any program, so a project another
   process holds fails as any open of it does. None or several programs recording the hash fail, naming each with the hash it
-  records. Against a server older than this client, which skips the hash and opens the first program in the root folder, it
-  fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
+  records. Against a server that answers without the hash, as one older than this client did with the first program in the root
+  folder, it fails and says to update the server. **`ProgramInfo.PathInProject`** is the path in the project an open or an import put the
   program at, which `OpenProgramAsync` takes back. ([B33](docs/bridge/decisions.md))
 - **`GhidraScriptFailedException` carries `Stdout`, `Stderr` and `ScriptStack`** for a script that threw once it had started:
   what it printed, and its frames down to its own deepest one. `RunScriptReply` has `stack`, and `stdout` and `stderr` on a
@@ -837,8 +837,8 @@ older server answers, it is one that reports this client's wire but lacks part o
 - ModelContextProtocol 2.3, which speaks the 2026-07-28 MCP revision and still accepts older clients. ([D90](docs/mcp/decisions.md))
 - grpc-java 1.85 with Netty 4.2, protobuf 4.36 / 3.36, Grpc.* 2.85, Gradle 9.8.2.
 - `bench/GhidraSharp.HeldProjectView` reruns the measurement of a held project listed beside its holder, against this
-  server or the one before the list took the lock; `bench/README.md` says how. ([B33](docs/bridge/decisions.md),
-  [D121](docs/mcp/decisions.md))
+  server or, built in the tree from before the list took the lock, against that one; `bench/README.md` says how.
+  ([B33](docs/bridge/decisions.md), [D121, D161](docs/mcp/decisions.md))
 - `bench/verify.py` excuses decompiler nondeterminism per function, and by name. It excused a target's whole decompile dump
   when two pyghidra runs differed anywhere, so a bridge difference at one function passed behind a flap at another. A function
   is now excused only when the two pyghidra runs differ at it and the bridge's text equals one of them, with the same functions

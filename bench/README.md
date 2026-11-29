@@ -95,19 +95,19 @@ and `--out` writes the lines to a file as well, as they come. `GHIDRASHARP_ARGFI
 
 Against this repository's server every list of the held project is refused, as B33 decided, so A and B count each list as a
 failure and no entry changes but the holder's own. B33's figures came from a viewer that read through Ghidra's view, which takes
-no lock, as the server did before the commit that made the list take the lock. To run that viewer, build the server of the commit
-before it outside this tree and pass its argfile:
+no lock, as the server did before the commit that made the list take the lock. That server names no wire, which this client
+refuses (B52), so build the commit before it whole outside this tree, add this program to it, and run the program there (D161):
 
 ```sh
 lock=$(git log -1 --format=%h --grep="ListProjectPrograms reads under the project's lock")
 view=$(mktemp -d)
-git archive "$lock^" server proto | tar -x -C "$view"
+git archive "$lock^" | tar -x -C "$view" && git archive HEAD bench/GhidraSharp.HeldProjectView | tar -x -C "$view"
 (cd "$view/server" && ./gradlew writeServerArgs)
-dotnet run --project bench/GhidraSharp.HeldProjectView -- --saves 1000 --viewer-args "$view/server/build/ghidrasharp-java.args"
+(cd "$view" && dotnet run --project bench/GhidraSharp.HeldProjectView -- --saves 1000)
 ```
 
 These lines need the repository's full history: in a shallow clone `git log` does not find the commit, `lock` stays empty and
-`git archive` fails. The older server builds with `GHIDRA_INSTALL_DIR` and `JAVA_HOME` set, as this one does. The run ends with
-exit code 0 after its four phases, whatever it saw.
+`git archive` fails. That commit builds with `GHIDRA_INSTALL_DIR` and `JAVA_HOME` set, as this one does, and its client, holder
+and viewer are all its own. The run ends with exit code 0 after its four phases, whatever it saw.
 
 What B33 saw is rare: one run of four, at 1000 saves, showed a third version and a short list, and the other three neither.
