@@ -392,6 +392,14 @@ that did not, and from those whose save was cut off with no word of how it ended
 a script's text. No tool rewrites it;
 reverting is a human operation on the file.
 
+`markup_history` pages the journal oldest first, and `newestFirst` pages it from the last line back, which is where a caller
+resuming work starts. `kinds` keeps the lines of those kinds, `since` and `until` those written between two UTC instants, both
+included and given as a line's `ts` prints one, and `fromProgram` those `transfer_markup` wrote from one source, named by its
+`program_id` or by the `from_program` such a line gives. `total` then counts the lines kept, and `unfiltered_total` the
+journal. A filtered page is not the journal: the `import`, `writable_open`, `save_attempt` and `save` lines around an edit are
+what say whether it reached the project, and a filter by kind or source leaves them out, so read those kinds too before
+calling an edit saved or lost (D-B2-2).
+
 An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
 written is not sent at all, and its error begins `Nothing was saved`, because the journal has to know a save may have landed before one can

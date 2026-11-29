@@ -744,6 +744,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
   has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
   and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
+- **`markup_history` takes `kinds`, `since`, `until`, `fromProgram` and `newestFirst`.** The first four keep only the journal
+  lines of those kinds, written between two UTC instants, both included, or written by `transfer_markup` from one program;
+  `total` then counts the lines kept and `unfiltered_total` the whole journal. `newestFirst` pages from the last line back.
+  A filter by kind or source leaves out the `import`, `writable_open`, `save_attempt` and `save` lines that say whether an
+  edit reached the project, so read those kinds too before calling an edit saved or lost. ([D-B2-2](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to

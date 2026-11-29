@@ -85,6 +85,7 @@ internal static class ToolOptions
                 foreach (var option in schema["properties"]?.AsObject().Select(p => p.Value).OfType<JsonObject>() ?? [])
                 {
                     CloseEntries(option);
+                    ListOnEntries(option);
                     ListNull(option);
                 }
                 tool.InputSchema = JsonElement.Parse(schema.ToJsonString());
@@ -105,6 +106,22 @@ internal static class ToolOptions
             foreach (var field in properties.Select(p => p.Value).OfType<JsonObject>())
             {
                 CloseEntries(field);
+            }
+        }
+    }
+
+    // The SDK writes an option's allowed values on the option, and for one that takes several that is the array: an
+    // enum there lists no array, so a client that validates a call would refuse every one. They are its entries' values.
+    private static void ListOnEntries(JsonObject option)
+    {
+        if (option["enum"] is JsonArray values && option["items"] is JsonObject entries)
+        {
+            option.Remove("enum");
+            entries["enum"] = values;
+            // An entry is one of the values, so never null, which the SDK allows wherever the element type does.
+            if (entries["type"] is JsonArray types && types.Where(type => type?.GetValue<string>() != "null").ToList() is [var only])
+            {
+                entries["type"] = only!.GetValue<string>();
             }
         }
     }

@@ -447,20 +447,32 @@ public sealed partial class AnnotationTools
         "save between it and the next writable_open is lost, and one below the last save may be. A save_attempt " +
         "with no save after it was sent and may have landed, so the edits above it are unknown. A row with " +
         "v:1 comes from an earlier format: " +
-        "old_captured:false there means the replaced value was not recorded, not that nothing was there.")]
+        "old_captured:false there means the replaced value was not recorded, not that nothing was there. " +
+        "kinds, since, until and fromProgram each keep only the rows they match, and together only the rows all of them " +
+        "match; total then counts the rows kept and unfiltered_total the whole journal. A filtered view is not the " +
+        "journal: whether an edit reached the project is said by the import, writable_open, save_attempt and save rows " +
+        "around it, which a filter by kind or source drops, so read those kinds too, or the journal unfiltered, before " +
+        "calling an edit saved or lost. newestFirst pages from the last row back.")]
     public static async Task<object> MarkupHistory(
         SessionManager sessions,
         MarkupJournal journal,
         [Description("The program_id to query.")] string programId,
         [Description("Also return each stored script's text on its run_script row.")] bool includeScriptSource = false,
-        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description("Row offset to start the page at, counted in the rows kept and in the order asked for.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
+        [Description("Only rows of these kinds, as [\"rename\", \"comment\"]; omitted, every kind."), HistoryFilter.Kinds] string[]? kinds = null,
+        [Description("Only rows written at or after this UTC instant, as a row's ts prints it: 2026-01-31T12:00:00Z. A row with no ts is left out.")] string? since = null,
+        [Description("Only rows written at or before this UTC instant, as a row's ts prints it. A row with no ts is left out.")] string? until = null,
+        [Description("Only the rows transfer_markup wrote from this program: its program_id, or the source such a row names.")] string? fromProgram = null,
+        [Description("The newest row first; false, the default, is oldest first.")] bool newestFirst = false,
         CancellationToken ct = default)
     {
+        // Before any session is touched: a mistyped kind must not pay for bringing a suspended program back.
+        var filter = HistoryFilter.Parse(kinds, since, until, fromProgram);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         var all = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
-        var page = Paginate.Of(all, offset, limit);
+        var page = HistoryPage(all, filter, newestFirst, offset, limit);
         var rows = new List<MarkupEntry>(page.Items.Count);
         foreach (var row in page.Items)
         {
@@ -471,6 +483,14 @@ public sealed partial class AnnotationTools
                 : replied);
         }
         return page with { Items = rows };
+    }
+
+    /// <summary>The page of a journal a filter and an order leave, with the journal's own count beside the filtered one (D-B2-2).</summary>
+    internal static Page<MarkupEntry> HistoryPage(IReadOnlyList<MarkupEntry> all, HistoryFilter filter, bool newestFirst, int offset, int limit)
+    {
+        var kept = filter.Filters ? all.Where(filter.Keeps) : all;
+        var ordered = (newestFirst ? kept.Reverse() : kept).ToList();
+        return Paginate.Of(ordered, offset, limit) with { UnfilteredTotal = filter.Filters ? all.Count : null };
     }
 
     // The journal keeps the field names its lines were written with, engineVersion and scriptPath among them and fileOffset

@@ -34,6 +34,19 @@ public sealed class ToolsListTests
                 .EnumerateArray().Select(v => v.GetInt32()));
     }
 
+    // An array's values are those of each entry: on the array itself the enum would refuse every array a caller sends.
+    [Fact]
+    public async Task An_option_that_takes_several_values_advertises_them_on_its_entries()
+    {
+        var kinds = Properties((await ToolsAsync()).Single(t => t.Name == "markup_history")).GetProperty("kinds");
+
+        Assert.False(kinds.TryGetProperty("enum", out _), kinds.GetRawText());
+        Assert.Equal("string", kinds.GetProperty("items").GetProperty("type").GetString());
+        Assert.Equal(
+            Const24.GhidraSharp.Mcp.Markup.HistoryFilter.KnownKinds,
+            kinds.GetProperty("items").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+    }
+
     // The four names a reply gives, then the other spellings the descriptions name for them.
     private static readonly string[] EncodingSpellings =
         ["ascii", "utf-8", "utf-16le", "utf-16be", "utf8", "utf16le", "utf16be", "utf-16", "utf16"];

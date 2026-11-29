@@ -4068,3 +4068,28 @@ that leaves out the nearer way is a wrong hint.
   take no `asEntry`, and their refusals stay as D104 left them: a refusal that named another tool's option would read
   as this tool's. Each tool that gains the option names it from the same place, `CodeTools.NoFunctionHolds`.
 - **What holds it:** `CodeToolsTests` reads each refusal through `decompile` and through three tools with no `asEntry`.
+
+## D-B2-2 — `markup_history` filters by kind, time and source, and says how much it left out
+
+**Accepted.** `markup_history` took a page size and nothing else. Three edits and one save made seven lines, since an
+import, each writable open and each save attempt write one too, so bookkeeping outnumbers edits, and the newest lines
+sat on the last page, which a caller reached only after a first call gave `total`.
+
+- **In the host, before the page is cut.** The journal is read whole in the host already, so the filter costs no wire
+  change. `total`, `has_more` and `next_offset` speak of the lines kept, and an `offset` counts in them.
+- **`kinds`, an array whose entries the schema lists.** The values are every kind a line can have, the ones this
+  server only reads among them, and an unknown one is refused with the list. The SDK writes an option's allowed values
+  on the option itself, which for an array refuses every array, so the tool list moves them onto the entries.
+- **`since` and `until`, UTC instants, both included,** compared with a line's `ts`, so a value copied from a line
+  keeps that line. An instant with no offset is read as UTC and a date alone as that day's first instant; anything else
+  is refused with the form a line prints. A line with no `ts`, as a damaged one can be, is in no span of time.
+- **`fromProgram` is matched against `from_program`,** the one field of a line that names another program (D149). A
+  line holds the source's store key and a caller holds a `program_id`, which is made from that key, so the option takes
+  either, and a separate copy's id names its parent's source.
+- **`newestFirst`,** since the tail is what a resuming caller wants and what the paging hid.
+- **`unfiltered_total` beside `total`, on a filtered reply only,** so a filtered page is not read as the journal, and
+  the description says what a filter by kind or source drops: the `import`, `writable_open`, `save_attempt` and `save`
+  lines that decide whether an edit reached the project (D49). Rejected: keeping those lines in every filtered
+  view, which would make `kinds` mean something other than what it says.
+- **What holds it:** `MarkupHistoryFilterTests` filters a journal whose lines are written with instants of their own,
+  and holds the filter's kinds to those the journal's source writes; `ToolsListTests` reads the entries' values.

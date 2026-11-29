@@ -21,6 +21,10 @@ public sealed record Page<T>(
     [JsonPropertyName("absence")]
     public object? Absence { get; init; }
 
+    /// <summary>On a page of rows a filter kept, how many rows there are with no filter; <see cref="Total"/> counts the kept ones.</summary>
+    [JsonPropertyName("unfiltered_total")]
+    public int? UnfilteredTotal { get; init; }
+
     /// <summary>On a read from an address no row starts at, where the first row is.</summary>
     [JsonPropertyName("first_row_at")]
     public string? FirstRowAt { get; init; }
