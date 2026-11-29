@@ -33,6 +33,9 @@ public sealed record McpOptions
     /// <summary>Java <c>@argfile</c> from a source build or a published copy. A ServerDir given beside it wins, and this is not read.</summary>
     public string? ArgFile { get; init; }
 
+    /// <summary>The folder each JVM runs in, where a start keeps the jar that carries its classpath, or <c>null</c> for the library's own under the user's local application data.</summary>
+    public string? LaunchDir { get; init; }
+
     /// <summary>The java each program's JVM runs, or <c>null</c> for <c>JAVA_HOME</c>'s, else the first on <c>PATH</c>. A client that passes on only part of its environment leaves the server no <c>JAVA_HOME</c>.</summary>
     public string? JavaExe { get; init; }
 
@@ -61,6 +64,7 @@ public sealed record McpOptions
         {
             ServerDirectory = ServerDir,
             ArgFile = ArgFile,
+            LaunchDirectory = LaunchDir,
             GhidraInstallDir = GhidraInstallDir,
             JavaExe = JavaExe,
             CallLimit = CallLimit,
@@ -79,6 +83,7 @@ public sealed record McpOptions
         ("--max-open", "<n>", "programs resident at once, one JVM each; default 4"),
         ("--server-dir", "<dir>", "another ghidrasharp-server than the one beside this dll"),
         ("--argfile", "<file>", "a Java @argfile that names another server's classpath"),
+        ("--launch-dir", "<dir>", "the folder each JVM runs in; default: ghidrasharp-launch in the user's local application data"),
         ("--ghidra", "<dir>", "the Ghidra install; default GHIDRA_INSTALL_DIR"),
         ("--java", "<file>", "the java to run; default JAVA_HOME's, else the first on PATH"),
         ("--call-limit-seconds", "<n>", "how long a JVM may answer nothing before it is killed, 0 for never; default 1800"),
@@ -137,6 +142,7 @@ public sealed record McpOptions
             MaxOpen = Number(values, "--max-open", least: 1) ?? 4,
             ServerDir = values.GetValueOrDefault("--server-dir"),
             ArgFile = values.GetValueOrDefault("--argfile"),
+            LaunchDir = values.GetValueOrDefault("--launch-dir"),
             GhidraInstallDir = values.GetValueOrDefault("--ghidra"),
             JavaExe = values.GetValueOrDefault("--java"),
             CallLimit = callLimit switch

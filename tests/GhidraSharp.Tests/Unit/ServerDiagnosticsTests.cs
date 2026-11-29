@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
@@ -174,6 +175,166 @@ public sealed class ServerDiagnosticsTests
         Assert.Equal(line.Remedy, refused);
     }
 
+    // What an argfile leaves on the line is its options: one the code page cannot write need name no file, so the
+    // remedy is first to change it.
+    [Fact]
+    public void An_option_in_the_argfile_that_the_code_page_cannot_write_fails_the_command_line_check_which_says_to_change_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
+        const string option = "-Dprobe.name=\u5de5\u5177";
+        var run = new Scene { ArgFileOptions = [option] };
+
+        var line = run.Checks().Single(c => c.Name == "command_line");
+        var refused = ServerDiagnostics.CommandLineRefused(run.Options.ToServerOptions());
+
+        if (GhidraServer.MeasureCommandLine(run.Options.ToServerOptions()).CodePage == 65001)
+        {
+            // A machine set to UTF-8 writes every text, and java takes this one there.
+            Assert.Equal(ServerDiagnostics.Ok, line.Status);
+            return;
+        }
+        Assert.Equal(ServerDiagnostics.Failed, line.Status);
+        Assert.StartsWith($"'{option}' is on java's command line, and this machine's ANSI code page (", line.Detail, StringComparison.Ordinal);
+        Assert.EndsWith("so this is from the argfile: an option in it, or the argfile's own path where it names no classpath.", line.Detail, StringComparison.Ordinal);
+        Assert.Equal(
+            "Change that option to text the code page writes, such as plain ASCII; where what it cannot write is the name of a file, the " +
+            "argfile's own among them, put that file under a folder whose name the code page writes. Or leave --argfile out where a server is beside this dll.",
+            line.Remedy);
+        Assert.Equal(line.Remedy, refused);
+    }
+
+    // The jars are off the line, so only an argfile's options can fill the 32,766 characters Windows takes.
+    [Fact]
+    public void An_argfile_whose_options_overfill_the_line_fails_the_command_line_check_which_says_to_give_fewer()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the command line this way");
+        var run = new Scene { ArgFileOptions = ["-Dfill=" + new string('a', 32766)] };
+
+        var line = run.Checks().Single(c => c.Name == "command_line");
+
+        Assert.Equal(ServerDiagnostics.Failed, line.Status);
+        Assert.Matches("^[0-9]+ of the 32766 characters Windows takes: Windows would refuse to start java\\.", line.Detail);
+        Assert.EndsWith("so what fills it is the argfile's options.", line.Detail, StringComparison.Ordinal);
+        Assert.Equal("Give the argfile fewer options, or shorter ones.", line.Remedy);
+        Assert.Equal(line.Remedy, ServerDiagnostics.CommandLineRefused(run.Options.ToServerOptions()));
+    }
+
+    // A start reads an argfile itself: as UTF-8, else through the ANSI code page as java read it, and a folder/* entry
+    // as the jars of that folder. The checks read it the same way, or they fail a server that starts.
+    [Theory]
+    [InlineData("its server's jars named by a wildcard")]
+    [InlineData("written in the ANSI code page")]
+    public void An_argfile_a_start_takes_is_read_by_the_checks_as_the_start_reads_it(string form)
+    {
+        var ansi = form == "written in the ANSI code page";
+        if (ansi)
+        {
+            Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows has an ANSI code page for java to read an argfile through");
+        }
+        // 0xE0 to 0xE4 alone are no UTF-8, and a letter in every single-byte code page of Windows.
+        var run = ansi
+            ? new Scene { ArgFileInAnsi = true, InstallFolder = Marshal.PtrToStringAnsi(Marshal.UnsafeAddrOfPinnedArrayElement((byte[])[0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0], 0))! }
+            : new Scene { ServerJarsByWildcard = true };
+        if (ansi && GhidraServer.MeasureCommandLine(run.Options.ToServerOptions()).CodePage == 65001)
+        {
+            // A machine set to UTF-8 has no other reading of a file than UTF-8.
+            return;
+        }
+
+        var checks = run.Checks();
+
+        Assert.All(checks, c => Assert.True(c.Status == ServerDiagnostics.Ok, $"{c.Name}: {c.Detail}"));
+        Assert.Contains(checks, c => c.Name == "server_wire");
+        Assert.Equal($"The argfile and the install are both {run.Options.GhidraInstallDir}", checks.Single(c => c.Name == "argfile_ghidra").Detail);
+    }
+
+    // 0.7 wrote nothing at a start. Now java runs in a folder the start keeps a jar in, and one that cannot be written
+    // failed every open while every check read ok.
+    [Fact]
+    public void A_launch_folder_that_cannot_be_written_fails_the_launch_check_which_names_the_flag_that_moves_it()
+    {
+        var run = new Scene();
+        var good = new Scene();
+        run.BlockTheLaunchFolder();
+
+        var launch = run.Checks().Single(c => c.Name == "launch");
+        var ok = good.Checks().Single(c => c.Name == "launch");
+
+        Assert.Equal(ServerDiagnostics.Ok, ok.Status);
+        Assert.Equal($"java runs in {good.Options.LaunchDir}, from --launch-dir, which holds the jar that carries its classpath", ok.Detail);
+        Assert.Equal((false, null), ServerDiagnostics.StartRefused(good.Options.ToServerOptions()));
+        Assert.Equal(ServerDiagnostics.Failed, launch.Status);
+        Assert.StartsWith($"A start runs java in {run.Options.LaunchDir}, from --launch-dir, where it keeps the jar that carries the classpath, and cannot: the jar", launch.Detail, StringComparison.Ordinal);
+        Assert.Contains("could not be written", launch.Detail, StringComparison.Ordinal);
+        Assert.StartsWith("Point --launch-dir at a folder this user can write and no other user can", launch.Remedy, StringComparison.Ordinal);
+        Assert.Equal((true, launch.Remedy), ServerDiagnostics.StartRefused(run.Options.ToServerOptions()));
+    }
+
+    // The client refuses a path Ghidra cannot work from in words that name the path and where to move it: the check
+    // passes them on, and the command line of a launch that is refused is not measured.
+    [Fact]
+    public void A_server_under_a_path_a_start_refuses_fails_the_launch_check_in_the_clients_words()
+    {
+        var run = new Scene { WithServerDir = true, ServerFolder = $"semi{Path.PathSeparator}colon" };
+
+        var checks = run.Checks();
+
+        var launch = checks.Single(c => c.Name == "launch");
+        Assert.Equal(ServerDiagnostics.Failed, launch.Status);
+        Assert.StartsWith($"A start is refused before java runs. The classpath entry '{Path.Combine(run.Options.ServerDir!, "lib", "GhidraSharpServer.jar")}' holds '{Path.PathSeparator}'", launch.Detail, StringComparison.Ordinal);
+        Assert.Null(launch.Remedy);
+        Assert.Equal((true, null), ServerDiagnostics.StartRefused(run.Options.ToServerOptions()));
+        if (OperatingSystem.IsWindows())
+        {
+            var line = checks.Single(c => c.Name == "command_line");
+            Assert.Equal(ServerDiagnostics.Unknown, line.Status);
+            Assert.EndsWith("or a start refuses its path, as the launch check says.", line.Detail, StringComparison.Ordinal);
+        }
+    }
+
+    // Windows runs no program whose path is 260 characters or more, and decompile.exe is 55 below the install: the file
+    // is there, Ghidra says it is not found, and no program opens. At 259 it runs.
+    [Theory]
+    [InlineData(204, ServerDiagnostics.Ok)]
+    [InlineData(205, ServerDiagnostics.Failed)]
+    public void A_decompiler_at_a_path_too_long_for_Windows_to_run_fails_its_check_and_the_launch(int installLength, string status)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the path of a program it starts");
+        var run = new Scene { InstallLength = installLength };
+
+        var checks = run.Checks();
+
+        var decompiler = checks.Single(c => c.Name == "decompiler");
+        var launch = checks.Single(c => c.Name == "launch");
+        Assert.Equal(installLength, run.Options.GhidraInstallDir!.Length);
+        Assert.Equal((status, status), (decompiler.Status, launch.Status));
+        if (status == ServerDiagnostics.Failed)
+        {
+            Assert.EndsWith(
+                "decompile.exe is 260 characters, and Windows starts no program whose path is longer than 259: Ghidra would say the " +
+                "decompiler is not found, and no program would open.", decompiler.Detail, StringComparison.Ordinal);
+            Assert.Equal("Point --ghidra or GHIDRA_INSTALL_DIR at an install under a path of at most 204 characters.", decompiler.Remedy);
+            Assert.EndsWith("Use an install under a path of at most 204 characters.", launch.Detail, StringComparison.Ordinal);
+        }
+    }
+
+    // An open that fails on the folder java runs in ran no server, so it names none: it ends with the flag to change.
+    [Fact]
+    public async Task A_start_refused_for_its_launch_folder_in_a_session_ends_with_the_flag_and_names_no_server()
+    {
+        var run = new Scene();
+        run.BlockTheLaunchFolder();
+        var options = run.Options;
+        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
+            new DirectoryProgramResolver(options.StoreDir), new MarkupJournal(options.JournalDir), environment: _ => null);
+
+        var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
+
+        Assert.IsType<IOException>(failed.InnerException);
+        Assert.Contains("in GhidraServerOptions.LaunchDirectory.\nPoint --launch-dir at a folder this user can write", failed.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("The server it started is", failed.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_report_at_start_names_the_server_that_won_what_it_passed_over_and_what_is_broken()
     {
@@ -253,6 +414,7 @@ public sealed class ServerDiagnosticsTests
         {
             StoreDir = Path.Combine(root, "store"),
             JournalDir = Path.Combine(root, "journal"),
+            LaunchDir = Path.Combine(root, "launch"),
             ArgFile = argFile,
             JavaExe = FakeJava.ExitingWith(3),
         };
@@ -275,6 +437,7 @@ public sealed class ServerDiagnosticsTests
         {
             StoreDir = Path.Combine(root, "store"),
             JournalDir = Path.Combine(root, "journal"),
+            LaunchDir = Path.Combine(root, "launch"),
             ServerDir = Path.Combine(root, "old-unzipped", "ghidrasharp-server"),
             JavaExe = FakeJava.ExitingWith(3),
         };
@@ -298,6 +461,7 @@ public sealed class ServerDiagnosticsTests
         {
             StoreDir = Path.Combine(root, "store"),
             JournalDir = Path.Combine(root, "journal"),
+            LaunchDir = Path.Combine(root, "launch"),
             ArgFile = argFile,
             JavaExe = FakeJava.ExitingWith(3),
         };
@@ -322,6 +486,7 @@ public sealed class ServerDiagnosticsTests
     {
         private readonly string _root = Directory.CreateTempSubdirectory("ghs_doctor_").FullName;
         private string? _blockedStore;
+        private string? _blockedLaunch;
 
         public string ArgFileInstall { get; init; } = "install";
 
@@ -355,7 +520,24 @@ public sealed class ServerDiagnosticsTests
         /// <summary>The number in the server's <c>wire-revision</c>, or <c>null</c> for a server from before it had one.</summary>
         public int? ServerWire { get; init; } = GhidraClient.WireRevision;
 
-        private string Install => Path.Combine(_root, "install");
+        /// <summary>The folder the install is in, under the scene's root.</summary>
+        public string InstallFolder { get; init; } = "";
+
+        /// <summary>How long the install's path is to be, or <c>null</c> for one just under the root.</summary>
+        public int? InstallLength { get; init; }
+
+        /// <summary>JVM options the argfile holds before its classpath.</summary>
+        public string[] ArgFileOptions { get; init; } = [];
+
+        /// <summary>The argfile is written through the ANSI code page, as one made by hand for java itself.</summary>
+        public bool ArgFileInAnsi { get; init; }
+
+        /// <summary>The argfile names the server by <c>folder/*</c>, the jars of a folder, and not by its class directories.</summary>
+        public bool ServerJarsByWildcard { get; init; }
+
+        private string Install => InstallLength is { } length
+            ? Path.Combine(_root, new string('i', length - _root.Length - "//install".Length), "install")
+            : Path.Combine(_root, InstallFolder, "install");
 
         public McpOptions Options
         {
@@ -372,14 +554,42 @@ public sealed class ServerDiagnosticsTests
                     }
                 }
                 var argFile = Path.Combine(_root, "server.args");
-                var jar = Path.Combine(_root, ArgFileInstall, "Ghidra", "Framework", "Generic", "lib", "Generic.jar").Replace('\\', '/');
-                // As 'writeServerArgs' writes it: the server's class and resource directories among Ghidra's jars.
-                var resources = Path.Combine(_root, "server-build", "resources", "main");
-                File.WriteAllText(argFile, $"-cp\n\"{jar}{Path.PathSeparator}{resources}\"\nsome.Main\n");
+                var jar = Path.Combine(ArgFileInstall == "install" ? Install : Path.Combine(_root, ArgFileInstall), "Ghidra", "Framework", "Generic", "lib", "Generic.jar");
+                // As 'writeServerArgs' writes it: the server's class and resource directories among Ghidra's jars, each
+                // with forward slashes, since a backslash inside an argfile's quotes escapes what follows it.
+                var resources = Path.Combine(_root, InstallFolder, "server-build", "resources", "main");
+                var jars = Path.Combine(_root, "server-jars");
+                var classPath = $"{jar}{Path.PathSeparator}{(ServerJarsByWildcard ? Path.Combine(jars, "*") : resources)}".Replace('\\', '/');
+                var text = string.Concat(ArgFileOptions.Select(option => option + "\n")) + $"-cp\n\"{classPath}\"\nsome.Main\n";
+                if (ArgFileInAnsi)
+                {
+                    var bytes = Marshal.StringToHGlobalAnsi(text);
+                    try
+                    {
+                        var written = new byte[text.Length];
+                        Marshal.Copy(bytes, written, 0, written.Length);
+                        File.WriteAllBytes(argFile, written);
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(bytes);
+                    }
+                }
+                else
+                {
+                    File.WriteAllText(argFile, text);
+                }
                 var wire = ServerWire?.ToString(CultureInfo.InvariantCulture);
-                if (wire is not null)
+                if (wire is not null && !ServerJarsByWildcard)
                 {
                     Write(Path.Combine(resources, ServerDiagnostics.WireRevisionResource), wire + "\n");
+                }
+                if (ServerJarsByWildcard && !File.Exists(Path.Combine(jars, "GhidraSharpServer.jar")))
+                {
+                    Directory.CreateDirectory(jars);
+                    using var packed = ZipFile.Open(Path.Combine(jars, "GhidraSharpServer.jar"), ZipArchiveMode.Create);
+                    using var entry = new StreamWriter(packed.CreateEntry(ServerDiagnostics.WireRevisionResource).Open());
+                    entry.Write(wire + "\n");
                 }
                 var serverDir = Path.Combine(_root, ServerFolder, "server");
                 var serverJar = Path.Combine(serverDir, "lib", "GhidraSharpServer.jar");
@@ -395,6 +605,7 @@ public sealed class ServerDiagnosticsTests
                     StoreDir = _blockedStore ?? Path.Combine(_root, "store"),
                     JournalDir = Path.Combine(_root, "journal"),
                     ArgFile = argFile,
+                    LaunchDir = _blockedLaunch ?? Path.Combine(_root, "launch"),
                     ServerDir = WithServerDir ? serverDir : null,
                     GhidraInstallDir = Install,
                     JavaExe = Java,
@@ -409,6 +620,13 @@ public sealed class ServerDiagnosticsTests
             var file = Path.Combine(_root, "a-file");
             File.WriteAllText(file, "");
             _blockedStore = Path.Combine(file, "store");
+        }
+
+        public void BlockTheLaunchFolder()
+        {
+            var file = Path.Combine(_root, "another-file");
+            File.WriteAllText(file, "");
+            _blockedLaunch = Path.Combine(file, "launch");
         }
 
         public IReadOnlyList<ServerDiagnostics.Check> Checks() => ServerDiagnostics.Run(Options, Environment);

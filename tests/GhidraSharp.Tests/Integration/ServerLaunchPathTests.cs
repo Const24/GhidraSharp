@@ -35,14 +35,16 @@ public sealed class ServerLaunchPathTests
         var odd = Directory.CreateDirectory(Path.Combine(scene.Root, Odd)).FullName;
         var server = scene.Link(Path.Combine(odd, "ghidrasharp-server"), scene.Dist);
         var ghidra = scene.Link(Path.Combine(odd, "ghidra"), scene.Ghidra);
-        var options = new GhidraServerOptions { ServerDirectory = server, GhidraInstallDir = ghidra };
+        // Java runs under that folder too: the start names its jar on the line, and no folder.
+        var launch = Path.Combine(odd, "launch");
+        var options = new GhidraServerOptions { ServerDirectory = server, GhidraInstallDir = ghidra, LaunchDirectory = launch };
         if (byArgFile)
         {
             // As 'dotnet publish' writes the one beside a published copy: the classpath by whole paths, in UTF-8.
             var argFile = Path.Combine(odd, "java.args");
             var classPath = string.Join(Path.PathSeparator, GhidraServer.ServerClassPath(server, options)).Replace('\\', '/');
             await File.WriteAllTextAsync(argFile, $"-cp\n\"{classPath}\"\n{GhidraServer.MainClass}\n", new UTF8Encoding(false), Ct);
-            options = new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra };
+            options = new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra, LaunchDirectory = launch };
         }
 
         await scene.AssertARunAsync(options, odd, odd);
@@ -57,7 +59,7 @@ public sealed class ServerLaunchPathTests
         const int rootLength = 150;
         var padding = new string('g', Math.Max(1, rootLength - scene.Root.Length - "//ghidra".Length));
         var ghidra = scene.Link(Path.Combine(Directory.CreateDirectory(Path.Combine(scene.Root, padding)).FullName, "ghidra"), scene.Ghidra);
-        var options = new GhidraServerOptions { ServerDirectory = scene.Dist, GhidraInstallDir = ghidra };
+        var options = new GhidraServerOptions { ServerDirectory = scene.Dist, GhidraInstallDir = ghidra, LaunchDirectory = Path.Combine(scene.Root, "launch") };
 
         var jarsByWholePath = string.Join(Path.PathSeparator, GhidraServer.ServerClassPath(scene.Dist, options));
         Assert.True(ghidra.Length >= rootLength, ghidra);
@@ -80,6 +82,7 @@ public sealed class ServerLaunchPathTests
         {
             ServerDirectory = Path.GetRelativePath(Environment.CurrentDirectory, scene.Dist),
             GhidraInstallDir = Path.GetRelativePath(Environment.CurrentDirectory, scene.Ghidra),
+            LaunchDirectory = Path.Combine(here, "launch"),
         };
 
         await scene.AssertARunAsync(options, here, scene.Root);
@@ -88,7 +91,6 @@ public sealed class ServerLaunchPathTests
     private sealed class Scene : IDisposable
     {
         private readonly List<string> _links = [];
-        private readonly List<string> _launchJars = [];
         private string? _spare;
 
         public Scene(bool underTheTests = false)
@@ -124,10 +126,6 @@ public sealed class ServerLaunchPathTests
         // again, each file named under 'named', which is 'folder' as the test spells it.
         public async Task AssertARunAsync(GhidraServerOptions options, string named, string folder)
         {
-            if (GhidraServer.PlanLaunch(options).Jar is { } jar)
-            {
-                _launchJars.Add(Path.Combine(LaunchJar.DefaultFolder(), jar.FileName));
-            }
             await File.WriteAllBytesAsync(Path.Combine(folder, "image.bin"), X86Image.FiveFunctions(), Ct);
             var scripts = Directory.CreateDirectory(Path.Combine(folder, "script-SaysWhereItIs")).FullName;
             await File.WriteAllTextAsync(Path.Combine(scripts, "SaysWhereItIs.java"), SaysWhereItIs, Ct);
@@ -169,11 +167,6 @@ public sealed class ServerLaunchPathTests
             if (_spare is not null)
             {
                 PublishedCopyTests.TryDelete(_spare);
-            }
-            foreach (var jar in _launchJars)
-            {
-                try { File.Delete(jar); }
-                catch (IOException) { /* a java still leaving holds it: it is a few kilobytes in the temp folder */ }
             }
         }
     }

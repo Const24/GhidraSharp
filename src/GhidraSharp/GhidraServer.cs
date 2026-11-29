@@ -110,8 +110,13 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// <exception cref="GhidraServerTooOldException">The server speaks an older wire than this client, or does not say which,
     /// or does not say it took its classpath from the jar a start hands java, which a server from before that jar cannot.</exception>
     /// <exception cref="InvalidOperationException">The server exited first, or reports a port it was not asked for, or its
-    /// command line is one java on this machine would not take (<see cref="MeasureCommandLine(GhidraServerOptions?)"/>).</exception>
-    /// <exception cref="IOException">The jar that carries the classpath could not be written into the folder java runs in.</exception>
+    /// command line is one java on this machine would not take (<see cref="MeasureCommandLine(GhidraServerOptions?)"/>), or
+    /// the server or Ghidra is under a path Ghidra cannot work from: a classpath entry that holds the character parting a
+    /// classpath's entries, a Ghidra install whose path holds <c>!</c>, or on Windows one so long that the decompiler's
+    /// path passes 259 characters.</exception>
+    /// <exception cref="IOException">The folder java runs in cannot be used: the jar that carries the classpath is not there
+    /// and could not be written, or its path is longer than Windows starts a process in
+    /// (<see cref="PrepareLaunchFolder(GhidraServerOptions?)"/>).</exception>
     /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
     /// <exception cref="Win32Exception">The java could not be started. This message, and that of a server that exited
     /// first or ran out of time, names the java and what chose it, as <see cref="LocateJava(GhidraServerOptions?)"/> does.</exception>
@@ -144,7 +149,8 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         if (launch.Jar is { } jar)
         {
             // The line names the jar and no folder, so java runs in the jar's.
-            psi.WorkingDirectory = WriteLaunchJar(jar, LaunchJar.DefaultFolder());
+            var folder = PrepareLaunchFolder(jar, options);
+            psi.WorkingDirectory = folder.Problem is null ? folder.Path! : throw new IOException(LaunchFolderRefusal(folder, options));
         }
         // 0 has the JVM take any free port and say which. A free port found here and bound there can go to
         // another process in between, and any listener answering on it would pass for the server.
@@ -182,7 +188,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         catch (Win32Exception e)
         {
             process.Dispose();
-            throw new Win32Exception(e.NativeErrorCode, $"{e.Message} It tried {RanJava()}.");
+            throw new Win32Exception(e.NativeErrorCode, JavaNotStarted(e, psi.WorkingDirectory, RanJava()));
         }
         // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
         // with us even on a hard kill that runs no disposal (see ProcessJob).
@@ -223,18 +229,15 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         string RanJava() => DescribeJava(InspectJava(java), Environment.GetEnvironmentVariable);
     }
 
-    private static string WriteLaunchJar(LaunchJar jar, string folder)
-    {
-        try
-        {
-            return jar.WriteTo(folder);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new IOException(
-                $"A start writes the jar that carries java's classpath, {jar.FileName}, into {folder}, and runs java from there. It could not: {e.Message}", e);
-        }
-    }
+    // ERROR_DIRECTORY: what Windows refused is the folder the process was to run in, and its message, "the directory name
+    // is invalid", stands beside the java's path, which is not what to change.
+    private const int WindowsDirectoryNameInvalid = 267;
+
+    internal static string JavaNotStarted(Win32Exception failure, string workingDirectory, string ranJava) =>
+        failure.NativeErrorCode == WindowsDirectoryNameInvalid && workingDirectory.Length != 0
+            ? $"{failure.Message} What Windows refused is the folder java was to run in, '{workingDirectory}', not the java: name another " +
+              $"in GhidraServerOptions.LaunchDirectory. It tried {ranJava}."
+            : $"{failure.Message} It tried {ranJava}.";
 
     // First contact, so a Ghidra that cannot load fails the start rather than the first real call. Ping alone has no deadline.
     private async Task HandshakeAsync(DateTime deadline, CancellationToken ct)

@@ -74,11 +74,22 @@ public sealed record JavaLocation(JavaSource Source, string? Path, string? Versi
 /// <param name="Length">Its length in characters, with the java's path and every quote.</param>
 /// <param name="Limit">The most characters the operating system takes, or <c>null</c> where it sets no limit a launch can reach.</param>
 /// <param name="CodePage">The ANSI code page java reads its command line through, or <c>null</c> off Windows.</param>
-/// <param name="UnwritablePath">What the code page cannot write, first of: the java's own path; an argument whole, which is
-/// a JVM option that names a file; an argfile that names no classpath, which java reads itself. <c>null</c> when it writes
-/// them all, as a machine set to UTF-8 does.</param>
-public sealed record ServerCommandLine(int Length, int? Limit, int? CodePage, string? UnwritablePath)
+/// <param name="UnwritableText">What the code page cannot write, first of: the java's own path; a JVM option, whole, whether
+/// or not it names a file; the path of an argfile that names no classpath, which java reads itself. <c>null</c> when it
+/// writes them all, as a machine set to UTF-8 does.</param>
+public sealed record ServerCommandLine(int Length, int? Limit, int? CodePage, string? UnwritableText)
 {
     /// <summary>Whether java can take it: within the limit, and all of it text the code page writes.</summary>
-    public bool Fits => UnwritablePath is null && (Limit is not { } limit || Length <= limit);
+    public bool Fits => UnwritableText is null && (Limit is not { } limit || Length <= limit);
 }
+
+/// <summary>
+/// The folder a start runs java in (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>). The command line
+/// names the jar that carries the classpath and no folder, so java runs where that jar is.
+/// </summary>
+/// <param name="Path">The folder by its full path: <see cref="GhidraServerOptions.LaunchDirectory"/>, else
+/// <c>ghidrasharp-launch</c> under the user's local application data; <c>null</c> where no option names one and the user
+/// has no such folder.</param>
+/// <param name="Problem">Why a start cannot run java there, or <c>null</c> when the jar is in the folder: the jar is
+/// not there and could not be written, or the path is longer than Windows starts a process in.</param>
+public sealed record ServerLaunchFolder(string? Path, string? Problem);

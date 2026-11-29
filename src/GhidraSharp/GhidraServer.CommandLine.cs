@@ -17,7 +17,8 @@ public sealed partial class GhidraServer
     /// with <see cref="InvalidOperationException"/>, where java would otherwise fail in words that name no cause.
     /// </summary>
     /// <param name="options">The options a launch would be given.</param>
-    /// <exception cref="InvalidOperationException">No server is found, as at a start.</exception>
+    /// <exception cref="InvalidOperationException">No server is found, or the launch is one a start refuses for a path of
+    /// the server or of Ghidra, as at a start.</exception>
     /// <exception cref="IOException">The server or the Ghidra install named does not exist, as at a start.</exception>
     public static ServerCommandLine MeasureCommandLine(GhidraServerOptions? options = null)
     {
@@ -57,7 +58,7 @@ public sealed partial class GhidraServer
     /// <param name="line">A line that does not fit.</param>
     /// <param name="java">The java the line starts with, which tells java's own path from an argument.</param>
     internal static string CommandLineRefusal(ServerCommandLine line, string java) =>
-        line.UnwritablePath is not { } text
+        line.UnwritableText is not { } text
             ? $"The java command line would be {line.Length} characters, and Windows takes {line.Limit}. The jars of the server and of " +
               "Ghidra are not on it, so what fills it is the JVM options: give fewer or shorter ones, in GhidraServerOptions.JvmArgs or the argfile."
         : text == java
@@ -66,8 +67,9 @@ public sealed partial class GhidraServer
               "whose name that code page writes, such as plain ASCII: point JAVA_HOME or GhidraServerOptions.JavaExe at it."
             : $"java would not read '{text}' as it is written: it is on java's command line, and this machine's ANSI code page ({line.CodePage}) " +
               "cannot write it, which is how java on Windows reads that line. The jars of the server and of Ghidra are not named there: this " +
-              "is a JVM option, from GhidraServerOptions.JvmArgs or the argfile, or an argfile that names no classpath. Name its file under a " +
-              "folder whose name that code page writes, such as plain ASCII.";
+              "is a JVM option, from GhidraServerOptions.JvmArgs or the argfile, or the path of an argfile that names no classpath. Change " +
+              "the option to text that code page writes, such as plain ASCII; where what it cannot write is the name of a file, the " +
+              "argfile's own among them, move that file under a folder whose name the code page writes.";
 
     // As System.Diagnostics.Process writes it for a ProcessStartInfo.ArgumentList: the file name in quotes, then each
     // argument after a space, quoted where it holds a space or a quote, with the backslashes before a quote doubled.

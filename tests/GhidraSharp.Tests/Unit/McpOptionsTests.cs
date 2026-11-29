@@ -24,6 +24,17 @@ public sealed class McpOptionsTests
         Assert.Contains("--java <file>", McpOptions.Printout(["--help"]), StringComparison.Ordinal);
     }
 
+    // Java runs in a folder a start keeps a jar in, and a host whose user cannot write the default names another.
+    [Fact]
+    public void The_launch_dir_flag_names_the_folder_a_JVM_runs_in_and_without_it_the_library_picks()
+    {
+        var folder = Path.Combine("somewhere", "launch");
+
+        Assert.Equal(folder, McpOptions.Parse(["--launch-dir", folder]).ToServerOptions().LaunchDirectory);
+        Assert.Null(McpOptions.Parse([]).ToServerOptions().LaunchDirectory);
+        Assert.Contains("--launch-dir <dir>", McpOptions.Printout(["--help"]), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void With_neither_flag_the_library_defaults_stand()
     {

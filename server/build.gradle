@@ -163,12 +163,15 @@ tasks.register('writeServerArgs') {
     }
 }
 
-// What `dotnet publish` of the MCP server runs (-PappDir=<publish folder>): the distribution plus an
-// argfile naming those copies, so nothing in this tree stays on the classpath and rebuilding it cannot
-// change the server under an open session (docs/mcp/decisions.md, D29).
+// What `dotnet publish` of the MCP server runs, with the publish folder in GHIDRASHARP_PUBLISH_DIR: the
+// distribution plus an argfile naming those copies, so nothing in this tree stays on the classpath and
+// rebuilding it cannot change the server under an open session (docs/mcp/decisions.md, D29). The folder comes
+// in a variable because Gradle's java reads its command line through the ANSI code page of Windows, where a
+// folder that code page cannot write arrives as another; -PappDir=<publish folder> still names it by hand.
 tasks.register('publishServerBeside', Sync) {
     with distributions.main.contents
-    into providers.gradleProperty('appDir').map { "${it}/ghidrasharp-server" }
+    into providers.environmentVariable('GHIDRASHARP_PUBLISH_DIR').orElse(providers.gradleProperty('appDir'))
+        .map { "${it}/ghidrasharp-server" }
     // The argfile names Ghidra's jars, which no copied file reflects.
     inputs.property('ghidraInstall', ghidraInstall)
     def mainClassProvider = application.mainClass

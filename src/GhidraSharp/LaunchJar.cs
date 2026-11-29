@@ -16,9 +16,10 @@ internal sealed class LaunchJar
 
     private readonly byte[] _manifest;
 
-    private LaunchJar(byte[] manifest)
+    private LaunchJar(byte[] manifest, IReadOnlyList<string> classPath)
     {
         _manifest = manifest;
+        ClassPath = classPath;
         // Named by what it holds, so every start of one classpath shares one file and a start writes none it finds.
         FileName = Convert.ToHexStringLower(SHA256.HashData(manifest).AsSpan(0, 8)) + ".jar";
     }
@@ -29,29 +30,32 @@ internal sealed class LaunchJar
     /// <summary>The manifest's text, as the jar holds it.</summary>
     public string Manifest => Encoding.ASCII.GetString(_manifest);
 
+    /// <summary>The entries the manifest names, each by its full path, in classpath order.</summary>
+    public IReadOnlyList<string> ClassPath { get; }
+
     /// <param name="classPath">
     /// The entries in classpath order. One that is relative is read against the folder this process runs in, as java
     /// read it when it ran there.
     /// </param>
     public static LaunchJar For(IEnumerable<string> classPath)
     {
+        string[] entries = [.. classPath.Select(Path.GetFullPath)];
         var text = new StringBuilder("Manifest-Version: 1.0\r\n");
-        AppendFolded(text, "Class-Path: " + string.Join(' ', classPath.Select(entry => FileUrl(Path.GetFullPath(entry)))));
+        AppendFolded(text, "Class-Path: " + string.Join(' ', entries.Select(FileUrl)));
         text.Append("\r\n");
-        return new LaunchJar(Encoding.ASCII.GetBytes(text.ToString()));
+        return new LaunchJar(Encoding.ASCII.GetBytes(text.ToString()), entries);
     }
 
-    /// <summary>Where a start keeps its jars, and so the folder java runs in.</summary>
-    public static string DefaultFolder()
+    /// <summary>
+    /// Where a start keeps its jars when no option names a folder, and so the folder java runs in: the user's own on
+    /// every system. A temp folder can be everyone's, on Windows too where TMP names a shared one, and a jar another
+    /// user could put there under this name would be this user's classpath. <c>null</c> where the user has none.
+    /// </summary>
+    public static string? DefaultFolder()
     {
-        // The temp folder of Windows is the user's own. Elsewhere it is everyone's, and a jar another user could put
-        // there under this name would be this user's classpath.
-        if (OperatingSystem.IsWindows())
-        {
-            return Path.Combine(Path.GetTempPath(), FolderName);
-        }
-        var own = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return own.Length != 0 ? Path.Combine(own, FolderName) : Directory.CreateTempSubdirectory(FolderName + "-").FullName;
+        // Not verified: a home that has no such folder yet gets one when the jar is written.
+        var own = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+        return own.Length != 0 ? Path.Combine(own, FolderName) : null;
     }
 
     /// <summary>Makes sure the jar is in <paramref name="folder"/>, and returns the folder.</summary>
