@@ -4051,3 +4051,20 @@ published version cannot be replaced. Each of these went through on the tree D16
   version, a jar of another commit and a jar that names none, beside the one that packs; `ToolPackageTests` holds
   the tool to the same target, its package to the dist's jars and to nothing left in either publish folder, and a
   suffixed pack with no build to its refusal.
+
+## D-B2-1 — a refusal at code no function holds names the refusing tool's own `asEntry`
+
+**Accepted (extends D104 and D127).** `decompile` at an address in code no function holds, or in undefined bytes,
+refused with `define_function` as the only way on. `define_function` needs a program opened writable, and `decompile`
+itself reads that code with `asEntry`, on a program opened read-only too (D127). A field check counted six such
+refusals, and in one the caller went to `asEntry` only after the hint had sent it to a tool it could not use. A hint
+that leaves out the nearer way is a wrong hint.
+
+- **The tool's own option comes first.** Where the refusing tool takes `asEntry`, its refusal names `asEntry: true` with
+  the address before `define_function`, and says `define_function` needs a writable program. It does so over an
+  instruction, the inside of one and undefined bytes, the three places code can be; defined data and an address in no
+  memory keep their own words.
+- **Only where the tool has one.** `function`, `function_fingerprint`, `call_graph`, `call_arguments` and `field_access`
+  take no `asEntry`, and their refusals stay as D104 left them: a refusal that named another tool's option would read
+  as this tool's. Each tool that gains the option names it from the same place, `CodeTools.NoFunctionHolds`.
+- **What holds it:** `CodeToolsTests` reads each refusal through `decompile` and through three tools with no `asEntry`.

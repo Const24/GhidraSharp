@@ -61,7 +61,7 @@ public sealed class CodeTools
 
     internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)
     {
-        var function = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        var function = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct, ownAsEntry: true).ConfigureAwait(false);
         if ((function.ThunkTargetEntry is not null || function.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
             && await WhyNoCodeAsync(client, function.EntryPoint, ct).ConfigureAwait(false) == "imported")
         {
@@ -479,23 +479,26 @@ public sealed class CodeTools
         }
     }
 
-    /// <summary><see cref="ResolveFunctionAsync"/>, which says what is at an address no function holds.</summary>
+    /// <summary>
+    /// <see cref="ResolveFunctionAsync"/>, which says what is at an address no function holds. With <c>ownAsEntry</c> the
+    /// calling tool takes <c>asEntry</c>, and the refusal names that way on (D-B2-1).
+    /// </summary>
     internal static Task<FunctionDetail> ResolveOrSayWhatIsThereAsync(
-        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct) =>
+        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct, bool ownAsEntry = false) =>
         OrWhatIsThereAsync(
             client, nameOrAddress, !nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase),
-            () => ResolveFunctionAsync(client, nameOrAddress, includeCallers, ct), ct);
+            () => ResolveFunctionAsync(client, nameOrAddress, includeCallers, ct), ownAsEntry, ct);
 
     /// <summary>The function holding an address, or a refusal that says what is there instead.</summary>
     internal static Task<FunctionDetail> FunctionAtOrSayWhatIsThereAsync(
         GhidraClient client, string address, bool includeCallers, CancellationToken ct) =>
-        OrWhatIsThereAsync(client, address, triedAsName: false, () => client.GetFunctionAtAsync(address, includeCallers, ct), ct);
+        OrWhatIsThereAsync(client, address, triedAsName: false, () => client.GetFunctionAtAsync(address, includeCallers, ct), ownAsEntry: false, ct);
 
     // GetFunction fails alike for no function, no program and a bad address (D60), and "no function found"
     // reads as a dead end where code no function covers is the usual find on a raw image. So the failure
     // is asked about, and only an answer that no function holds the address replaces it (D104).
     private static async Task<FunctionDetail> OrWhatIsThereAsync(
-        GhidraClient client, string asked, bool triedAsName, Func<Task<FunctionDetail>> lookup, CancellationToken ct)
+        GhidraClient client, string asked, bool triedAsName, Func<Task<FunctionDetail>> lookup, bool ownAsEntry, CancellationToken ct)
     {
         ExceptionDispatchInfo failed;
         try
@@ -520,11 +523,13 @@ public sealed class CodeTools
         {
             failed.Throw();
         }
-        throw new McpException(NoFunctionHolds(at, triedAsName ? asked : null));
+        throw new McpException(NoFunctionHolds(at, triedAsName ? asked : null, ownAsEntry));
     }
 
     // A name tried first is named too: "dead" meant as a name reads the refusal of address 0xdead otherwise.
-    internal static string NoFunctionHolds(AddressDescription at, string? triedName)
+    // Where the refusing tool takes asEntry, that comes first: it reads the code on a read-only program too, and
+    // define_function, the only way on these refusals named before, needs a writable one (D-B2-1).
+    internal static string NoFunctionHolds(AddressDescription at, string? triedName, bool ownAsEntry = false)
     {
         var name = triedName is null ? "" : $"no function is named '{triedName}', and ";
         var where = $"{name}no function holds {at.Address}";
@@ -536,13 +541,19 @@ public sealed class CodeTools
         return at.CodeUnit switch
         {
             "instruction" when start is null =>
-                $"{where}: an instruction is there, in block {at.MemoryBlock}, code no function covers. define_function makes one from it.",
+                $"{where}: an instruction is there, in block {at.MemoryBlock}, code no function covers. " + (ownAsEntry
+                    ? $"asEntry: true with address {at.Address} reads it as if a function started there, writing nothing; define_function makes one from it, on a program opened writable."
+                    : "define_function makes one from it."),
             "instruction" =>
-                $"{where}: it is inside the instruction at {start}, in block {at.MemoryBlock}, code no function covers. define_function makes one from where that code starts.",
+                $"{where}: it is inside the instruction at {start}, in block {at.MemoryBlock}, code no function covers. " + (ownAsEntry
+                    ? "asEntry: true with the address that code starts at reads it as if a function started there, writing nothing; define_function makes one there, on a program opened writable."
+                    : "define_function makes one from where that code starts."),
             "data" =>
                 $"{where}: defined data is there{(start is null ? "" : $", in the item at {start}")}, in block {at.MemoryBlock}, and not code. data_at says what it is.",
             "undefined" =>
-                $"{where}: the bytes there, in block {at.MemoryBlock}, are undefined, neither code nor data. define_function disassembles from there and makes a function, where they hold code.",
+                $"{where}: the bytes there, in block {at.MemoryBlock}, are undefined, neither code nor data. " + (ownAsEntry
+                    ? $"Where they hold code, asEntry: true with address {at.Address} reads them as if a function started there, writing nothing; define_function disassembles from there and makes a function, on a program opened writable."
+                    : "define_function disassembles from there and makes a function, where they hold code."),
             _ => $"{where}, in block {at.MemoryBlock}.",
         };
     }

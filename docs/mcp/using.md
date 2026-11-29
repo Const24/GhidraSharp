@@ -360,7 +360,8 @@ A few are worth knowing about before you need them:
   under a 32-bit index, with no base and the table's address as its `offset`.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
-  `define_function` makes a function where code is.
+  `define_function` makes a function where code is, on a program opened writable; `decompile`'s refusal names its own
+  `asEntry` first, which reads that code with nothing written.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
   `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes

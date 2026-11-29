@@ -814,7 +814,8 @@ below says what an older server answers, it is one that reports this client's wi
   out a null, so it read like a match whose function was left out. Each match now says `in_function`.
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
   no function found`. They now refuse with what is there: an instruction no function covers, or the one the address is inside,
-  defined data, undefined bytes, or no memory, and point at `define_function` where code is. ([D104](docs/mcp/decisions.md))
+  defined data, undefined bytes, or no memory, and point at `define_function` where code is; `decompile` names its own
+  `asEntry` first, which reads that code on a program opened read-only too. ([D104, D-B2-1](docs/mcp/decisions.md))
 - `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes on, past
   undefined bytes nothing disassembled, read as code at the address asked for. ([D105](docs/mcp/decisions.md))
 - `data_at` at an address no item starts at said only that no data item starts there, even where `function` had sent the caller
