@@ -1350,3 +1350,30 @@ stood yet.
   same function again on a program where that code does not stand yet.
 - **What holds it:** `PointedFunctionsIntegrationTests` and the service test
   `definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer`.
+
+## B-A2-4 — `DefineStruct` builds every type before it writes one, and a replace is asked for
+
+**Accepted.** The bridge read data types and applied them by name; none could be made without a script.
+
+- **One call, two forms.** `name` with `fields` and `size` builds an unpacked `StructureDataType`: each field stands at
+  its offset, overlaps and a field past `size` are refused, since Ghidra's `replaceAtOffset` takes them silently, and
+  the gaps stay undefined. `c_source` goes to Ghidra's `CParser` in a stand-alone type manager that has the program's
+  data organization and the program's types to look names up in, so nothing reaches the program while the source may
+  still fail. What the source only names is the program's own and is not a row.
+- **Compared by `isEquivalent` with what stands at the same path.** `created`, `unchanged`, `replaced` or `differs` for
+  each type. A `differs` with `replace` unset refuses the whole call and writes nothing; with `replace`, the type is
+  resolved with Ghidra's replace handler, which keeps the standing type and gives it the stated layout, so data of that
+  type follows. `stood` gives the layout another one had, in words, because after a replace nothing else holds it.
+- **A refusal is a reply,** as on `DefineFunction`: `refusal` and `reason`, with `success` true. Stating both forms fails
+  the call.
+- **`check_only`** runs all of it but the write. A caller that must decide between a replace and leaving a type alone
+  asks first.
+- **`keep_standing`** names types of a `c_source` that keep the layout they stand with: before the comparison each is
+  given that layout in the stand-alone manager, and the types declared around it are laid out again. It is for stating
+  an old source again once one of its types was replaced: the source's own text for that type is then out of date, and
+  compared as written it would call the types around it changed.
+- **A struct's name is refused** where no type spelling could name it afterwards: with a space, a `/`, a `*` or a
+  bracket in it, beyond what Ghidra itself refuses.
+- **What holds it:** `StructDefinitionIntegrationTests`, the service test
+  `defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type`, and `RefusalCodesTests` for the lists
+  of codes.

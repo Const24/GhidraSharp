@@ -190,6 +190,11 @@ service GhidraSharpService {
   // enum constants. ListDataTypes gives name/kind/length only; this gives the body.
   rpc GetDataType(GetDataTypeRequest) returns (GetDataTypeReply);
 
+  // Makes a struct in the program's data types, stated as a name with fields at offsets or as C source read by
+  // Ghidra's C parser, which may declare several types. A definition that cannot be made, and one whose name stands
+  // with another layout while replace is unset, is a normal reply naming the refusal, and nothing is written.
+  rpc DefineStruct(DefineStructRequest) returns (DefineStructReply);
+
   // A PE image's resources, read from the resource directory in program memory: each one's type, id, language and
   // where its data sits, with a string table's strings and a version resource's fields decoded. Any other format
   // has none, and the reply names the format rather than failing. A call whose reading of the image and reply together
@@ -1317,6 +1322,53 @@ message DefineFunctionRequest {
   // Thumb), an odd address is the even one decoded under the set the bit names; elsewhere it is unaligned.
   string address = 1;
   string name = 2;     // empty = Ghidra's default name
+}
+
+// One field of a struct stated field by field.
+message StructFieldSpec {
+  uint32 offset = 1;   // in bytes from the struct's start
+  string type = 2;     // as ApplyDataType reads a type: a built-in, a named type, a pointer "int *", an array "char[16]"
+  string name = 3;     // empty = Ghidra's default name for a field at that offset
+}
+
+message DefineStructRequest {
+  // Either name with fields and size, or c_source alone; stating both fails the call.
+  string name = 1;
+  repeated StructFieldSpec fields = 2;  // in any order; none may overlap another. Bytes no field covers stay undefined
+  uint32 size = 3;                      // the struct's length in bytes; 0 = where the last field ends
+  string c_source = 4;                  // C declarations: every struct, union, enum and typedef they declare is made
+
+  // A type of the same name with another layout is given the stated one, and data already of that type follows.
+  // Unset, such a definition is refused as differs.
+  bool replace = 5;
+  bool check_only = 6;                  // answer what the call would do and write nothing
+
+  // With c_source: paths of types it declares that keep the layout they stand with in the program, the source's own
+  // being used only where the program has none. A type declared with one of them inside is laid out around the
+  // standing one. For a caller stating again a source whose type was since replaced.
+  repeated string keep_standing = 7;
+}
+
+// One type a definition names, and what the call did with it or, under check_only or a refusal, would do.
+message DefinedType {
+  string name = 1;
+  string path = 2;     // the category path and name, as ListDataTypes gives it
+  string kind = 3;     // as ListDataTypes: Structure, Union, Enum, TypeDef
+  uint32 size = 4;     // in bytes
+  string outcome = 5;  // created, unchanged (the same layout stood), replaced, or differs (another layout stands)
+  string stood = 6;    // on replaced and differs: the layout that stood under the name, in words for a reader
+}
+
+message DefineStructReply {
+  bool success = 1;    // false only when the call itself failed; a refusal is an answer
+  string error = 2;
+
+  // Empty when every type stands as stated; else one of name_refused, unknown_type, unsized_type, bad_size, bad_offset,
+  // bad_field, fields_overlap, past_size, empty, parse_failed, nothing_defined, differs; nothing was written.
+  string refusal = 3;
+  string reason = 4;
+  repeated DefinedType defined_types = 5;  // empty after a refusal other than differs
+  bool changed = 6;    // a type was made or replaced: the program is not what it was
 }
 
 message DefinePointedFunctionsRequest {

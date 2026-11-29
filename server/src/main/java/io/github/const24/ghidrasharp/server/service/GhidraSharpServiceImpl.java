@@ -9,6 +9,10 @@ import io.github.const24.ghidrasharp.proto.CreateLabelRequest;
 import io.github.const24.ghidrasharp.proto.DefineFunctionRequest;
 import io.github.const24.ghidrasharp.proto.DefinePointedFunctionsReply;
 import io.github.const24.ghidrasharp.proto.DefinePointedFunctionsRequest;
+import io.github.const24.ghidrasharp.proto.DefineStructReply;
+import io.github.const24.ghidrasharp.proto.DefineStructRequest;
+import io.github.const24.ghidrasharp.proto.DefinedType;
+import io.github.const24.ghidrasharp.proto.StructFieldSpec;
 import io.github.const24.ghidrasharp.proto.FindBytesReply;
 import io.github.const24.ghidrasharp.proto.FindBytesRequest;
 import io.github.const24.ghidrasharp.proto.FindValuesReply;
@@ -431,6 +435,35 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setChanged(r.changed());
         for (GhidraEngine.SeedOutcome row : r.pointers()) {
             reply.addPointers(seedOutcome(row));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void defineStruct(DefineStructRequest request, StreamObserver<DefineStructReply> responseObserver) {
+        java.util.List<GhidraEngine.StructFieldSpec> fields = new java.util.ArrayList<>();
+        for (StructFieldSpec field : request.getFieldsList()) {
+            fields.add(new GhidraEngine.StructFieldSpec(
+                    Integer.toUnsignedLong(field.getOffset()), field.getType(), field.getName()));
+        }
+        GhidraEngine.DefineStructResult r = engine.defineStruct(
+                request.getName(), fields, request.getSize(), request.getCSource(), request.getKeepStandingList(), request.getReplace(),
+                request.getCheckOnly());
+        DefineStructReply.Builder reply = DefineStructReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setRefusal(nullToEmpty(r.refusal()))
+                .setReason(nullToEmpty(r.reason()))
+                .setChanged(r.changed());
+        for (GhidraEngine.DefinedType type : r.types()) {
+            reply.addDefinedTypes(DefinedType.newBuilder()
+                    .setName(type.name())
+                    .setPath(type.path())
+                    .setKind(type.kind())
+                    .setSize(type.size())
+                    .setOutcome(type.outcome())
+                    .setStood(nullToEmpty(type.stood())));
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();

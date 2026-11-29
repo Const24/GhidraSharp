@@ -284,8 +284,8 @@ back reopens the program rather than importing a copy.
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
-- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `define_pointed_functions` `analyze`
-  `markup_history` `replay_markup` `transfer_markup`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `define_struct` `define_function` `define_pointed_functions`
+  `analyze` `markup_history` `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -419,6 +419,20 @@ A few are worth knowing about before you need them:
   is `null_pointer`, one outside initialized memory `no_bytes`, and a pointer whose low bit is set leads to Thumb code on
   ARM. Each function made is a `define_function` line in the journal, so `replay_markup` puts it back without reading the
   table again. Call `analyze` afterwards for what the new functions call.
+- **`define_struct`** — makes a struct in the program's data types, which `set_type` then names: `set_type` takes a type by
+  name and refuses a struct written out in its place, so a table of records could be typed only field by field. State the
+  struct by `name` and `fields`, each `{offset, type, name}` with the type spelled as `set_type` spells one, or by
+  `cSource`, C declarations read by Ghidra's C parser against the program's own types. Fields stand where stated and the
+  bytes between them stay undefined; C source is laid out and padded as the program's compiler would, and makes every
+  struct, union, enum and typedef it declares, or none of them.
+  - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
+    the call is refused as `differs`, and `stood` gives the layout that stands; `replace: true` gives the type the stated
+    layout, and data already of that type follows it.
+  - **A refusal is an answer:** `defined` is false, and `refusal` is `unknown_type`, `fields_overlap`, `past_size`,
+    `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
+  - **The journal line holds the definition,** so `replay_markup` states it again before any `set_type` line: a rebuilt
+    store gets the type back before the data that names it. Only a type's last definition is stated, and a `set_type` of
+    `Rec6[16]` then lands as it did.
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
@@ -459,6 +473,10 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
   where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
   conflict, and
   the later of the two lines stands.
+- **A `define_struct` line** is counted by what its types meet: `existing` where each stands as the line states it, `applied` where
+  one is made, or where the layout standing is one an earlier line of the journal stated, and `conflict` where it is one no line
+  stated, with that layout in `current`. A line of C source one of whose types a later line states again is laid out around the
+  later layout, so a program that holds what the two lines made together is `existing`.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there

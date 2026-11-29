@@ -248,6 +248,21 @@ class FakeEngine implements GhidraEngine {
                         .ofPointer("00001004", "", false)), true);
     }
 
+    String structAsked;
+
+    @Override
+    public DefineStructResult defineStruct(
+            String name, List<StructFieldSpec> fields, int size, String cSource, List<String> keepStanding, boolean replace,
+            boolean checkOnly) {
+        structAsked = name + "|" + fields + "|" + size + "|" + cSource + "|" + keepStanding + "|" + replace + "|" + checkOnly;
+        return replace
+                ? new DefineStructResult(true, "", "", "", List.of(
+                        new DefinedType("Rec", "/Rec", "Structure", 6, "replaced", "Structure of 4 bytes: 0 int a"),
+                        new DefinedType("RecT", "/RecT", "TypeDef", 6, "created", "")), true)
+                : new DefineStructResult(true, "", "differs", "a type of that name stands with another layout", List.of(
+                        new DefinedType("Rec", "/Rec", "Structure", 6, "differs", "Structure of 4 bytes: 0 int a")), false);
+    }
+
     @Override
     public FindBytesResult findBytes(
             byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {

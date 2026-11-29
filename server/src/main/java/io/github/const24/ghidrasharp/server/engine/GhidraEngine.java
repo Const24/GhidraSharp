@@ -138,6 +138,41 @@ public interface GhidraEngine {
     }
 
     /**
+     * Makes the struct {@code name} of {@code fields}, or the types {@code cSource} declares. {@code replace} gives a
+     * type that stands with another layout the stated one; {@code checkOnly} answers and writes nothing;
+     * {@code keepStanding} names types of the source that keep the layout they stand with.
+     */
+    DefineStructResult defineStruct(
+            String name, List<StructFieldSpec> fields, int size, String cSource, List<String> keepStanding, boolean replace,
+            boolean checkOnly);
+
+    /** A field stated at a byte offset; an empty name is Ghidra's default. */
+    record StructFieldSpec(long offset, String type, String name) {}
+
+    /**
+     * One type a definition names: {@code outcome} is created, unchanged, replaced or differs, and {@code stood} the
+     * layout another one had under the name, empty where none did.
+     */
+    record DefinedType(String name, String path, String kind, int size, String outcome, String stood) {}
+
+    /** {@code refusal} is empty when every type stands as stated; a refusal wrote nothing. */
+    record DefineStructResult(
+            boolean success, String error, String refusal, String reason, List<DefinedType> types, boolean changed) {
+
+        public DefineStructResult(boolean success, String error, String refusal, String reason, List<DefinedType> types) {
+            this(success, error, refusal, reason, types, false);
+        }
+
+        public static DefineStructResult failure(String error) {
+            return new DefineStructResult(false, error, "", "", List.of(), false);
+        }
+
+        public DefineStructResult changedIs(boolean now) {
+            return new DefineStructResult(success, error, refusal, reason, types, now);
+        }
+    }
+
+    /**
      * The body a function made at {@code address} would have, where none holds it: the instructions flow reaches,
      * the listing's where they stand and decoded from the bytes where they do not, writing nothing.
      */

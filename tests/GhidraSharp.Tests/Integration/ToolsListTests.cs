@@ -149,7 +149,7 @@ public sealed class ToolsListTests
     private static readonly string[] Listed =
     [
         "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "close_program", "comment", "data_at", "data_type",
-        "decode", "decompile", "decompile_all", "define_function", "define_pointed_functions", "exports", "field_access", "find_bytes", "find_strings",
+        "decode", "decompile", "decompile_all", "define_function", "define_pointed_functions", "define_struct", "exports", "field_access", "find_bytes", "find_strings",
         "find_values", "function", "function_fingerprint", "function_fingerprints", "imports", "instruction_detail",
         "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing", "markup_history",
         "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources", "save_program",
@@ -202,6 +202,7 @@ public sealed class ToolsListTests
         ["decompile_all"] = new(false, false, true, false),
         ["define_function"] = new(false, true, true, false),
         ["define_pointed_functions"] = new(false, true, true, false),
+        ["define_struct"] = new(false, true, true, false),
         ["exports"] = Reads,
         ["field_access"] = Reads,
         ["find_bytes"] = Reads,

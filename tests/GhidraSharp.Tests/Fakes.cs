@@ -552,6 +552,32 @@ internal sealed class HappyFake : CurrentWireFake
             InstructionSetBit = request.Address.EndsWith('1'),
         });
 
+    /// <summary>The last struct definition as it was asked for.</summary>
+    public DefineStructRequest? StructAsked { get; private set; }
+
+    public override Task<DefineStructReply> DefineStruct(DefineStructRequest request, ServerCallContext context)
+    {
+        StructAsked = request;
+        return Task.FromResult(request.Replace
+            ? new DefineStructReply
+            {
+                Success = true,
+                Changed = true,
+                DefinedTypes =
+                {
+                    new Protocol.DefinedType { Name = "Rec", Path = "/Rec", Kind = "Structure", Size = 6, Outcome = "replaced", Stood = "Structure of 4 bytes: 0 int a" },
+                    new Protocol.DefinedType { Name = "RecT", Path = "/RecT", Kind = "TypeDef", Size = 6, Outcome = "created" },
+                },
+            }
+            : new DefineStructReply
+            {
+                Success = true,
+                Refusal = "differs",
+                Reason = "a type of that name stands with another layout",
+                DefinedTypes = { new Protocol.DefinedType { Name = "Rec", Path = "/Rec", Kind = "Structure", Size = 6, Outcome = "differs" } },
+            });
+    }
+
     /// <summary>The last table of pointers as it was asked for.</summary>
     public DefinePointedFunctionsRequest? PointedAsked { get; private set; }
 
@@ -972,6 +998,9 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new DefineFunctionReply { Success = false, Error = Boom });
+
+    public override Task<DefineStructReply> DefineStruct(DefineStructRequest request, ServerCallContext context) =>
+        Task.FromResult(new DefineStructReply { Success = false, Error = Boom });
 
     public override Task<DefinePointedFunctionsReply> DefinePointedFunctions(DefinePointedFunctionsRequest request, ServerCallContext context) =>
         Task.FromResult(new DefinePointedFunctionsReply { Success = false, Error = Boom });

@@ -389,6 +389,89 @@ public sealed partial class AnnotationTools
             unrecorded);
     }
 
+    /// <summary>The most characters of C source one definition takes: its journal line holds the text.</summary>
+    internal const int MostSourceCharacters = 65536;
+
+    [McpServerTool(Name = "define_struct", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Make a struct in the program's data types, so that set_type can name it: set_type takes a type by name and " +
+        "refuses a struct written out in its place. State it one of two ways. By name and fields, each an offset in " +
+        "bytes, a type as set_type spells one and a name: the fields stand where stated, in any order, none overlapping " +
+        "another, the bytes between them stay undefined, and size is the struct's length where it is more than the last " +
+        "field's end. Or by cSource, C declarations read by Ghidra's C parser against the program's own types, with no " +
+        "preprocessor: every struct, union, enum and typedef they declare is made, laid out and padded as the " +
+        "program's compiler would. A name that stands with the same layout is unchanged and nothing is written. One that " +
+        "stands with another layout is refused as differs, with the layout that stands in stood, unless replace is " +
+        "true: then the type takes the stated layout and data already of that type follows it. Every type a call names " +
+        "is made or none is. The reply has defined, types with a row for each, {name, path, kind, size, outcome}, " +
+        "outcome being created, unchanged, replaced or differs, and where nothing was written a refusal, one of " +
+        "name_refused, unknown_type, unsized_type, bad_size, bad_offset, bad_field, fields_overlap, past_size, empty, " +
+        "parse_failed, nothing_defined, differs, with reason in words. Journaled as a line of its own, which replay_markup states again before any " +
+        "set_type line, so a rebuilt store gets the type back before the data that names it. Needs a writable program.")]
+    public static async Task<object> DefineStruct(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to edit.")] string programId,
+        [Description("The struct's name, with fields; omit with cSource.")] string? name = null,
+        [Description("The struct's fields, with name; omit with cSource.")] IReadOnlyList<StructFieldEntry>? fields = null,
+        [Description("The struct's length in bytes, with name; omit for where the last field ends.")] int size = 0,
+        [Description("C declarations, e.g. 'struct Rec { short a; short b; };'; omit with name.")] string? cSource = null,
+        [Description("Give a type that stands with another layout the stated one. Default false refuses it as differs.")] bool replace = false,
+        CancellationToken ct = default)
+    {
+        var bySource = !string.IsNullOrWhiteSpace(cSource);
+        if (bySource == !string.IsNullOrWhiteSpace(name))
+        {
+            throw new McpException("state the struct by name with fields, or by cSource: one of the two");
+        }
+        if (bySource && (fields is { Count: > 0 } || size != 0))
+        {
+            throw new McpException("fields and size go with name; cSource states its own");
+        }
+        if (bySource && cSource!.Length > MostSourceCharacters)
+        {
+            throw new McpException($"cSource is {cSource.Length} characters; it takes {MostSourceCharacters}");
+        }
+        if (size < 0 || fields?.Any(field => field.Offset < 0) == true)
+        {
+            throw new McpException("size and each offset are 0 or more, in bytes");
+        }
+        var definition = bySource
+            ? new TypeDefinition(null, [], 0, cSource)
+            : new TypeDefinition(name!.Trim(), [.. (fields ?? []).Select(field => new StructField(field.Offset, field.Type, field.Name))], size, null);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        RequireWritable(s);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var made = await definition.DefineAsync(s.Client, replace, checkOnly: false, turn.Closing).ConfigureAwait(false);
+        string? notice = null;
+        if (made.Changed)
+        {
+            s.NoteEdit();
+            var replaced = made.Types.Where(type => type.Outcome == "replaced").Select(type => $"{type.Name}: {type.Stood}").ToList();
+            notice = await RecordAsync(
+                () => journal.AppendDefineStructAsync(
+                    s.StoreKey, definition, [.. made.Types.Select(type => type.Path)], replaced.Count == 0 ? null : string.Join("; ", replaced)),
+                EditUnrecorded).ConfigureAwait(false);
+        }
+        return new
+        {
+            defined = made.Refusal is null,
+            refusal = made.Refusal,
+            reason = made.Reason,
+            types = made.Types.Select(type => new
+            {
+                name = type.Name,
+                path = type.Path,
+                kind = type.Kind,
+                size = type.Size,
+                outcome = type.Outcome,
+                stood = type.Stood,
+            }).ToList(),
+            notice,
+        };
+    }
+
     [McpServerTool(Name = "save_program", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Persist what this program's JVM holds to its project on disk; needs a writable program. Journaled: " +
@@ -445,7 +528,7 @@ public sealed partial class AnnotationTools
     [McpServerTool(Name = "replay_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
-        "the difference, in the order define_function, set_type, rename, comment, bookmark. For a project rebuilt " +
+        "the difference, in the order define_struct, define_function, set_type, rename, comment, bookmark. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
         "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +

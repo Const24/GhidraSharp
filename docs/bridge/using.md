@@ -79,6 +79,11 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   bit (ARM's Thumb) a pointer with the bit set leads to code decoded under that set, and `DefineFunctionAsync` takes
   such an odd address too; `InstructionSetBit` on the outcome says the function's code stands under that set, which its
   even entry does not.
+- **A struct the program does not have** is made with `DefineStructAsync(name, fields)`, each field a
+  `StructField(offset, type, name)`, or with `DefineTypesFromSourceAsync(cSource)`, which makes every type C declarations
+  declare; `ApplyDataTypeAsync` then takes the name, and `Name[16]` for an array of it. A definition that cannot be made
+  is no exception: `DefineStructOutcome.Refusal` says why, and nothing was written. A name that stands with another
+  layout is refused as `differs` unless `replace` is set, and `checkOnly` answers what a call would do without writing.
 
 ## A corpus, in parallel
 

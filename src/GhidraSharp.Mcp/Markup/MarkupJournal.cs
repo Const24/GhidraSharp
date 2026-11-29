@@ -23,6 +23,7 @@ public sealed record MarkupEntry
     internal const string BookmarkKind = "bookmark";
     internal const string SetTypeKind = "set_type";
     internal const string DefineFunctionKind = "define_function";
+    internal const string DefineStructKind = "define_struct";
     internal const string AnalyzeKind = "analyze";
     internal const string ScriptResultKind = "script_result";
     internal const string ReplayKind = "replay";
@@ -43,7 +44,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function, define_struct), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
@@ -73,7 +74,7 @@ public sealed record MarkupEntry
     /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
 
-    internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind;
+    internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind or DefineStructKind;
 
     /// <summary>Whether the line has a kind-specific field set true.</summary>
     public bool Flag(string name) =>
@@ -254,6 +255,28 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
                 old,
                 @new,
             });
+
+    /// <summary>
+    /// Record types made or replaced, after they landed: the definition as it was stated, which a replay states again,
+    /// the paths of the types it names, and in <paramref name="old"/> the layout of each one it replaced.
+    /// </summary>
+    internal Task AppendDefineStructAsync(string key, TypeDefinition definition, IReadOnlyList<string> types, string? old, string actor = MarkupEntry.Agent) =>
+        AppendLineAsync(key, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = MarkupEntry.DefineStructKind,
+            actor,
+            name = definition.Name,
+            fields = definition.Source is null
+                ? definition.Fields.Select(field => new { offset = field.Offset, type = field.Type, name = field.Name }).ToList()
+                : null,
+            size = definition.Source is null ? definition.Size : (int?)null,
+            source = definition.Source,
+            types,
+            old,
+            @new = string.Join(", ", types.Select(TypeDefinition.NameOf)),
+        });
 
     /// <summary>
     /// Record a run of analysis after it ended: where it was told to look, <c>null</c> for the whole program, what it ran

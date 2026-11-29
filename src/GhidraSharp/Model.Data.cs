@@ -141,6 +141,64 @@ public sealed record DataTypePreview
     public string? FirstInstruction { get; init; }
 }
 
+/// <summary>One field of a struct stated for <see cref="GhidraClient.DefineStructAsync(string, IReadOnlyList{StructField}, int, bool, bool, CancellationToken)"/>.</summary>
+/// <param name="Offset">Where it starts, in bytes from the struct's start.</param>
+/// <param name="Type">
+/// Its type, spelled as for <see cref="GhidraClient.ApplyDataTypeAsync"/>: a built-in, a named type, a pointer
+/// <c>int *</c>, an array <c>char[16]</c>.
+/// </param>
+/// <param name="Name">Its name; <c>null</c> takes Ghidra's default for a field at that offset.</param>
+public sealed record StructField(int Offset, string Type, string? Name = null);
+
+/// <summary>
+/// What <see cref="GhidraClient.DefineStructAsync(string, IReadOnlyList{StructField}, int, bool, bool, CancellationToken)"/>
+/// or <see cref="GhidraClient.DefineTypesFromSourceAsync"/> did: the types as they now stand, or why nothing was written.
+/// </summary>
+public sealed record DefineStructOutcome
+{
+    /// <summary>
+    /// Why nothing was written, or <c>null</c> when every type stands as stated: <c>name_refused</c>,
+    /// <c>unknown_type</c>, <c>unsized_type</c>, <c>bad_size</c>, <c>bad_offset</c>, <c>bad_field</c>,
+    /// <c>fields_overlap</c>, <c>past_size</c>, <c>empty</c>, <c>parse_failed</c>, <c>nothing_defined</c> or
+    /// <c>differs</c>. The last means a type of that name stands with another layout and replacing was not asked for.
+    /// </summary>
+    public string? Refusal { get; init; }
+
+    /// <summary>The refusal in words, for a reader.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>One row for each type the definition names; empty after a refusal other than <c>differs</c>.</summary>
+    public required IReadOnlyList<DefinedType> Types { get; init; }
+
+    /// <summary>A type was made or replaced: the program is not what it was.</summary>
+    public bool Changed { get; init; }
+}
+
+/// <summary>One type a definition names, and what the call did with it or, when it wrote nothing, would do.</summary>
+public sealed record DefinedType
+{
+    /// <summary>The type's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Its category path and name, as <see cref="GhidraDataType.Path"/> gives it.</summary>
+    public required string Path { get; init; }
+
+    /// <summary>Its kind, as <see cref="GhidraDataType.Kind"/>: <c>Structure</c>, <c>Union</c>, <c>Enum</c> or <c>TypeDef</c>.</summary>
+    public required string Kind { get; init; }
+
+    /// <summary>Its length in bytes.</summary>
+    public required int Size { get; init; }
+
+    /// <summary>
+    /// <c>created</c>, <c>unchanged</c> (the same layout stood), <c>replaced</c>, or <c>differs</c> (another layout
+    /// stands, and stays).
+    /// </summary>
+    public required string Outcome { get; init; }
+
+    /// <summary>On <c>replaced</c> and <c>differs</c>: the layout that stood under the name, in words for a reader.</summary>
+    public string? Stood { get; init; }
+}
+
 /// <summary>
 /// A data type applied at an address, together with the one it displaced. The displaced type is
 /// almost always the analyzer's rather than an analyst's, so nothing else records it: after the call

@@ -39,6 +39,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "ListMemoryBlocks", c => c.ListMemoryBlocksAsync() },
         { "DefineFunction", c => c.DefineFunctionAsync("0x2040") },
         { "DefinePointedFunctions", c => c.DefinePointedFunctionsAsync("0x1000", 4) },
+        { "DefineStruct", c => c.DefineStructAsync("Rec", [new StructField(0, "short")]) },
         { "FindBytes", c => c.FindBytesAsync([1, 2]) },
         { "ListLanguages", c => c.ListLanguagesAsync() },
         { "RunScript", c => c.RunScriptAsync("s.java") },

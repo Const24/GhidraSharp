@@ -34,6 +34,32 @@ public sealed partial class RefusalCodesTests
             $"{list.Key} lists {string.Join(", ", list.Value)}; the server returns {string.Join(", ", returned)}"));
     }
 
+    [Fact]
+    public void Every_list_of_define_struct_refusals_names_each_code_the_server_returns_and_no_other()
+    {
+        Prerequisite.Require(RepoLayout.Root is not null, "not run from the repo");
+        var root = RepoLayout.Root!;
+        var java = Read(root, "server", "src", "main", "java", "io", "github", "const24", "ghidrasharp", "server", "engine", "StructDefiner.java");
+        // Each code is a literal handed to Built.refused, and differs is the one given where a type was compared.
+        var returned = Codes(java, @"Built\.refused\(""(\w+)""");
+        Assert.NotEmpty(returned);
+        Assert.Contains("replace ? REPLACED : DIFFERS", java, StringComparison.Ordinal);
+        returned.Add("differs");
+
+        var description = typeof(AnnotationTools).GetMethod(nameof(AnnotationTools.DefineStruct))!
+            .GetCustomAttribute<DescriptionAttribute>()!.Description;
+        var lists = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal)
+        {
+            ["DefineStructOutcome.Refusal"] = Codes(Between(Read(root, "src", "GhidraSharp", "Model.Data.cs"), "when every type stands as stated:", "The last means"), @"<c>(\w+)</c>"),
+            ["DefineStructReply.refusal"] = Codes(Between(Read(root, "proto", "ghidrasharp.proto"), "stands as stated; else one of", "; nothing was written"), @"(\w+)"),
+            ["define_struct"] = Codes(Between(description, "a refusal, one of", ", with reason"), @"(\w+)"),
+        };
+
+        Assert.All(lists, list => Assert.True(
+            list.Value.SetEquals(returned),
+            $"{list.Key} lists {string.Join(", ", list.Value)}; the server returns {string.Join(", ", returned)}"));
+    }
+
     // defineAt runs inside the transaction mutate commits, after DisassembleCommand has decoded, so a refusal it gives
     // leaves that code in the program (D113).
     [Fact]

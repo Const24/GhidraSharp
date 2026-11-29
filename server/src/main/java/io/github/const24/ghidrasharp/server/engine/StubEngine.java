@@ -47,6 +47,13 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public DefineStructResult defineStruct(
+            String name, java.util.List<StructFieldSpec> fields, int size, String cSource, java.util.List<String> keepStanding,
+            boolean replace, boolean checkOnly) {
+        return DefineStructResult.failure("DefineStruct not implemented yet (StubEngine)");
+    }
+
+    @Override
     public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
         return FlowBodyResult.failure("GetFlowBody not implemented yet (StubEngine)");
     }

@@ -36,6 +36,12 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Define(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"{{name}}"}""";
 
+    private static string Struct(string name, string field) =>
+        $$"""{"v":2,"ts":"t","kind":"define_struct","actor":"agent","name":"{{name}}","fields":[{"offset":0,"type":"{{field}}","name":"a"}],"size":0,"source":null,"types":["/{{name}}"],"old":null,"new":"{{name}}"}""";
+
+    private static string Source(string source, params string[] types) =>
+        $$"""{"v":2,"ts":"t","kind":"define_struct","actor":"agent","name":null,"fields":null,"size":null,"source":"{{source}}","types":[{{string.Join(",", types.Select(Quoted))}}],"old":null,"new":"n"}""";
+
     private static string Correction(string address, string slot) =>
         $$"""{"v":2,"ts":"t","kind":"correction","actor":"migration","of":"comment","address":"{{address}}","slot":"{{slot}}"}""";
 
@@ -127,12 +133,54 @@ public sealed class MarkupFoldTests : IDisposable
             """{"v":2,"ts":"t","kind":"save","actor":"agent"}""",
             "not json",
             """{"v":2,"ts":"t","kind":"rename","actor":"agent","new":"nowhere"}""",
-            Comment("20", "Eol", null, "words"));
+            Comment("20", "Eol", null, "words"),
+            Struct("Rec", "short"),
+            Struct("Rec", "int"),
+            Struct("Other", "int"),
+            """{"v":2,"ts":"t","kind":"define_struct","actor":"agent","types":["/Nothing"],"new":"Nothing"}""");
 
-        Assert.Equal(9, fold.Entries);
-        Assert.Equal(fold.Entries, fold.Edits.Count + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
-        Assert.Equal(2, fold.Damaged);
+        Assert.Equal(13, fold.Entries);
+        Assert.Equal(fold.Entries, fold.Edits.Count + fold.Types.Count + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
+        Assert.Equal(3, fold.Damaged);
+        Assert.Equal(2, fold.Superseded);
+    }
+
+    [Fact]
+    public async Task A_type_is_stated_as_its_last_line_states_it_with_the_lines_before_as_its_past()
+    {
+        var fold = await FoldAsync(Struct("Rec", "short"), SetType("20", "Rec"), Struct("Other", "char"), Struct("Rec", "int"));
+
+        Assert.Equal(["Other", "Rec"], fold.Types.Select(type => type.Definition.Name));
+        var rec = fold.Types[1];
+        Assert.Equal((new StructField(0, "int", "a"), 0, null), (Assert.Single(rec.Definition.Fields), rec.Definition.Size, rec.Definition.Source));
+        Assert.Equal(["/Rec"], rec.Types);
+        Assert.Equal("short", Assert.Single(Assert.Single(rec.HeldEarlier).Fields).Type);
+        Assert.Empty(fold.Types[0].HeldEarlier);
         Assert.Equal(1, fold.Superseded);
+        // The type line is no edit at a place: the set_type line alone is.
+        Assert.Equal("set_type", Assert.Single(fold.Edits).Kind);
+    }
+
+    [Fact]
+    public async Task A_source_line_stays_while_a_type_of_it_has_no_later_line_and_says_which_of_them_have()
+    {
+        var fold = await FoldAsync(
+            Source("struct A { int a; }; struct B { struct A a; };", "/A", "/B"),
+            Source("struct A { short a; };", "/A"));
+
+        Assert.Equal(2, fold.Types.Count);
+        Assert.Equal(["/A"], fold.Types[0].StatedLater);
+        Assert.Empty(fold.Types[1].StatedLater);
+        Assert.Equal("struct A { int a; }; struct B { struct A a; };", Assert.Single(fold.Types[1].HeldEarlier).Source);
+        Assert.Equal(0, fold.Superseded);
+
+        var covered = await FoldAsync(
+            Source("struct A { int a; }; struct B { struct A a; };", "/A", "/B"),
+            Source("struct A { short a; };", "/A"),
+            Source("struct B { int b; };", "/B"));
+
+        Assert.Equal(["struct A { short a; };", "struct B { int b; };"], covered.Types.Select(type => type.Definition.Source));
+        Assert.Equal(1, covered.Superseded);
     }
 
     [Fact]

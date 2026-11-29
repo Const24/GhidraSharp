@@ -502,6 +502,37 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type() {
+        DefineStructReply refused = stub.defineStruct(DefineStructRequest.newBuilder()
+                .setName("Rec")
+                .addFields(StructFieldSpec.newBuilder().setOffset(4).setType("short").setName("c"))
+                .setSize(6)
+                .setCheckOnly(true)
+                .build());
+        assertEquals("Rec|[StructFieldSpec[offset=4, type=short, name=c]]|6||[]|false|true", engine.structAsked);
+        assertTrue(refused.getSuccess());
+        assertEquals("differs", refused.getRefusal());
+        assertEquals("a type of that name stands with another layout", refused.getReason());
+        assertFalse(refused.getChanged());
+        assertEquals("differs", refused.getDefinedTypes(0).getOutcome());
+        assertEquals("Structure of 4 bytes: 0 int a", refused.getDefinedTypes(0).getStood());
+
+        DefineStructReply made = stub.defineStruct(
+                DefineStructRequest.newBuilder().setCSource("struct Rec { short a; };").addKeepStanding("/Rec").setReplace(true).build());
+        assertEquals("|[]|0|struct Rec { short a; };|[/Rec]|true|false", engine.structAsked);
+        assertEquals("", made.getRefusal());
+        assertTrue(made.getChanged());
+        assertEquals(2, made.getDefinedTypesCount());
+        DefinedType alias = made.getDefinedTypes(1);
+        assertEquals("RecT", alias.getName());
+        assertEquals("/RecT", alias.getPath());
+        assertEquals("TypeDef", alias.getKind());
+        assertEquals(6, alias.getSize());
+        assertEquals("created", alias.getOutcome());
+        assertEquals("", alias.getStood());
+    }
+
+    @Test
     void definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer() {
         DefinePointedFunctionsReply r = stub.definePointedFunctions(
                 DefinePointedFunctionsRequest.newBuilder().setAddress("00001000").setCount(2).build());

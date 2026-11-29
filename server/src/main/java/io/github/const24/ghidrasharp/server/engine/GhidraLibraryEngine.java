@@ -1081,6 +1081,25 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
+    @Override
+    public DefineStructResult defineStruct(
+            String name, List<StructFieldSpec> fields, int size, String cSource, List<String> keepStanding, boolean replace,
+            boolean checkOnly) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DefineStructResult.failure("no program open; call OpenProgram first");
+                }
+                long before = program.getModificationNumber();
+                DefineStructResult made = mutate("GhidraSharp define struct", () -> StructDefiner.define(
+                        program, name, fields, size, cSource, keepStanding, replace, checkOnly, this::resolveDataType));
+                return made.changedIs(program.getModificationNumber() != before);
+            }
+        } catch (Exception e) {
+            return DefineStructResult.failure(describe(e));
+        }
+    }
+
     // seedPointedFunctions makes the highest first and gives its rows in that order; a caller reads a table top down.
     private static List<SeedOutcome> inTableOrder(List<PointerTables.Pointed> pointed, List<SeedOutcome> rows) {
         Map<String, SeedOutcome> bySlot = new HashMap<>();
@@ -3876,7 +3895,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 data.isDefined());
     }
 
-    private static String kindOf(DataType dt) {
+    static String kindOf(DataType dt) {
         if (dt instanceof ghidra.program.model.data.Structure) {
             return "Structure";
         }

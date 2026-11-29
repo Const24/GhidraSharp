@@ -4227,3 +4227,34 @@ stating the table meant another import with another `program_id`, markup and jou
 - **What holds it:** `PointedFunctionsIntegrationTests`, on an SH-2 image with a table of three handlers and three
   unused slots and on an ARM image with a Thumb pointer: the functions equal an import's that states the table, a wiped
   store gets them back by replay, Thumb comes back Thumb, and a read-only program refuses the call.
+
+## D-A2-8 — `define_struct` makes a type, and its journal line is stated again before the edits
+
+**Accepted.** `set_type` takes a type by name and the engine's type parser refuses a struct written out in its place, so
+a type the program lacked could be made only by a script, which the journal records and never runs again: on a rebuilt
+store every `set_type` line naming such a type failed as `unresolved_type`.
+
+- **Two ways to state it, one tool.** `name` with `fields`, each an offset, a type and a name, for a layout read off the
+  code, where offsets are what is known; or `cSource` through Ghidra's C parser, for a layout that exists as C, with the
+  program's own alignment and every type the source declares. Stating both is an error.
+- **A name that stands is compared, not overwritten.** The same layout is `unchanged` and writes no line. Another layout
+  is refused as `differs`, with the standing layout in `stood`, unless `replace` is true: data may already be of the
+  type, and a replace changes what that data reads as. A call makes every type it names or none.
+- **A line of its own kind, `define_struct`,** holding the definition as stated and `types`, the paths it made. It is an
+  edit in every count, and `old` holds the layout a replace took. `replay_markup` states the type lines first, in the
+  journal's order, then the edits: a `set_type` line is then checked against a program that has its type.
+- **Only a type's last definition is stated.** A line whose every type a later line states is superseded. A line of C
+  source with one type stated later stays for its others, and is laid out around the layout that stands for that type
+  (B-A2-4), so that a program holding what the two lines made together reads as `existing` and a second replay writes
+  nothing.
+- **The replay rule is the edits' rule.** Each standing as stated is `existing`; a type that is absent, or stands as an
+  earlier line of the journal stated it, is `applied`; a layout no line stated is a `conflict` that `onConflict`
+  settles, and the layout a kept journal displaces goes to a line with the `replay` actor.
+- **Rejected: recording the struct as a script.** Scripts are not replayed. **Rejected: a `set_type` that takes the
+  struct inline.** The type would be made again at each address, and a second table of the same records would get a
+  second type.
+- **Not built: unions and enums by fields, and editing one field of a standing struct.** C source makes the first two,
+  and a replace states the whole struct.
+- **What holds it:** `StructDefinitionIntegrationTests`, on an SH-2 image with a reader of one word of a table of
+  six-byte records: the decompiler reads `[1].b` once the table is typed, a wiped store gets the type and the
+  `set_type` back, and a layout the journal never held is a conflict. `MarkupFoldTests` holds the fold.

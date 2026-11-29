@@ -509,6 +509,34 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task DefineStruct_sends_either_form_and_maps_the_refusal_and_a_row_for_each_type()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var ct = TestContext.Current.CancellationToken;
+
+        var refused = await server.Client.DefineStructAsync(
+            "Rec", [new StructField(4, "short", "c"), new StructField(0, "int")], size: 8, checkOnly: true, ct: ct);
+
+        var asked = fake.StructAsked!;
+        Assert.Equal(("Rec", 8u, "", false, true), (asked.Name, asked.Size, asked.CSource, asked.Replace, asked.CheckOnly));
+        Assert.Equal([(4u, "short", "c"), (0u, "int", "")], asked.Fields.Select(field => (field.Offset, field.Type, field.Name)));
+        Assert.Equal(("differs", "a type of that name stands with another layout", false), (refused.Refusal, refused.Reason, refused.Changed));
+        Assert.Equal("differs", Assert.Single(refused.Types).Outcome);
+
+        var made = await server.Client.DefineTypesFromSourceAsync("struct Rec { short a; };", replace: true, keepStanding: ["/Rec"], ct: ct);
+
+        asked = fake.StructAsked!;
+        Assert.Equal(("", 0, 0u, "struct Rec { short a; };", true, false),
+            (asked.Name, asked.Fields.Count, asked.Size, asked.CSource, asked.Replace, asked.CheckOnly));
+        Assert.Equal(["/Rec"], asked.KeepStanding);
+        Assert.Equal((null, null, true), (made.Refusal, made.Reason, made.Changed));
+        Assert.Equal(
+            [("Rec", "/Rec", "Structure", 6, "replaced", "Structure of 4 bytes: 0 int a"), ("RecT", "/RecT", "TypeDef", 6, "created", null)],
+            made.Types.Select(type => (type.Name, type.Path, type.Kind, type.Size, type.Outcome, type.Stood)));
+    }
+
+    [Fact]
     public async Task DefinePointedFunctions_sends_the_table_and_maps_a_row_for_each_pointer()
     {
         var fake = new HappyFake();

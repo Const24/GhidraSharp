@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
@@ -30,6 +31,70 @@ internal sealed record FoldedEdit(
     bool SlotContested = false,
     bool InstructionSetBit = false);
 
+/// <summary>A struct as stated field by field, or the C source that declares one or more types: what a define_struct line holds.</summary>
+/// <param name="Name">The struct's name, where it is stated by fields.</param>
+/// <param name="Fields">Its fields; empty where <paramref name="Source"/> states the types.</param>
+/// <param name="Size">Its length in bytes, 0 for where the last field ends.</param>
+/// <param name="Source">C declarations, where the types are stated so.</param>
+internal sealed record TypeDefinition(string? Name, IReadOnlyList<StructField> Fields, int Size, string? Source)
+{
+    /// <summary>
+    /// States the definition to the engine, as the tool that journaled it did. <paramref name="keepStanding"/> names the
+    /// types of a source that a later line states, which stay as they stand.
+    /// </summary>
+    public Task<DefineStructOutcome> DefineAsync(
+        GhidraClient client, bool replace, bool checkOnly, CancellationToken ct, IReadOnlyCollection<string>? keepStanding = null) =>
+        Source is not null
+            ? client.DefineTypesFromSourceAsync(Source, replace, checkOnly, keepStanding, ct)
+            : client.DefineStructAsync(Name!, Fields, Size, replace, checkOnly, ct);
+
+    /// <summary>A type's name, from its path.</summary>
+    public static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    /// <summary>What a line states, or <c>null</c> where it states neither form whole.</summary>
+    public static TypeDefinition? Of(MarkupEntry entry)
+    {
+        if (entry.Detail("source") is { Length: > 0 } source)
+        {
+            return new TypeDefinition(null, [], 0, source);
+        }
+        if (entry.Detail("name") is not { Length: > 0 } name)
+        {
+            return null;
+        }
+        var fields = new List<StructField>();
+        if (entry.Details!.TryGetValue("fields", out var stated) && stated.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var field in stated.EnumerateArray())
+            {
+                if (field.ValueKind != JsonValueKind.Object
+                    || !field.TryGetProperty("offset", out var offset) || !offset.TryGetInt32(out var at) || at < 0
+                    || !field.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String)
+                {
+                    return null;
+                }
+                var called = field.TryGetProperty("name", out var fieldName) && fieldName.ValueKind == JsonValueKind.String ? fieldName.GetString() : null;
+                fields.Add(new StructField(at, type.GetString()!, called));
+            }
+        }
+        var size = entry.DetailCount("size");
+        return size < 0 || (size == 0 && fields.Count == 0) ? null : new TypeDefinition(name, fields, size, null);
+    }
+}
+
+/// <summary>A define_struct line a replay states again: the journal's last word on at least one of its types.</summary>
+/// <param name="Definition">What the line stated.</param>
+/// <param name="Types">The paths of the types it names.</param>
+/// <param name="StatedLater">Those of them a later line states again, which that line and not this one decides.</param>
+/// <param name="HeldEarlier">What earlier lines stated for any of its types. A program holding one of these holds the journal's own past, not a conflict.</param>
+/// <param name="Timestamp">When the line was written.</param>
+internal sealed record FoldedType(
+    TypeDefinition Definition,
+    IReadOnlyList<string> Types,
+    IReadOnlyCollection<string> StatedLater,
+    IReadOnlyList<TypeDefinition> HeldEarlier,
+    string? Timestamp);
+
 /// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
 /// <param name="Timestamp">When it ran.</param>
 /// <param name="Source">Where a format 2 line keeps its text.</param>
@@ -39,14 +104,16 @@ internal sealed record RecordedScript(string? Timestamp, string? Source, string?
 
 /// <summary>A journal folded into intent, with every line accounted for.</summary>
 /// <param name="Edits">One per place, in the order a replay writes them.</param>
+/// <param name="Types">The type definitions, in the journal's order: a replay states them before the edits, as a set_type names one.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
-/// <param name="Entries">Lines read: the edits, the scripts, and the three counts below.</param>
+/// <param name="Entries">Lines read: the edits, the type definitions, the scripts, and the three counts below.</param>
 /// <param name="Records">Lines that are not intent: imports, saves, script results, corrections, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
-/// <param name="Superseded">Edits a later line at the same place replaced.</param>
+/// <param name="Superseded">Edits a later line at the same place replaced, and type definitions whose every type a later line states again.</param>
 /// <param name="Analyses">Runs of analysis among the records, which a replay does not run again.</param>
 internal sealed record JournalFold(
     IReadOnlyList<FoldedEdit> Edits,
+    IReadOnlyList<FoldedType> Types,
     IReadOnlyList<RecordedScript> Scripts,
     int Entries,
     int Records,
@@ -66,6 +133,7 @@ internal static partial class MarkupFold
         // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         var scripts = new List<RecordedScript>();
+        var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At)>();
         int records = 0, damaged = 0, superseded = 0, analyses = 0;
         string? importBase = null;
 
@@ -87,6 +155,34 @@ internal static partial class MarkupFold
             else if (entry.Actor != MarkupEntry.Agent)
             {
                 records++;
+            }
+            else if (entry.Kind == MarkupEntry.DefineStructKind)
+            {
+                var definition = TypeDefinition.Of(entry);
+                var paths = PathsOf(entry, definition);
+                if (definition is null || paths.Count == 0)
+                {
+                    damaged++;
+                    continue;
+                }
+                var held = new List<TypeDefinition>();
+                for (var i = types.Count - 1; i >= 0; i--)
+                {
+                    var (stated, statedPaths, statedLater, heldBefore, _) = types[i];
+                    if (!statedPaths.Any(paths.Contains))
+                    {
+                        continue;
+                    }
+                    held.Add(stated);
+                    held.AddRange(heldBefore);
+                    statedLater.UnionWith(statedPaths.Where(paths.Contains));
+                    if (statedLater.Count == statedPaths.Count)
+                    {
+                        superseded++;
+                        types.RemoveAt(i);
+                    }
+                }
+                types.Add((definition, paths, new HashSet<string>(StringComparer.Ordinal), held, entry.Timestamp));
             }
             else if (entry.IsEdit)
             {
@@ -173,7 +269,20 @@ internal static partial class MarkupFold
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ToList();
-        return new JournalFold(edits, scripts, entries.Count, records, damaged, superseded, analyses);
+        var definitions = types
+            .Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At))
+            .ToList();
+        return new JournalFold(edits, definitions, scripts, entries.Count, records, damaged, superseded, analyses);
+
+        // The paths a line says its types stand at. A line stating a struct by its fields names it, in the root category.
+        static IReadOnlyList<string> PathsOf(MarkupEntry entry, TypeDefinition? definition)
+        {
+            if (entry.Details is not null && entry.Details.TryGetValue("types", out var stated) && stated.ValueKind == JsonValueKind.Array)
+            {
+                return [.. stated.EnumerateArray().Where(path => path.ValueKind == JsonValueKind.String).Select(path => path.GetString()!).Distinct(StringComparer.Ordinal)];
+            }
+            return definition?.Name is { } name ? ["/" + name] : [];
+        }
 
         // The format 1 comment standing at the address goes to the slot the line names, where a replay takes it as stated.
         // A comment already in that slot is the earlier or the later of the two, and the earlier is the later one's past.
