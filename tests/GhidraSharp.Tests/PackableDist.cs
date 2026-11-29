@@ -27,7 +27,11 @@ internal static class PackableDist
     /// <param name="dist">The dist folder, made where it is not there.</param>
     /// <param name="version">The version in the jar's name.</param>
     /// <param name="sourcesCommit">The commit the manifest names, or <c>null</c> for a manifest that names none.</param>
-    public static string Lay(string dist, string version, string? sourcesCommit)
+    /// <param name="folded">
+    /// Whether the commit goes on two lines, the second opening with a space, as a manifest writer folds a line past 72
+    /// bytes: a SHA-256 commit always is.
+    /// </param>
+    public static string Lay(string dist, string version, string? sourcesCommit, bool folded = false)
     {
         var name = $"GhidraSharpServer-{version}.jar";
         using var jar = ZipFile.Open(Path.Combine(Directory.CreateDirectory(Path.Combine(dist, "lib")).FullName, name), ZipArchiveMode.Create);
@@ -35,7 +39,9 @@ internal static class PackableDist
         manifest.Write($"Manifest-Version: 1.0\r\nImplementation-Version: {version}\r\n");
         if (sourcesCommit is not null)
         {
-            manifest.Write($"Server-Sources-Commit: {sourcesCommit}\r\n");
+            manifest.Write(folded
+                ? $"Server-Sources-Commit: {sourcesCommit[..20]}\r\n {sourcesCommit[20..]}\r\n"
+                : $"Server-Sources-Commit: {sourcesCommit}\r\n");
         }
         manifest.Write("\r\n");
         return name;

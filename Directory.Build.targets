@@ -114,7 +114,8 @@
       <Output TaskParameter="ConsoleOutput" PropertyName="_GitSaid" />
     </Exec>
     <PropertyGroup>
-      <_ServerManifestText Condition="Exists('$(_ServerJarManifest)')">$([System.IO.File]::ReadAllText('$(_ServerJarManifest)'))</_ServerManifestText>
+      <!-- A manifest folds a line past 72 bytes onto the next, which opens with a space: a SHA-256 commit always is. -->
+      <_ServerManifestText Condition="Exists('$(_ServerJarManifest)')">$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(_ServerJarManifest)')), '\r?\n ', ''))</_ServerManifestText>
       <_DistSourcesCommit>$([System.Text.RegularExpressions.Regex]::Match($(_ServerManifestText), '(?m)(?&lt;=^Server-Sources-Commit: )[0-9a-f]{40,64}(?=\r?$)').Value)</_DistSourcesCommit>
       <_SourcesCommit>$([System.Text.RegularExpressions.Regex]::Match('$(_GitSaid)', '^[0-9a-f]{40,64}$').Value)</_SourcesCommit>
       <_DistSourcesCommitSaid>commit $(_DistSourcesCommit)</_DistSourcesCommitSaid>

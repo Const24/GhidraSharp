@@ -4023,10 +4023,12 @@ published version cannot be replaced. Each of these went through on the tree D16
   pack asks for `lib/GhidraSharpServer-X.Y.Z.jar` of its own version, reads that line, asks git the same of the
   checkout and refuses where the two differ. One target in `Directory.Build.targets` does it for the server package
   and for the tool, and its refusal names `./gradlew installDist`.
-- **The commit the sources last changed at, not HEAD.** A commit of C# or of a document leaves a dist good, and a
-  release dates the changelog heading in a commit made after `installDist`. Outside a git checkout both sides name
-  no commit and the pack goes through, as a build there has no `source_revision`. It names a commit and not the
-  tree, as that field does: a dist built from server sources changed and not committed passes.
+- **The commit the sources last changed at, not HEAD.** A commit of C#, or of a document outside `server/` and
+  `proto/`, leaves a dist good, and a release dates the changelog heading in a commit made after `installDist`; a
+  commit of `server/CLAUDE.md` does not. Outside a git checkout both sides name no commit and the pack goes through,
+  as a build there has no `source_revision`. It names a commit and not the tree, as that field does: a dist built
+  from server sources changed and not committed passes. A manifest folds a line past 72 bytes, as it does a SHA-256
+  commit, and the pack reads the line unfolded.
 - **An assembly of another version.** `dotnet pack --no-build -p:VersionSuffix=rc.2` after a plain build wrote
   `Const24.GhidraSharp.Mcp.0.8.0-rc.2.nupkg` around a dll that reports `0.8.0`, and a plain pack with no build after
   a candidate's build writes a release that reports a candidate. A pack now reads the informational version of the
