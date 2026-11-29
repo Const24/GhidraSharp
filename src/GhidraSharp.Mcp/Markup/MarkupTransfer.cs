@@ -155,6 +155,10 @@ internal sealed class MarkupTransfer(
     private int _citingComments;
     private int _citedTranslated;
     private int _citedFlagged;
+
+    // The comments in the target that a transfer wrote and nobody has written since, by address and slot: read from the
+    // target's journal the first time a comment there looks like an earlier pass's.
+    private Dictionary<string, Dictionary<string, string>>? _transferred;
     private int _carrying;
     private int _reached;
     private int _commentsOutsideFunctions;
@@ -167,6 +171,12 @@ internal sealed class MarkupTransfer(
 
     /// <summary>What the note says first of a pair whose languages Ghidra names two processors.</summary>
     public string? TwoProcessors { get; init; }
+
+    /// <summary>
+    /// Reads the target's journal, which says whether a comment the target holds is one a transfer wrote. Without it no
+    /// comment is taken for an earlier pass's.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<MarkupEntry>>>? TargetJournal { get; init; }
 
     /// <summary>What the journal lacks, when it refused a line.</summary>
     public string? Unrecorded { get; private set; }
@@ -471,6 +481,12 @@ internal sealed class MarkupTransfer(
                 var holds = _target!.Comments.TryGetValue(there, out var held) ? Slot(held, slot) : "";
                 if (cited.HasUnplacedLabel)
                 {
+                    // The same comment with an address where each such label stood is that comment, placed by hand.
+                    if (holds.Length > 0 && cited.IsPlacedByHand(holds))
+                    {
+                        Count(Existing, CommentKind);
+                        continue;
+                    }
                     // A default label is an address by its form, and in the target the same label is another place or none:
                     // written as it stands, the comment would say what the source's never did.
                     Count(NotCarried, CommentKind);
@@ -485,11 +501,9 @@ internal sealed class MarkupTransfer(
                 }
                 var placed = translateNumbers ? cited.NumbersPlaced : cited.LabelsPlaced;
                 // A pass that placed the numbers too wrote what this one would have, and more: nothing is taken back.
-                var numbersHeld = holds == cited.NumbersPlaced;
-                if (holds == placed || numbersHeld)
+                if (holds == placed || holds == cited.NumbersPlaced)
                 {
                     Count(Existing, CommentKind);
-                    _ = Cited(cited, written: true, numbers: numbersHeld || translateNumbers);
                     continue;
                 }
                 row = row with
@@ -500,7 +514,8 @@ internal sealed class MarkupTransfer(
                 };
                 // The same comment as an earlier pass wrote it, with fewer of its addresses placed, is not a second
                 // opinion: this pass's text goes over it under either on_conflict, and the row says what it replaced.
-                var earlier = holds == text || holds == cited.LabelsPlaced;
+                // The same text written by hand is one, as any other text is: the journal says which it is.
+                var earlier = (holds == text || holds == cited.LabelsPlaced) && await WroteEarlierAsync(there, slot, holds, ct).ConfigureAwait(false);
                 var conflict = holds.Length > 0 && !earlier;
                 if (holds.Length > 0)
                 {
@@ -520,8 +535,44 @@ internal sealed class MarkupTransfer(
         return true;
     }
 
-    // The row's list of what the text cites, counted: written says the comment is in the target or goes there, numbers
-    // that the numbers are placed as the labels are.
+    // Whether the last line the target's journal has for the comment in this slot is a transfer's and wrote what the
+    // target holds there. A replay's own lines are what it displaced and are left out, as a fold leaves them.
+    private async Task<bool> WroteEarlierAsync(string address, CommentType slot, string holds, CancellationToken ct)
+    {
+        if (_transferred is null)
+        {
+            _transferred = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            foreach (var line in TargetJournal is null ? [] : await TargetJournal(ct).ConfigureAwait(false))
+            {
+                if (line.Kind != CommentKind || line.Actor == MarkupEntry.ReplayActor || AddressForm.Normalize(line.Address) is not { } at)
+                {
+                    continue;
+                }
+                // A line that names no slot may have written any of them.
+                if (line.Detail("slot") is not { } written)
+                {
+                    _ = _transferred.Remove(at);
+                }
+                else if (line.Detail("from_program") is not null && line.New is { } text)
+                {
+                    if (!_transferred.TryGetValue(at, out var slots))
+                    {
+                        _transferred[at] = slots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    }
+                    slots[written] = text;
+                }
+                else
+                {
+                    _ = _transferred.GetValueOrDefault(at)?.Remove(written);
+                }
+            }
+        }
+        return AddressForm.Normalize(address) is { } here
+            && _transferred.TryGetValue(here, out var wrote) && wrote.TryGetValue(slot.ToString(), out var held) && held == holds;
+    }
+
+    // The row's list of what the text cites, counted: written says the row's text is the placed one, numbers that the
+    // numbers are placed as the labels are.
     private List<CitedAddress>? Cited(CitedComment cited, bool written, bool numbers)
     {
         if (cited.Citations.Count == 0)
@@ -532,7 +583,8 @@ internal sealed class MarkupTransfer(
         var list = new List<CitedAddress>();
         foreach (var citation in cited.Citations)
         {
-            var rewritten = written && citation.Target is not null && (citation.IsLabel || numbers);
+            var rewritten = written && citation.Target is not null
+                && (citation.Kind == CitationKind.Label || (numbers && citation.Kind == CitationKind.Number));
             if (rewritten)
             {
                 _citedTranslated++;
@@ -547,7 +599,13 @@ internal sealed class MarkupTransfer(
                 Source = citation.Source,
                 Target = citation.Target,
                 Written = rewritten ? citation.Rewritten : null,
-                Reason = rewritten ? null : citation.Unplaced ?? (citation.IsLabel ? null : CitationReason.Number),
+                Reason = rewritten ? null : citation.Unplaced ?? citation.Kind switch
+                {
+                    CitationKind.Number => CitationReason.Number,
+                    CitationKind.InName => CitationReason.InAName,
+                    CitationKind.Label => CitationReason.CommentNotCarried,
+                    _ => throw new ArgumentOutOfRangeException(nameof(cited), citation.Kind, null),
+                },
             });
         }
         return list;

@@ -36,9 +36,12 @@ public sealed class MarkupTransferTests : IDisposable
 
         public async Task<(MarkupTransfer Transfer, object Report)> RunAsync(
             bool dryRun = false, bool keepSource = false, int minInstructions = 5, Func<TransferWrite, Task<string?>>? record = null,
-            bool translateNumbers = false)
+            bool translateNumbers = false, Func<CancellationToken, Task<IReadOnlyList<MarkupEntry>>>? targetJournal = null)
         {
-            var transfer = new MarkupTransfer(sourceServer.Client, targetServer.Client, dryRun, keepSource, minInstructions, translateNumbers, record, Ct);
+            var transfer = new MarkupTransfer(sourceServer.Client, targetServer.Client, dryRun, keepSource, minInstructions, translateNumbers, record, Ct)
+            {
+                TargetJournal = targetJournal,
+            };
             await transfer.RunAsync(Ct);
             return (transfer, transfer.Report("source", "target", keepSource ? "keep_source" : "keep_target", 0, 100));
         }
@@ -882,6 +885,14 @@ public sealed class MarkupTransferTests : IDisposable
     private static IEnumerable<string> Cited(TransferRow row) =>
         row.CitedAddresses!.Select(c => $"{c.Cited} {c.Source}>{c.Target ?? "-"} {c.Written ?? c.Reason ?? "-"}");
 
+    // What the rows of a report show of cited addresses, which is all its top-level count counts.
+    private static (int Comments, int Translated, int Flagged) CitedInRows(object report)
+    {
+        var citing = Rows(report).Where(r => r.CitedAddresses is not null).ToList();
+        var cited = citing.SelectMany(r => r.CitedAddresses!).ToList();
+        return (citing.Count, cited.Count(c => c.Written is not null), cited.Count(c => c.Written is null));
+    }
+
     // A default label is an address by its form: carried as it stands, FUN_00002000 would name whatever the target has at
     // 2000. The function it names is matched, so the label is written as the target's, and the row keeps both texts.
     [Fact]
@@ -1016,13 +1027,14 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(
             (MarkupTransfer.NotCarried, TransferReason.CitesUnplacedLabel, $"reads {label} after FUN_00002000", "the target's own"),
             (row.Outcome, row.Reason, row.Value, row.TargetHolds));
-        Assert.Equal([$"{label} {at}>- {why}", "FUN_00002000 00002000>00007000 -"], Cited(row));
+        Assert.Equal([$"{label} {at}>- {why}", "FUN_00002000 00002000>00007000 comment_not_carried"], Cited(row));
         Assert.Equal((1, 0), (Count(report, MarkupTransfer.NotCarried, "comment"), Count(report, MarkupTransfer.Conflict, "comment")));
         Assert.Equal((1, 0, 2), CitedCounts(report));
     }
 
     // The target holds the text the pass wrote, not the source's: compared with the source's, every comment a pass
     // rewrote would be a conflict in the next. A pass that leaves numbers alone finds the fuller text existing too.
+    // Such a pass writes nothing and has no row, so it counts no cited address either.
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -1041,36 +1053,225 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.False(transfer.Wrote);
         Assert.DoesNotContain(Rows(report), r => r.Kind == "comment");
         Assert.Equal((1, 0), (Count(report, MarkupTransfer.Existing, "comment"), Count(report, MarkupTransfer.Conflict, "comment")));
-        Assert.Equal(firstTranslatesNumbers ? (1, 2, 0) : (1, 1, 1), CitedCounts(report));
+        // The count at the top is of what the rows list, and a comment found existing has no row.
+        Assert.Equal((0, 0, 0), CitedCounts(report));
     }
 
-    // The same comment with fewer of its addresses placed is what an earlier pass wrote, a pass of a version that carried
-    // the source's text as it stood among them, and not a second opinion: the text goes over it though the target wins
-    // conflicts, and the row and the journal line say what it replaced. Another text there is a conflict as before.
+    // The same comment with fewer of its addresses placed is what an earlier pass wrote where the target's journal says a
+    // transfer wrote it and nothing by hand did since: then it is no second opinion, and the text goes over it though the
+    // target wins conflicts, with the row and the journal line saying what it replaced. A replay's line in between changes
+    // nothing. The same text written by hand, written by hand after the transfer, or by nobody the journal knows, is a
+    // reader's, who may have put the source's text back over a rewrite: a conflict, as another text is. A comment line of
+    // the journal's first format names no slot, so one after the transfer may be that reader's too.
     [Theory]
-    [InlineData("sibling of FUN_00002000, called from 0x2004", false, false)]
-    [InlineData("sibling of FUN_00002000, called from 0x2004", true, false)]
-    [InlineData("sibling of FUN_00007000, called from 0x2004", true, false)]
-    [InlineData("sibling of FUN_00007000, called from 0x9999", true, true)]
-    public async Task The_same_comment_with_fewer_addresses_placed_is_written_over_and_another_text_is_a_conflict(
-        string targetHolds, bool translateNumbers, bool conflict)
+    [InlineData("sibling of FUN_00002000, called from 0x2004", false, "transfer", false)]
+    [InlineData("sibling of FUN_00002000, called from 0x2004", true, "transfer", false)]
+    [InlineData("sibling of FUN_00007000, called from 0x2004", true, "transfer", false)]
+    [InlineData("sibling of FUN_00007000, called from 0x2004", true, "transfer_then_replay", false)]
+    [InlineData("sibling of FUN_00002000, called from 0x2004", false, "hand", true)]
+    [InlineData("sibling of FUN_00002000, called from 0x2004", false, "transfer_then_hand", true)]
+    [InlineData("sibling of FUN_00002000, called from 0x2004", false, "transfer_then_a_line_with_no_slot", true)]
+    [InlineData("sibling of FUN_00002000, called from 0x2004", false, "nobody", true)]
+    [InlineData("sibling of FUN_00007000, called from 0x9999", true, "transfer", true)]
+    public async Task The_same_comment_with_fewer_addresses_placed_is_written_over_where_a_transfer_wrote_it_and_is_a_conflict_otherwise(
+        string targetHolds, bool translateNumbers, string wroteIt, bool conflict)
     {
         var (source, target) = Citing(eol: "sibling of FUN_00002000, called from 0x2004");
         target.Comment("00005004", eol: targetHolds);
         await using var pass = await BetweenAsync(source, target);
+        using var journal = new MarkupJournal(_folder);
+        if (wroteIt.StartsWith("transfer", StringComparison.Ordinal))
+        {
+            await journal.AppendTransferredAsync("target-key", new TransferWrite("comment", "00005004", "Eol", null, targetHolds, "00001004"), "source-key");
+        }
+        if (wroteIt == "transfer_then_replay")
+        {
+            await journal.AppendReplayEditAsync("target-key", new FoldedEdit("comment", "5004", "Eol", null, null, targetHolds, null, [], null, null), "", targetHolds);
+        }
+        if (wroteIt.EndsWith("hand", StringComparison.Ordinal))
+        {
+            await journal.AppendCommentAsync("target-key", "0x5004", "Eol", null, targetHolds);
+        }
+        if (wroteIt == "transfer_then_a_line_with_no_slot")
+        {
+            await File.AppendAllLinesAsync(
+                journal.PathFor("target-key"),
+                [$$"""{"ts":"t","sha256":"target-key","actor":"agent","tool":"comment","action":"comment","address":"5004","old":null,"new":"{{targetHolds}}"}"""],
+                Ct);
+        }
         var lines = new List<TransferWrite>();
 
-        var (_, report) = await pass.RunAsync(translateNumbers: translateNumbers, record: write =>
-        {
-            lines.Add(write);
-            return Task.FromResult<string?>(null);
-        });
+        var (_, report) = await pass.RunAsync(
+            translateNumbers: translateNumbers,
+            record: write =>
+            {
+                lines.Add(write);
+                return Task.FromResult<string?>(null);
+            },
+            targetJournal: ct => journal.ReadAsync("target-key", ct));
 
         var written = translateNumbers ? "sibling of FUN_00007000, called from 0x7004" : "sibling of FUN_00007000, called from 0x2004";
         var row = Assert.Single(Rows(report));
         Assert.Equal((conflict ? MarkupTransfer.Conflict : MarkupTransfer.Applied, written, targetHolds), (row.Outcome, row.Value, row.TargetHolds));
         Assert.Equal(conflict ? [] : [("00005004", "Eol", written)], target.CommentsSet);
         Assert.Equal(conflict ? [] : [(targetHolds, written)], lines.Select(l => (l.Replaced!, l.Value)));
+        // The row of a conflict the target keeps shows the text keep_source would write, and is counted as the others are.
+        Assert.Equal(CitedInRows(report), CitedCounts(report));
+        Assert.Equal(1, CitedCounts(report).Comments);
+    }
+
+    // The program prints an address with eight digits, and so does every default label of it: DAT_2 and SUB_A are names
+    // somebody gave a signal and a routine, though in an image loaded at 0 the numbers 2 and 0xA are instructions of a
+    // matched function, and SUB_add and DAT_face spell words. None is read. The label of full width beside them is the
+    // control.
+    [Fact]
+    public async Task A_default_prefix_with_fewer_digits_than_an_address_is_printed_with_is_a_name_and_not_a_label()
+    {
+        var source = new BuildFake().With("reset_handler", "00000000", Checksum)
+            .Comment("00000004", eol: "drives DAT_2 low, see SUB_A; calls SUB_add, stores to DAT_face; entry FUN_00000000");
+        source.Memory[0] = ("00000000", "0000ffff");
+        var target = new BuildFake().With("FUN_00000100", "00000100", Checksum);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(translateNumbers: true);
+
+        Assert.Equal([("00000104", "Eol", "drives DAT_2 low, see SUB_A; calls SUB_add, stores to DAT_face; entry FUN_00000100")], target.CommentsSet);
+        var row = Assert.Single(Rows(report), r => r.Kind == "comment");
+        Assert.Equal(["FUN_00000000 00000000>00000100 FUN_00000100"], Cited(row));
+        Assert.Equal((1, 1, 0), CitedCounts(report));
+    }
+
+    // Each space prints its addresses with its own number of digits, and a default label has the digits of the space it
+    // names. DAT_2000 names no space, so it would be a label of the bare one, which prints eight: it is a name somebody
+    // gave, though 2000 is the entry of a matched function there. It spells an address of the port space, which prints
+    // four, and is flagged as that; the label of full width beside it is the control.
+    [Fact]
+    public async Task A_default_prefix_with_the_digits_of_another_space_is_no_label_of_the_space_it_names()
+    {
+        var (source, target) = Citing(eol: "strobes DAT_2000, then FUN_00002000");
+        source.Memory.Add(("io:0000", "io:ffff"));
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(translateNumbers: true);
+
+        Assert.Equal([("00005004", "Eol", "strobes DAT_2000, then FUN_00007000")], target.CommentsSet);
+        Assert.Equal(["DAT_2000 io:2000>- outside_functions", "FUN_00002000 00002000>00007000 FUN_00007000"], Cited(Assert.Single(Rows(report))));
+    }
+
+    // The engine has seven prefixes for a default label, and UNK_, EXT_ and OFF_ name an address by their form as the
+    // other four do.
+    [Fact]
+    public async Task Every_default_prefix_of_the_engine_is_a_label()
+    {
+        var (source, target) = Citing(eol: "via UNK_00002000, EXT_00002004 and OFF_0000a000");
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal([("00005004", "Eol", "via UNK_00007000, EXT_00007004 and OFF_0000b000")], target.CommentsSet);
+        Assert.Equal((1, 3, 0), CitedCounts(report));
+    }
+
+    // An address of full width inside a longer name is an address of the source too: the decompiler's _DAT_ and uRam, a
+    // typed data label, a switch's label, a label in another case. A name is never rewritten, since the pass does not
+    // know its form, and it never holds the comment back; it is flagged, with the place the pass holds for it, so that no
+    // address of the source goes into the target unsaid.
+    [Fact]
+    public async Task An_address_inside_a_longer_name_is_flagged_and_never_rewritten()
+    {
+        const string Text = "reads _DAT_00002000, PTR_FUN_00002000_00009000, switchD_00002004::caseD_1, code_r0x00002004, uRam0000a000, fun_00002000, FUN_00002000_";
+        var (source, target) = Citing(eol: Text);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(translateNumbers: true);
+
+        Assert.Equal([("00005004", "Eol", Text)], target.CommentsSet);
+        var row = Assert.Single(Rows(report));
+        Assert.Equal((MarkupTransfer.Applied, Text, null), (row.Outcome, row.Value, row.SourceValue));
+        Assert.Equal(
+            [
+                "_DAT_00002000 00002000>00007000 in_a_name",
+                "PTR_FUN_00002000_00009000 00002000>00007000 in_a_name",
+                "PTR_FUN_00002000_00009000 00009000>- outside_functions",
+                "switchD_00002004 00002004>00007004 in_a_name",
+                "code_r0x00002004 00002004>00007004 in_a_name",
+                "uRam0000a000 0000a000>0000b000 in_a_name",
+                "fun_00002000 00002000>00007000 in_a_name",
+                "FUN_00002000_ 00002000>00007000 in_a_name",
+            ],
+            Cited(row));
+        Assert.Equal((1, 0, 8), CitedCounts(report));
+    }
+
+    // The engine writes an overlay's label with its space, FUN_bank1__00002000, and a label with no space for the space it
+    // prints bare. So DAT_00002000 names the bare space, where 2000 is data, though the overlay has a matched function at
+    // that number: taken for the overlay's, it would be rewritten to a place its comment never named.
+    [Fact]
+    public async Task A_label_with_no_space_names_the_space_the_program_prints_bare_and_an_overlays_label_names_the_overlay()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("FUN_bank1__00002000", "bank1::00002000", Parser)
+            .Comment("00001004", eol: "table at DAT_00002000").Comment("00001006", eol: "overlay FUN_bank1__00002000, also bank1::00002004");
+        source.Memory.Add(("bank1::00001000", "bank1::0000ffff"));
+        var target = new BuildFake().With("checksum_block", "00005000", Checksum).With("FUN_bank1__00007000", "bank1::00007000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(translateNumbers: true);
+
+        Assert.Equal([("00005006", "Eol", "overlay FUN_bank1__00007000, also bank1::00007004")], target.CommentsSet);
+        var bare = Assert.Single(Rows(report), r => r.Source == "00001004");
+        Assert.Equal((MarkupTransfer.NotCarried, TransferReason.CitesUnplacedLabel), (bare.Outcome, bare.Reason));
+        Assert.Equal(["DAT_00002000 00002000>- outside_functions"], Cited(bare));
+        Assert.Equal(
+            ["FUN_bank1__00002000 bank1::00002000>bank1::00007000 FUN_bank1__00007000", "bank1::00002004 bank1::00002004>bank1::00007004 bank1::00007004"],
+            Cited(Assert.Single(Rows(report), r => r.Source == "00001006")));
+    }
+
+    // A number is written in more ways than 0x: with a C suffix, with an h after it, with a $ before it. Each is read as
+    // the 0x form is. $a0 is a register's name on some processors, so fewer than four digits after a $ are not read.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_number_with_a_c_suffix_an_h_or_a_dollar_is_read_as_one_with_0x_is(bool translateNumbers)
+    {
+        const string Text = "at 0x2004u, 0x2004UL, 2004h and $2004; register $a0";
+        var (source, target) = Citing(eol: Text);
+        source.Memory[0] = ("00000000", "0000ffff");
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(translateNumbers: translateNumbers);
+
+        Assert.Equal([("00005004", "Eol", translateNumbers ? "at 0x7004u, 0x7004UL, 7004h and $7004; register $a0" : Text)], target.CommentsSet);
+        string[] expected = translateNumbers
+            ? ["0x2004u 00002004>00007004 0x7004u", "0x2004UL 00002004>00007004 0x7004UL", "2004h 00002004>00007004 7004h", "$2004 00002004>00007004 $7004"]
+            : ["0x2004u 00002004>00007004 number", "0x2004UL 00002004>00007004 number", "2004h 00002004>00007004 number", "$2004 00002004>00007004 number"];
+        Assert.Equal(expected, Cited(Assert.Single(Rows(report))));
+    }
+
+    // Somebody who reads a cites_unplaced_label row writes the comment by hand with the label placed. The next pass finds
+    // the same text but for the addresses, an address where the label it could not place stood, and counts it existing:
+    // the source's text as it stands is the same case. Another text in the slot leaves the row, with what the target holds.
+    [Theory]
+    [InlineData("reads DAT_0000d000 after FUN_00007000", true)]
+    [InlineData("reads DAT_00009000 after FUN_00002000", true)]
+    [InlineData("reads rx_buffer after FUN_00007000", false)]
+    public async Task A_comment_whose_unplaced_label_somebody_placed_by_hand_is_existing(string targetHolds, bool placed)
+    {
+        var (source, target) = Citing(eol: "reads DAT_00009000 after FUN_00002000");
+        target.Comment("00005004", eol: targetHolds);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(keepSource: true);
+
+        Assert.Empty(target.CommentsSet);
+        Assert.Equal(placed ? (1, 0) : (0, 1), (Count(report, MarkupTransfer.Existing, "comment"), Count(report, MarkupTransfer.NotCarried, "comment")));
+        if (placed)
+        {
+            Assert.Empty(Rows(report));
+        }
+        else
+        {
+            Assert.Equal((TransferReason.CitesUnplacedLabel, targetHolds), (Assert.Single(Rows(report)).Reason, Assert.Single(Rows(report)).TargetHolds));
+        }
     }
 
     // A replay writes what the line holds, so the line holds the text that is in the target, and names where the source's was.

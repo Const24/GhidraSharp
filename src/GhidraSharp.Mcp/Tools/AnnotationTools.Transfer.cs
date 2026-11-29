@@ -115,6 +115,7 @@ public sealed partial class AnnotationTools
             turn?.Closing ?? ct)
         {
             TwoProcessors = twoProcessors,
+            TargetJournal = read => journal.ReadAsync(to.StoreKey, read),
         };
         await transfer.RunAsync(ct).ConfigureAwait(false);
         // Answered as a failure, the writes would read as not made, and a caller would act on a program that holds them.

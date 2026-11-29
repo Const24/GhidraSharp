@@ -295,6 +295,35 @@ public sealed class TransferIntegrationTests
         Assert.DoesNotContain(Rows(again), r => r.Kind == "comment");
     }
 
+    // A pass that placed fewer addresses wrote the comment, and the target's journal says so: a pass that places more
+    // writes over it though the target wins conflicts. A reader who then puts the source's text back by hand has refused
+    // the rewrite, and the journal says that too: the next pass has a conflict, and the target keeps its text.
+    [Fact]
+    public async Task A_comment_an_earlier_pass_wrote_is_written_over_and_the_same_text_put_back_by_hand_is_kept()
+    {
+        const string Eol = "second addend; result returned to 0x2106, mask 0x30";
+        const string Placed = "second addend; result returned to 0x212e, mask 0x30";
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: true);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, old, "00002044", Eol, "Eol", Ct);
+        _ = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, ct: Ct);
+        Assert.Equal(Eol, (await bench.CommentsAsync(rebuilt, "000020ac")).Eol);
+
+        var over = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, translateNumbers: true, ct: Ct);
+
+        var row = Assert.Single(Rows(over), r => r.Kind == "comment");
+        Assert.Equal((MarkupTransfer.Applied, Placed, Eol), (row.Outcome, row.Value, row.TargetHolds));
+        Assert.Equal(Placed, (await bench.CommentsAsync(rebuilt, "000020ac")).Eol);
+
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, rebuilt, "000020ac", Eol, "Eol", Ct);
+        var kept = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, translateNumbers: true, ct: Ct);
+
+        row = Assert.Single(Rows(kept), r => r.Kind == "comment");
+        Assert.Equal((MarkupTransfer.Conflict, Placed, Eol), (row.Outcome, row.Value, row.TargetHolds));
+        Assert.Equal(Eol, (await bench.CommentsAsync(rebuilt, "000020ac")).Eol);
+    }
+
     [Fact]
     public async Task Writing_needs_the_target_writable_and_two_programs()
     {

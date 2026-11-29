@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <summary>One address of the source program that a carried comment's text cites.</summary>
 internal sealed record CitedAddress
 {
-    /// <summary>The citation as the source comment has it: a default label, or a number.</summary>
+    /// <summary>The citation as the source comment has it: a default label, a number, or the name an address stands in.</summary>
     [JsonPropertyName("cited")] public required string Cited { get; init; }
 
     /// <summary>The address of the source program it names.</summary>
@@ -17,7 +17,7 @@ internal sealed record CitedAddress
     /// <summary>The same place in the target program, where the pass holds it.</summary>
     [JsonPropertyName("target")] public string? Target { get; init; }
 
-    /// <summary>The citation as the written text has it, where the pass rewrote it.</summary>
+    /// <summary>The citation as the row's text has it, where the pass rewrote it.</summary>
     [JsonPropertyName("written")] public string? Written { get; init; }
 
     /// <summary>Why the citation stands as the source has it, from <see cref="CitationReason"/>.</summary>
@@ -29,6 +29,12 @@ internal static class CitationReason
 {
     /// <summary>A number, which may be a constant: the pass holds its place and rewrites it only when asked to.</summary>
     public const string Number = "number";
+
+    /// <summary>It stands inside a longer name that is no default label: the pass holds its place and does not rewrite a name.</summary>
+    public const string InAName = "in_a_name";
+
+    /// <summary>The pass holds its place, and the comment it stands in was not carried.</summary>
+    public const string CommentNotCarried = "comment_not_carried";
 
     /// <summary>It lies in a source function that has no match.</summary>
     public const string InUnmatchedFunction = "in_unmatched_function";
@@ -43,20 +49,34 @@ internal static class CitationReason
     public const string InSeveralSpaces = "in_several_spaces";
 }
 
-/// <summary>One citation found in a comment: where its digits are in the text, and what the pass knows of the address.</summary>
-/// <param name="Cited">The citation as the text has it.</param>
+/// <summary>What form a citation has in the text, which says how far the pass may go with it.</summary>
+internal enum CitationKind
+{
+    /// <summary>A default label, which is an address by its form: rewritten wherever the pass holds its place.</summary>
+    Label,
+
+    /// <summary>A number, which may be a constant: rewritten only when the caller asks.</summary>
+    Number,
+
+    /// <summary>An address inside a longer name, such as a typed data label or a decompiler's variable: flagged, never rewritten.</summary>
+    InName,
+}
+
+/// <summary>One citation found in a comment: where it and its hex digits are in the text, and what the pass knows of the address.</summary>
+/// <param name="Cited">The citation as the text has it: the label, the number with its prefix and suffix, or the name the address stands in.</param>
+/// <param name="CitedAt">Where it starts in the text.</param>
 /// <param name="DigitsAt">Where its hex digits start in the text.</param>
 /// <param name="DigitsLength">How many they are.</param>
-/// <param name="IsLabel">A default label, which is an address by its form; a number may be a constant.</param>
+/// <param name="Kind">A default label, a number, or an address inside a name.</param>
 /// <param name="Source">The source address it names.</param>
 /// <param name="Target">The same place in the target, where the pass holds it.</param>
 /// <param name="Digits">The target's digits in the citation's own spelling, where there is a target.</param>
 /// <param name="Unplaced">Why there is no target, where there is none.</param>
 internal sealed record Citation(
-    string Cited, int DigitsAt, int DigitsLength, bool IsLabel, string Source, string? Target, string? Digits, string? Unplaced)
+    string Cited, int CitedAt, int DigitsAt, int DigitsLength, CitationKind Kind, string Source, string? Target, string? Digits, string? Unplaced)
 {
     /// <summary>The citation with the target's digits in place of the source's.</summary>
-    public string Rewritten => string.Concat(Cited.AsSpan(0, Cited.Length - DigitsLength), Digits);
+    public string Rewritten => string.Concat(Cited.AsSpan(0, DigitsAt - CitedAt), Digits, Cited.AsSpan(DigitsAt - CitedAt + DigitsLength));
 }
 
 /// <summary>A comment's text as the source has it, and as the target would: with its labels placed, and with its numbers too.</summary>
@@ -67,24 +87,53 @@ internal sealed record Citation(
 internal sealed record CitedComment(string Text, string LabelsPlaced, string NumbersPlaced, IReadOnlyList<Citation> Citations)
 {
     /// <summary>Whether the text names a default label the pass cannot place in the target.</summary>
-    public bool HasUnplacedLabel => Citations.Any(c => c.IsLabel && c.Target is null);
+    public bool HasUnplacedLabel => Citations.Any(c => c.Kind == CitationKind.Label && c.Target is null);
+
+    /// <summary>
+    /// Whether <paramref name="held"/> is this comment with its addresses placed by somebody: the same text, with any
+    /// address where a default label the pass cannot place stands, and each other address as the source has it or as
+    /// the pass would place it.
+    /// </summary>
+    public bool IsPlacedByHand(string held)
+    {
+        var same = new StringBuilder(@"\A");
+        var from = 0;
+        foreach (var citation in Citations)
+        {
+            var digits = Regex.Escape(Text.Substring(citation.DigitsAt, citation.DigitsLength));
+            _ = same.Append(Regex.Escape(Text[from..citation.DigitsAt]));
+            _ = citation switch
+            {
+                { Kind: CitationKind.Label, Target: null } => same.Append("[0-9A-Fa-f]+"),
+                { Digits: { } placed } => same.Append("(?:").Append(digits).Append('|').Append(Regex.Escape(placed)).Append(')'),
+                _ => same.Append(digits),
+            };
+            from = citation.DigitsAt + citation.DigitsLength;
+        }
+        _ = same.Append(Regex.Escape(Text[from..])).Append(@"\z");
+        return Regex.IsMatch(held, same.ToString(), RegexOptions.CultureInvariant);
+    }
 }
 
 /// <summary>
-/// Finds the source addresses a comment's text cites and places them in the target (D-B3-3): a default label
-/// (<c>FUN_</c>, <c>LAB_</c>, <c>DAT_</c>, <c>SUB_</c> and an address) or a number (<c>0x</c> and digits, or as many digits
-/// as the program prints an address with) whose value lies in a memory block of the source. The place is the entry of a
-/// matched function's match, or the nth instruction of the match for the nth of a matched function.
+/// Finds the source addresses a comment's text cites and places them in the target (D-B3-3). A citation is a default
+/// label, a number, or an address inside a longer name, and only where its value lies in a memory block of the source.
+/// The place is the entry of a matched function's match, or the nth instruction of the match for the nth of a matched
+/// function.
 /// </summary>
 internal sealed class CommentCitations
 {
+    private static readonly string[] DigitForms = ["label", "inname", "prefixed", "dollar", "suffixed", "printed"];
+
     private readonly TransferSide _source;
     private readonly TransferMatching _matching;
     private readonly FunctionIndex _functions;
     private readonly List<(string Space, ulong Start, ulong End)> _blocks;
     private readonly List<string> _codeSpaces;
     private readonly HashSet<string> _spaces;
-    private readonly int _width;
+
+    // How many digits each address space prints an address with: a default label has exactly as many.
+    private readonly Dictionary<string, int> _widthOf = new(StringComparer.Ordinal);
     private readonly Regex _pattern;
     private readonly Func<TransferFunction, TransferFunction, CancellationToken, Task<(List<string> Source, List<string> Target)>> _instructions;
 
@@ -99,22 +148,35 @@ internal sealed class CommentCitations
         _instructions = instructions;
         _functions = FunctionIndex.Of([.. source.Functions.Select(f => f.Function)]);
         _blocks = [];
+        foreach (var function in source.Functions)
+        {
+            _ = _widthOf.TryAdd(SpaceOf(function.Entry), DigitsOf(function.Entry).Length);
+        }
         foreach (var block in blocks)
         {
             if (TryPlace(block.Start, out var space, out var start) && TryPlace(block.End, out _, out var end))
             {
                 _blocks.Add((space, start, end));
+                _ = _widthOf.TryAdd(space, DigitsOf(block.Start).Length);
             }
         }
         _codeSpaces = [.. source.Functions.Select(f => SpaceOf(f.Entry)).Distinct(StringComparer.Ordinal)];
         _spaces = new HashSet<string>(_codeSpaces.Concat(_blocks.Select(b => b.Space)), StringComparer.Ordinal);
-        _width = source.Functions.Count > 0 ? DigitsOf(source.Functions[0].Entry).Length : 8;
-        // A label, then a number: 0x and digits, or as many digits as an address is printed with, after an address space or
-        // not. Digits with no 0x and no decimal digit among them are a word, "dead" or "face", and not a number.
+        var widths = _widthOf.Values.Distinct().OrderDescending().DefaultIfEmpty(8);
+        var printed = "(?:" + string.Join('|', widths.Select(width => "[0-9A-Fa-f]{" + width.ToString(CultureInfo.InvariantCulture) + "}")) + ")";
+        // Three forms, tried in this order at each place in the text.
+        // A default label: one of the engine's seven prefixes and an address as the program prints it, after its space or
+        // not, and after thunk_ or not. With fewer or more digits it is a name somebody gave: DAT_2, SUB_add.
+        // A number: 0x and digits with a C suffix or none, $ and four digits or more, digits and h, or as many digits as an
+        // address is printed with, each after an address space or not. Digits with no prefix, no suffix and no decimal
+        // digit among them are a word, "dead" or "face".
+        // An address inside a name: as many digits as an address is printed with, where a letter or an underscore stands
+        // against them, as in a typed data label or a decompiler's variable.
         _pattern = new Regex(
-            @"(?<![0-9A-Za-z_])(?:(?:thunk_)*(?:FUN|LAB|DAT|SUB)_(?:(?<lspace>[A-Za-z][0-9A-Za-z]*)_)?(?<label>[0-9A-Fa-f]+)"
-            + @"|(?:(?<space>[A-Za-z][0-9A-Za-z_]*):)?(?:0[xX](?<prefixed>[0-9A-Fa-f]+)|(?<printed>(?=[A-Fa-f]*[0-9])[0-9A-Fa-f]{" + _width.ToString(CultureInfo.InvariantCulture) + @"})))"
-            + @"(?![0-9A-Za-z_])",
+            @"(?<![0-9A-Za-z_])(?:thunk_)*(?:FUN|LAB|DAT|SUB|UNK|EXT|OFF)_(?:(?<lspace>[A-Za-z][0-9A-Za-z_]*?)_)?(?<label>" + printed + @")(?![0-9A-Za-z_])"
+            + @"|(?<![0-9A-Za-z_])(?:(?<space>[A-Za-z][0-9A-Za-z_]*:?):)?(?:0[xX](?<prefixed>[0-9A-Fa-f]+)(?:[uU][lL]{0,2}|[lL]{1,2}[uU]?)?"
+            + @"|\$(?<dollar>[0-9A-Fa-f]{4,})|(?<suffixed>[0-9][0-9A-Fa-f]*)[hH]|(?<printed>(?=[A-Fa-f]*[0-9])" + printed + @"))(?![0-9A-Za-z_])"
+            + @"|(?<![0-9A-Fa-f])(?<inname>(?=[A-Fa-f]*[0-9])" + printed + @")(?![0-9A-Fa-f])",
             RegexOptions.CultureInvariant);
     }
 
@@ -133,7 +195,7 @@ internal sealed class CommentCitations
         var citations = new List<Citation>();
         foreach (Match found in _pattern.Matches(text))
         {
-            if (await CitationAsync(found, ct).ConfigureAwait(false) is { } citation)
+            if (await CitationAsync(text, found, ct).ConfigureAwait(false) is { } citation)
             {
                 citations.Add(citation);
             }
@@ -149,7 +211,7 @@ internal sealed class CommentCitations
         // From the last, so a rewrite of other length leaves the places before it where they were.
         foreach (var citation in citations.AsEnumerable().Reverse())
         {
-            if (citation.Digits is { } digits && (citation.IsLabel || numbers))
+            if (citation.Digits is { } digits && (citation.Kind == CitationKind.Label || (numbers && citation.Kind == CitationKind.Number)))
             {
                 placed.Remove(citation.DigitsAt, citation.DigitsLength).Insert(citation.DigitsAt, digits);
             }
@@ -157,28 +219,57 @@ internal sealed class CommentCitations
         return placed.ToString();
     }
 
-    private async Task<Citation?> CitationAsync(Match found, CancellationToken ct)
+    private async Task<Citation?> CitationAsync(string text, Match found, CancellationToken ct)
     {
-        var isLabel = found.Groups["label"].Success;
-        var digits = isLabel ? found.Groups["label"] : found.Groups["prefixed"].Success ? found.Groups["prefixed"] : found.Groups["printed"];
+        var kind = found.Groups["label"].Success ? CitationKind.Label : found.Groups["inname"].Success ? CitationKind.InName : CitationKind.Number;
+        var digits = DigitForms.Select(form => found.Groups[form]).First(form => form.Success);
         if (!ulong.TryParse(digits.Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset))
         {
             return null;
         }
-        // A space the program does not have is a word before a colon, and the number stands for itself.
-        var named = found.Groups[isLabel ? "lspace" : "space"];
+        // Written as an address is printed, it is an address only of a space that prints as many digits.
+        var asPrinted = !found.Groups["prefixed"].Success && !found.Groups["dollar"].Success && !found.Groups["suffixed"].Success;
+        bool Prints(string inSpace) => !asPrinted || _widthOf.GetValueOrDefault(inSpace, digits.Length) == digits.Length;
+
+        var (at, end) = (found.Index, found.Index + found.Length);
         string? space = null;
-        if (named.Success)
+        if (kind == CitationKind.Label)
         {
-            space = _spaces.FirstOrDefault(known => string.Equals(isLabel ? known.Replace(':', '_') : known, named.Value, StringComparison.OrdinalIgnoreCase));
-            if (space is null && isLabel)
+            // The engine writes a label's space with its colons as underscores, and none for the space it prints bare:
+            // a label with no space names that space and no other, and one whose space the program lacks is a name.
+            var named = found.Groups["lspace"];
+            space = named.Success ? _spaces.FirstOrDefault(known => string.Equals(known.Replace(':', '_'), named.Value, StringComparison.Ordinal))
+                : _spaces.Contains("") ? "" : null;
+            if (space is null || !Prints(space))
+            {
+                (kind, space) = (CitationKind.InName, null);
+            }
+        }
+        else if (kind == CitationKind.Number && found.Groups["space"] is { Success: true } named)
+        {
+            // A space the program does not have is a word before a colon, and the number stands for itself.
+            space = _spaces.FirstOrDefault(known => string.Equals(known, named.Value, StringComparison.OrdinalIgnoreCase));
+            if (space is null)
+            {
+                at = named.Index + named.Length + 1;
+            }
+            else if (!Prints(space))
             {
                 return null;
             }
         }
-        var at = space is null && named.Success ? digits.Index - (found.Groups["prefixed"].Success ? 2 : 0) : found.Index;
-        var cited = found.Value[(at - found.Index)..];
-        var within = _blocks.FindIndex(b => (space is null || b.Space == space) && b.Start <= offset && offset <= b.End);
+        else if (kind == CitationKind.InName)
+        {
+            // The row shows the name the address stands in.
+            for (; at > 0 && IsNameCharacter(text[at - 1]); at--)
+            {
+            }
+            for (; end < text.Length && IsNameCharacter(text[end]); end++)
+            {
+            }
+        }
+        var cited = text[at..end];
+        var within = _blocks.FindIndex(b => (space is null ? Prints(b.Space) : b.Space == space) && b.Start <= offset && offset <= b.End);
         if (within < 0)
         {
             // Not an address of the source: a constant, or an address of another program.
@@ -186,9 +277,9 @@ internal sealed class CommentCitations
         }
         var blockSpace = _blocks[within].Space;
 
-        Citation Unplaced(string inSpace, string why) => new(cited, digits.Index, digits.Length, isLabel, Text(inSpace, offset), null, null, why);
+        Citation Unplaced(string inSpace, string why) => new(cited, at, digits.Index, digits.Length, kind, Text(inSpace, offset), null, null, why);
 
-        var holders = (space is null ? _codeSpaces : [space])
+        var holders = (space is null ? _codeSpaces.Where(Prints) : [space])
             .Select(inSpace => _functions.Containing(Text(inSpace, offset)))
             .OfType<GhidraFunction>()
             .ToList();
@@ -229,8 +320,10 @@ internal sealed class CommentCitations
         {
             return Unplaced(inSpace, CitationReason.NotAnInstruction);
         }
-        return new Citation(cited, digits.Index, digits.Length, isLabel, Text(inSpace, offset), target, Spelled(digits.Value, there), null);
+        return new Citation(cited, at, digits.Index, digits.Length, kind, Text(inSpace, offset), target, Spelled(digits.Value, there), null);
     }
+
+    private static bool IsNameCharacter(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 
     // The target's offset as the citation spells the source's: its case, and no fewer digits.
     private static string Spelled(string cited, ulong offset)
@@ -244,7 +337,7 @@ internal sealed class CommentCitations
     }
 
     private string Text(string space, ulong offset) =>
-        (space.Length == 0 ? "" : space + ":") + offset.ToString("x", CultureInfo.InvariantCulture).PadLeft(_width, '0');
+        (space.Length == 0 ? "" : space + ":") + offset.ToString("x", CultureInfo.InvariantCulture).PadLeft(_widthOf.GetValueOrDefault(space, 8), '0');
 
     private static string SpaceOf(string address) => address.LastIndexOf(':') is var colon and >= 0 ? address[..colon] : "";
 
