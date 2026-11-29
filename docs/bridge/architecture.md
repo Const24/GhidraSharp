@@ -38,7 +38,8 @@ a death mid-call can say why (B10). Disposing it shuts the server down. The java
 `JAVA_HOME`'s, else the first on `PATH`, searched here rather than by the OS, so `LocateJava` names the one a
 launch runs, and a start that fails says which it was and what its files say about it. Either way the classpath
 reaches java in the manifest of a small jar the start writes, never on the command line, which Windows reads
-through the ANSI code page and cuts at 32,767 characters. Java runs in that jar's folder, so the client of a
+through the ANSI code page and cuts at 32,767 characters. Java runs in that jar's folder, the user's own under
+local application data or the one `LaunchDirectory` names, so the client of a
 started server sends each file a request names by its full path, and the server's `main` writes the jar's
 classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B-D-1).
 

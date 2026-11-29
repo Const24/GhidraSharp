@@ -1270,9 +1270,11 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
 
 ## B-D-1 — a start carries its classpath in a jar's manifest, off java's command line
 
-**Accepted.** B53 left a start refusing two launches it could measure and not make: a server or a Ghidra under a
-folder the machine's ANSI code page cannot write, and a classpath longer than the line Windows takes. Both came from
-one thing, every jar named by its whole path on java's command line, and a start no longer puts them there.
+**Accepted (supersedes in B53: its "Not built", that "what an argfile holds is not read", and the remedy that says
+"which of the two roots to move").** B53 left a start refusing two launches it could measure and not make: a server
+or a Ghidra under a folder the machine's ANSI code page cannot write, and a classpath longer than the line Windows
+takes. Both came from one thing, every jar named by its whole path on java's command line, and a start no longer
+puts them there.
 
 - **Measured first,** on a machine of code page 1251 with JDK 25, under a folder named in Latin-1 and CJK letters
   and a space. `-cp` with a path through that folder: `Could not find or load main class`. A jar that holds only a
@@ -1290,9 +1292,17 @@ one thing, every jar named by its whole path on java's command line, and a start
   the line had them. Its name is the first 16 hex digits of the SHA-256 of its manifest, so one classpath is one
   file: a start writes it under another name and renames it, and removes none. A file it finds under that name it
   reads first, and takes when it holds this manifest: one cut short, or one that names other jars, is written
-  again. The folder is `ghidrasharp-launch`, under the user's temp folder on Windows and under the user's local
-  application data elsewhere, where the temp folder is everyone's and a jar another user wrote there under this
-  name would be this user's classpath.
+  again.
+- **The folder is the user's own:** `ghidrasharp-launch` under the user's local application data on every system,
+  or the one `GhidraServerOptions.LaunchDirectory` names. A temp folder is whatever `TMP` names, on Windows too, a
+  machine-wide one on some machines, and a jar another user wrote there under this name would be this user's
+  classpath: so no temp folder is used, and a user with no local application data is refused and told to name a
+  folder. 0.7 wrote nothing at a start, so a folder that cannot be written is a failure this launch brought: the
+  start throws `IOException` naming the folder, what chose it and the option that moves it. Measured, Windows
+  starts java in a folder of 258 characters and in one of 259 fails with error 267, in words that end on the
+  java's path: a longer folder is refused the same way before java runs. A jar found whole is read and not
+  written, so a folder that holds it need not be writable. `GhidraServer.PrepareLaunchFolder` answers what a start
+  would, with no process started.
 - **Ghidra reads `java.class.path`,** for the classes it searches and for the classpath a script is compiled
   against, and under this launch the property names one jar. Measured with Ghidra 12.2 and the property left so,
   which is what the server of 0.7.0 does under this launch: its log says
@@ -1313,7 +1323,9 @@ one thing, every jar named by its whole path on java's command line, and a start
   jar, `-cp`, `-classpath` or `--class-path`, the last one given, a `folder/*` entry as the jars of that folder and
   a relative entry against the client's working directory; and hands java the rest on the line in its order. An
   argfile that names no classpath is handed to java as `@file`, as before, with java run where the client runs.
-  Gradle writes both argfiles in UTF-8, the one of `writeServerArgs` and the one of a publish.
+  Gradle writes both argfiles in UTF-8, the one of `writeServerArgs` and the one of a publish. A publish hands
+  Gradle its folder in the variable `GHIDRASHARP_PUBLISH_DIR`: on Gradle's command line, which its java reads
+  through the code page, a folder named in Latin-1 and CJK letters arrived as `t??l ??` and the publish failed.
 - **The parting is the launcher's own, step for step,** and not its documentation's, since a file has to mean here
   what it meant to java. Measured with JDK 25 on a main class that prints its arguments: a line's end closes an
   open quote; a `#` outside quotes starts a comment wherever it stands and takes the unquoted text before it on
@@ -1327,24 +1339,46 @@ one thing, every jar named by its whole path on java's command line, and a start
   project is a name and is sent as given. A client from `Connect` or `FromChannel` sends every path as given, for a
   server someone else started to read where it runs. `GHIDRA_INSTALL_DIR` reaches java as a full path. What still
   moves with the working directory is what java itself resolves: a file a JVM option names relatively, the
-  `hs_err_pid` log of a crashed JVM, and a relative file a script writes are now in the launch folder.
+  `hs_err_pid` log of a crashed JVM, and a relative path a script reads or writes are now in the launch folder.
+  That takes in a path among a script's arguments: they are the script's own text, sent as given by every
+  client, and which of them names a file only the script knows.
 - **What a start still refuses,** by B53's measure and in words that now say this: a java under a path the code
   page cannot write, which java finds its own runtime through; an argument left on the line that the code page
   cannot write, which is a JVM option, from `JvmArgs` or an argfile, or an argfile that names no classpath; and a
-  line over the limit, which only JVM options can now fill. `ServerCommandLine.UnwritablePath` is the java's path
-  or that argument whole. `server_info`'s `command_line` check reads the same ([D-D-1](../mcp/decisions.md)).
-- **Left as they are:** the launchers the server package carries, which run a server by hand with the jars on
-  the line, and the wire, where no message changed.
+  line over the limit, which only JVM options can now fill. `ServerCommandLine.UnwritableText` is the java's path
+  or that argument whole: an option need not name a file, so the refusal says first to change the option, and to
+  move a file where a file's name is what the code page cannot write. `server_info`'s `command_line` check reads
+  the same ([D-D-1](../mcp/decisions.md)).
+- **What a start refuses that java would run,** since each leaves a server that listens and cannot work, and says
+  so in words that name no cause. A classpath entry that holds the character that parts a classpath, `;` on
+  Windows and `:` elsewhere: the server writes the entries back into `java.class.path` as one text parted there,
+  Ghidra finds no extension point, and the start ran out its whole `StartupTimeout`, where the jars on the line
+  had failed in milliseconds. A Ghidra install under a path that holds `!`, which Ghidra's own launchers refuse
+  (`support/launch.bat`, `support/launch.sh`): the server starts and finds no language. On Windows, a Ghidra
+  install whose path is longer than 204 characters: the decompiler is 55 characters below it, Windows runs a
+  program by a path of 259 characters and none by one of 260, whatever the machine's long-path setting, and Ghidra
+  says the decompiler is not found at the first import. All three were measured, and each now throws
+  `InvalidOperationException` before java runs, naming the path and where to move it. `server_info`'s `launch`
+  check says the same and reads the launch folder too, and its `decompiler` check fails a decompiler Windows
+  cannot run ([D-D-1](../mcp/decisions.md)). The classpath a launch carries is `GhidraServer.LocateClassPath`,
+  which is how that tool reads an argfile as a start does.
+- **Left as they are:** the launchers the server package carries and `java @argfile` run by hand, which name the
+  jars on the line and so still fail from a folder the code page cannot write and past the line's length: a
+  server under such a folder is started through `GhidraServer`. And the wire, where no message changed.
 - **Measured after,** on the same machine with Ghidra 12.2. The server folder and the Ghidra install each reached
   through a junction under the Latin-1 and CJK folder, named by `ServerDirectory` and by an argfile written in
-  UTF-8: the server starts, imports a hand-built image into a project under that folder, decompiles it, compiles
-  and runs a script from there, and opens the project again. Ghidra through a root of 150 characters, where the
-  jars by their whole paths are longer than the line Windows takes: the same. The MCP tool installed from its
-  package under such a folder, its Ghidra through one and its temp folder under it: it opens and decompiles.
+  UTF-8, with java run in a launch folder under that folder too: the server starts, imports a hand-built image
+  into a project under that folder, decompiles it, compiles and runs a script from there, and opens the project
+  again. Ghidra through a root of 150 characters, where the jars by their whole paths are longer than the line
+  Windows takes: the same. The MCP tool installed from its package under such a folder, its Ghidra through one:
+  it opens and decompiles. A copy of the tool published into such a folder: its server starts from the argfile
+  the publish left there.
 - **What holds it:** `LaunchJarTests` for the URL, the manifest's lines and the file; `ArgFileTests` for the
   launcher's parting, each text with what java made of it, and the classpath taken out; `ServerCommandLineTests`
-  and `ServerDiagnosticsTests` for what is still refused and what no longer is; `RequestPathContractTests` for the
-  paths each kind of client sends; `LaunchClassPathTest` in the server for the property and the line;
+  and `ServerDiagnosticsTests` for what is still refused and what no longer is; `ServerLaunchTests` for the
+  launch folder, its default, its limit and its refusal, and for the three paths Ghidra cannot work from, each at
+  its boundary; `PublishedCopyTests` for a publish into a folder no code page writes; `RequestPathContractTests`
+  for the paths each kind of client sends; `LaunchClassPathTest` in the server for the property and the line;
   `ServerLaunchPathTests` for the three measures above on the real engine and a start whose every path is
   relative; `ReleasedOlderServerTests` for the server of 0.7.0 refused by name; `ToolPackageTests` for the
   installed tool.

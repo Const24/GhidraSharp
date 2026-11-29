@@ -41,10 +41,11 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   install; any other value selects `GhidraLibraryEngine`.
 - **`GHIDRASHARP_PORT`** sets the listen port (default `50080`; 0 takes a free one). The line the server
   prints is a contract: the client reads its port from it.
-- **A start puts no jar on java's command line.** Java on Windows reads that line through the ANSI code page,
-  and Windows cuts it at 32,767 characters, so `GhidraServer` writes the classpath into the manifest of a small
-  jar under `ghidrasharp-launch` and runs `java -cp <name>.jar <main>` from that folder; an argfile it reads
-  itself, as UTF-8, and takes the classpath out of. Three things follow, and each breaks a start when dropped
+- **A start puts no jar of the server or of Ghidra on java's command line.** Java on Windows reads that line
+  through the ANSI code page, and Windows cuts it at 32,767 characters, so `GhidraServer` writes the classpath
+  into the manifest of a small jar in the launch folder, `ghidrasharp-launch` under the user's local application
+  data or the one `LaunchDirectory` names, and runs `java -cp <name>.jar <main>` from that folder; an argfile it
+  reads itself, as UTF-8, and takes the classpath out of. Three things follow, and each breaks a start when dropped
   ([B-D-1](../docs/bridge/decisions.md)):
   - `main` calls `LaunchClassPath.expandProperty()` before anything of Ghidra runs. Ghidra finds its classes
     through `java.class.path`, which under this launch names the one jar.

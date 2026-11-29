@@ -40,6 +40,7 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 | `--argfile`                   | in place of `--server-dir`, for a source build or a copy you published                               |
 | `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                               |
 | `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`        |
+| `--launch-dir`                | the folder each JVM runs in, in place of `ghidrasharp-launch` in the user's local application data   |
 | `--data-dir`                  | root for everything below; each can be set individually                                              |
 | `--store-dir`                 | the cache of analyzed projects                                                                       |
 | `--journal-dir`               | the markup journal. **Not** regenerable — keep it                                                    |
@@ -107,16 +108,23 @@ installed tool the server beside the dll is never that one: an older server is o
 `GHIDRASHARP_SERVER_DIR` names.
 
 On Windows java reads its command line through the machine's ANSI code page. The jars of the server and of Ghidra
-are not on that line, so a tool installed under a user profile whose name that code page cannot write, and a Ghidra
-install under a long path, start. What is on it is java's own path, which java finds its runtime through: a JDK
-under a folder that code page cannot write does not start, `server_info`'s `command_line` check fails with its
-path, and the remedy is a JDK under a folder named in plain ASCII, with `--java` or `JAVA_HOME` pointed at it. A
-start refuses the same before it runs java ([B53, B-D-1](../bridge/decisions.md)).
+are not on that line, so a tool installed under a user profile whose name that code page cannot write starts, and
+so does one pointed at a Ghidra install under a path of up to 204 characters. Past that Windows cannot run
+Ghidra's decompiler, and the `decompiler` and `launch` checks of `server_info` fail with the length. What is on
+the line is java's own path, which java finds its runtime through: a JDK under a folder that code page cannot
+write does not start, the `command_line` check fails with its path, and the remedy is a JDK under a folder named
+in plain ASCII, with `--java` or `JAVA_HOME` pointed at it. A start refuses the same before it runs java
+([B53, B-D-1](../bridge/decisions.md)).
 
-The server runs in a folder of the start's own, `ghidrasharp-launch` under the user's temp folder on Windows and
-under the user's local application data elsewhere, where a start keeps the small jar that carries the classpath. A
-JVM that crashes leaves its `hs_err_pid` log there, and a script that writes a file by a relative path writes it
-there.
+Two names no start takes, on any system: a server or a Ghidra under a folder whose name holds the character that
+parts a classpath, `;` on Windows and `:` elsewhere, and a Ghidra under a path that holds `!`. The `launch` check
+fails with the path, and so does an open.
+
+The server runs in a folder of the start's own, `ghidrasharp-launch` under the user's local application data,
+where a start keeps the small jar that carries the classpath. `--launch-dir` names another, for a user whose own
+cannot be written or lies deeper than the 258 characters Windows starts a process in, which the `launch` check
+says. A JVM that crashes leaves its `hs_err_pid` log there, and a script resolves a relative path there, to read
+or to write, one among the `args` of `run_script` included: hand a script full paths.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is
@@ -162,8 +170,8 @@ publish time:
 
 `--server-dir` builds the classpath at launch, which frees it from the Ghidra jars. A moved folder needs the
 flag moved with it, as the dll's path does. Either way the classpath reaches java in a jar's manifest and not
-on its command line, and the tool reads the argfile itself, as UTF-8, so a folder named in any script starts
-([B-D-1](../bridge/decisions.md)).
+on its command line, and the tool reads the argfile itself, as UTF-8, so a copy published into a folder named in
+any script starts ([B-D-1](../bridge/decisions.md)).
 
 ## Opening a binary with no header
 
