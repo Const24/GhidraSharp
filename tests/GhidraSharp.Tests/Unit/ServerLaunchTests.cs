@@ -25,6 +25,24 @@ public sealed class ServerLaunchTests
         Assert.False(folder!.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase), folder);
     }
 
+    // A user can have no such folder, off Windows where there is no home to put it under. The temp folder is no
+    // stand-in, for the reason above: the start asks for a folder by its option.
+    [Fact]
+    public void A_user_with_no_local_application_data_is_asked_to_name_a_folder_and_none_is_made_for_the_start()
+    {
+        var options = new GhidraServerOptions();
+
+        var prepared = GhidraServer.PrepareLaunchFolder(LaunchJar.For([Path.GetFullPath("server.jar")]), options, ownFolder: null);
+
+        Assert.Equal(new ServerLaunchFolder(null, "this user has no local application data folder to keep it under"), prepared);
+        var refusal = GhidraServer.LaunchFolderRefusal(prepared, options);
+        Assert.StartsWith(
+            "A start runs java from a folder of its own, where it keeps the jar that carries the classpath: ghidrasharp-launch under the " +
+            "user's local application data. It cannot: this user has no local application data folder to keep it under. Name a folder " +
+            "this user can write", refusal, StringComparison.Ordinal);
+        Assert.EndsWith("in GhidraServerOptions.LaunchDirectory.", refusal, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_start_keeps_its_jar_in_the_folder_the_options_name_and_runs_java_there()
     {

@@ -171,11 +171,16 @@ public sealed partial class GhidraServer
         return PlanLaunch(options).Jar is { } jar ? PrepareLaunchFolder(jar, options) : null;
     }
 
-    internal static ServerLaunchFolder PrepareLaunchFolder(LaunchJar jar, GhidraServerOptions options)
+    internal static ServerLaunchFolder PrepareLaunchFolder(LaunchJar jar, GhidraServerOptions options) =>
+        PrepareLaunchFolder(jar, options, LaunchJar.DefaultFolder());
+
+    // ownFolder is the user's own folder for launch jars, LaunchJar.DefaultFolder, or null where the user has none.
+    internal static ServerLaunchFolder PrepareLaunchFolder(LaunchJar jar, GhidraServerOptions options, string? ownFolder)
     {
-        var named = string.IsNullOrWhiteSpace(options.LaunchDirectory) ? LaunchJar.DefaultFolder() : options.LaunchDirectory;
+        var named = string.IsNullOrWhiteSpace(options.LaunchDirectory) ? ownFolder : options.LaunchDirectory;
         if (named is null)
         {
+            // No temp folder in its place: that one can be everyone's, and a jar found there is taken as the classpath.
             return new ServerLaunchFolder(null, "this user has no local application data folder to keep it under");
         }
         var folder = Path.GetFullPath(named);
