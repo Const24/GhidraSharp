@@ -3808,3 +3808,37 @@ in the new one: a probe had one edit, `before_last_import` 0, no `freshly_import
   into an entry moved out and into a wiped store; `PersistStoreHealTests` for the listing of the quarantine, an empty
   folder it passes over, a refused move that leaves no folder, and a failed open whose error names a folder no line names;
   `JournalImportLinesTests` for `open_program` on a real engine and the instant both records of its import share.
+
+## D159 — every tool declares all four hints
+
+**Accepted.** A tool that leaves a hint out does not leave it unsaid: a host reads the protocol's default, which is not
+read-only, destructive, not idempotent, and open world. `save_program` and `server_info` declared none, so both were
+read as tools that may destroy and that reach outside this machine; every read declared `ReadOnly` alone, and the
+markup tools `Destructive` alone, so all of them but `run_script` were open world by default too. Every tool now
+declares the four, by what it does at its worst over the options it takes.
+
+- **A read is read-only, destroys nothing, repeats, and is closed world.** The JVM a read starts for a suspended program,
+  and the clean one it suspends for the slot, are the server's own state: no program, project, journal or file of the
+  caller's changes.
+- **`server_info` is not read-only, a third beside D146's two.** Its `store` and `journal` checks create each folder where it
+  is missing and write and delete a probe file there. It destroys nothing and repeats. A host that calls only read-only
+  tools in some mode will not call it there, which is the cost of the hint saying what the tool does; the other way, a
+  host would create folders where its user asked for no write.
+- **`save_program` is destructive and idempotent.** A save replaces what the project held with what the JVM holds, and
+  the project keeps no earlier version: until the save, closing with `force` gives the edits up, and after it nothing
+  does. A second save with no edit between writes the same program again.
+- **The markup tools are destructive, and all but `analyze` idempotent.** `rename`, `comment`, `bookmark`, `set_type`
+  and `define_function` each replace what a place held, and the same call again finds the value it wrote or is refused
+  with the program as it was; a second `replay_markup` or `transfer_markup` pass counts its writes as existing.
+  `analyze` follows what the run before it made, so a second run can make more.
+- **A repeated call still writes its journal line.** Idempotent is said of the program and the project. The line a
+  repeat appends gives the same value for the same place, and `replay_markup` takes the last word on each place, so a
+  host that sends a write again after a timeout leaves the program and a replay of it as one call would.
+- **`open_program` destroys nothing and is not idempotent.** It adds an import or opens one, and changes none. Opening
+  the same binary again returns the same id, but `separateCopy` takes another copy on each call.
+- **`close_program` is destructive and idempotent.** With `force` it discards unsaved markup; closed, the id is unknown
+  and a second call is refused.
+- **`run_script` alone is open world,** and destructive and not idempotent: a script does what its text says. Every
+  other tool reads and writes this machine's files and talks to a JVM on loopback.
+- **What holds it:** `ToolsListTests` has a row per tool, 46 with `run_script`, and fails for a tool with no row, a row
+  with no tool, and a hint that is absent or differs.

@@ -33,7 +33,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed partial class AnnotationTools
 {
-    [McpServerTool(Name = "rename", Destructive = true)]
+    [McpServerTool(Name = "rename", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Rename a symbol — a function, label or global — identified by its address or by its current " +
         "name. Journaled; needs a writable program.")]
@@ -62,7 +62,7 @@ public sealed partial class AnnotationTools
         return WithNotice($"renamed (was {replaced ?? "unnamed"})", unrecorded);
     }
 
-    [McpServerTool(Name = "define_function", Destructive = true)]
+    [McpServerTool(Name = "define_function", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
         "the flow from that address and nothing is re-analyzed, so what the new function calls is decoded but not " +
@@ -95,7 +95,7 @@ public sealed partial class AnnotationTools
         return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
     }
 
-    [McpServerTool(Name = "analyze", Destructive = true)]
+    [McpServerTool(Name = "analyze", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [Description(
         "Run Ghidra's auto-analysis again, as the import ran it, for code it did not reach then: after define_function or a " +
         "script decoded code, what that code calls and refers to is followed, and the code it calls is made functions. Over " +
@@ -238,7 +238,7 @@ public sealed partial class AnnotationTools
         }
     }
 
-    [McpServerTool(Name = "comment", Destructive = true)]
+    [McpServerTool(Name = "comment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Set a comment of the given type (Eol, Pre, Post, Plate, Repeatable) at an address; empty text clears it. Journaled; needs a writable program.")]
     public static async Task<string> Comment(
         SessionManager sessions,
@@ -261,7 +261,7 @@ public sealed partial class AnnotationTools
         return WithNotice(replaced is null ? "comment set" : "comment replaced", unrecorded);
     }
 
-    [McpServerTool(Name = "bookmark", Destructive = true)]
+    [McpServerTool(Name = "bookmark", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Add a Note bookmark at an address, with an optional category and note. Journaled; needs a writable program.")]
     public static async Task<string> Bookmark(
         SessionManager sessions,
@@ -285,7 +285,7 @@ public sealed partial class AnnotationTools
         return WithNotice(replaced is null ? "bookmarked" : "bookmark replaced", unrecorded);
     }
 
-    [McpServerTool(Name = "set_type", Destructive = true)]
+    [McpServerTool(Name = "set_type", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Apply a named data type at an address (by name or path). Journaled; needs a writable program.")]
     public static async Task<string> SetType(
         SessionManager sessions,
@@ -316,7 +316,7 @@ public sealed partial class AnnotationTools
             unrecorded);
     }
 
-    [McpServerTool(Name = "save_program")]
+    [McpServerTool(Name = "save_program", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Persist what this program's JVM holds to its project on disk; needs a writable program. Journaled: " +
         "that line says the edits since the last writable_open line reached the project, and says nothing " +
@@ -369,7 +369,7 @@ public sealed partial class AnnotationTools
         return WithNotice("saved", await RecordAsync(() => journal.AppendSaveAsync(s.StoreKey, engine.GhidraVersion), SaveUnrecorded).ConfigureAwait(false));
     }
 
-    [McpServerTool(Name = "replay_markup", Destructive = true)]
+    [McpServerTool(Name = "replay_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
         "the difference, in the order define_function, set_type, rename, comment, bookmark. For a project rebuilt " +
@@ -439,7 +439,7 @@ public sealed partial class AnnotationTools
         return replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit, notice.Length == 0 ? null : notice).Reply;
     }
 
-    [McpServerTool(Name = "markup_history", ReadOnly = true)]
+    [McpServerTool(Name = "markup_history", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "The append-only journal of this program, oldest first and paginated: each edit with what it replaced, " +
         "each script run and its outcome, each import, writable_open and save. A writable_open is a new JVM " +

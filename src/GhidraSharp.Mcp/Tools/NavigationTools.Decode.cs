@@ -9,7 +9,7 @@ public sealed partial class NavigationTools
 {
     private const int MostDecoded = 256;
 
-    [McpServerTool(Name = "decode", ReadOnly = true)]
+    [McpServerTool(Name = "decode", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Decode the bytes at an address into instructions, in address order, writing nothing to the program: code " +
         "analysis never reached, on a program opened read-only too, or the same bytes under another language. Each " +

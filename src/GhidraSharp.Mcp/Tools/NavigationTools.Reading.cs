@@ -15,7 +15,7 @@ public sealed partial class NavigationTools
     // copying bytes exactly is likely to ask for (D63).
     private const int MaxHexBytes = 4096;
 
-    [McpServerTool(Name = "read_string", ReadOnly = true)]
+    [McpServerTool(Name = "read_string", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Read text at an address and return it DECODED. Use this — not read_bytes — whenever what you " +
         "want is a string (an embedded key, a path, a format marker): reading hex back into characters " +
@@ -137,7 +137,7 @@ public sealed partial class NavigationTools
         return end;
     }
 
-    [McpServerTool(Name = "read_bytes", ReadOnly = true)]
+    [McpServerTool(Name = "read_bytes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Read raw program memory as a classic hexdump: offset, hex, and the decoded-text column. " +
         "Read text out of the text column — never transcribe it from the hex yourself. hex gives the same " +

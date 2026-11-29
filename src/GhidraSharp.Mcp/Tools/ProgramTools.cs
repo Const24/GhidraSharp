@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class ProgramTools
 {
-    [McpServerTool(Name = "open_program", ReadOnly = false)]
+    [McpServerTool(Name = "open_program", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
         "valid until you close it — keep it. Opening the same binary again returns the same id. A placement " +
@@ -276,7 +276,7 @@ public sealed class ProgramTools
     // ARM spells the condition into the mnemonic, so one variant's gap to another runs past a thousand names.
     private const int MnemonicsShown = 12;
 
-    [McpServerTool(Name = "list_languages", ReadOnly = true)]
+    [McpServerTool(Name = "list_languages", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "The processor languages this Ghidra install supports — how to spell the languageId that " +
         "open_program needs for a headerless binary. Filter case-insensitively by processor, id or " +
@@ -320,7 +320,7 @@ public sealed class ProgramTools
             limit);
     }
 
-    [McpServerTool(Name = "list_programs", ReadOnly = true)]
+    [McpServerTool(Name = "list_programs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Every program this server knows: program_id, sha, import_tag, writability, whether it has unsaved markup, " +
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
@@ -357,7 +357,7 @@ public sealed class ProgramTools
             last_jvm_death = s.LastDeath is { } death ? DeathRow(death, lastOutput: null) : null,
         }).ToList();
 
-    [McpServerTool(Name = "list_store", ReadOnly = true)]
+    [McpServerTool(Name = "list_store", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Every placement of every binary already imported into the store, open or not, a binary's first import " +
         "before its other imports: the program_id it opens as, the sha open_program takes, import_tag (null for the " +
@@ -398,7 +398,7 @@ public sealed class ProgramTools
             offset,
             limit);
 
-    [McpServerTool(Name = "close_program", Destructive = true)]
+    [McpServerTool(Name = "close_program", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Forget a program and drop its program_id; unsaved markup blocks this unless force:true discards " +
         "it. Force also ends the edits in flight on this program, but a read, or a save or script that has " +
@@ -416,7 +416,7 @@ public sealed class ProgramTools
         return death?.ToldOnClose ?? "closed";
     }
 
-    [McpServerTool(Name = "verify_image", ReadOnly = true)]
+    [McpServerTool(Name = "verify_image", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Check that a headerless import still holds its image where the import recorded placing it: the first " +
         "block starts at the recorded base, and the file's bytes read back out of the program hash to the sha the " +
@@ -435,7 +435,7 @@ public sealed class ProgramTools
         return await ImageVerification.VerifyAsync(lease.Session, ct).ConfigureAwait(false);
     }
 
-    [McpServerTool(Name = "memory_map", ReadOnly = true)]
+    [McpServerTool(Name = "memory_map", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "List the program's memory blocks/sections: for each, its name, address range, size, permissions, and whether " +
         "it has bytes (initialized), holds bytes of the imported file (file_backed), is in the running program's " +

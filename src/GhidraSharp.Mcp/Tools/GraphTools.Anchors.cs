@@ -11,7 +11,7 @@ public sealed partial class GraphTools
     private const int AnchorTargetCap = 200;
     private const int AnchorRowCap = 1000;
 
-    [McpServerTool(Name = "anchors", ReadOnly = true)]
+    [McpServerTool(Name = "anchors", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Who calls these APIs. Matches imports and symbols by name substring and returns every incoming " +
         "reference with the function it sits in — the one-step answer for 'which code uses CryptHashData', " +

@@ -19,7 +19,7 @@ public sealed class CodeTools
         "no function has a recorded call to this one. An indirect call analysis did not resolve is not " +
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
 
-    [McpServerTool(Name = "decompile", ReadOnly = true)]
+    [McpServerTool(Name = "decompile", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Decompile a function to C by name or entry address; large output is truncated at a line boundary with an offset to continue. An imported function is refused, as its code is not in this program, and an address no function holds with what is there instead. With asEntry, an address no function holds is decompiled from as if a function started there, writing nothing, so on a program opened read-only too; no_function says so. The reply names the language and compiler spec it was decompiled under, and inputs lists what the function reads before it writes, each register and stack location as ECX:4 or Stack[0x4]:4, leaving out the stack pointer, a register only saved and restored, and globals.")]
     public static async Task<object> Decompile(
         SessionManager sessions,
@@ -82,7 +82,7 @@ public sealed class CodeTools
         };
     }
 
-    [McpServerTool(Name = "decompile_all", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [McpServerTool(Name = "decompile_all", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Decompile every function this program defines into one C file under the server's export folder, and reply with its " +
         "path and counts rather than the text. Each function is headed by a line '// -- fn @<entry>  <signature> --'. Those " +
@@ -166,7 +166,7 @@ public sealed class CodeTools
         };
     }
 
-    [McpServerTool(Name = "function", ReadOnly = true)]
+    [McpServerTool(Name = "function", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
         "locals, callers and decompiled C (decompile false leaves the C out, and the decompiler is not run), 'calls' " +
@@ -363,7 +363,7 @@ public sealed class CodeTools
         };
     }
 
-    [McpServerTool(Name = "listing", ReadOnly = true)]
+    [McpServerTool(Name = "listing", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Disassembly listing at an address, in address order. With no count it reads the whole function holding " +
         "the address, or, where no function holds it, the 64 instructions from there. With a count it reads that " +

@@ -181,10 +181,16 @@ moment's refusal from another server on the directory or a tool reading the file
 
 ## The tools
 
-Composed where composition saves the agent a turn, not mapped 1:1 onto the client (D7). Every read
-tool is declared `ReadOnly`; `decompile_all` and `function_fingerprints`, which write a file under the export folder, are
-not, and say they destroy nothing and repeat safely (D146); the markup tools and `close_program` are `Destructive`;
-`run_script` is additionally `OpenWorld`.
+Composed where composition saves the agent a turn, not mapped 1:1 onto the client (D7).
+
+Every tool declares all four MCP hints, because a hint left out reaches a host as the protocol's default, which is
+destructive, not idempotent and open world (D159). A tool that changes nothing is `ReadOnly`. Three that a caller might
+take for reads are not: `decompile_all` and `function_fingerprints` write a file under the export folder (D146), and
+`server_info` creates the store and journal folders where they are missing and writes and deletes a probe file in each, so
+a host that calls only read-only tools in some mode does not call it there. Those three and `open_program` destroy
+nothing. The markup tools, `save_program` and `close_program` are `Destructive`. A call with the same arguments again
+changes nothing more for every tool but `open_program`, `analyze` and `run_script`, which are not `Idempotent`.
+`run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and nothing else.
 
 The tools, by group:
 

@@ -95,22 +95,76 @@ public sealed class ToolsListTests
         Assert.Equal([.. Listed.Append("run_script").Order(StringComparer.Ordinal)], Names(await ToolsAsync("--dangerously-allow-scripts")));
     }
 
-    private static readonly string[] WriteAFile = ["decompile_all", "function_fingerprints"];
+    private readonly record struct Hints(bool? ReadOnly, bool? Destructive, bool? Idempotent, bool? OpenWorld);
 
-    // A host that lets read-only tools run unasked would let these two write a file with nobody asked (D146).
-    [Fact]
-    public async Task A_tool_that_writes_a_file_is_not_declared_read_only()
+    private static readonly Hints Reads = new(true, false, true, false);
+
+    // What each tool does, as (readOnly, destructive, idempotent, openWorld), decided by hand (D159): a tool added takes
+    // its row here before it ships, so none goes out on the protocol's defaults, which say destructive and open world.
+    private static readonly Dictionary<string, Hints> Declared = new(StringComparer.Ordinal)
     {
-        var tools = await ToolsAsync();
+        ["analyze"] = new(false, true, false, false),
+        ["anchors"] = Reads,
+        ["bookmark"] = new(false, true, true, false),
+        ["call_arguments"] = Reads,
+        ["call_graph"] = Reads,
+        ["close_program"] = new(false, true, true, false),
+        ["comment"] = new(false, true, true, false),
+        ["data_at"] = Reads,
+        ["data_type"] = Reads,
+        ["decode"] = Reads,
+        ["decompile"] = Reads,
+        ["decompile_all"] = new(false, false, true, false),
+        ["define_function"] = new(false, true, true, false),
+        ["exports"] = Reads,
+        ["field_access"] = Reads,
+        ["find_bytes"] = Reads,
+        ["find_strings"] = Reads,
+        ["find_values"] = Reads,
+        ["function"] = Reads,
+        ["function_fingerprint"] = Reads,
+        ["function_fingerprints"] = new(false, false, true, false),
+        ["imports"] = Reads,
+        ["instruction_detail"] = Reads,
+        ["list_data"] = Reads,
+        ["list_functions"] = Reads,
+        ["list_languages"] = Reads,
+        ["list_programs"] = Reads,
+        ["list_store"] = Reads,
+        ["list_symbols"] = Reads,
+        ["listing"] = Reads,
+        ["markup_history"] = Reads,
+        ["memory_map"] = Reads,
+        ["open_program"] = new(false, false, false, false),
+        ["read_bytes"] = Reads,
+        ["read_string"] = Reads,
+        ["rename"] = new(false, true, true, false),
+        ["replay_markup"] = new(false, true, true, false),
+        ["resources"] = Reads,
+        ["run_script"] = new(false, true, false, true),
+        ["save_program"] = new(false, true, true, false),
+        ["server_info"] = new(false, false, true, false),
+        ["set_type"] = new(false, true, true, false),
+        ["survey_program"] = Reads,
+        ["transfer_markup"] = new(false, true, true, false),
+        ["verify_image"] = Reads,
+        ["xrefs"] = Reads,
+    };
 
-        Assert.All(WriteAFile, name =>
-        {
-            var hints = tools.Single(t => t.Name == name).ProtocolTool.Annotations!;
-            Assert.False(hints.ReadOnlyHint, name);
-            Assert.False(hints.DestructiveHint, name);
-            Assert.True(hints.IdempotentHint, name);
-        });
-        Assert.True(tools.Single(t => t.Name == "decompile").ProtocolTool.Annotations!.ReadOnlyHint);
+    // A hint left out reaches a host as the protocol's default, not as nothing: save_program and server_info, which declared
+    // none, were read as destructive, not idempotent and open world, and every read as one a host may not repeat.
+    [Fact]
+    public async Task Every_tool_declares_all_four_hints_as_the_table_gives_them()
+    {
+        var tools = await ToolsAsync("--dangerously-allow-scripts");
+
+        var sent = tools.ToDictionary(
+            t => t.Name,
+            t => t.ProtocolTool.Annotations is { } a ? new Hints(a.ReadOnlyHint, a.DestructiveHint, a.IdempotentHint, a.OpenWorldHint) : default,
+            StringComparer.Ordinal);
+
+        Assert.Equal(Declared.Keys.Order(StringComparer.Ordinal), sent.Keys.Order(StringComparer.Ordinal));
+        Assert.Empty(sent.Where(s => s.Value != Declared[s.Key]).Select(s => $"{s.Key} sends {s.Value}, and the table has {Declared[s.Key]}"));
     }
 
     private static readonly string[] CountingDocs = ["README.md", "docs/mcp/architecture.md", "docs/mcp/using.md"];

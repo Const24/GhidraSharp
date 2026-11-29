@@ -21,7 +21,7 @@ public sealed partial class GraphTools
         "no call is recorded out of this function. Neither an indirect call analysis did not resolve nor a jump into another function is counted: " +
         "xrefs with direction 'function' lists every recorded reference out of it.";
 
-    [McpServerTool(Name = "call_graph", ReadOnly = true)]
+    [McpServerTool(Name = "call_graph", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Call edges around a function, keyed on entry addresses, so two functions sharing a name stay two. " +
         "'down' and 'up' walk breadth-first and return each edge they reach once, as a paged row reading from " +

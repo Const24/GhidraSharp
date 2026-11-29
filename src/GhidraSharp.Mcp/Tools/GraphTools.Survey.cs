@@ -6,7 +6,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 public sealed partial class GraphTools
 {
-    [McpServerTool(Name = "survey_program", ReadOnly = true)]
+    [McpServerTool(Name = "survey_program", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "One-call orientation — initialized and executable bytes, the size of .text and .data where a block " +
         "has that name, function and symbol counts, unresolved computed jumps, places code flows to whose bytes the " +

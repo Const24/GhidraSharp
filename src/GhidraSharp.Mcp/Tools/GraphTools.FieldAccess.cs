@@ -18,7 +18,7 @@ public sealed partial class GraphTools
         "is a fixed address, and memory at a fixed address is no row here: xrefs with direction 'to' lists the instructions " +
         "that read and write an address the program has memory at. A pointer kept at one is a base, written *(0x404300).";
 
-    [McpServerTool(Name = "field_access", ReadOnly = true)]
+    [McpServerTool(Name = "field_access", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Which instructions read and write a field: the memory each function reaches through an address it computes, as " +
         "the decompiler keeps it, each access as a base and an offset from it. base is what the address is made from: a " +

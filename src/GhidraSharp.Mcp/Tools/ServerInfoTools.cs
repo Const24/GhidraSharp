@@ -13,7 +13,7 @@ public sealed class ServerInfoTools
     public static string Version { get; } =
         typeof(ServerInfoTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
 
-    [McpServerTool(Name = "server_info")]
+    [McpServerTool(Name = "server_info", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "The GhidraSharp MCP server's version, which Ghidra server it starts and what that passed over, and whether this " +
         "machine can run it. Each check says ok, failed or unknown, and what to do about a failure: ask this first when " +
