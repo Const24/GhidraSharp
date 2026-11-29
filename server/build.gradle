@@ -96,10 +96,27 @@ protobuf {
     }
 }
 
-// Stamp the jar so the server can report its own version in the Ping handshake.
+// The commit this folder and the proto last changed at: what the jar is built from, as far as git has it. A pack asks
+// git the same of its checkout and refuses a dist that answers otherwise, one built before a server change it would
+// ship (docs/mcp/decisions.md, D165). Empty outside a git checkout, and where there is no git to ask.
+def serverSourcesCommit = {
+    try {
+        def git = new ProcessBuilder('git', 'rev-list', '-1', 'HEAD', '--', '.', '../proto')
+            .directory(projectDir).redirectErrorStream(true).start()
+        def said = git.inputStream.text.trim()
+        return git.waitFor() == 0 && said ==~ /[0-9a-f]{40,64}/ ? said : ''
+    } catch (IOException ignored) {
+        return ''
+    }
+}()
+
+// Stamp the jar so the server can report its own version in the Ping handshake, and a pack can tell its sources.
 jar {
     manifest {
         attributes('Implementation-Version': project.version)
+        if (serverSourcesCommit) {
+            attributes('Server-Sources-Commit': serverSourcesCommit)
+        }
     }
 }
 

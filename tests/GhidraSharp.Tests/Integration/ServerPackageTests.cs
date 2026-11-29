@@ -3,8 +3,9 @@ using System.IO.Compression;
 namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
-/// The server package carries whatever the Gradle dist folder holds, so a pack with no dist made a package with no server
-/// in it, and a published version cannot be replaced. Packs the server project against a folder this test lays out.
+/// The server package carries whatever the Gradle dist folder holds, and a published version cannot be replaced: a pack
+/// with no dist made a package with no server in it, and a dist left from an earlier commit would pack an older server
+/// under the new one. Packs the server project against a folder this test lays out.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Packs of the server project")]
@@ -16,37 +17,48 @@ public sealed class ServerPackageTests
     private const string Configuration = "Release";
 #endif
 
+    // The last row is the control, and each row above differs from it in the one thing it names.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_server_package_with_no_dist_under_it_is_refused_and_the_refusal_names_installDist(bool withLib)
+    [InlineData("no lib folder", false)]
+    [InlineData("an empty lib folder", false)]
+    [InlineData("the jar of another version", false)]
+    [InlineData("a jar built from another commit", false)]
+    [InlineData("a jar that names no commit", false)]
+    [InlineData("this version's jar, built from these sources", true)]
+    public async Task A_server_package_packs_only_this_versions_server_built_from_this_checkouts_sources(string dist, bool packs)
     {
         var repo = RepoLayout.Root;
         Prerequisite.Require(repo is not null, "run from the repo");
         Prerequisite.Require(CommandLine.IsAvailable("dotnet"), "dotnet is not on PATH");
+        var version = PackableDist.VersionOf(repo!);
+        var commit = await PackableDist.SourcesCommitAsync(repo!);
 
         var work = Directory.CreateTempSubdirectory("ghs_serverpack_").FullName;
         try
         {
-            // The control: a dist is a folder with lib/ in it, and that alone lets the pack through.
-            var dist = Directory.CreateDirectory(Path.Combine(work, "dist")).FullName;
-            if (withLib)
+            var folder = Directory.CreateDirectory(Path.Combine(work, "dist")).FullName;
+            var jar = dist switch
             {
-                File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(dist, "lib")).FullName, "server.jar"), "");
-            }
+                "no lib folder" => null,
+                "an empty lib folder" => Directory.CreateDirectory(Path.Combine(folder, "lib")).Name,
+                "the jar of another version" => PackableDist.Lay(folder, "1" + version, commit),
+                "a jar built from another commit" => PackableDist.Lay(folder, version, new string('a', commit.Length)),
+                "a jar that names no commit" => PackableDist.Lay(folder, version, sourcesCommit: null),
+                _ => PackableDist.Lay(folder, version, commit),
+            };
             var feed = Path.Combine(work, "feed");
 
             var (exit, output) = await CommandLine.RunAsync(
                 "dotnet",
                 ["pack", Path.Combine(repo!, "src", "GhidraSharp.Server"), "-c", Configuration, "--no-build", "-o", feed, "-nr:false",
-                    $"-p:GhidraServerDistDir={dist}", DatedChangelogHeadingTests.RehearsalSwitch],
+                    $"-p:GhidraServerDistDir={folder}", DatedChangelogHeadingTests.RehearsalSwitch],
                 repo!);
 
-            if (withLib)
+            if (packs)
             {
                 Assert.True(exit == 0, output);
                 using var package = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(feed, "*.nupkg")));
-                Assert.Contains(package.Entries, e => e.FullName == "ghidrasharp-server/lib/server.jar");
+                Assert.Contains(package.Entries, e => e.FullName == $"ghidrasharp-server/lib/{jar}");
             }
             else
             {

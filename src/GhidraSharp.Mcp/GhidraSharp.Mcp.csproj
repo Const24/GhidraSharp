@@ -27,8 +27,16 @@
 
     <!-- The server distribution produced by `gradlew installDist` (run before packing). -->
     <GhidraServerDistDir>$(MSBuildThisFileDirectory)..\..\server\build\install\ghidrasharp-server</GhidraServerDistDir>
-    <!-- NU5111: the server's .ps1 is a launcher, not a NuGet install script, as in the server package. -->
-    <NoWarn>$(NoWarn);NU5111</NoWarn>
+  </PropertyGroup>
+
+  <!-- `dotnet pack` runs Publish for a tool and then packs every file under PublishDir. In a folder of the pack's own,
+       emptied first, that is what this pack's publish laid there and nothing else: not the server a `dotnet publish`
+       left in the default folder, whose argfile names the publishing machine's Ghidra, and not a file of an older build.
+       _IsPacking is the CLI's. -->
+  <PropertyGroup Condition="'$(_IsPacking)' == 'true'">
+    <ToolPackagePublishDir>$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)$(Configuration)\tool-package\</ToolPackagePublishDir>
+    <ToolPackagePublishDir Condition="$([System.IO.Path]::IsPathRooted('$(BaseIntermediateOutputPath)'))">$(BaseIntermediateOutputPath)$(Configuration)\tool-package\</ToolPackagePublishDir>
+    <PublishDir Condition="'$(PublishDir)' == ''">$(ToolPackagePublishDir)</PublishDir>
   </PropertyGroup>
 
   <!-- Release builds only: a debug build keeps real paths for the debugger. A local pack without this
@@ -55,24 +63,22 @@
     <ProjectReference Include="..\GhidraSharp\GhidraSharp.csproj" />
   </ItemGroup>
 
-  <!-- The tool carries its own Java server beside the dll, where a launch finds it with no flag: installDist's
-       distribution, packed as the server package packs it (docs/mcp/decisions.md, D162). -->
+  <!-- The tool carries its own Java server beside the dll, where a launch finds it with no flag: the jars of
+       installDist's distribution (docs/mcp/decisions.md, D162). Not its launchers and their README, which are for a
+       server run by hand and which the tool never runs: the server package has those. Directory.Build.targets refuses
+       a pack whose dist is missing, of another version or built from other sources. -->
   <ItemGroup>
-    <None Include="$(GhidraServerDistDir)\**\*" Pack="true" PackagePath="tools\$(TargetFramework)\any\ghidrasharp-server\" />
+    <None Include="$(GhidraServerDistDir)\lib\**\*" Pack="true" PackagePath="tools\$(TargetFramework)\any\ghidrasharp-server\lib\" />
   </ItemGroup>
 
-  <!-- `dotnet pack` runs Publish for a tool and then packs all of PublishDir. The server a publish lays there has an
-       argfile naming the publishing machine's Ghidra, so that run gets no Gradle and loses whatever an earlier publish
-       left there. -->
-  <Target Name="KeepPublishedJavaServerOutOfToolPackage" AfterTargets="Publish" Condition="'$(_IsPacking)' == 'true'">
-    <RemoveDir Directories="$(PublishDir)ghidrasharp-server" />
+  <Target Name="EmptyTheToolPackagePublishFolder" BeforeTargets="PrepareForPublish"
+          Condition="'$(_IsPacking)' == 'true' and '$(PublishDir)' == '$(ToolPackagePublishDir)'">
+    <RemoveDir Directories="$(ToolPackagePublishDir)" />
   </Target>
 
-  <Target Name="RequireServerDistAndNoPublishedServer" BeforeTargets="GenerateNuspec">
-    <!-- With no dist the glob above packs nothing and the pack succeeds, and a published version cannot be replaced. -->
-    <Error Condition="!Exists('$(GhidraServerDistDir)\lib')"
-           Text="No Java server to pack: '$(GhidraServerDistDir)' has no lib folder. Run `./gradlew installDist` in server/ first, or this tool ships without its server." />
-    <!-- _IsPacking is the CLI's, so under `msbuild -t:Pack` the publish above lays its server down and nothing removes it. -->
+  <!-- Under `msbuild -t:Pack` there is no _IsPacking: the publish goes to the default folder and lays its server down
+       there, argfile and all, and the pack would take the whole folder. -->
+  <Target Name="RequireNoPublishedServer" BeforeTargets="GenerateNuspec">
     <Error Condition="Exists('$(PublishDir)ghidrasharp-server')"
            Text="A published Java server is on its way into the tool package: '$(PublishDir)ghidrasharp-server', whose argfile names this machine's Ghidra. Pack with `dotnet pack`, which keeps it out." />
   </Target>

@@ -95,8 +95,8 @@ public sealed class DatedChangelogHeadingTests
             File.WriteAllText(
                 changelog,
                 "# Changelog\n\n" + string.Format(CultureInfo.InvariantCulture, newestHeading, packed, another) + $"\n\nWhat changed.\n\n## {packed} — 2026-01-05\n");
-            var dist = Directory.CreateDirectory(Path.Combine(work, "dist")).FullName;
-            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(dist, "lib")).FullName, "server.jar"), "");
+            var dist = Path.Combine(work, "dist");
+            await PackableDist.LayForAsync(repo!, dist);
             var feed = Path.Combine(work, "feed");
 
             List<string> args = ["pack", project, "-c", Configuration, build ? "--no-restore" : "--no-build", "-o", feed, "-nr:false",

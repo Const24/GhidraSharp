@@ -1,13 +1,15 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Xml.Linq;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
-/// The MCP tool's package carries its own Java server (D162): the dist <c>installDist</c> makes, beside the dll, where a
-/// start finds it with no flag. Packs this checkout's build, reads the package, and runs the tool installed from it.
+/// The MCP tool's package carries its own Java server (D162): the jars of the dist <c>installDist</c> makes, beside the
+/// dll, where a start finds them with no flag. Packs this checkout's build, reads the package, and runs the tool
+/// installed from it.
 /// </summary>
 /// <remarks>One collection with <see cref="PublishedCopyTests"/>: both publish and pack the one MCP project.</remarks>
 [Trait("Category", "Integration")]
@@ -19,13 +21,17 @@ public sealed class ToolPackageTests
     private const string BesideTheDll = "tools/net10.0/any/";
 
     [Fact]
-    public async Task The_tool_package_carries_the_dist_server_and_no_argfile_even_after_a_publish_to_the_default_folder()
+    public async Task The_tool_package_carries_the_dist_servers_jars_and_nothing_a_publish_folder_was_left_holding()
     {
-        // Packing a tool runs the Publish target and then packs all of PublishDir, so the server an earlier publish
-        // left there, whose argfile names this machine's Ghidra, would ride into the package beside the dist's.
+        // Packing a tool runs the Publish target and then packs every file under PublishDir, so whatever was in that
+        // folder before would ride into the package: the server an earlier publish left in the default one, whose
+        // argfile names this machine's Ghidra, or a file of an older build.
         var (repo, project, ghidra) = PublishedCopyTests.RequireBuiltCheckout();
         var dist = RequireDist(repo);
         string[] thisMachine = [repo, ghidra, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
+        const string leftBehind = "left-by-an-older-build.txt";
+        var defaultFolder = Path.Combine(project, "bin", Configuration, "net10.0", "publish");
+        var packsOwnFolder = Path.Combine(project, "obj", Configuration, "tool-package");
 
         var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
         try
@@ -33,21 +39,27 @@ public sealed class ToolPackageTests
             var (publishExit, publishOutput) = await CommandLine.RunAsync(
                 "dotnet", ["publish", project, "-c", Configuration, "--no-build", "-nr:false"], repo);
             Assert.True(publishExit == 0, publishOutput);
-            // The control: the publish left an argfile where a pack looks, and the search below finds this machine in it.
-            var published = Path.Combine(project, "bin", Configuration, "net10.0", "publish", "ghidrasharp-server", "ghidrasharp-java.args");
+            // The control: the publish left an argfile where a pack looked, and the search below finds this machine in it.
+            var published = Path.Combine(defaultFolder, "ghidrasharp-server", "ghidrasharp-java.args");
             Assert.NotEmpty(NamedIn(File.ReadAllText(published), thisMachine));
+            File.WriteAllText(Path.Combine(defaultFolder, leftBehind), "");
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(packsOwnFolder).FullName, leftBehind), "");
 
             using var package = ZipFile.OpenRead(await PackAsync(repo, project, feed));
             var entries = package.Entries.Select(e => e.FullName).ToList();
             Assert.Contains(BesideTheDll + PublishedCopyTests.Dll, entries);
+            Assert.DoesNotContain(entries, e => e.EndsWith(leftBehind, StringComparison.Ordinal));
 
+            // The jars alone: the launchers and their README are for a server run by hand, which the tool never does,
+            // and the server package has them.
             const string server = BesideTheDll + "ghidrasharp-server/";
             var packed = package.Entries.Where(e => e.FullName.StartsWith(server, StringComparison.Ordinal))
                 .Select(e => $"{e.FullName[server.Length..]} {Sha256Of(e.Open())}").Order(StringComparer.Ordinal).ToList();
             var built = Directory.EnumerateFiles(dist, "*", SearchOption.AllDirectories)
                 .Select(f => $"{Path.GetRelativePath(dist, f).Replace('\\', '/')} {Sha256Of(File.OpenRead(f))}").Order(StringComparer.Ordinal).ToList();
             Assert.Contains(built, f => f.StartsWith("lib/GhidraSharpServer-", StringComparison.Ordinal));
-            Assert.Equal(built, packed);
+            Assert.Contains(built, f => !f.StartsWith("lib/", StringComparison.Ordinal));
+            Assert.Equal(built.Where(f => f.StartsWith("lib/", StringComparison.Ordinal)), packed);
 
             Assert.DoesNotContain(entries, e => e.EndsWith(".args", StringComparison.OrdinalIgnoreCase));
             // An assembly and its symbols name their sources, which MappedSourcePathsTests reads in a Release build, and a
@@ -61,26 +73,26 @@ public sealed class ToolPackageTests
         }
         finally
         {
+            File.Delete(Path.Combine(defaultFolder, leftBehind));
             PublishedCopyTests.TryDelete(feed);
         }
     }
 
+    // What a dist has to be is the server package's test, ServerPackageTests: one target refuses for both. This holds
+    // the tool to that target.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_tool_package_with_no_dist_under_it_is_refused_and_the_refusal_names_installDist(bool withLib)
+    public async Task A_tool_package_with_no_server_jar_under_it_is_refused_and_the_refusal_names_installDist(bool withJar)
     {
         var (repo, project, _) = PublishedCopyTests.RequireBuiltCheckout();
 
         var work = Directory.CreateTempSubdirectory("ghs_toolpack_").FullName;
         try
         {
-            // The control: a dist is a folder with lib/ in it, and that alone lets the pack through.
-            var dist = Directory.CreateDirectory(Path.Combine(work, "dist")).FullName;
-            if (withLib)
-            {
-                File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(dist, "lib")).FullName, "server.jar"), "");
-            }
+            // The control: this version's jar from these sources lets the pack through, and an empty lib/ does not.
+            var dist = Directory.CreateDirectory(Path.Combine(work, "dist", "lib")).Parent!.FullName;
+            var jar = withJar ? await PackableDist.LayForAsync(repo, dist) : null;
             var feed = Path.Combine(work, "feed");
 
             var (exit, output) = await CommandLine.RunAsync(
@@ -88,11 +100,11 @@ public sealed class ToolPackageTests
                 ["pack", project, "-c", Configuration, "--no-build", "-o", feed, "-nr:false", $"-p:GhidraServerDistDir={dist}", DatedChangelogHeadingTests.RehearsalSwitch],
                 repo);
 
-            if (withLib)
+            if (withJar)
             {
                 Assert.True(exit == 0, output);
                 using var package = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(feed, "*.nupkg")));
-                Assert.Contains(package.Entries, e => e.FullName == BesideTheDll + "ghidrasharp-server/lib/server.jar");
+                Assert.Contains(package.Entries, e => e.FullName == $"{BesideTheDll}ghidrasharp-server/lib/{jar}");
             }
             else
             {
@@ -107,8 +119,38 @@ public sealed class ToolPackageTests
         }
     }
 
-    // `dotnet pack` keeps a published server out through a property only the CLI sets. A pack through msbuild publishes
-    // one, argfile and all, into the folder the package is made from.
+    // A pack with no build takes the last build as it is. Under a suffix that build did not have, the package would be
+    // named a candidate around an assembly that reports the release, and the other way round.
+    [Theory]
+    [InlineData("GhidraSharp.Mcp")]
+    [InlineData("GhidraSharp")]
+    public async Task A_pack_with_no_build_under_a_version_the_build_was_not_of_is_refused(string projectFolder)
+    {
+        var (repo, _, _) = PublishedCopyTests.RequireBuiltCheckout();
+        RequireDist(repo);
+
+        var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
+        try
+        {
+            // The control is every other pack of this class: the same line with no suffix packs.
+            var (exit, output) = await CommandLine.RunAsync(
+                "dotnet",
+                ["pack", Path.Combine(repo, "src", projectFolder), "-c", Configuration, "--no-build", "-o", feed, "-nr:false", "-p:VersionSuffix=rc.2",
+                    DatedChangelogHeadingTests.RehearsalSwitch],
+                repo);
+
+            Assert.True(exit != 0, output);
+            Assert.Contains("--no-build", output, StringComparison.Ordinal);
+            Assert.True(Directory.GetFiles(feed, "*.nupkg").Length == 0, "a package was written: " + output);
+        }
+        finally
+        {
+            PublishedCopyTests.TryDelete(feed);
+        }
+    }
+
+    // `dotnet pack` publishes into a folder of its own through a property only the CLI sets. A pack through msbuild
+    // publishes a server, argfile and all, into the default folder and makes the package from it.
     [Fact]
     public async Task A_pack_through_msbuild_is_refused_rather_than_carry_the_server_its_own_publish_lays_down()
     {
@@ -155,6 +197,8 @@ public sealed class ToolPackageTests
             var inTheTool = spelled.IndexOf($"/{toolFolder}/", StringComparison.OrdinalIgnoreCase);
             Assert.True(inTheTool >= 0, $"{beside} is not in the installed tool's folder {toolFolder}");
             Assert.Empty(found.GetProperty("passed_over").EnumerateArray());
+            // The classpath of the server laid there is one java on this machine takes: every jar by its whole path.
+            Assert.Equal("ok", CheckOf(info, "command_line").GetProperty("status").GetString());
 
             // The server is named from the tool's folder down: the temp path above it can be spelled shorter than the
             // JVM logs it.
@@ -179,9 +223,19 @@ public sealed class ToolPackageTests
                 var (reply, _) = await PublishedCopyTests.ServerInfoAsync(work, [tool], [.. locator, "--ghidra", ghidra], variable);
                 Assert.Equal(source, reply.GetProperty("server").GetProperty("source").GetString());
                 Assert.Equal([beside], reply.GetProperty("server").GetProperty("passed_over").EnumerateArray().Select(p => p.GetString()));
-                var wire = reply.GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "server_wire");
+                var wire = CheckOf(reply, "server_wire");
                 Assert.Equal("failed", wire.GetProperty("status").GetString());
                 Assert.Contains("beside this dll", wire.GetProperty("remedy").GetString(), StringComparison.Ordinal);
+            }
+
+            // A flag kept from 0.7.x can also name a server that is gone, and the way out is the same.
+            var gone = Path.Combine(work, "gone");
+            foreach (var locator in (string[][])[["--server-dir", gone], ["--argfile", Path.Combine(gone, "java.args")]])
+            {
+                var (reply, _) = await PublishedCopyTests.ServerInfoAsync(work, [tool], [.. locator, "--ghidra", ghidra]);
+                var server = CheckOf(reply, "server");
+                Assert.Equal("failed", server.GetProperty("status").GetString());
+                Assert.Contains("leave it out for the server beside this dll", server.GetProperty("remedy").GetString(), StringComparison.Ordinal);
             }
         }
         finally
@@ -220,7 +274,8 @@ public sealed class ToolPackageTests
 
             Assert.Equal(candidate, info.GetProperty("version").GetString());
             Assert.Equal(candidate, handshake);
-            // Two candidates can be packed under one suffix, and the commit is what tells them apart.
+            // A suffix does not say which commit a candidate is of, and a host can be handed an earlier pack of the
+            // same one from its packages folder: the commit is what the reply is read for.
             Assert.Equal(head.Trim(), info.GetProperty("source_revision").GetString());
             Assert.Equal(nameof(ServerSource.BesideApp), info.GetProperty("server").GetProperty("source").GetString());
         }
@@ -245,6 +300,9 @@ public sealed class ToolPackageTests
         Assert.True(exit == 0, output);
         return Assert.Single(Directory.GetFiles(feed, "*.nupkg"));
     }
+
+    private static JsonElement CheckOf(JsonElement serverInfo, string name) =>
+        serverInfo.GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("name").GetString() == name);
 
     private static string VersionOf(string package) => Path.GetFileNameWithoutExtension(package)[(PackageId.Length + 1)..];
 

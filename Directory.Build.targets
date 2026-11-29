@@ -87,6 +87,78 @@
            Text="$(_PackNeeds), and it is '$(_NewestChangelogHeading)', $(_HeadingFault). $(_HeadingShown)$(_PackRefusalEnd)" />
   </Target>
 
+  <!-- The Java server a package carries is whatever its dist folder holds (GhidraServerDistDir: the server package and
+       the MCP tool), and a published version cannot be replaced. With no dist the glob packs nothing and the pack
+       succeeds; an empty lib/ does the same; a dist left from an earlier commit packs an older server under the new
+       commit. So the pack asks for this version's jar, and for the commit that jar says its sources last changed at
+       (server/build.gradle) to be the one git gives for this checkout (docs/mcp/decisions.md, D165). -->
+  <Target Name="RequireServerDistOfThisVersionAndTheseSources" BeforeTargets="GenerateNuspec" Condition="'$(GhidraServerDistDir)' != ''">
+    <PropertyGroup>
+      <!-- Gradle's version takes no suffix (D163). -->
+      <_ServerVersion>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^[0-9]+[.][0-9]+[.][0-9]+').Value)</_ServerVersion>
+      <_ServerJar>$(GhidraServerDistDir)\lib\GhidraSharpServer-$(_ServerVersion).jar</_ServerJar>
+      <_ServerJarManifestDir>$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)server-jar-manifest\</_ServerJarManifestDir>
+      <_ServerJarManifestDir Condition="$([System.IO.Path]::IsPathRooted('$(BaseIntermediateOutputPath)'))">$(BaseIntermediateOutputPath)server-jar-manifest\</_ServerJarManifestDir>
+      <_ServerJarManifest>$(_ServerJarManifestDir)META-INF\MANIFEST.MF</_ServerJarManifest>
+      <_RunInstallDist>Run `./gradlew installDist` in server/ and pack again.</_RunInstallDist>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_ServerJar)')"
+           Text="No Java server to pack: '$(GhidraServerDistDir)' has no lib\GhidraSharpServer-$(_ServerVersion).jar, so $(PackageId) would ship with no server or with one of another version. $(_RunInstallDist)" />
+
+    <RemoveDir Directories="$(_ServerJarManifestDir)" />
+    <!-- The task matches an entry's name with this system's separator in it. -->
+    <Unzip SourceFiles="$(_ServerJar)" DestinationFolder="$(_ServerJarManifestDir)" Include="META-INF$([System.IO.Path]::DirectorySeparatorChar)MANIFEST.MF" />
+    <!-- rev-list and no format string: a percent sign is the shell's on Windows. -->
+    <Exec Command="git rev-list -1 HEAD -- server proto" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+          IgnoreExitCode="true" EchoOff="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitSaid" />
+    </Exec>
+    <PropertyGroup>
+      <_ServerManifestText Condition="Exists('$(_ServerJarManifest)')">$([System.IO.File]::ReadAllText('$(_ServerJarManifest)'))</_ServerManifestText>
+      <_DistSourcesCommit>$([System.Text.RegularExpressions.Regex]::Match($(_ServerManifestText), '(?m)(?&lt;=^Server-Sources-Commit: )[0-9a-f]{40,64}(?=\r?$)').Value)</_DistSourcesCommit>
+      <_SourcesCommit>$([System.Text.RegularExpressions.Regex]::Match('$(_GitSaid)', '^[0-9a-f]{40,64}$').Value)</_SourcesCommit>
+      <_DistSourcesCommitSaid>commit $(_DistSourcesCommit)</_DistSourcesCommitSaid>
+      <_DistSourcesCommitSaid Condition="'$(_DistSourcesCommit)' == ''">no commit</_DistSourcesCommitSaid>
+      <_SourcesCommitSaid>git gives $(_SourcesCommit) for this checkout</_SourcesCommitSaid>
+      <_SourcesCommitSaid Condition="'$(_SourcesCommit)' == ''">git gives none for this checkout</_SourcesCommitSaid>
+    </PropertyGroup>
+    <Error Condition="'$(_DistSourcesCommit)' != '$(_SourcesCommit)'"
+           Text="The Java server in '$(GhidraServerDistDir)' was not built from this checkout's server sources: its jar names $(_DistSourcesCommitSaid) as the one server/ and proto/ last changed at, and $(_SourcesCommitSaid). $(_RunInstallDist)" />
+  </Target>
+
+  <!-- A pack with no build takes the last build as it is, so a suffix given to the pack alone, or left off it, makes a
+       package named for one version around an assembly that reports another: a tool installed from 0.8.0-rc.2 that
+       says 0.8.0, or a release that says it is a candidate. The assembly is asked, since nothing else knows. -->
+  <UsingTask TaskName="ReadInformationalVersion" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <AssemblyPath ParameterType="System.String" Required="true" />
+      <InformationalVersion ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs">InformationalVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(AssemblyPath).ProductVersion ?? "";</Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="RequirePackedAssemblyOfThePackageVersion" BeforeTargets="GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true' and ('$(PackAsTool)' == 'true' or '$(IncludeBuildOutput)' != 'false')">
+    <PropertyGroup>
+      <_PackedAssembly>$(TargetPath)</_PackedAssembly>
+      <_PackedAssembly Condition="'$(PackAsTool)' == 'true'">$(PublishDir)$(TargetFileName)</_PackedAssembly>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_PackedAssembly)')"
+           Text="A pack of $(PackageId) $(PackageVersion) found no assembly at '$(_PackedAssembly)' to read the built version from." />
+    <ReadInformationalVersion AssemblyPath="$(_PackedAssembly)">
+      <Output TaskParameter="InformationalVersion" PropertyName="_PackedInformationalVersion" />
+    </ReadInformationalVersion>
+    <PropertyGroup>
+      <!-- What follows a plus is build metadata, the commit, which a package version does not carry. -->
+      <_PackedAssemblyVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(_PackedInformationalVersion)', '[+].*$', ''))</_PackedAssemblyVersion>
+      <_PackageVersionAlone>$([System.Text.RegularExpressions.Regex]::Replace('$(PackageVersion)', '[+].*$', ''))</_PackageVersionAlone>
+    </PropertyGroup>
+    <Error Condition="'$(_PackedAssemblyVersion)' != '$(_PackageVersionAlone)'"
+           Text="A pack of $(PackageId) $(PackageVersion) is refused: the assembly it would carry, '$(_PackedAssembly)', was built as $(_PackedInformationalVersion) and reports that version. A pack with --no-build takes the last build as it is: pack without it, with the same switches, so that the build is of the version the package names." />
+  </Target>
+
   <!-- The switch turns the check off from the environment as it does from the command line, and a pack that goes through
        would then pass for a dated heading: the pack says which it was. A warning, because the terminal logger shows no
        message, and one the build does not turn into an error. -->
