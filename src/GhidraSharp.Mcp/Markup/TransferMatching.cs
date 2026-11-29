@@ -75,6 +75,11 @@ internal sealed class TransferMatching
     private readonly HashSet<string> _disputedTarget = new(StringComparer.Ordinal);
     private readonly HashSet<string> _distrustedCallers = new(StringComparer.Ordinal);
 
+    // The calls of each pair by call sites that did not hold, the one's beside the other's, by its source function. The
+    // evidence against the pair may itself be undone, so the pair may yet be right: while that function has no match,
+    // its calls make no pair and still count against one, as the word of a caller does.
+    private readonly Dictionary<string, CallerSites> _doubted = new(StringComparer.Ordinal);
+
     // The callers whose call sites made each pair by call sites of this run, by the pair's source function.
     private readonly Dictionary<string, List<string>> _witnesses = new(StringComparer.Ordinal);
 
@@ -388,19 +393,21 @@ internal sealed class TransferMatching
         var named = new Dictionary<string, Dictionary<string, List<(string At, string Caller)>>>(StringComparer.Ordinal);
         var namedBy = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var speaking = new HashSet<string>(StringComparer.Ordinal);
+        var doubted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var caller in _source.Functions)
         {
             // Where a masked operand points is not compared, so a caller's own match can be wrong, or one of its calls can
             // have changed: one call that disagrees with a match made on stronger evidence, and none of its calls counts.
-            // The matches of this round decide that, not those of a run that was undone.
-            if (!_sites.TryGetValue(caller.Entry, out var sites)
-                || _matches[caller.Entry] is not { IsMatch: true, To: { } to }
-                || to.Entry != sites.Target
+            // The matches of this round decide that, not those of a run that was undone. A function with no match speaks
+            // through the pair it once had, where it had one.
+            var matched = _matches[caller.Entry] is { IsMatch: true, To: { } to } ? to.Entry : null;
+            if (!(matched is null ? _doubted : _sites).TryGetValue(caller.Entry, out var sites)
+                || (matched is not null && matched != sites.Target)
                 || sites.Calls.Any(Disagrees))
             {
                 continue;
             }
-            speaking.Add(caller.Entry);
+            _ = (matched is null ? doubted : speaking).Add(caller.Entry);
             foreach (var site in sites.Calls)
             {
                 if (!named.TryGetValue(site.From, out var places))
@@ -429,6 +436,10 @@ internal sealed class TransferMatching
             {
                 _disputedSource.Add(from);
                 _disputedTarget.Add(to);
+                if (_sites.TryGetValue(from, out var calls) && calls.Target == to)
+                {
+                    _doubted[from] = calls;
+                }
                 again = true;
             }
             else if (!_witnesses[from].Any(speaking.Contains))
@@ -451,7 +462,7 @@ internal sealed class TransferMatching
                 continue;
             }
             var (to, at) = places.Single();
-            var witnesses = at.Where(site => !_distrustedCallers.Contains(site.Caller)).ToList();
+            var witnesses = at.Where(site => !_distrustedCallers.Contains(site.Caller) && !doubted.Contains(site.Caller)).ToList();
             if (namedBy[to].Count != 1 || witnesses.Count == 0 || !CanBePaired(from.Entry, to))
             {
                 continue;

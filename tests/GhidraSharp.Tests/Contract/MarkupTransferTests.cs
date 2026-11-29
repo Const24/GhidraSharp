@@ -511,6 +511,41 @@ public sealed class MarkupTransferTests : IDisposable
             (Functions(report, "matched"), Functions(report, "matched_by_callees"), Functions(report, "matched_by_call_sites"), Functions(report, "ambiguous")));
     }
 
+    // A pair that did not hold may still be right, so what its two functions call still counts against a pair. run_all's
+    // calls pair the first leaf, the short function that calls a stub and other_first, and uses_first; the first stub is
+    // then paired by the leaf it calls. uses_first places that leaf elsewhere, so the leaf's pair is undone, and the stub's
+    // with it. The short function's match calls another stub than the stub's pair named, so its pair is undone as well, on
+    // a match that no longer stands. Its match calls 6900 where it calls other_first, and run_other's match calls 6800:
+    // other_first is not written on run_other's word alone.
+    [Fact]
+    public async Task What_the_two_functions_of_a_pair_that_did_not_hold_call_still_counts_against_a_pair()
+    {
+        string[] otherLeaf = ["MOV EAX,0x9", "ADD EAX,0x6", "SHL EAX,0x2", "XOR EAX,0x2", "RET"];
+        string[] twoShortCalls = ["CALL ADDR", "CALL ADDR", "MOV EAX,0x51", "RET"];
+        var source = new BuildFake().With("run_all", "00001000", Calls(3), calls: ["00002000", "00003000", "00003100"])
+            .With("run_other", "00001100", Checksum, calls: ["00002800"])
+            .With("first_leaf", "00002000", Leaf).With("second_leaf", "00002100", Leaf)
+            .With("other_first", "00002800", otherLeaf).With("other_second", "00002900", otherLeaf)
+            .With("uses_stub_and_other", "00003000", twoShortCalls, calls: ["00004000", "00002800"])
+            .With("uses_first", "00003100", OneCall(0x52, shortText: true), calls: ["00002000"])
+            .With("first_stub", "00004000", Wrapper, calls: ["00002000"]).With("second_stub", "00004100", Wrapper, calls: ["00004800"])
+            .With("changed", "00004800", ParserRebuilt);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Calls(3), calls: ["00006000", "00007000", "00007100"])
+            .With("FUN_00005100", "00005100", Checksum, calls: ["00006800"])
+            .With("FUN_00006000", "00006000", Leaf).With("FUN_00006100", "00006100", Leaf)
+            .With("FUN_00006800", "00006800", otherLeaf).With("FUN_00006900", "00006900", otherLeaf)
+            .With("FUN_00007000", "00007000", twoShortCalls, calls: ["00008100", "00006900"])
+            .With("FUN_00007100", "00007100", OneCall(0x52, shortText: true), calls: ["00006100"])
+            .With("FUN_00008000", "00008000", Wrapper, calls: ["00006000"]).With("FUN_00008100", "00008100", Wrapper, calls: ["00008800"])
+            .With("FUN_00008800", "00008800", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal([("00005000", "run_all"), ("00005100", "run_other"), ("00007100", "uses_first")], target.Renames);
+        Assert.Equal((2, 0, 1), (Functions(report, "matched"), Functions(report, "matched_by_callees"), Functions(report, "matched_by_call_sites")));
+    }
+
     // What two functions call is the stronger evidence, and a call site does not pair against it. Both wrappers call the
     // checksum, or forward to it, so their callees do not tell them apart; run_one calls the first where its match calls
     // 7100, and 7100 calls the parser's match, not the checksum's. The two stay for their reader, with both candidates.

@@ -4128,6 +4128,10 @@ address it is made from.
   their callees were matched since and differ, both functions are disputed: the table is made again from the matches by
   text, and no call site pairs either of them again. The words on a disputed function still count, so it still speaks
   against other pairs, and one evidence gives one table whichever round its callers were matched in.
+- **A pair that was undone may yet be right, and its calls still count against a pair.** What undid it can itself be undone
+  when the table is made again: a callee's match that rested on another pair, a caller matched through one. While its
+  source function has no match, what the one calls from where the other calls counts as a caller's word does, with the
+  same silence: it makes no pair, and it stops one that another caller alone names.
 - **A pair stands on the callers that made it.** A caller matched later may be matched through the pair itself, so its word
   can dispute the pair and cannot hold it up. Where every caller that made a pair has lost its word, the table is made
   again, and those callers make no pair in it, while their word still counts against one.
@@ -4148,7 +4152,8 @@ address it is made from.
   table whether their callers are matched at once or a round later; a pair whose only caller then disagrees with a
   stronger match, undone, that caller still counting against a pair; two functions whose matched callees differ, by a
   call and by a thunk, not paired, and a pair giving way once its callees are matched and differ; a call to a function of
-  another text pairing nothing and counting against a pair; twins that call a different number of functions; a
+  another text pairing nothing and counting against a pair; what the two functions of a pair that did not hold call,
+  counting against a pair and holding none up; twins that call a different number of functions; a
   `too_short` pair matched through a call site. `TransferIntegrationTests` pairs two leaf twins between two real builds
   through the caller of both.
 
