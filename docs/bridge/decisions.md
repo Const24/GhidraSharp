@@ -1267,3 +1267,43 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
 - **What holds it:** `ServerCommandLineTests` for the count, the limit's last character, three code pages, an argfile
   and a start refused before java runs; `ServerDiagnosticsTests` for the check and its remedy; `ToolPackageTests`
   for `ok` on the tool installed from its package.
+
+## B-A1-1 — the flow walk's new counts, and three walks the server makes behind their own RPCs
+
+**Accepted (adds fields and three RPCs under wire revision 2, and changes no meaning an older peer reads).** The wire behind
+D-A1-1 to D-A1-4 of `docs/mcp/decisions.md`. Each of these was a script over the listing before; each is now a walk the server
+makes under the engine's lock, bounded by a range and a limit, that says where it stopped.
+
+- **`FlowGapsRequest` gains `language_ids`,** the languages to decode the undecodable places under beside the processor's
+  other variants. `GetFlowGapsAsync(addresses, ct)` keeps its meaning and names none; the overload with `languageIds` asks.
+  An id no language has fails the call, in words.
+- **`FlowGapsReply` gains `undecodable_fill_targets`, `decoded_under_context`,** a `ContextDecodes` per setting,
+  `{field, value, flow_targets}`, **`flows_into_instructions`, `misaligned_instructions` with `instruction_alignment`, and
+  `calls_into_no_function`,** each count with a `..._samples` list of its lowest ten addresses, and
+  `unresolved_computed_jump_samples` and `unresolved_call_site_samples` for the two counts that had none.
+  `decoded_by_variants` keeps its shape and now leaves fill out and holds a row for each language named, 0 included.
+- **`ListFlowGapSites`:** `{kinds, start, end, limit}` in, `{sites, next_start}` out, a `FlowGapSite` per row,
+  `{kind, address, function_entry, function_name, target}`. A kind is a string the server names, so that a kind added later
+  is a row an older client can still print, and an unknown one in a request is refused with the list.
+- **`FindUndefinedCode`:** `{start, end, min_instructions, limit}` in, `{runs, next_start, total, complete}` out, an
+  `UndefinedCodeRun` per row, `{address, length, instructions, ends_with}`.
+- **`GetInstructionCensus`:** `{start, end, language_id, walk, value_bits, limit}` in; out, the language and walk it read
+  under, the counts, `mnemonics` and `variant_only` as `CensusMnemonic` rows, `{mnemonic, count, samples}`, and
+  `value_ranges` as `CensusValueRange` rows, `{start, end, loads, samples}`, each sample a `CensusLoad`,
+  `{address, read_address, value, size}`. `walk` is a string, `listing` or `bytes`, for the same reason a kind is.
+- **A range is `start` and `end`, the end included, and empty means the program's lowest and highest.** A zero `limit`,
+  `min_instructions` or `value_bits` means the server's default, 100 rows, 3 instructions and 16 bits, so that the default is
+  held in one place; the server refuses a limit past 1000, a floor past 4096 and bits past 64, and the client sends 0 for a
+  number below one.
+- **Where a walk stopped is on the wire, never inferred.** `next_start` is empty at the end of the range, and the client
+  gives null for it. `FindUndefinedCode` has `complete` beside it, because its `next_start` also pages rows of a sweep that
+  did reach the end; the census has only its budget to stop it, and the site list only its page.
+- **The limits are the server's.** A page is at most 1000 rows and a sweep or a census reads two million instructions in one
+  call, so that the engine's lock is held for a bounded read; the measured cost is in D-A1-3 and D-A1-4.
+- **An older server.** The three RPCs and the new fields ride wire revision 2, which the client asks for before its first
+  call (B52), so a server without them is refused at the start and not asked. A build from between commits of revision 2
+  answers a new RPC with gRPC's unimplemented status and leaves a new field zero.
+- **The stub engine answers each new RPC as not implemented,** in words, as it answers `GetFlowGaps`.
+- **What holds it:** `MappingContractTests` sends each request's every field and maps each reply's every field, with a value
+  of its own in each; `ErrorContractTests` holds a failed reply of each RPC to a `GhidraException`; the Java
+  `GhidraSharpServiceImplTest` holds the service to the same fields; `WireRevisionTests` pins revision 2 to the proto's hash.
