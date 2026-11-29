@@ -39,11 +39,19 @@ public sealed partial class GhidraServer
             source == ServerSource.ArgFileOption ? Path.GetDirectoryName(path) ?? path : path);
     }
 
-    private const string MainClass = "io.github.const24.ghidrasharp.server.GhidraSharpServer";
+    internal const string MainClass = "io.github.const24.ghidrasharp.server.GhidraSharpServer";
 
-    internal static List<string> BuildLaunchArgs(GhidraServerOptions options)
+    /// <summary>What a start hands java: its arguments, and the jar that carries the classpath where the launch has one.</summary>
+    internal sealed record ServerLaunch(List<string> Args, LaunchJar? Jar);
+
+    internal static List<string> BuildLaunchArgs(GhidraServerOptions options) => PlanLaunch(options).Args;
+
+    // Java on Windows reads its command line through the ANSI code page, and Windows takes 32,767 characters of one, so
+    // no path of the server or of Ghidra goes there: the classpath is the Class-Path of a jar that holds nothing else,
+    // and the line names that jar from the folder java runs in (B-D-1).
+    internal static ServerLaunch PlanLaunch(GhidraServerOptions options)
     {
-        // JVM options MUST precede -cp / @argfile.
+        // JVM options MUST precede -cp.
         var args = JvmArgs(options);
 
         var server = Locate(options);
@@ -56,13 +64,24 @@ public sealed partial class GhidraServer
                     "task; a published MCP copy has its own in ghidrasharp-server/ beside the dll, written by 'dotnet publish'.",
                     server.Path);
             }
-            args.Add("@" + server.Path);
-            return args;
+            var read = ArgFile.Read(server.Path);
+            if (read.ClassPath is null)
+            {
+                // Nothing here to carry: java reads this one itself, as it always did, from the folder this process runs in.
+                args.Add("@" + server.Path);
+                return new ServerLaunch(args, null);
+            }
+            var jar = LaunchJar.For(read.ClassPath);
+            args.AddRange(read.Before);
+            args.AddRange(["-cp", jar.FileName]);
+            args.AddRange(read.After);
+            return new ServerLaunch(args, jar);
         }
         if (server.Path is not null)
         {
-            args.AddRange(BuildClasspathArgs(server.Path, options));
-            return args;
+            var jar = LaunchJar.For(ServerClassPath(server.Path, options));
+            args.AddRange(["-cp", jar.FileName, MainClass]);
+            return new ServerLaunch(args, jar);
         }
 
         var env = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
@@ -99,7 +118,7 @@ public sealed partial class GhidraServer
 
     private static bool IsServerDirectory(string dir) => Directory.Exists(Path.Combine(dir, "lib"));
 
-    private static List<string> BuildClasspathArgs(string serverDir, GhidraServerOptions options)
+    internal static List<string> ServerClassPath(string serverDir, GhidraServerOptions options)
     {
         var dir = Path.GetFullPath(serverDir);
         var libDir = Path.Combine(dir, "lib");
@@ -127,7 +146,7 @@ public sealed partial class GhidraServer
         var jars = new List<string>(Directory.GetFiles(libDir, "*.jar"));
         jars.AddRange(FindGhidraJars(ghidra));
 
-        return ["-cp", string.Join(Path.PathSeparator, jars), MainClass];
+        return jars;
     }
 
     // Mirrors the server build's Ghidra fileTree: Ghidra/**/lib/*.jar, minus the Debug

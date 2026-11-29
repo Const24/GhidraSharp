@@ -1,8 +1,9 @@
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
-/// What a launch asks of its command line before java gets it. Java on Windows reads its classpath through the ANSI
-/// code page and Windows takes 32,767 characters, and a start that runs into either says nothing of what to move.
+/// What a launch asks of its command line before java gets it. Java on Windows reads the line, and finds its own
+/// runtime, through the ANSI code page, and Windows takes 32,767 characters: the classpath is kept off the line, and a
+/// start that still runs into either says what to change.
 /// </summary>
 public sealed class ServerCommandLineTests
 {
@@ -22,13 +23,15 @@ public sealed class ServerCommandLineTests
     [Fact]
     public void A_line_longer_than_Windows_takes_does_not_fit_and_the_refusal_says_what_to_shorten()
     {
-        // "C:\j\java.exe" is 15 with its quotes, " -cp " 5 and " Main" 5, so the classpath decides the length.
-        var most = GhidraServer.MeasureCommandLine(Java, ["-cp", new string('a', 32766 - 25), "Main"], ansiCodePage: 1252);
-        var over = GhidraServer.MeasureCommandLine(Java, ["-cp", new string('a', 32767 - 25), "Main"], ansiCodePage: 1252);
+        // "C:\j\java.exe" is 15 with its quotes, " -Dp=" 5, " -cp a.jar" 10 and " Main" 5, so the option decides the length.
+        var most = GhidraServer.MeasureCommandLine(Java, ["-Dp=" + new string('a', 32766 - 35), "-cp", "a.jar", "Main"], ansiCodePage: 1252);
+        var over = GhidraServer.MeasureCommandLine(Java, ["-Dp=" + new string('a', 32767 - 35), "-cp", "a.jar", "Main"], ansiCodePage: 1252);
 
         Assert.Equal((32766, true), (most.Length, most.Fits));
         Assert.Equal((32767, false), (over.Length, over.Fits));
-        Assert.Contains("32767 characters, and Windows takes 32766", GhidraServer.CommandLineRefusal(over), StringComparison.Ordinal);
+        var refusal = GhidraServer.CommandLineRefusal(over, Java);
+        Assert.Contains("32767 characters, and Windows takes 32766", refusal, StringComparison.Ordinal);
+        Assert.Contains("JVM options", refusal, StringComparison.Ordinal);
     }
 
     // One folder name under two code pages: 1252 has the e with an acute accent (U+00E9) and no Cyrillic (U+0418 and
@@ -39,17 +42,41 @@ public sealed class ServerCommandLineTests
     [InlineData(1251, "\u0418\u0432\u0430\u043d", true)]
     [InlineData(1252, "\u0418\u0432\u0430\u043d", false)]
     [InlineData(65001, OutsideEveryAnsiCodePage, true)]
-    public void A_classpath_entry_the_code_page_cannot_write_is_named(int codePage, string folder, bool written)
+    public void An_option_the_code_page_cannot_write_is_named_whole(int codePage, string folder, bool written)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
-        var jar = $@"C:\Users\{folder}\server\lib\a.jar";
+        var option = $@"-XX:HeapDumpPath=C:\Users\{folder}\dumps";
 
-        var line = GhidraServer.MeasureCommandLine(Java, ["-Xmx1m", "-cp", @"C:\ghidra\a.jar;" + jar, "Main"], codePage);
+        var line = GhidraServer.MeasureCommandLine(Java, ["-Xmx1m", option, "-cp", "a.jar", "Main"], codePage);
 
-        Assert.Equal(written ? null : jar, line.UnwritablePath);
+        Assert.Equal(written ? null : option, line.UnwritablePath);
         Assert.Equal(written, line.Fits);
+        if (!written)
+        {
+            var refusal = GhidraServer.CommandLineRefusal(line, Java);
+            Assert.Contains($"'{option}'", refusal, StringComparison.Ordinal);
+            Assert.Contains("JVM option", refusal, StringComparison.Ordinal);
+        }
     }
 
+    // Java finds its runtime from its own path, read through the code page: under one it cannot write, java exits
+    // saying it could not find java.dll, which names neither the folder nor the cause.
+    [Fact]
+    public void A_java_under_a_path_the_code_page_cannot_write_is_named_before_any_argument()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
+        var java = $@"C:\{OutsideEveryAnsiCodePage}\jdk\bin\java.exe";
+
+        var line = GhidraServer.MeasureCommandLine(java, [$"-Dp={OutsideEveryAnsiCodePage}", "-cp", "a.jar", "Main"], ansiCodePage: 1252);
+
+        Assert.Equal(java, line.UnwritablePath);
+        var refusal = GhidraServer.CommandLineRefusal(line, java);
+        Assert.Contains($"'{java}'", refusal, StringComparison.Ordinal);
+        Assert.Contains("java.dll", refusal, StringComparison.Ordinal);
+        Assert.Contains("JAVA_HOME", refusal, StringComparison.Ordinal);
+    }
+
+    // An argfile that names no classpath is one java reads itself, so its path is still on the line.
     [Fact]
     public void An_argfile_the_code_page_cannot_write_is_named()
     {
@@ -65,25 +92,67 @@ public sealed class ServerCommandLineTests
     public void Off_Windows_nothing_limits_the_line()
     {
         var line = GhidraServer.MeasureCommandLine(
-            "/usr/bin/java", ["-cp", new string('a', 40000) + $"/{OutsideEveryAnsiCodePage}/a.jar", "Main"], ansiCodePage: null);
+            "/usr/bin/java", ["-Dp=" + new string('a', 40000) + $"/{OutsideEveryAnsiCodePage}/a", "-cp", "a.jar", "Main"], ansiCodePage: null);
 
         Assert.True(line.Fits);
         Assert.Null(line.Limit);
     }
 
-    // A java that ran would exit with 3 and the start would say so: the refusal comes first, and names the folder.
+    // The fake java exits with 3, so a start that says so ran it: neither folder's name kept anything from the line.
     [Fact]
-    public async Task A_start_refuses_a_server_folder_java_could_not_read_before_it_runs_java()
+    public async Task A_server_and_a_Ghidra_the_code_page_cannot_write_are_not_on_the_line_and_java_is_run()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_cmdline_").FullName;
+        string? launchJar = null;
+        try
+        {
+            var server = Path.Combine(root, OutsideEveryAnsiCodePage, "ghidrasharp-server");
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(server, "lib")).FullName, "server.jar"), "");
+            var ghidra = Directory.CreateDirectory(Path.Combine(root, OutsideEveryAnsiCodePage, "ghidra", "Ghidra")).Parent!.FullName;
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(ghidra, "Ghidra", "Framework", "lib")).FullName, "framework.jar"), "");
+            var options = new GhidraServerOptions { ServerDirectory = server, GhidraInstallDir = ghidra, JavaExe = FakeJava.ExitingWith(3) };
+
+            var measured = GhidraServer.MeasureCommandLine(options);
+            var launch = GhidraServer.PlanLaunch(options);
+            launchJar = Path.Combine(LaunchJar.DefaultFolder(), launch.Jar!.FileName);
+            var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, TestContext.Current.CancellationToken));
+
+            Assert.True(measured.Fits);
+            Assert.Null(measured.UnwritablePath);
+            Assert.All(launch.Args, arg => Assert.True(arg.All(char.IsAscii), arg));
+            Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+            // The start wrote the jar its line names, in the folder it ran java from.
+            Assert.True(File.Exists(launchJar), launchJar);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            if (launchJar is not null)
+            {
+                File.Delete(launchJar);
+            }
+        }
+    }
+
+    // A java that ran would exit with 3 and the start would say so: the refusal comes first, and names the option.
+    [Fact]
+    public async Task A_start_refuses_an_option_java_could_not_read_before_it_runs_java()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
         var root = Directory.CreateTempSubdirectory("ghs_cmdline_").FullName;
         try
         {
-            var server = Path.Combine(root, OutsideEveryAnsiCodePage, "ghidrasharp-server");
-            var jar = Path.Combine(Directory.CreateDirectory(Path.Combine(server, "lib")).FullName, "server.jar");
-            File.WriteAllText(jar, "");
+            var server = Path.Combine(root, "ghidrasharp-server");
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(server, "lib")).FullName, "server.jar"), "");
             var ghidra = Directory.CreateDirectory(Path.Combine(root, "ghidra", "Ghidra")).Parent!.FullName;
-            var options = new GhidraServerOptions { ServerDirectory = server, GhidraInstallDir = ghidra, JavaExe = FakeJava.ExitingWith(3) };
+            var option = $"-XX:HeapDumpPath={Path.Combine(root, OutsideEveryAnsiCodePage)}";
+            var options = new GhidraServerOptions
+            {
+                ServerDirectory = server,
+                GhidraInstallDir = ghidra,
+                JavaExe = FakeJava.ExitingWith(3),
+                JvmArgs = [option],
+            };
 
             var measured = GhidraServer.MeasureCommandLine(options);
             var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, TestContext.Current.CancellationToken));
@@ -97,8 +166,8 @@ public sealed class ServerCommandLineTests
             }
             else
             {
-                Assert.Equal(jar, measured.UnwritablePath);
-                Assert.Contains($"'{jar}'", refusal.Message, StringComparison.Ordinal);
+                Assert.Equal(option, measured.UnwritablePath);
+                Assert.Contains($"'{option}'", refusal.Message, StringComparison.Ordinal);
                 Assert.Contains($"ANSI code page ({measured.CodePage})", refusal.Message, StringComparison.Ordinal);
                 Assert.DoesNotContain("exited with code", refusal.Message, StringComparison.Ordinal);
             }

@@ -176,6 +176,8 @@ public sealed class PublishedCopyTests
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
         var image = Path.Combine(run, "image.bin");
         await File.WriteAllBytesAsync(image, RawImage(), ct);
+        // A start runs java from a folder of its own, under the user's temp folder or data folder (B-D-1): this run's.
+        var home = Directory.CreateDirectory(Path.Combine(run, "home")).FullName;
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
@@ -187,6 +189,9 @@ public sealed class PublishedCopyTests
                 // Relative, resolved against the JVM's working directory: the colon of a drive letter
                 // would end -Xlog's file option.
                 ["JAVA_TOOL_OPTIONS"] = "-Xlog:class+load:file=class-load-%p.log",
+                ["TEMP"] = home,
+                ["TMP"] = home,
+                ["XDG_DATA_HOME"] = home,
                 ["GHIDRASHARP_SERVER_DIR"] = serverDirVariable,
                 ["GHIDRASHARP_ENGINE"] = null,
                 ["GHIDRA_INSTALL_DIR"] = null,
@@ -210,7 +215,7 @@ public sealed class PublishedCopyTests
         }
 
         // Each JVM wrote its own log.
-        return [.. Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
+        return [.. Directory.GetFiles(home, "class-load-*.log", SearchOption.AllDirectories).SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
     }
 
     // What the copy's own server_info says it passed over.

@@ -105,7 +105,8 @@ public sealed class ReleasedOlderServerTests
         return ((IPEndPoint)probe.LocalEndpoint).Port;
     }
 
-    // As GhidraServer starts one, without what it does next: this client's own start refuses this server.
+    // As the 0.7.0 client started one, every jar on java's command line, which is where that server's Ghidra looks for
+    // its classpath; and without what a start does next: this client's own start refuses this server.
     private static async Task<Jvm> StartedByHandAsync(string dist, string ghidra, int port)
     {
         var options = new GhidraServerOptions { ServerDirectory = dist, GhidraInstallDir = ghidra };
@@ -117,7 +118,7 @@ public sealed class ReleasedOlderServerTests
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var arg in GhidraServer.BuildLaunchArgs(options))
+        foreach (var arg in (string[])["-cp", string.Join(Path.PathSeparator, GhidraServer.ServerClassPath(dist, options)), GhidraServer.MainClass])
         {
             start.ArgumentList.Add(arg);
         }
