@@ -526,6 +526,15 @@ opened read-only a script runs as on any other, but nothing it changes is saved,
 There, and on a snapshot, nothing is journaled: what a script changes cannot reach the project, and the host's transcript of
 the call is its record. What it changed does show in later reads of that open program, until it is closed.
 
+A `program_id` and its writability belong to every caller of one server. Agents on one server share its one session of a
+program, so an `open_program` with `writable: true` by any of them makes the id writable for all who hold it, whatever their
+own opens answered. That open says so under `made_writable`, every later open and `list_programs` repeat when it happened, and
+a script any holder runs from then on is journaled and can be saved. An open without `writable` returns a program already open
+writable as it is, with `writable` true; `close_program` and an open are the way back to read-only. A throwaway script belongs
+on a `separateCopy`, or carries `expectReadOnly: true`, which refuses the run on a writable program before anything is stored
+or run. A script that did not compile never started: its attempt stays in the journal, and the program is as clean as it was
+(D-B1-1).
+
 A script that throws is told where: its frames from the throw down to its own deepest one, a run of one frame folded to a
 count, and an inline snippet's own line numbers. Its error carries what it printed before it threw, as a reply carries what
 it printed in all. Output over 30,000 characters, the two streams together, goes whole to a file under the system temp

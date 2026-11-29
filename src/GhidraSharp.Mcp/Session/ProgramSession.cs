@@ -112,6 +112,12 @@ public sealed class ProgramSession
     /// <summary>Whether the program is open for modification.</summary>
     public required bool Writable { get; set; }
 
+    /// <summary>
+    /// When an open asking for a writable program changed this session, opened read-only, to writable, or <c>null</c> if
+    /// none did. Every caller holding the id has a writable program from then on, whatever its own open answered (D-B1-1).
+    /// </summary>
+    public DateTime? MadeWritableUtc { get; internal set; }
+
     /// <summary>True once a mutation (rename/comment/type) or a script has reached this JVM with no save after it.</summary>
     public bool IsDirty => Volatile.Read(ref _unsavedEdits) + Volatile.Read(ref _unsavedScripts) > 0;
 
@@ -127,6 +133,20 @@ public sealed class ProgramSession
 
     /// <summary>A script is going to run in this JVM, and what it changes is not known.</summary>
     internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);
+
+    /// <summary>
+    /// That script never started, so it changed nothing. Called under the script's own write turn, which no save shares;
+    /// a JVM that died in between has already zeroed the count, and it stays there.
+    /// </summary>
+    internal void NoteScriptNeverStarted()
+    {
+        int held;
+        do
+        {
+            held = Volatile.Read(ref _unsavedScripts);
+        }
+        while (held > 0 && Interlocked.CompareExchange(ref _unsavedScripts, held - 1, held) != held);
+    }
 
     /// <summary>A save is on its way, so what this JVM holds may reach the project with no word of it.</summary>
     internal void NoteSaveSent() => Volatile.Write(ref _saveSentTo, Server);

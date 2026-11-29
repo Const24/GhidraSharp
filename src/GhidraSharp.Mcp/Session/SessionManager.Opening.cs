@@ -10,7 +10,8 @@ public sealed partial class SessionManager
 
     /// <summary>
     /// Open <paramref name="shaOrPath"/> (a content sha or a binary path) and return its session.
-    /// A program already open at the requested writability is returned as-is, and one open as a copy from
+    /// A program already open is returned as-is, writable if it is, whatever <paramref name="writable"/> says: only an
+    /// open asking for a writable program changes one open read-only (D-B1-1). One open as a copy from
     /// <see cref="OpenSnapshotAsync"/> is refused. A fresh binary is
     /// imported+analyzed into the persist store (blocking, minutes); a cached one reopens in seconds.
     /// </summary>
@@ -24,6 +25,14 @@ public sealed partial class SessionManager
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<ProgramSession> OpenAsync(
+        string shaOrPath, bool writable, PersistStore.ImportSpec? import = null, CancellationToken ct = default) =>
+        (await OpenReportingAsync(shaOrPath, writable, import, ct).ConfigureAwait(false)).Session;
+
+    /// <summary>What an open came to: the session, and whether this call is the one that made a read-only session writable.</summary>
+    internal readonly record struct Opened(ProgramSession Session, bool MadeWritable);
+
+    /// <summary><see cref="OpenAsync"/>, for a caller that tells its own caller what the open changed for everyone holding the id.</summary>
+    internal async Task<Opened> OpenReportingAsync(
         string shaOrPath, bool writable, PersistStore.ImportSpec? import = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
@@ -38,6 +47,7 @@ public sealed partial class SessionManager
             Task<ProgramSession?> pending;
             ProgramSession? known = null;
             var joined = false;
+            var madeWritable = false;
             List<GhidraServer> toDispose = [];
 
             await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -53,16 +63,13 @@ public sealed partial class SessionManager
                     }
                     open.NoticeDeath();
                     open.LastUsedUtc = DateTime.UtcNow;
-                    if (open.Writable != writable)
+                    // One session of a program serves every caller of this server, so only an open that asks for a writable
+                    // program changes it. A default open of a writable one took it read-only under whoever was editing,
+                    // or told a reader to save other callers' work first (D-B1-1).
+                    if (writable && !open.Writable)
                     {
-                        // Changing writability means a new JVM, so the old one goes — but never with
-                        // unsaved markup on it, and never while a call is still running against it.
-                        if (open.IsDirty)
-                        {
-                            throw new McpException(
-                                $"'{open.ProgramId}' has unsaved changes; save_program before reopening it " +
-                                $"{(writable ? "writable" : "read-only")}");
-                        }
+                        // Raising it means a new JVM, so the old one goes, but never while a call is still running
+                        // against it. A read-only session holds nothing unsaved to lose with it.
                         if (Volatile.Read(ref open.BusyCount) > 0 || open.IsRunningAScript)
                         {
                             throw new McpException($"'{open.ProgramId}' is busy with another call; retry once it finishes");
@@ -75,7 +82,9 @@ public sealed partial class SessionManager
                             throw new McpException($"'{open.ProgramId}' is starting up; retry once it finishes");
                         }
                         // Same program, same handle — only the JVM is replaced, by the resume below.
-                        open.Writable = writable;
+                        open.Writable = true;
+                        open.MadeWritableUtc = DateTime.UtcNow;
+                        madeWritable = true;
                         if (Suspend(open) is { } spent)
                         {
                             toDispose.Add(spent);
@@ -145,14 +154,15 @@ public sealed partial class SessionManager
                     throw CopyInTheWay(session.ProgramId);
                 }
             }
-            // An open told to stop before this call came is gone, and the one joined may have opened at the other writability.
-            if (session is null || session.Writable != writable)
+            // An open told to stop before this call came is gone, and the one joined may have opened read-only for a caller
+            // that asked for no more: the next pass raises it.
+            if (session is null || (writable && !session.Writable))
             {
                 continue;
             }
             // open_program means "have it ready", so bring a suspended one back before answering.
             await EnsureResidentAsync(session, ct).ConfigureAwait(false);
-            return session;
+            return new Opened(session, madeWritable);
         }
     }
 

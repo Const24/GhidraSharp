@@ -21,7 +21,10 @@ public sealed class ProgramTools
         "language, base or entry an import left to the container or the loader counts as what it came to, the value " +
         "list_store gives, so stating that back reopens the program. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
-        "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
+        "is fast. Pass writable:true only when you intend to edit: a program_id and its writability belong to every caller of " +
+        "this server, so that open makes the id writable for all who hold it, and its reply and every later one say when under " +
+        "made_writable. An open without writable returns a program already open writable as it is, writable true; " +
+        "close_program and an open are the way back to read-only. A headerless binary needs languageId. " +
         "The reply says how many functions the program has, on a first import whether analysis is what " +
         "found them — for a headerless image that is how a wrong base shows itself — whether " +
         "earlier sessions left markup on record, and what became of it, which Ghidra analyzed this " +
@@ -114,11 +117,12 @@ public sealed class ProgramTools
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
         };
-        var s = separateCopy
-            ? await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false)
+        var opened = separateCopy
+            ? new SessionManager.Opened(await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
             : snapshot
-                ? await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false)
-                : await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+                ? new SessionManager.Opened(await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
+                : await sessions.OpenReportingAsync(program, writable, spec, ct).ConfigureAwait(false);
+        var s = opened.Session;
         var imported = s.ClaimImport();
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
@@ -144,6 +148,12 @@ public sealed class ProgramTools
             sha = s.Sha256,
             import_tag = s.ImportTag,
             writable = s.Writable,
+            made_writable = s.MadeWritableUtc is not { } raised ? null : new
+            {
+                at = raised,
+                by_this_open = opened.MadeWritable ? true : (bool?)null,
+                note = MadeWritableNote,
+            },
             language = s.Language,
             base_address = s.ImageBase,
             entry_point = s.Import?.EntryPoint,
@@ -215,6 +225,12 @@ public sealed class ProgramTools
     private const string NotCountedUnderAScript =
         "A script is running on this program, so functions and external_functions are left out: counting waits for the " +
         "engine, which the script holds until it ends. list_programs shows script_running until then.";
+
+    private const string MadeWritableNote =
+        "This program was open read-only on this server, and an open_program with writable:true made it writable at that " +
+        "time, under the same program_id, for every caller holding it: an edit or a script any of them sends now reaches the " +
+        "program, a script run is journaled, and save_program saves it all. A caller that needs a program nothing saves " +
+        "opens it with separateCopy:true.";
 
     private const string SnapshotNote =
         "A read-only copy of the project as its holder last saved it, taken at taken_at: what the holder has not saved is not " +
@@ -322,7 +338,8 @@ public sealed class ProgramTools
 
     [McpServerTool(Name = "list_programs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Every program this server knows: program_id, sha, import_tag, writability, whether it has unsaved markup, " +
+        "Every program this server knows: program_id, sha, import_tag, writability, made_writable_at when an open_program " +
+        "with writable:true made a program opened read-only writable for everyone holding its id, whether it has unsaved markup, " +
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
@@ -338,6 +355,7 @@ public sealed class ProgramTools
             program = s.ProgramName,
             source = s.SourcePath,
             writable = s.Writable,
+            made_writable_at = s.MadeWritableUtc,
             snapshot = s.Snapshot is { } copy
                 ? new { of_project = copy.OfProject, taken_at = copy.TakenUtc, separate_copy = s.IsSeparateCopy ? true : (bool?)null }
                 : null,

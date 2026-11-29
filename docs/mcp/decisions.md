@@ -4051,3 +4051,39 @@ published version cannot be replaced. Each of these went through on the tree D16
   version, a jar of another commit and a jar that names none, beside the one that packs; `ToolPackageTests` holds
   the tool to the same target, its package to the dist's jars and to nothing left in either publish folder, and a
   suffixed pack with no build to its refusal.
+
+## D-B1-1 — an id's writability belongs to every caller: only an open that asks for it changes it, and `run_script` takes what its caller expects
+
+**Accepted (replaces D14's "including across a writability change" for the way down, from writable to read-only; narrows D22's
+and D129's attempt line by the guard; D3 and D139 stand).** A field report from two agents on one server. One opened a program
+read-only and ran throwaway scripts on it. The other opened the same binary with `writable: true`, got the same `program_id`,
+and from then on the first agent's scripts were journaled and could be saved, one that did not compile among them, with no word
+to the first agent: its own open had answered `writable` false. The mirror was there too. A default open by a third caller took
+a clean writable program read-only under its editor, whose next rename was refused, and on a program holding unsaved edits the
+same open was refused with advice to `save_program`, which told a reader to save other callers' work.
+
+- **A default open returns a writable program as it is.** `open_program` without `writable` on a program this server has open
+  writable answers `writable` true and changes nothing: no JVM is swapped, and no caller is asked to save for another. The way
+  back to read-only is `close_program` and an open, which whoever does it does knowingly.
+- **The open that makes a program writable says so, and the session keeps when.** Its reply carries `made_writable` with `at`,
+  `by_this_open` and a note; every later open's reply and `list_programs` (`made_writable_at`) repeat the time. A program
+  opened writable from the start has neither. The time lives in the session and not in the journal: the `writable_open` line
+  that JVM writes is the journal's record, as before.
+- **`run_script` takes `expectReadOnly`.** MCP passes nothing that tells two agents in one client apart (D124's rejected
+  identity), so no warning can come from who is calling: what a caller expects travels with its call. With it, a run on a
+  writable program is refused before the source is stored, a line is written or the script runs, and the refusal names
+  `separateCopy` (D139) as where a throwaway script belongs. Without it, the reply's `notice`, and a thrown script's error,
+  say when the program was made writable after it was opened read-only.
+- **A script that never compiled leaves the program clean.** A failure with no effects is one the engine never started, so it
+  takes back the unsaved mark it was given before the run, and nothing asks for a save or holds back an eviction on its
+  account. Its `run_script` and `script_result` lines stay, as D22 and D129 keep the attempt for the failed run above all, and
+  `prior_markup.scripts` still counts it: that field counts runs on record, and the line beside it says `error`.
+- **Rejected: refusing a default open of a writable program, naming the cure.** It keeps one answer per call, but every
+  reader then needs the editor's cooperation to read at all, and `writable` in the reply already says what the caller holds.
+- **Rejected: writability per caller.** One JVM holds the program one way (D3), and the server cannot tell callers apart.
+- **Rejected: the paragraph in `using.md` alone.** It leaves the mirror, and a caller still learns of the change only by
+  reading a document after the fact.
+- **What holds it:** `SharedWritabilityTests` opens read-only and then writable under one id and reads `made_writable`, the
+  guarded script's refusal with no line and no `scripts/` folder, and the unguarded one's notice; opens writable, renames, and
+  takes a default open that is not refused and leaves the edit and the writability; and runs a script that does not compile
+  beside one that throws once started, with `unsaved_changes` false after the first and true after the second.

@@ -325,6 +325,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
   against the schema too. The reply's `encoding` is one of the first four: `ascii`, not `us-ascii`; `utf-16le`, not `utf-16`;
   `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118, D160](docs/mcp/decisions.md))
+- **`open_program` without `writable` no longer takes a writable program read-only.** On a program this server has open
+  writable it returns the program as it is, `writable` true, where 0.7.x swapped it to read-only under whoever was editing, or
+  refused with advice to `save_program` when it held unsaved edits. To take a program read-only, `close_program` and open it
+  again; to read it as saved beside its editor, `separateCopy`. ([D-B1-1](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -757,6 +761,12 @@ below says what an older server answers, it is one that reports this client's wi
   there, as before.
 - **A read tool's `destructiveHint: false` and `idempotentHint: true` change nothing for a host:** the protocol gives those two
   a meaning only for a tool that is not read-only. For a read, the closed world is the one hint that reads differently.
+- **An open that makes a program writable says so, and `run_script` takes `expectReadOnly`.** A `program_id` serves every
+  caller of one server, so `open_program` with `writable: true` on a program open read-only makes it writable for all who hold
+  the id: its reply has `made_writable` with `at` and `by_this_open`, and later opens and `list_programs` (`made_writable_at`)
+  repeat the time. `run_script` with `expectReadOnly: true` is refused on a writable program before the script is stored,
+  journaled or run, and the refusal names `separateCopy`; without it, the reply's `notice` says when the program was made
+  writable. ([D-B1-1](docs/mcp/decisions.md))
 
 ### Fixed
 
@@ -772,6 +782,8 @@ below says what an older server answers, it is one that reports this client's wi
 - `list_languages` kept a failed first fetch as its answer until the server restarted.
 - A journal read beside an edit refused the edit. ([D41](docs/mcp/decisions.md))
 - `run_script` on a read-only program marked it as holding unsaved changes that could never clear.
+- A script that did not compile left a writable program marked as holding unsaved changes, though it never started. Its
+  attempt stays in the journal, and the program stays as clean as it was. ([D-B1-1](docs/mcp/decisions.md))
 - A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
   items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.
