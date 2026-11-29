@@ -46,6 +46,14 @@ internal sealed record TransferRow
     /// <summary>The entries of the other target functions that hold the name already, where that kept it from being written.</summary>
     [JsonPropertyName("name_held_by")] public IReadOnlyList<string>? NameHeldBy { get; init; }
 
+    /// <summary>
+    /// What paired the function where its text alone did not: <c>callees</c>. Absent on a match by the code hash alone.
+    /// </summary>
+    [JsonPropertyName("matched_by")] public string? MatchedBy { get; init; }
+
+    /// <summary>Where in the source that evidence is, the first few: the entries of the callees whose matches decided.</summary>
+    [JsonPropertyName("matched_through")] public IReadOnlyList<string>? MatchedThrough { get; init; }
+
     /// <summary>What the engine said, on a failure.</summary>
     [JsonPropertyName("error")] public string? Error { get; init; }
 }
@@ -109,8 +117,8 @@ internal sealed class MarkupTransfer(
     private static readonly string[] Buckets = [Applied, Existing, Conflict, Failed, Unmapped, NotCarried];
     private static readonly string[] Matches =
     [
-        Matched, TransferReason.Ambiguous, TransferReason.Unmatched, TransferReason.ShapeDiffers, TransferReason.TooShort,
-        TransferReason.NoCodeHash,
+        Matched, TransferMatching.MatchedByCallees, TransferReason.Ambiguous, TransferReason.Unmatched,
+        TransferReason.ShapeDiffers, TransferReason.TooShort, TransferReason.NoCodeHash,
     ];
 
     private readonly Dictionary<string, Dictionary<string, int>> _counts = Buckets.ToDictionary(b => b, _ => new Dictionary<string, int>());
@@ -121,9 +129,10 @@ internal sealed class MarkupTransfer(
     private readonly Dictionary<string, HashSet<string>> _holders = new(StringComparer.Ordinal);
 
     // Names found taken, each with the row that holds its place: a later write of the pass can free one (D156).
-    private readonly List<(Printed From, Printed To, int Row)> _taken = [];
-    private Side? _source;
-    private Side? _target;
+    private readonly List<(TransferFunction From, TransferFunction To, int Row)> _taken = [];
+    private TransferSide? _source;
+    private TransferSide? _target;
+    private TransferMatching? _matching;
     private int _carrying;
     private int _reached;
     private int _commentsOutsideFunctions;
@@ -142,24 +151,18 @@ internal sealed class MarkupTransfer(
 
     public int Total(string bucket) => _counts[bucket].Values.Sum();
 
-    private sealed record Printed(GhidraFunction Function, CodeFingerprint Print);
-
-    private sealed record Side(
-        IReadOnlyList<Printed> Functions,
-        IReadOnlyDictionary<string, List<Printed>> ByHash,
-        IReadOnlyDictionary<string, GhidraComments> Comments,
-        int WithoutCodeHash);
-
-    private static async Task<Side> ReadAsync(GhidraClient client, CancellationToken ct)
+    private static async Task<TransferSide> ReadAsync(GhidraClient client, CancellationToken ct)
     {
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
-        var printed = new List<Printed>(functions.Count);
-        var byHash = new Dictionary<string, List<Printed>>(StringComparer.Ordinal);
+        var printed = new List<TransferFunction>(functions.Count);
+        var byEntry = new Dictionary<string, TransferFunction>(StringComparer.Ordinal);
+        var byHash = new Dictionary<string, List<TransferFunction>>(StringComparer.Ordinal);
         foreach (var function in functions)
         {
             var print = GraphTools.Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
-            var one = new Printed(function, print);
+            var one = new TransferFunction(function, print);
             printed.Add(one);
+            byEntry[function.EntryPoint] = one;
             if (print.CodeHash is { } hash)
             {
                 if (!byHash.TryGetValue(hash, out var sharing))
@@ -170,7 +173,7 @@ internal sealed class MarkupTransfer(
             }
         }
         var comments = (await client.ListAllCommentsAsync(ct).ConfigureAwait(false)).ToDictionary(c => c.Address, c => c.Comments, StringComparer.Ordinal);
-        return new Side(printed, byHash, comments, printed.Count(p => p.Print.CodeHash is null));
+        return new TransferSide(printed, byHash, byEntry, comments, printed.Count(p => p.Print.CodeHash is null));
     }
 
     /// <summary>Compare, and unless this is a dry run, write. False when the journal refused a line and the pass stopped there.</summary>
@@ -178,6 +181,8 @@ internal sealed class MarkupTransfer(
     {
         _source = await ReadAsync(source, ct).ConfigureAwait(false);
         _target = await ReadAsync(target, ct).ConfigureAwait(false);
+        // Every match is made before anything is carried: the names waiting at a stop and the comments ask for the same table.
+        _matching = await TransferMatching.ComputeAsync(_source, _target, minInstructions, ct).ConfigureAwait(false);
         foreach (var held in _target.Functions)
         {
             HoldersOf(held.Function.Name).Add(held.Function.EntryPoint);
@@ -208,7 +213,7 @@ internal sealed class MarkupTransfer(
         }
         foreach (var from in _source!.Functions.Skip(_reached))
         {
-            if (GraphTools.IsRealName(from.Function.Name) && MatchOf(from) is (Matched, { } to, _, _) && to.Function.Name != from.Function.Name)
+            if (GraphTools.IsRealName(from.Function.Name) && _matching!.Of(from) is { IsMatch: true, To: { } to } && to.Function.Name != from.Function.Name)
             {
                 entries.Add(to.Function.EntryPoint);
             }
@@ -254,8 +259,8 @@ internal sealed class MarkupTransfer(
         {
             ct.ThrowIfCancellationRequested();
             _reached++;
-            var (match, to, sourceSharing, targetHolding) = MatchOf(from);
-            _functions[match]++;
+            var match = _matching!.Of(from);
+            _functions[match.CountedUnder]++;
             var named = GraphTools.IsRealName(from.Function.Name);
             var commented = commentsOf.GetValueOrDefault(from.Function.EntryPoint) ?? [];
             if (!named && commented.Count == 0)
@@ -263,9 +268,9 @@ internal sealed class MarkupTransfer(
                 continue;
             }
             _carrying++;
-            if (to is null || match != Matched)
+            if (match is not { IsMatch: true, To: { } to })
             {
-                LeaveBehind(from, match, named, commented, sourceSharing, targetHolding);
+                LeaveBehind(from, match.Outcome, named, commented, match.SourceSharing, match.TargetHolding);
                 continue;
             }
             if (named && !await CarryNameAsync(from, to).ConfigureAwait(false))
@@ -313,10 +318,10 @@ internal sealed class MarkupTransfer(
         return entries;
     }
 
-    private List<string> OthersHolding(string name, Printed to) =>
+    private List<string> OthersHolding(string name, TransferFunction to) =>
         [.. HoldersOf(name).Where(entry => entry != to.Function.EntryPoint).Order(StringComparer.Ordinal)];
 
-    private static TransferRow NameRow(Printed from, Printed to) => new()
+    private TransferRow NameRow(TransferFunction from, TransferFunction to) => new()
     {
         Kind = RenameKind,
         Outcome = Applied,
@@ -324,9 +329,11 @@ internal sealed class MarkupTransfer(
         Target = to.Function.EntryPoint,
         Function = from.Function.Name,
         Value = from.Function.Name,
+        MatchedBy = _matching!.Of(from).By,
+        MatchedThrough = _matching.Of(from).Through,
     };
 
-    private TransferRow TakenRow(Printed from, Printed to) => NameRow(from, to) with
+    private TransferRow TakenRow(TransferFunction from, TransferFunction to) => NameRow(from, to) with
     {
         Outcome = NotCarried,
         Reason = TransferReason.NameTaken,
@@ -334,35 +341,8 @@ internal sealed class MarkupTransfer(
         NameHeldBy = OthersHolding(from.Function.Name, to),
     };
 
-    // One function on each side holding the hash is the whole of a match (D147): a hash more than one function has
-    // says nothing of which is which, and a short or differently shaped pair is too little to write on.
-    private (string Match, Printed? To, List<Printed>? SourceSharing, List<Printed>? TargetHolding) MatchOf(Printed from)
-    {
-        if (from.Print.CodeHash is not { } hash)
-        {
-            return (TransferReason.NoCodeHash, null, null, null);
-        }
-        var sourceSharing = _source!.ByHash[hash];
-        if (!_target!.ByHash.TryGetValue(hash, out var targetHolding))
-        {
-            return (TransferReason.Unmatched, null, null, null);
-        }
-        if (sourceSharing.Count > 1 || targetHolding.Count > 1)
-        {
-            return (TransferReason.Ambiguous, null, sourceSharing, targetHolding);
-        }
-        var to = targetHolding[0];
-        if (from.Print.CalleeCount != to.Print.CalleeCount)
-        {
-            return (TransferReason.ShapeDiffers, to, null, targetHolding);
-        }
-        return from.Print.InstructionCount < minInstructions
-            ? (TransferReason.TooShort, to, null, targetHolding)
-            : (Matched, to, null, null);
-    }
-
     private void LeaveBehind(
-        Printed from, string reason, bool named, List<string> commented, List<Printed>? sourceSharing, List<Printed>? targetHolding)
+        TransferFunction from, string reason, bool named, List<string> commented, List<TransferFunction>? sourceSharing, List<TransferFunction>? targetHolding)
     {
         var comments = commented.Sum(address => Slots(_source!.Comments[address]).Count());
         Count(NotCarried, RenameKind, named ? 1 : 0);
@@ -380,7 +360,7 @@ internal sealed class MarkupTransfer(
         });
     }
 
-    private async Task<bool> CarryNameAsync(Printed from, Printed to)
+    private async Task<bool> CarryNameAsync(TransferFunction from, TransferFunction to)
     {
         if (to.Function.Name == from.Function.Name)
         {
@@ -399,7 +379,7 @@ internal sealed class MarkupTransfer(
         return await WriteNameAsync(from, to, null).ConfigureAwait(false);
     }
 
-    private async Task<bool> WriteNameAsync(Printed from, Printed to, int? at)
+    private async Task<bool> WriteNameAsync(TransferFunction from, TransferFunction to, int? at)
     {
         var name = from.Function.Name;
         var holds = to.Function.Name;
@@ -423,7 +403,7 @@ internal sealed class MarkupTransfer(
             }).ConfigureAwait(false);
     }
 
-    private async Task<bool> CarryCommentsAsync(Printed from, Printed to, List<string> commented, CancellationToken ct)
+    private async Task<bool> CarryCommentsAsync(TransferFunction from, TransferFunction to, List<string> commented, CancellationToken ct)
     {
         // Equal hashes are equal instruction texts in the same order, so the nth instruction of one is the nth of the other.
         var sourceAt = (await source.GetInstructionsAsync(from.Function.EntryPoint, 0, ct).ConfigureAwait(false)).Select(i => i.Address).ToList();
@@ -443,6 +423,8 @@ internal sealed class MarkupTransfer(
                     Function = from.Function.Name,
                     Slot = slot.ToString(),
                     Value = text,
+                    MatchedBy = _matching!.Of(from).By,
+                    MatchedThrough = _matching.Of(from).Through,
                 };
                 if (there is null)
                 {
@@ -562,6 +544,7 @@ internal sealed class MarkupTransfer(
             total = _source?.Functions.Count ?? 0,
             carrying_markup = _carrying,
             matched = _functions[Matched],
+            matched_by_callees = _functions[TransferMatching.MatchedByCallees],
             ambiguous = _functions[TransferReason.Ambiguous],
             unmatched = _functions[TransferReason.Unmatched],
             shape_differs = _functions[TransferReason.ShapeDiffers],

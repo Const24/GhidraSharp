@@ -22,6 +22,9 @@ public sealed class MarkupTransferTests : IDisposable
     private static readonly string[] Parser = ["PUSH EBP", "MOV EAX,0x11", "ADD EAX,0x21", "XOR EAX,0x31", "POP EBP", "RET"];
     private static readonly string[] ParserRebuilt = ["PUSH EBP", "MOV EAX,0x11", "ADD EAX,0x99", "XOR EAX,0x31", "POP EBP", "RET"];
     private static readonly string[] Getter = ["MOV EAX,[ADDR]", "RET"];
+    private static readonly string[] Wrapper = ["PUSH EBP", "MOV EAX,0x1", "CALL ADDR", "ADD EAX,0x2", "POP EBP", "RET"];
+    private static readonly string[] Stub = ["CALL ADDR", "RET"];
+    private static readonly string[] Jump = ["JMP ADDR"];
 
     private sealed class Pass(BuildFake source, BuildFake target, FakeServer sourceServer, FakeServer targetServer) : IAsyncDisposable
     {
@@ -57,9 +60,10 @@ public sealed class MarkupTransferTests : IDisposable
 
     private static string Note(object report) => (string)ToolReply.Field(report, "note")!;
 
-    private static readonly string[] MatchCounts = ["matched", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
+    private static readonly string[] MatchCounts =
+        ["matched", "matched_by_callees", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
 
-    // What the six match counts under source_functions add up to: its total, once the pass has read every function.
+    // What the match counts under source_functions add up to: its total, once the pass has read every function.
     private static int Counted(object report) => MatchCounts.Sum(match => Functions(report, match));
 
     private const string EveryFunctionCounted = "Every source function is counted once under source_functions";
@@ -125,6 +129,185 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(holding, row.TargetCandidates);
         Assert.Equal(1, Count(report, MarkupTransfer.NotCarried, "rename"));
         Assert.Equal(0, Count(report, MarkupTransfer.Applied, "rename"));
+    }
+
+    // Which of two identical wrappers is which is not in their text, and it is in what they call once that is matched:
+    // each goes to the one function of its text that calls the match of its callee.
+    [Fact]
+    public async Task Functions_of_one_text_are_paired_by_the_matches_of_what_they_call()
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("parse_header", "00002000", Parser)
+            .With("wrap_sum", "00003000", Wrapper, calls: ["00001000"]).With("wrap_parse", "00003100", Wrapper, calls: ["00002000"]);
+        source.Comment("00003004", eol: "the call");
+        var target = new BuildFake().With("FUN_00005000", "00005000", Parser).With("FUN_00006000", "00006000", Checksum)
+            .With("FUN_00007000", "00007000", Wrapper, calls: ["00005000"]).With("FUN_00007100", "00007100", Wrapper, calls: ["00006000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Equal(
+            [("00006000", "checksum_block"), ("00005000", "parse_header"), ("00007100", "wrap_sum"), ("00007000", "wrap_parse")],
+            target.Renames);
+        Assert.Equal([("00007104", "Eol", "the call")], target.CommentsSet);
+        // A pair made through callees is counted apart from one made by text, and the counts still add up to the total.
+        Assert.Equal((2, 2, 0), (Functions(report, "matched"), Functions(report, "matched_by_callees"), Functions(report, "ambiguous")));
+        Assert.Equal(Functions(report, "total"), Counted(report));
+        var byText = Assert.Single(Rows(report), r => r.Value == "checksum_block");
+        Assert.Equal((null, null), (byText.MatchedBy, byText.MatchedThrough));
+        Assert.All(Rows(report).Where(r => r.Function == "wrap_sum"), r =>
+        {
+            Assert.Equal("callees", r.MatchedBy);
+            Assert.Equal(["00001000"], r.MatchedThrough);
+        });
+        Assert.Equal(2, Rows(report).Count(r => r.Function == "wrap_sum"));
+    }
+
+    // What they call tells two functions of one text apart only where it differs and is itself matched: two that call the
+    // same function, one whose callee changed, two whose callees are themselves two of one text, and one that calls only
+    // itself beside one that calls nothing, which no match made elsewhere speaks for, stay as they were.
+    [Theory]
+    [InlineData("same")]
+    [InlineData("self")]
+    [InlineData("changed")]
+    [InlineData("twins")]
+    public async Task Functions_of_one_text_whose_callees_do_not_tell_them_apart_stay_ambiguous(string callees)
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum)
+            .With("parse_header", "00002000", callees == "twins" ? Checksum : Parser)
+            .With("wrap_sum", "00003000", Wrapper, calls: [callees == "self" ? "00003000" : "00001000"])
+            .With("wrap_parse", "00003100", Wrapper, calls: callees switch { "same" => ["00001000"], "self" => [], _ => ["00002000"] });
+        var target = new BuildFake()
+            .With("FUN_00005000", "00005000", callees switch { "changed" => ParserRebuilt, "twins" => Checksum, _ => Parser })
+            .With("FUN_00006000", "00006000", Checksum)
+            .With("FUN_00007000", "00007000", Wrapper, calls: callees switch { "same" => ["00006000"], "self" => [], _ => ["00005000"] })
+            .With("FUN_00007100", "00007100", Wrapper, calls: [callees == "self" ? "00007100" : "00006000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        // Only where one callee is matched and the other is not does one of the two wrappers have a pair.
+        (string, string)[] carried = callees switch
+        {
+            "changed" => [("00006000", "checksum_block"), ("00007100", "wrap_sum")],
+            "same" or "self" => [("00006000", "checksum_block"), ("00005000", "parse_header")],
+            _ => [],
+        };
+        Assert.Equal(carried, target.Renames);
+        var left = Rows(report).Where(r => r.Kind == "function" && r.Function!.StartsWith("wrap_", StringComparison.Ordinal)).ToList();
+        Assert.Equal(callees == "changed" ? ["wrap_parse"] : ["wrap_sum", "wrap_parse"], left.Select(r => r.Function));
+        Assert.All(left, r =>
+        {
+            Assert.Equal(TransferReason.Ambiguous, r.Reason);
+            Assert.Equal(["00003000", "00003100"], r.SourceCandidates);
+            Assert.Equal(["00007000", "00007100"], r.TargetCandidates);
+        });
+        Assert.Equal(Functions(report, "total"), Counted(report));
+    }
+
+    // The two sides need not hold as many functions of the text: the one whose calls no other has on either side is paired,
+    // and one that two of the target's could be, or that could be either of two of the source's, is not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Among_unequal_numbers_of_one_text_only_the_function_whose_calls_no_other_has_is_paired(bool surplusInSource)
+    {
+        var more = new BuildFake().With("FUN_00001000", "00001000", Parser).With("FUN_00002000", "00002000", Checksum)
+            .With("wrap_parse", "00003000", Wrapper, calls: ["00001000"]).With("wrap_sum", "00003100", Wrapper, calls: ["00002000"])
+            .With("wrap_parse_too", "00003200", Wrapper, calls: ["00001000"]);
+        var fewer = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("FUN_00006000", "00006000", Parser)
+            .With("sum_caller", "00007000", Wrapper, calls: ["00005000"]).With("parse_caller", "00007100", Wrapper, calls: ["00006000"]);
+        var (source, target) = surplusInSource ? (more, fewer) : (fewer, more);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(dryRun: true);
+
+        // One function of the text calls the checksum on each side, and the target's other name for it is the conflict.
+        var paired = Assert.Single(Rows(report), r => r.MatchedBy is not null);
+        Assert.Equal(
+            surplusInSource ? ("wrap_sum", "00007000", "sum_caller") : ("sum_caller", "00003100", "wrap_sum"),
+            (paired.Function, paired.Target, paired.TargetHolds));
+        var left = Rows(report).Where(r => r.Kind == "function").ToList();
+        Assert.Equal(surplusInSource ? ["wrap_parse", "wrap_parse_too"] : ["parse_caller"], left.Select(r => r.Function));
+        Assert.All(left, r => Assert.Equal(TransferReason.Ambiguous, r.Reason));
+        Assert.Equal((1, surplusInSource ? 2 : 1), (Functions(report, "matched_by_callees"), Functions(report, "ambiguous")));
+    }
+
+    // A pair made is a matched callee for what calls it, so the pairing is gone through until a round makes none: the
+    // outer stubs come first in the source and have nothing to go by until the wrappers they call are paired. They are two
+    // instructions long, under the floor, which holds a match made by text alone and not one made by callees.
+    [Fact]
+    public async Task A_stub_of_a_stub_is_paired_in_a_later_round_and_the_floor_does_not_hold_it()
+    {
+        var source = new BuildFake()
+            .With("outer_sum", "00004000", Stub, calls: ["00003000"]).With("outer_parse", "00004100", Stub, calls: ["00003100"])
+            .With("wrap_sum", "00003000", Wrapper, calls: ["00001000"]).With("wrap_parse", "00003100", Wrapper, calls: ["00002000"])
+            .With("checksum_block", "00001000", Checksum).With("parse_header", "00002000", Parser);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Parser).With("FUN_00006000", "00006000", Checksum)
+            .With("FUN_00007000", "00007000", Wrapper, calls: ["00005000"]).With("FUN_00007100", "00007100", Wrapper, calls: ["00006000"])
+            .With("FUN_00008000", "00008000", Stub, calls: ["00007000"]).With("FUN_00008100", "00008100", Stub, calls: ["00007100"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Contains(("00008100", "outer_sum"), target.Renames);
+        Assert.Contains(("00008000", "outer_parse"), target.Renames);
+        Assert.Equal((2, 4), (Functions(report, "matched"), Functions(report, "matched_by_callees")));
+        Assert.Equal(["00003000"], Assert.Single(Rows(report), r => r.Value == "outer_sum").MatchedThrough);
+    }
+
+    // One function on each side with a text too short to say enough is the same case: the match of what it calls is the
+    // second evidence the floor asks for, and without it the pair stays too_short.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_function_too_short_by_its_text_is_matched_where_its_callee_is(bool calleeMatched)
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("sum_once", "00004000", Stub, calls: ["00001000"]);
+        var target = new BuildFake().With("FUN_00006000", "00006000", calleeMatched ? Checksum : Parser)
+            .With("FUN_00008000", "00008000", Stub, calls: ["00006000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        if (calleeMatched)
+        {
+            Assert.Equal([("00006000", "checksum_block"), ("00008000", "sum_once")], target.Renames);
+            Assert.Equal((1, 1, 0), (Functions(report, "matched"), Functions(report, "matched_by_callees"), Functions(report, "too_short")));
+        }
+        else
+        {
+            Assert.Empty(target.Renames);
+            Assert.Equal(TransferReason.TooShort, Assert.Single(Rows(report), r => r.Function == "sum_once").Reason);
+            Assert.Equal(1, Functions(report, "too_short"));
+        }
+    }
+
+    // A jump is not a call, so a thunk's one piece of evidence is what it forwards to; and an imported function has the
+    // address its loader gave it, so it is the same callee by its name.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Thunks_are_paired_by_what_they_forward_to_and_callers_of_imports_by_the_imports_names(bool thunks)
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("parse_header", "00002000", Parser);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Parser).With("FUN_00006000", "00006000", Checksum);
+        if (thunks)
+        {
+            _ = source.With("to_sum", "00003000", Jump, thunkOf: "00001000").With("to_parse", "00003100", Jump, thunkOf: "00002000");
+            _ = target.With("FUN_00007000", "00007000", Jump, thunkOf: "00005000").With("FUN_00007100", "00007100", Jump, thunkOf: "00006000");
+        }
+        else
+        {
+            _ = source.With("to_sum", "00003000", Stub, calls: ["memcpy@EXTERNAL:00000010"]).With("to_parse", "00003100", Stub, calls: ["strlen@EXTERNAL:00000014"]);
+            _ = target.With("FUN_00007000", "00007000", Stub, calls: ["strlen@EXTERNAL:00000020"]).With("FUN_00007100", "00007100", Stub, calls: ["memcpy@EXTERNAL:00000024"]);
+        }
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync();
+
+        Assert.Contains(("00007100", "to_sum"), target.Renames);
+        Assert.Contains(("00007000", "to_parse"), target.Renames);
+        Assert.Equal(2, Functions(report, "matched_by_callees"));
     }
 
     [Fact]
@@ -581,16 +764,18 @@ public sealed class MarkupTransferTests : IDisposable
         string[] buckets = [MarkupTransfer.Applied, MarkupTransfer.Existing, MarkupTransfer.Conflict, MarkupTransfer.Failed, MarkupTransfer.Unmapped, MarkupTransfer.NotCarried];
         Assert.Equal(3, buckets.Sum(b => Count(report, b, "rename")));
         Assert.Equal(4, buckets.Sum(b => Count(report, b, "comment")));
-        string[] matches = ["matched", "ambiguous", "unmatched", "shape_differs", "too_short", "no_code_hash"];
-        Assert.Equal(4, matches.Sum(m => Functions(report, m)));
+        Assert.Equal(4, Counted(report));
         Assert.Equal(4, ToolReply.Field(ToolReply.Field(report, "source_functions")!, "carrying_markup"));
     }
 }
 
-/// <summary>One build of a program: its functions, their instruction text two bytes apart, and its comments; it keeps what is written to it.</summary>
+/// <summary>
+/// One build of a program: its functions, their instruction text two bytes apart, and its comments; it keeps what is
+/// written to it, and a comment set is among its comments from then on.
+/// </summary>
 internal sealed class BuildFake : CurrentWireFake
 {
-    private sealed record Function(string Name, string Entry, string[] Text, string[] Calls);
+    private sealed record Function(string Name, string Entry, string[] Text, string[] Calls, string? ThunkOf);
 
     private readonly List<Function> _functions = [];
     private readonly SortedDictionary<string, AddressComments> _comments = new(StringComparer.Ordinal);
@@ -601,18 +786,37 @@ internal sealed class BuildFake : CurrentWireFake
 
     public string? RefuseRenameAt { get; set; }
 
-    public BuildFake With(string name, string entry, string[] text, string[]? calls = null)
+    /// <summary>
+    /// A function. Each of <paramref name="calls"/> ends in its callee's entry, eight digits or after an @, and the nth <c>CALL</c> of
+    /// <paramref name="text"/> is the call site of the nth of them.
+    /// </summary>
+    public BuildFake With(string name, string entry, string[] text, string[]? calls = null, string? thunkOf = null)
     {
-        _functions.Add(new Function(name, entry, text, calls ?? []));
+        _functions.Add(new Function(name, entry, text, calls ?? [], thunkOf));
         return this;
     }
 
-    public BuildFake Comment(string address, string eol = "", string pre = "", string post = "", string plate = "")
+    // A callee is its entry, or name@entry for one the build does not hold, such as an imported function.
+    private static string EntryOf(string callee) =>
+        callee.Contains('@', StringComparison.Ordinal) ? callee[(callee.IndexOf('@', StringComparison.Ordinal) + 1)..] : callee[^8..];
+
+    // A callee the build holds goes by its name there, as the engine's list gives it.
+    private string NameOf(string callee) =>
+        callee.Contains('@', StringComparison.Ordinal) ? callee[..callee.IndexOf('@', StringComparison.Ordinal)]
+        : _functions.FirstOrDefault(f => f.Entry == callee[^8..])?.Name ?? callee;
+
+    private AddressComments Comment(string address)
     {
         if (!_comments.TryGetValue(address, out var held))
         {
             _comments[address] = held = new AddressComments { Address = address };
         }
+        return held;
+    }
+
+    public BuildFake Comment(string address, string eol = "", string pre = "", string post = "", string plate = "")
+    {
+        var held = Comment(address);
         held.Eol += eol;
         held.Pre += pre;
         held.Post += post;
@@ -630,8 +834,14 @@ internal sealed class BuildFake : CurrentWireFake
         {
             var info = new FunctionInfo { Name = f.Name, EntryAddress = f.Entry, Size = (ulong)(f.Text.Length * 2) };
             info.Body.Add(new Protocol.AddressRange { Start = f.Entry, End = At(f.Entry, (f.Text.Length * 2) - 1) });
-            info.Calls.Add(f.Calls);
-            info.CallEntries.Add(f.Calls.Select(c => c[^8..]));
+            info.Calls.Add(f.Calls.Select(NameOf));
+            info.CallEntries.Add(f.Calls.Select(EntryOf));
+            if (f.ThunkOf is { } forwardsTo)
+            {
+                info.IsThunk = true;
+                info.ThunkTargetName = NameOf(forwardsTo);
+                info.ThunkTargetEntry = EntryOf(forwardsTo);
+            }
             reply.Functions.Add(info);
         }
         return Task.FromResult(reply);
@@ -643,6 +853,22 @@ internal sealed class BuildFake : CurrentWireFake
         var reply = new InstructionsReply { Success = true };
         reply.Instructions.Add(f.Text.Select((text, n) =>
             new Protocol.Instruction { Address = At(f.Entry, n * 2), Representation = text, MaskedRepresentation = text, Length = 2 }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<ReferencesReply> GetFunctionReferences(ReferencesRequest request, ServerCallContext context)
+    {
+        var f = _functions.Single(f => f.Entry == request.Address);
+        var reply = new ReferencesReply { Success = true };
+        var sites = f.Text.Select((text, n) => (text, n)).Where(i => i.text.StartsWith("CALL", StringComparison.Ordinal)).Select(i => i.n);
+        reply.References.Add(sites.Zip(f.Calls, (n, callee) => new Reference
+        {
+            FromAddress = At(f.Entry, n * 2),
+            ToAddress = EntryOf(callee),
+            ReferenceType = "UNCONDITIONAL_CALL",
+            IsCall = true,
+            IsPrimary = true,
+        }));
         return Task.FromResult(reply);
     }
 
@@ -672,6 +898,15 @@ internal sealed class BuildFake : CurrentWireFake
     public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context)
     {
         CommentsSet.Add((request.Address, request.Type, request.Comment));
+        var held = Comment(request.Address);
+        switch (request.Type)
+        {
+            case "Eol": held.Eol = request.Comment; break;
+            case "Pre": held.Pre = request.Comment; break;
+            case "Post": held.Post = request.Comment; break;
+            case "Plate": held.Plate = request.Comment; break;
+            default: held.Repeatable = request.Comment; break;
+        }
         return Task.FromResult(new MarkupAckReply { Success = true });
     }
 }
