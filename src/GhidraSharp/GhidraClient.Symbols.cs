@@ -349,7 +349,7 @@ public sealed partial class GhidraClient
         {
             throw new GhidraServerTooOldException(
                 $"FindBytes: the match at {bare.Address} came with {bare.Bytes.Length} bytes for a pattern of {pattern.Length}: " +
-                "the server is older than this client, sends no bytes of a match and ignores alignment; update your server");
+                "the server is older than this client, sends no bytes of a match and ignores alignment; " + GhidraServerTooOldException.Remedy);
         }
         return new ByteSearchResult
         {

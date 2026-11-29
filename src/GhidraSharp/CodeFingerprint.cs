@@ -42,7 +42,7 @@ public sealed partial record CodeFingerprint(
         if (instructions.Any(i => string.IsNullOrEmpty(i.MaskedRepresentation)))
         {
             throw new GhidraServerTooOldException(
-                "the server gave instructions with no masked text: it is older than this client; update your server");
+                "the server gave instructions with no masked text: it is older than this client; " + GhidraServerTooOldException.Remedy);
         }
 
         // Operands are masked, NOT dropped: on mnemonics alone, two functions differing only in a constant
@@ -105,7 +105,7 @@ public sealed partial record CodeFingerprint(
             || instruction.MaskedRepresentation != maskedText.Append(instruction.Representation, head.Length, instruction.Representation.Length - head.Length).ToString())
         {
             throw new GhidraServerTooOldException(
-                $"the server's operands at {instruction.Address} do not make its text: it is older than this client; update your server");
+                $"the server's operands at {instruction.Address} do not make its text: it is older than this client; {GhidraServerTooOldException.Remedy}");
         }
         foreach (Match match in AbsoluteReferencePattern().Matches(instruction.MaskedRepresentation))
         {

@@ -88,6 +88,9 @@ public sealed class GhidraServerDiedException : GhidraException
 /// </summary>
 public sealed class GhidraServerTooOldException : GhidraException
 {
+    /// <summary>What every refusal of an older server tells the caller to do, the start's included.</summary>
+    internal const string Remedy = "use the server of this client's version, which the Const24.GhidraSharp.Server package of that version carries";
+
     internal GhidraServerTooOldException(string message) : base(message)
     {
     }

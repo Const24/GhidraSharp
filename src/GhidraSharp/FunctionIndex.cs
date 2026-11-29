@@ -32,7 +32,7 @@ public sealed class FunctionIndex
             if (function.Body.Count == 0)
             {
                 throw new GhidraServerTooOldException(
-                    $"the server gave '{function.Name}' no body: it is older than this client; update your server");
+                    $"the server gave '{function.Name}' no body: it is older than this client; {GhidraServerTooOldException.Remedy}");
             }
             foreach (var range in function.Body)
             {

@@ -88,7 +88,7 @@ public sealed partial class GhidraClient
         {
             throw new GhidraServerTooOldException(
                 $"the server opened '{reply.ProgramName}' without saying which program records SHA-256 {sha256}: it is older "
-                + "than this client and opened the first program in the project's root folder; update your server");
+                + "than this client and opened the first program in the project's root folder; " + GhidraServerTooOldException.Remedy);
         }
         return ToProgramInfo(reply);
     }

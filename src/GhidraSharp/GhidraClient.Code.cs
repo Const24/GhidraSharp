@@ -272,7 +272,7 @@ public sealed partial class GhidraClient
         if (f.Calls.Count != f.CallEntries.Count)
         {
             throw new GhidraServerTooOldException(
-                $"the server gave '{f.Name}' {f.Calls.Count} callees and {f.CallEntries.Count} entries for them: it is older than this client; update your server");
+                $"the server gave '{f.Name}' {f.Calls.Count} callees and {f.CallEntries.Count} entries for them: it is older than this client; {GhidraServerTooOldException.Remedy}");
         }
         return new()
         {
@@ -567,7 +567,7 @@ public sealed partial class GhidraClient
             // Stopping here would read as memory ending, on a read this server may have capped.
             if (!reply.HasNextAddress && collected.Count < length)
             {
-                throw new GhidraServerTooOldException("the server did not say where this read goes on: it is older than this client; update your server");
+                throw new GhidraServerTooOldException("the server did not say where this read goes on: it is older than this client; " + GhidraServerTooOldException.Remedy);
             }
             next = reply.NextAddress.Length > 0 ? reply.NextAddress : null;
         }

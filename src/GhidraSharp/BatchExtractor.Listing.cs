@@ -94,7 +94,7 @@ public static partial class BatchExtractor
         if (operandsPrinted && !operandsDescribed)
         {
             throw new GhidraServerTooOldException(
-                "the server gave instructions and said nothing of their operands: it is older than this client; update your server");
+                "the server gave instructions and said nothing of their operands: it is older than this client; " + GhidraServerTooOldException.Remedy);
         }
         if (functions is not null)
         {
@@ -160,7 +160,7 @@ public static partial class BatchExtractor
         if (found.Matches.Any(s => s.Length == 0))
         {
             throw new GhidraServerTooOldException(
-                "the server gave strings and said nothing of their charset or length: it is older than this client; update your server");
+                "the server gave strings and said nothing of their charset or length: it is older than this client; " + GhidraServerTooOldException.Remedy);
         }
         return found;
     }

@@ -40,7 +40,7 @@ public sealed partial class GhidraClient
         {
             throw new GhidraServerTooOldException(
                 $"GetDataAt answered with what the program holds at {item.Address} and not the bytes read as {dataType}: "
-                + "the server predates reading as a type. Rebuild or update it.");
+                + $"the server predates reading as a type: {GhidraServerTooOldException.Remedy}.");
         }
         return item;
     }

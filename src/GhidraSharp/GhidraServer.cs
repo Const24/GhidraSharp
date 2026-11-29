@@ -254,8 +254,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
                     ? port
                     : throw new InvalidOperationException(
                         $"GhidraSharpServer says it is listening on port {port}, asked for {asked?.ToString(CultureInfo.InvariantCulture) ?? "any free port"}. " +
-                        "It is most likely older than this client: use the server of this client's version, which the " +
-                        "Const24.GhidraSharp.Server package of that version carries.");
+                        $"It is most likely older than this client: {GhidraServerTooOldException.Remedy}.");
             }
             if (process.HasExited)
             {

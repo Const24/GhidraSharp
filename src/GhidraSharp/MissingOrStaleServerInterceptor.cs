@@ -38,8 +38,7 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
         }
         return new GhidraServerTooOldException(
             $"The GhidraSharpServer does not implement '{method}'. It is most likely older than " +
-            "this client — use the server of this client's version, which the Const24.GhidraSharp.Server package " +
-            "of that version carries.", ex);
+            $"this client — {GhidraServerTooOldException.Remedy}.", ex);
     }
 
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(
