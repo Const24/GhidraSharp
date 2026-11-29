@@ -4237,3 +4237,41 @@ instructions, `decoded` false, under PowerPC and under SH-2 alike, with nothing 
   stated entry; imports the table image under SH-2 and PowerPC and reads sixteen places, ten of them fill, six runs with
   the first under one and none under the other, from the import and from the survey; and imports an image of zeros under
   both and reads sixteen fill. With the fill decoded, PowerPC answered ten runs on the table image.
+
+## D-B1-6 — an open takes another import's placement by its id, and a window with no bytes is said where the plan is
+
+**Accepted (adds to D123 and D128; the import's identity is unchanged).** A field report had two halves: no memory block for
+a peripheral range, and an I/O block whose size differed between two imports of one chip.
+
+The first half was a reading of the docs. A `memoryPlan` range with no `fileOffset` has made a block with no bytes since the
+plan was built, and the tool's description says so, but `using.md`'s bullet on the plan spoke of permissions alone. It now
+says that such a range is how peripheral registers and RAM get a block, and what the block changes. Measured on an SH-2
+image whose code reads a register through a literal: `xrefs` to the register gave the reading instruction with or without
+the window, and the reference from the literal that holds its address only with it.
+
+The second half was not reproduced. The engine makes a block only from a stated range, and the processors named define no
+blocks of their own, so two imports of one chip with two I/O sizes are two callers stating two plans. What allowed that is
+that a plan of the hardware had to be stated again, in full, for every image of it.
+
+- **`open_program` takes `placementFrom`,** a `program_id`: a program open here, a copy of one, or an entry of the store this
+  process never opened. The open takes that import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none of
+  its own.
+- **What the call states wins, field by field,** and an empty `memoryPlan` takes no plan. A plan's ranges are addresses, so
+  the base comes with it; an image that runs elsewhere states its own.
+- **`entryPoint`, `analyzerOptions` and `seedFile` are not taken.** They are one image's: an entry and a seed file name
+  places in its code, and the analyzers turned off for one image were turned off for what it holds.
+- **The values are taken before anything reads them,** as if the caller had typed them. So the import's key, its marker and
+  its journal line are those of the values, a later open stating them by hand opens the same import, and no entry records
+  where a placement came from: D123's identity has no new field, and no store key moves.
+- **A plan taken is checked as a plan stated is.** A range that does not fit the image taking it refuses the import, with
+  the range named, and leaves nothing.
+- **Refused: an id that names nothing here, and an import that stated none of the three.** A container's import states no
+  placement, the loader having read it from the file, and there is nothing in it a raw image could take.
+- **Rejected: a plan kept by name in the store.** A second thing to list, rename and delete, where every import already
+  keeps the plan it was made with and `list_store` gives it.
+- **Rejected: taking the plan alone and leaving the base to the caller.** A plan with another base is ranges that miss the
+  image, and the caller who wants another base states it.
+- **What holds it:** `ImportPlanIntegrationTests` opens a second image with the first one's id and reads the language, the
+  plan in its reply, and the blocks with their sizes and permissions, then opens it again with the values by hand and gets
+  the same id; states a language and an empty plan over a placement taken and gets those; is refused for an id that names
+  nothing and for a container's; and is refused, with the range named, for a plan that does not fit a shorter image.

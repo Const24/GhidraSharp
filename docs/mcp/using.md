@@ -192,6 +192,10 @@ Three more things only you can know, all part of the import's identity, so one t
   writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
   Read-only is your
   claim: bytes that differ between builds of the same code, marked read-only, become constants in the decompiled text. Leave those `rw`.
+  A range with no `fileOffset` is a window with no bytes, and that is how peripheral registers, and RAM the file does not hold, get a
+  block: `memory_map` then names the range, and a word of the image that holds an address in it is read as a pointer, with a reference
+  from it. With no block there, only an instruction whose operand names the address refers to it, and a table of such addresses stays
+  plain bytes.
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
@@ -213,6 +217,12 @@ Three more things only you can know, all part of the import's identity, so one t
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
   `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
+- **`placementFrom` states a plan once.** Give it the `program_id` of another import, open or in `list_store`, and this open takes
+  that import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none of its own: for a second image of the same
+  hardware, whose windows and permissions are the same ranges. What the call states wins, field by field, and `memoryPlan: []`
+  takes no plan. `entryPoint`, `analyzerOptions` and `seedFile` belong to each image and are never taken. The import is the one
+  the same values stated by hand name, so either spelling opens it again, and a range that does not fit this image refuses the
+  import as a stated one does. An import that stated no placement, as a container's does, has none to give (D-B1-6).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it

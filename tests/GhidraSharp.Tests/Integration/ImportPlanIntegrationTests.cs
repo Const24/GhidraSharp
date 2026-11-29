@@ -68,6 +68,18 @@ public sealed class ImportPlanIntegrationTests
             return opened;
         }
 
+        // Another binary in the same store, placed by what the call names and nothing else.
+        public async Task<object> OpenOtherAsync(
+            byte[] image, string? placementFrom, string? language = null, IReadOnlyList<MemoryPlanEntry>? plan = null, string? imageBase = null)
+        {
+            var path = Path.Combine(_work, "other.bin");
+            File.WriteAllBytes(path, image);
+            var opened = await ProgramTools.OpenProgram(
+                Sessions, Journal, path, languageId: language, baseAddress: imageBase, memoryPlan: plan, placementFrom: placementFrom, ct: Ct);
+            ProgramId = (string)ToolReply.Field(opened, "program_id")!;
+            return opened;
+        }
+
         public string WriteSeeds(string text, string? path = null)
         {
             path ??= Journal.SeedFilePathFor(Sha);
@@ -261,6 +273,84 @@ public sealed class ImportPlanIntegrationTests
         Assert.Equal(secondImport, bench.ProgramId);
         await bench.OpenAsync();
         Assert.Equal(first, bench.ProgramId);
+    }
+
+    // A plan of several ranges is the hardware's, and every image of that hardware used to need it stated again in full.
+    [Fact]
+    public async Task Another_image_takes_the_language_base_and_plan_of_an_import_named_by_its_id()
+    {
+        await using var bench = new Bench();
+        MemoryPlanEntry[] plan = [Range("code", "0x2000", "0x50", "rx"), Range("io", "0xffff8000", "0x100", "rw")];
+        await bench.OpenAsync(plan);
+        var first = bench.ProgramId;
+        var sibling = Sh2Image.Build();
+        sibling[^1] ^= 0xFF;
+
+        var opened = await bench.OpenOtherAsync(sibling, placementFrom: first);
+
+        var second = bench.ProgramId;
+        Assert.NotEqual(first, second);
+        Assert.Equal(Sh2Image.Language, ToolReply.Field(opened, "language"));
+        // The plan as the store keeps it, which is where it was taken from: one spelling for a plan however it was stated.
+        var kept = MemoryPlanEntry.ParseCanonical(MemoryPlanEntry.Canonical(plan));
+        Assert.Equal(Rendered(MemoryPlanEntry.Reply(kept)!), Rendered(ToolReply.Field(opened, "memory_plan")!));
+        var blocks = await bench.BlocksAsync();
+        var code = Assert.Single(blocks, b => b.Name == "code");
+        Assert.Equal(("00002000", 0x50UL, false), (code.Start, code.Size, code.Write));
+        Assert.False(Assert.Single(blocks, b => b.Name == "io").Initialized);
+
+        // The values taken are the import's identity, so stating them by hand opens it and no third import.
+        var byHand = await bench.OpenOtherAsync(sibling, placementFrom: null, Sh2Image.Language, plan, Sh2Image.Base);
+        Assert.Equal(second, ToolReply.Field(byHand, "program_id"));
+    }
+
+    [Fact]
+    public async Task What_a_call_states_wins_over_the_placement_it_takes_and_an_empty_plan_takes_none()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+        var first = bench.ProgramId;
+        var sibling = Sh2Image.Build();
+        sibling[^1] ^= 0xFF;
+
+        var opened = await bench.OpenOtherAsync(sibling, placementFrom: first, Sh2Image.Sh2A, plan: []);
+
+        Assert.Equal(Sh2Image.Sh2A, ToolReply.Field(opened, "language"));
+        Assert.Null(ToolReply.Field(opened, "memory_plan"));
+        Assert.DoesNotContain(await bench.BlocksAsync(), b => b.Name == "code");
+        Assert.Contains(await bench.BlocksAsync(), b => b.Start == "00002000");
+    }
+
+    [Fact]
+    public async Task A_placement_is_not_taken_from_an_id_that_names_nothing_or_an_import_that_stated_none()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+
+        var unknown = await Assert.ThrowsAsync<McpException>(() => bench.OpenOtherAsync(Sh2Image.Build(), placementFrom: "prog_0000000000000000"));
+        Assert.Contains("list_store", unknown.Message, StringComparison.Ordinal);
+
+        // A container states its own placement, and the import of one records none for another image to take.
+        var container = (string)ToolReply.Field(await bench.OpenOtherAsync(PeImage.WithResources(), placementFrom: null), "program_id")!;
+        var sibling = Sh2Image.Build();
+        sibling[^1] ^= 0xFF;
+        var nothing = await Assert.ThrowsAsync<McpException>(() => bench.OpenOtherAsync(sibling, placementFrom: container));
+        Assert.Contains("nothing to take", nothing.Message, StringComparison.Ordinal);
+    }
+
+    // A plan taken is checked against the image that takes it, as one stated is: the range is named, and nothing is imported.
+    [Fact]
+    public async Task A_plan_taken_that_does_not_fit_the_image_taking_it_refuses_the_import_and_names_the_range()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync([Range("code", "0x2000", "0x50", "rx")]);
+        var first = bench.ProgramId;
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenOtherAsync(Sh2Image.Build()[..0x40], placementFrom: first));
+
+        Assert.Contains("'code'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("partly mapped", refused.Message, StringComparison.Ordinal);
+        Assert.Equal([first], bench.Sessions.OpenSessions().Select(s => s.ProgramId));
     }
 
     [Fact]

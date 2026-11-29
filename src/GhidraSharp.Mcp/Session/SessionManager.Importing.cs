@@ -388,6 +388,29 @@ public sealed partial class SessionManager
     private static ImportReport WithWarning(ImportReport? report, string warning) =>
         (report ?? new ImportReport { Warnings = [], Analyzers = [], Seeds = [] }) with { Warnings = [.. report?.Warnings ?? [], warning] };
 
+    /// <summary>
+    /// What another import was placed with, named by its program_id: a program open here, a copy of one, or an entry of
+    /// the store that this process never opened (D-B1-6). Only what that import's caller stated: a container's own
+    /// placement is nothing a second image could take.
+    /// </summary>
+    /// <param name="programId">The program whose import is asked about.</param>
+    /// <exception cref="McpException">The id names nothing here, or its import stated no language, base or memory plan.</exception>
+    public PersistStore.ImportSpec PlacementOf(string programId)
+    {
+        var key = OpenSessions().FirstOrDefault(s => s.ProgramId == programId)?.StoreKey
+            ?? store.FinishedKeys().FirstOrDefault(k => ProgramSession.IdFor(k) == programId)
+            ?? throw new McpException(
+                $"placementFrom names {programId}, which is no program open here and no entry of the store: list_programs " +
+                "and list_store give the ids there are");
+        var placement = store.ReadImport(key);
+        return placement is { LanguageId: null, BaseAddress: null, MemoryPlan: null or { Count: 0 } }
+            ? throw new McpException(
+                $"placementFrom names {programId}, whose import stated no languageId, baseAddress or memoryPlan: the loader " +
+                "placed it by what its file says, as it does a container, so there is nothing to take. State this image's own " +
+                "placement.")
+            : placement;
+    }
+
     // An import needs the binary, and a sha alone names it only where something holds the bytes: the resolver's tree, or
     // the copy the store keeps. The refusal used to say the sha "is not cached" for a sha list_store listed, the
     // missing thing being the placement stated, and read the same for a sha the store never saw.

@@ -121,6 +121,14 @@ public sealed class ProgramTools
             "copy reaches the project or the journal, close_program deletes it, and each call takes another copy on a JVM of its " +
             "own. Needs the program in the store already.")]
         bool asImported = false,
+        [Description(
+            "A program_id, open here or kept in the store, whose import's languageId, baseAddress and memoryPlan this open " +
+            "takes wherever it states none of its own: for another image of the same hardware, or another import of this " +
+            "one, without stating the plan again. What this call states wins, field by field, and an empty memoryPlan " +
+            "takes no plan. The base comes with the plan, whose ranges are addresses: state baseAddress where this image " +
+            "runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image and are not taken. It is the " +
+            "same import as one stating those values by hand, and the reply says the language, base and plan it has.")]
+        string? placementFrom = null,
         CancellationToken ct = default)
     {
         if ((snapshot || separateCopy) && writable)
@@ -135,6 +143,15 @@ public sealed class ProgramTools
                 ? "a copy as imported is one that nothing saves, so it opens read-only; drop writable or asImported"
                 : "asImported opens the program as its import left it, and snapshot and separateCopy open it as last saved: " +
                   "state one of them");
+        }
+        if (placementFrom is not null)
+        {
+            // Taken as plain values before anything reads them, so the import is the one these values name: stating them
+            // by hand opens it again, and nothing downstream knows where they came from (D-B1-6).
+            var taken = sessions.PlacementOf(placementFrom);
+            languageId ??= taken.LanguageId;
+            baseAddress ??= taken.BaseAddress;
+            memoryPlan ??= taken.MemoryPlan;
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
         // it, and one naming a different one opens the import made with what it names (D123).
