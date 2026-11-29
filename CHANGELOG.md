@@ -621,6 +621,12 @@ below says what an older server answers, it is one that reports this client's wi
 - **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
+- **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
+  `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
+  race there: unpack a new version once before a host starts several sessions together. The C of `decompile` leaves out
+  a write to a register nothing later reads, a status register's interrupt mask among them, and `find_bytes`, `listing`
+  and `instruction_detail` show those instructions. And the base of a table in the C can be the table less a folded
+  offset, or a negative constant where a high address has no data defined.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
   `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
 - **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the

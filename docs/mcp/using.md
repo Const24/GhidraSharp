@@ -34,6 +34,15 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 `JAVA_HOME`, else as the first java on `PATH`. An MCP client may hand the server neither variable: see
 [a client that passes on only part of your environment](#a-client-that-passes-on-only-part-of-your-environment).
 
+A host entry can also run the tool with no install, through `dotnet tool execute Const24.GhidraSharp.Mcp@<version>` or
+`dnx`: the SDK unpacks the package into the NuGet packages folder at a version's first start. First starts of one
+version at the same time race in that unpacking, and the ones that lose exit at once, with "being used by another
+process" or "Settings file 'DotnetToolSettings.xml' was not found in the package": of 4 started together on a fresh
+folder, 2 died in one run and 3 in the next, and none did on a folder unpacked beforehand. So where a host starts
+several sessions together, unpack a new version once first, as `dotnet tool execute Const24.GhidraSharp.Mcp@<version>
+-- --help` does, and start the sessions after it. A start that lost the race left the folder whole, and comes up when
+it is started again.
+
 | flag                          |                                                                                                      |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `--server-dir`                | another server than the one beside the dll: a `ghidrasharp-server/` folder, which then wins over it  |
@@ -378,6 +387,17 @@ A few are worth knowing about before you need them:
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is, on a program opened writable; `decompile`'s refusal names its own
   `asEntry` first, which reads that code with nothing written.
+- **`decompile`, and what its C leaves out** — the decompiler drops a write to a register that nothing it follows reads
+  afterwards, and a processor's status register is the usual one. Code that raises the interrupt mask, does its work and
+  puts the mask back decompiles to the work alone, and the saved mask can read as a return value, so a critical section
+  cannot be read from the C. The instructions are in the listing all the same: `listing` prints them,
+  `instruction_detail` shows the write in `pcode`, and `find_bytes` with a pattern of nibbles finds every one, as
+  `4? 0E` with `alignment` 2 finds SuperH's `ldc rN,sr`.
+- **`decompile`, and the base of a table** — the base the C prints is the constant the code holds, which can be the
+  table less a folded offset: a reader that indexes from 1 names an address one element before the table, and still
+  does once the table is typed. A high address with no data defined prints as a negative constant, `param_1 + -0x7f00`
+  for a table at `ffff8100`, which reads as an offset and is the base; `set_type` on the table turns a reader that
+  indexes it plainly into the array's name with a field.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
   `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes
