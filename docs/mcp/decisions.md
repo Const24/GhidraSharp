@@ -3902,3 +3902,36 @@ the viewer are all that commit's, the server B33's figures came from.
   a caller like any other.
 - **`--viewer-args` stays,** for a viewer of another build that speaks this tree's wire.
 - Rejected: building the old server alone and patching it to name a wire, which would measure a server no commit holds.
+
+## D162 — the tool carries its own server, and the Release attaches no zip
+
+**Accepted (supersedes D29's "`dotnet pack` has to stay out of it"; the tool's install of D18 becomes one package).** The
+tool shipped without a server, so a user installed two things and updated them apart: `dotnet tool update` brought the
+new client half, the server stayed where `--server-dir` named it, and B52 refused it at the first call that starts one. A
+host running several sessions met a second gap: a new copy reached a session only through a new session, since a
+reconnect starts the same command line again.
+
+Measured on 2026-11-29, on Windows 11 with SDK 10.0.404:
+
+- **A directory junction over a published copy pins nothing.** The host keeps the junction's path, and `server_info`
+  reports the server through it, so after a repoint an old process starts the new build's JVM and loads the assemblies it
+  had not yet loaded from the new build. Both builds name one version and one wire revision, so nothing refuses.
+- **`dotnet tool update` under a running tool fails** with `Access to the path ... is denied` on the old version's folder,
+  and leaves that version installed and the process whole. With nothing running it succeeds.
+- **`dotnet tool execute <id> --prerelease`, with no version, runs the newest package of its source** from that version's
+  own folder under the NuGet packages folder. A process already running keeps loading from its own version, and a kill of
+  the outer process ends the tool's.
+
+So a package version is the unit of a copy: each in its own folder, a process on one version for its life. The tool now
+carries the server beside its dll, where the locator finds it as `BesideApp`, and a host's restart of the tool brings
+both halves at once.
+
+- **The payload is `installDist`'s, not `publishServerBeside`'s.** The publish hook writes an argfile naming the build
+  machine's Ghidra (`server/build.gradle:156-159`), a private path in a public package. The tool takes the jars as the
+  server package does, and finds Ghidra as any launch does.
+- **The locators keep their order** (D30). `--server-dir`, `--argfile` and `GHIDRASHARP_SERVER_DIR` still outrank the
+  folder beside the dll, so a server a user built still runs, and a variable left from 0.7.x still wins: the CHANGELOG
+  says to remove it.
+- **The Release attaches no zip.** Its readers were the tool's users. A library user takes `Const24.GhidraSharp.Server`,
+  and nothing offers the server to clients in other languages, so each half has one way in: three packages.
+- Rejected: a fixed launcher reading a pointer file, which pins a process as well but proves a layout no user installs.
