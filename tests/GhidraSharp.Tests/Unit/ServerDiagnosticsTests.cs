@@ -82,6 +82,29 @@ public sealed class ServerDiagnosticsTests
         Assert.Contains("--server-dir", wire.Remedy, StringComparison.Ordinal);
     }
 
+    // Seen on an upgrade of the NuGet tool, which carries no server, under a host entry naming a 0.7.0 folder: "leave it
+    // out for the one beside this dll" led to a start that found none. Each remedy where no server is beside the dll
+    // names where this version's server comes from.
+    [Fact]
+    public void With_no_server_beside_this_dll_each_remedy_names_the_release_of_this_version()
+    {
+        Assert.False(Directory.Exists(Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server")), "the test needs no server beside its dll, as in the NuGet tool");
+        using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", null);
+        var release = $"ghidrasharp-server-{ServerInfoTools.Version}.zip from https://github.com/Const24/GhidraSharp/releases";
+        var old = new Scene { WithServerDir = true, ServerWire = null };
+        var none = new Scene();
+
+        var wire = old.Checks().Single(c => c.Name == "server_wire");
+        var server = ServerDiagnostics.Run(none.Options with { ArgFile = null }, none.Environment).Single(c => c.Name == "server");
+        var start = ServerDiagnostics.ServerStarted(new GhidraServerOptions(), knownOlder: false);
+
+        Assert.Contains(release, wire.Remedy, StringComparison.Ordinal);
+        Assert.DoesNotContain("beside this dll", wire.Remedy, StringComparison.Ordinal);
+        Assert.Equal(ServerDiagnostics.Failed, server.Status);
+        Assert.Contains(release, server.Remedy, StringComparison.Ordinal);
+        Assert.Contains(release, start, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_report_at_start_names_the_server_that_won_what_it_passed_over_and_what_is_broken()
     {
