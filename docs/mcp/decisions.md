@@ -4160,3 +4160,35 @@ caller might no longer have, on a machine the binary was imported on.
   the file's absence; reads the refusal for a stored sha with no binary and for a sha never stored; and writes the file back
   and opens by path, after which `binary_kept` is true. `PersistStoreKeptTests` keeps a binary once and refuses a source
   that hashes to something else.
+
+## D-B1-4 — each export call writes a file of its own, named by its time, and old ones age out
+
+**Accepted (replaces D136's "a fixed name per kind" and "A file is rewritten on each call"; D136's folder, its refusal of a
+caller's path, and its write beside and move stand; D146's and D159's hints stand, for the reason below).** One file per
+kind meant that a call's last step replaced the file the call before it wrote. On Windows a file open in a viewer or a diff
+cannot be replaced, so the move was refused after the whole pass, minutes to hours on a large program, and the pass was
+lost. A reader that did not hold the file open had another trouble: a second agent's call changed the file under it, and
+nothing in a path said which call's rows it held.
+
+- **A call's files are `<kind>-<UTC time>.<extension>`** in the program's folder: `fingerprints-20260102T030405006Z.tsv`,
+  and for `decompile_all` a `.c` and a `.failures.tsv` under one time. The reply gives the time as `written_at` and the
+  path as before. A path now names one call's answer, and no reader's file changes under it.
+- **No call replaces a file.** The move into place refuses an existing name, and a call that finds its millisecond taken, by
+  another server sharing the folder too, takes the next one, which `written_at` then says. `decompile_all` moves the
+  failures first: a call killed between the two leaves a list that names no C, and not a C that reads whole with no list.
+- **A write deletes that program's exports older than seven days,** by their last write time, and the reply counts them
+  under `older_exports_removed`. Only names of the shape above go, and the `.partial` files a cut-off call left; a file a
+  reader holds open stays for a later write, and whatever else a user put in the folder is the user's. Seven days is the
+  age the server already gives a script's printed output.
+- **Rejected: keeping the last N per kind.** Two agents comparing two releases write in bursts, and N is either too few for
+  the burst or more than a week of ordinary use; an age is what a user reasons about when asking where a file went.
+- **Rejected: a flag for the age.** An export is rebuilt by asking again (D136), a user who wants one kept copies it, and
+  no report asks for another age. A flag would be one more thing to set for a folder of regenerable files.
+- **Rejected: the fixed name kept as a copy of the latest.** It is the file a reader holds, so writing it fails as before.
+- **The hints stand.** D159 says `Idempotent` of the program and its project, as of a repeated edit that writes one more
+  journal line: a repeated export writes one more file and changes neither. `Destructive` stays false: what goes is the
+  same tools' own answers for the same program, past the age each description states.
+- **What holds it:** `WholeProgramToolsTests` writes twice in one millisecond with the first file held open for reading, and
+  reads two names, two whole files and both times; ages files of both kinds, a cut-off call's file, a user's file and one a
+  reader holds, and reads which went and the count; reads the pair of names `decompile_all` writes; and reads the folder of
+  an id that holds separators.

@@ -707,7 +707,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
   `toFile` all of them in one tab-separated file, whose `named_callees` are joined by a space. A function with no
   instructions disassembled has a row and no `code_hash`. The tool is not declared read-only, since it writes that file.
-  ([D136, D146](docs/mcp/decisions.md))
+  Each call writes a file of its own, named by kind and time, and the reply gives the time as `written_at`.
+  ([D136, D146, D-B1-4](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes only where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions; every other source function that carries markup has a row saying
@@ -720,10 +721,11 @@ below says what an older server answers, it is one that reports this client's wi
   ([D147, D148, D149, D156](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
   beside it, and replies with their paths and counts. It is not declared read-only. Other calls on the program are answered
-  while it runs, and an edit made meanwhile shows only in the functions decompiled after it.
-  ([D136, D146, D153](docs/mcp/decisions.md))
+  while it runs, and an edit made meanwhile shows only in the functions decompiled after it. Each call writes files of its
+  own, named by `written_at`. ([D136, D146, D153, D-B1-4](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
-  ([D136](docs/mcp/decisions.md))
+  No call replaces a file there, so a reader holding an earlier export costs the next call nothing, and a write deletes
+  that program's exports older than seven days. ([D136, D-B1-4](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads

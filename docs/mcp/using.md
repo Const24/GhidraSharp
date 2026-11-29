@@ -339,9 +339,12 @@ A few are worth knowing about before you need them:
   `unresolved_call_sites` counts the calls it could not resolve. An imported function has no code in the program, so
   it is refused, as `decompile` refuses it.
 - **`decompile_all` and `function_fingerprints` with `toFile`** — write a whole program's C, or a row per function, to a file
-  in the server's export folder and reply with its path: a folder per program, a fixed name per kind, rewritten on each call.
-  The caller names no path, so a program's own content cannot steer a write anywhere else (D136). `decompile_all` lists the
-  functions the C lacks, with the reason, in `decompiled.failures.tsv` beside it.
+  in the server's export folder and reply with its path: a folder per program, and a file of its own for each call, named
+  by kind and by the UTC time it was written, `fingerprints-20260102T030405006Z.tsv`, which the reply gives as `written_at`.
+  No call replaces a file, so a reader with an earlier export open keeps it and costs the next call nothing. A write deletes
+  that program's exports older than seven days and says how many under `older_exports_removed`: copy what you want kept.
+  The caller names no path, so a program's own content cannot steer a write anywhere else (D136, D-B1-4). `decompile_all`
+  lists the functions the C lacks, with the reason, in a `.failures.tsv` beside it under the same time.
 - **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the
   signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass
   fewer than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a

@@ -1,38 +1,116 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>
 /// Where a tool writes what is too large for a reply. Only under the host's own export folder, by program and kind, never at a
 /// path the caller names: a caller steered by a program's own content could otherwise overwrite any file the user can (D136).
+/// Each call writes files of its own, named by the time they were written, and replaces none (D-B1-4).
 /// </summary>
-internal static class ExportFiles
+internal static partial class ExportFiles
 {
-    /// <summary>The file of <paramref name="kind"/> for <paramref name="programId"/>, its folder created.</summary>
-    internal static string PathFor(McpOptions options, string programId, string kind)
+    /// <summary>How long an export stays once written: an older one is deleted when the program's next export is written.</summary>
+    internal static readonly TimeSpan Kept = TimeSpan.FromDays(7);
+
+    /// <summary>The folder a program's exports go to, created.</summary>
+    internal static Folder FolderFor(McpOptions options, string programId)
     {
         // A program_id comes from content, and this keeps it a file name whatever it holds.
         var folder = string.Concat(programId.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var directory = Path.Combine(options.ExportDir, folder);
         Directory.CreateDirectory(directory);
-        return Path.Combine(directory, kind);
+        return new Folder(directory);
     }
 
-    /// <summary>
-    /// Writes beside the file and then moves it there, so a call cut off leaves the last whole file rather than a short one that
-    /// reads as whole; two hosts writing one file at once each leave a whole one.
-    /// </summary>
-    internal static async Task WriteAsync(string path, string content, CancellationToken ct)
+    /// <summary>What one call wrote: its files in the order asked, when, and how many older exports went.</summary>
+    internal sealed record Written(IReadOnlyList<string> Paths, DateTime AtUtc, int OlderRemoved);
+
+    /// <summary>One program's export folder.</summary>
+    /// <param name="Directory">The folder, which exists.</param>
+    /// <param name="Clock">The time a file is named and aged by; the system's when null.</param>
+    internal sealed record Folder(string Directory, TimeProvider? Clock = null)
     {
-        var temp = $"{path}.{Guid.NewGuid():N}.partial";
-        try
+        /// <summary>
+        /// Writes one call's files, each as <c>&lt;kind&gt;-&lt;UTC time&gt;&lt;extension&gt;</c> under one time, and deletes the
+        /// exports here that are older than <see cref="Kept"/>. Each is written beside its place and moved there, so a call cut
+        /// off leaves no short file that reads as whole, and no file is replaced: a reader holding an earlier export keeps
+        /// it, and loses no pass of this one.
+        /// </summary>
+        internal async Task<Written> WriteAsync(
+            string kind, IReadOnlyList<(string Extension, string Content)> files, CancellationToken ct)
         {
-            await File.WriteAllTextAsync(temp, content, ct).ConfigureAwait(false);
-            File.Move(temp, path, overwrite: true);
+            var temps = new List<string>(files.Count);
+            try
+            {
+                foreach (var (_, content) in files)
+                {
+                    var temp = Path.Combine(Directory, $"{kind}.{Guid.NewGuid():N}.partial");
+                    temps.Add(temp);
+                    await File.WriteAllTextAsync(temp, content, ct).ConfigureAwait(false);
+                }
+                var at = (Clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                // The first file takes the name: two calls ending in one millisecond, of two servers sharing the folder
+                // too, would otherwise share it, and the later one takes the next.
+                for (var named = at; ; named = named.AddMilliseconds(1))
+                {
+                    var paths = files.Select(f => Path.Combine(Directory, $"{kind}-{Stamp(named)}{f.Extension}")).ToList();
+                    try
+                    {
+                        File.Move(temps[0], paths[0], overwrite: false);
+                    }
+                    catch (IOException) when (File.Exists(paths[0]) && File.Exists(temps[0]))
+                    {
+                        continue;
+                    }
+                    for (var i = 1; i < paths.Count; i++)
+                    {
+                        // Under a name this call owns, so what is there is what a call killed between its moves left.
+                        File.Move(temps[i], paths[i], overwrite: true);
+                    }
+                    return new Written(paths, named, RemoveOlder(at, paths));
+                }
+            }
+            finally
+            {
+                foreach (var temp in temps)
+                {
+                    File.Delete(temp);
+                }
+            }
         }
-        finally
+
+        // Only files this class named, by the shape of the name: what a user put in the folder is the user's.
+        private int RemoveOlder(DateTime now, IReadOnlyList<string> written)
         {
-            File.Delete(temp);
+            var removed = 0;
+            foreach (var file in new DirectoryInfo(Directory).EnumerateFiles())
+            {
+                if (!OwnName().IsMatch(file.Name) || written.Contains(file.FullName, StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                try
+                {
+                    if (now - file.LastWriteTimeUtc > Kept)
+                    {
+                        file.Delete();
+                        removed += file.Name.EndsWith(".partial", StringComparison.Ordinal) ? 0 : 1;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A reader has it open: it goes at a later write.
+                }
+            }
+            return removed;
         }
     }
+
+    private static string Stamp(DateTime utc) => utc.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"^[a-z]+(-\d{8}T\d{9}Z\.[a-z.]+|\.[0-9a-f]{32}\.partial)$", RegexOptions.CultureInvariant)]
+    private static partial Regex OwnName();
 
     /// <summary>A field of a tab-separated row: a tab or a line break in a name would split it.</summary>
     internal static string Field(string? text) =>

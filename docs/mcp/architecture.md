@@ -202,11 +202,12 @@ program opened writable, appends a `writable_open` line to its journal, after a 
 Three that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
 under the export folder (D146), and `server_info` creates the store and journal folders where they are missing and writes
 and deletes a probe file in each, so a host that calls only read-only tools in some mode does not call it there. Those
-three and `open_program` are not `Destructive`: an export replaces only the file the same tool wrote for the same program
-before. The markup tools, `save_program`, `close_program` and `run_script` are `Destructive`. A call with the same
-arguments again changes nothing more for every tool but `open_program`, `analyze` and `run_script`, which are not
-`Idempotent`. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and
-nothing else.
+three and `open_program` are not `Destructive`: an export replaces no file, and deletes only what those two tools wrote
+for the same program more than seven days before (D-B1-4). The markup tools, `save_program`, `close_program` and
+`run_script` are `Destructive`. A call with the same arguments again changes nothing more in a program or its project for
+every tool but `open_program`, `analyze` and `run_script`, which are not `Idempotent`; a repeated export writes one more
+file. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and nothing
+else.
 
 The tools, by group:
 
@@ -270,8 +271,8 @@ Flags only, parsed in `McpOptions` — no config file, no environment-variable l
 the root, and the store, the journal and the export folder default under it; `--store-dir`, `--journal-dir`, `--export-dir`,
 `--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
 `--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override individually. The export folder
-holds what `decompile_all` and `function_fingerprints` write, a folder per program, and like the store it is rebuilt by
-asking again (D136).
+holds what `decompile_all` and `function_fingerprints` write, a folder per program and a file per call, and like the store
+it is rebuilt by asking again (D136, D-B1-4).
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
 in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the
