@@ -17,10 +17,18 @@ internal static class ThisBuild
     /// </summary>
     public static string? SourceRevision => Stated.SourceRevision;
 
-    /// <summary>The two halves of an informational version, <c>X.Y.Z[-suffix][+revision]</c>.</summary>
+    /// <summary>
+    /// The two halves of an informational version, <c>X.Y.Z[-suffix][+metadata]</c>. The SDK puts the commit last in the
+    /// metadata, after a dot where a suffix brought metadata of its own (<c>rc.1+lab</c>), so the revision is the last
+    /// part, and only where it is a whole hash: a build outside a checkout has none, whatever else follows the plus.
+    /// </summary>
     internal static (string Version, string? SourceRevision) Parse(string? informationalVersion)
     {
         var parts = (informationalVersion ?? "").Split('+', 2);
-        return (parts[0].Length > 0 ? parts[0] : "unknown", parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null);
+        var last = parts.Length > 1 ? parts[1][(parts[1].LastIndexOf('.') + 1)..] : "";
+        return (parts[0].Length > 0 ? parts[0] : "unknown", IsWholeHash(last) ? last : null);
     }
+
+    // SHA-1 or, in a repository that uses it, SHA-256.
+    private static bool IsWholeHash(string text) => text.Length is 40 or 64 && text.All(char.IsAsciiHexDigit);
 }

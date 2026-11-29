@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 
 namespace Const24.GhidraSharp.Tests.Unit;
@@ -57,8 +59,32 @@ public sealed class VersionAgreementTests
     [InlineData("0.8.0-rc.1+0123456789abcdef0123456789abcdef01234567", "0.8.0-rc.1", "0123456789abcdef0123456789abcdef01234567")]
     [InlineData("0.8.0", "0.8.0", null)]
     [InlineData(null, "unknown", null)]
+    // A suffix can bring build metadata of its own, and the SDK then joins the commit to it with a dot. The commit is
+    // the last part, and only a whole hash is one: metadata alone, outside a checkout, names no commit.
+    [InlineData("0.8.0-rc.1+lab.0123456789abcdef0123456789abcdef01234567", "0.8.0-rc.1", "0123456789abcdef0123456789abcdef01234567")]
+    [InlineData("0.8.0-rc.1+lab", "0.8.0-rc.1", null)]
+    [InlineData("0.8.0+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "0.8.0", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
     public void A_build_states_its_version_and_the_commit_it_was_built_from_apart(string? stamped, string version, string? sourceRevision) =>
         Assert.Equal((version, sourceRevision), ThisBuild.Parse(stamped));
+
+    // A reply leaves out a value nobody observed (D31), so a build that read no commit, as one outside a checkout, has no
+    // source_revision in its server_info at all: a reader takes the field as one that may be absent. A journal line of
+    // the same build says null instead, since every line ends with the field.
+    [Fact]
+    public async Task Server_info_from_a_build_that_read_no_commit_has_no_source_revision_field()
+    {
+        var dir = Directory.CreateTempSubdirectory("ghs_norevision_").FullName;
+        var options = new McpOptions { StoreDir = Path.Combine(dir, "store"), JournalDir = Path.Combine(dir, "journal") };
+        await using var sessions = new SessionManager(
+            1, options.ToServerOptions(), new PersistStore(options.StoreDir), new DirectoryProgramResolver(dir), new MarkupJournal(options.JournalDir));
+
+        var none = JsonSerializer.SerializeToElement(ServerInfoTools.ServerInfo(options, sessions, sourceRevision: null), McpJsonUtilities.DefaultOptions);
+        var some = JsonSerializer.SerializeToElement(ServerInfoTools.ServerInfo(options, sessions, sourceRevision: "0123"), McpJsonUtilities.DefaultOptions);
+
+        Assert.False(none.TryGetProperty("source_revision", out _), none.GetRawText());
+        Assert.Equal("0123", some.GetProperty("source_revision").GetString());
+        Assert.True(none.TryGetProperty("version", out _));
+    }
 
     // The handshake's serverInfo is the host's to fill, and left to the SDK it is the assembly version, which has
     // a fourth part the package version does not.
