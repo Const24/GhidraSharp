@@ -384,6 +384,14 @@ below says what an older server answers, it is one that reports this client's wi
   and, except after `not_a_function`, leaves the program as it was; after `not_a_function` the code decoding made stays, with no
   journal line. `DecodingStopped` lists each place the new function's flow ran into what decoding could not follow, which the
   function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
+- **`DefinePointedFunctionsAsync`** reads a table of code pointers at an address of the open program and makes a function
+  where each leads, by the rule a pointer table of an `ImportPlan` is read by: a slot that holds 0 is unused, one with no
+  bytes is a row, and code that already stands is not decoded again. It returns a `SeedOutcome` for each pointer, in the
+  order they stand. ([B-A2-3](docs/bridge/decisions.md))
+- **`DefineFunctionAsync` takes an odd address as Thumb** under a language that keeps its instruction set in an address's
+  low bit: the function is made at the even address, decoded under the set the bit names, and refused with
+  `other_instruction_set` where code decoded under the other set already stands there. `DefineFunctionOutcome` and a
+  pointer's `SeedOutcome` carry `InstructionSetBit`, which says the code stands under that set. ([B-A2-3](docs/bridge/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
@@ -572,6 +580,14 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_function`, `find_bytes`, `verify_image` and `list_store` are new tools:** make a function with no re-analysis and journal
   it, search memory without a script, check that a raw import still holds its image where it was recorded going, and list every
   binary in the cache. ([D68, D69, D71, D78](docs/mcp/decisions.md))
+- **`define_pointed_functions` is a new tool:** it reads a table of code pointers on an open writable program and makes a
+  function where each leads, as a `pointers` row of the seed file does at an import. A table the code installs at run
+  time is learned from the open program, and stating it in the seed file meant another import with its own journal.
+  Each function made is journaled as a `define_function` line. `open_program`'s `seedFile` description now says that no
+  table is read unless a row states it. ([D-A2-7](docs/mcp/decisions.md))
+- **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
+  Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
+  entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D-A2-7](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
@@ -643,7 +659,7 @@ below says what an older server answers, it is one that reports this client's wi
   install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
   tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
   the line says the same. ([B53](docs/bridge/decisions.md))
-- **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+- **`tools/list` lists 47 tools, 46 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and

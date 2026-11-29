@@ -9,8 +9,10 @@ public sealed record DefineFunctionOutcome
     /// <summary>
     /// Why no function was made, or <c>null</c> when one was: <c>not_in_memory</c>, <c>no_bytes</c>, <c>unaligned</c>,
     /// <c>already_a_function</c>, <c>defined_data</c>, <c>inside_instruction</c>, <c>undecodable</c>, <c>conflict</c>,
-    /// <c>name_refused</c> or <c>not_a_function</c>. <c>conflict</c> means the bytes decode, and the instruction or its
-    /// delay slot would run over code or data already there.
+    /// <c>name_refused</c>, <c>not_a_function</c> or <c>other_instruction_set</c>. <c>conflict</c> means the bytes
+    /// decode, and the instruction or its delay slot would run over code or data already there;
+    /// <c>other_instruction_set</c>, that an odd address named the instruction set other than the one the code
+    /// standing there was decoded under.
     /// </summary>
     public string? Refusal { get; init; }
 
@@ -37,6 +39,13 @@ public sealed record DefineFunctionOutcome
     /// in code. The body ends short of each, so without this a function cut short reads like a whole one.
     /// </summary>
     public IReadOnlyList<DecodingStop> DecodingStopped { get; init; } = [];
+
+    /// <summary>
+    /// The function's code stands under the instruction set an address's low bit names (ARM's Thumb), whether this
+    /// call or an earlier one decoded it. <see cref="Entry"/> is the even address, so only this says how to make the
+    /// same function again: by the entry with its low bit set.
+    /// </summary>
+    public bool InstructionSetBit { get; init; }
 }
 
 /// <summary>A place a new function's flow reached and no instruction could be decoded at.</summary>

@@ -14,6 +14,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="HeldEarlier">What the journal says this place held before <paramref name="Wanted"/>. Finding one of these is the journal's own past, not a conflict.</param>
 /// <param name="ImportBase">The image base of the import the last line was written under, where a line says.</param>
 /// <param name="Timestamp">When the last line was written.</param>
+/// <param name="InstructionSetBit">On a define_function: the function was decoded under the instruction set its address's low bit named, and is made again by giving the address with the bit.</param>
 /// <param name="SlotContested">On a format 1 comment: a later comment here names a slot and does not say it replaced this text, so nothing says which slot this held or whether it still stands.</param>
 internal sealed record FoldedEdit(
     string Kind,
@@ -26,7 +27,8 @@ internal sealed record FoldedEdit(
     IReadOnlyList<string> HeldEarlier,
     string? ImportBase,
     string? Timestamp,
-    bool SlotContested = false);
+    bool SlotContested = false,
+    bool InstructionSetBit = false);
 
 /// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
 /// <param name="Timestamp">When it ran.</param>
@@ -135,7 +137,8 @@ internal static partial class MarkupFold
                     ? null
                     : entry.New;
                 places[key] = new FoldedEdit(
-                    entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp);
+                    entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
+                    InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"));
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
             {

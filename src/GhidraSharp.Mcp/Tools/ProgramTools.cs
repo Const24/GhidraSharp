@@ -80,7 +80,9 @@ public sealed class ProgramTools
             "one after analysis, highest first, for code it decoded and no function covers, and its name also goes on a " +
             "function analysis found there. pointers reads that many code pointers from the address on, such as a " +
             "vector table, and does both for each, in the instruction set the pointer's low bit names where the " +
-            "language has one (ARM Thumb). A seed that fails is a row in the reply. Omitted, " +
+            "language has one (ARM Thumb). No table is read unless a row states it: one that code installs at run " +
+            "time, or that analysis did not take for pointers, needs its own row, or define_pointed_functions once " +
+            "the program is open. A seed that fails is a row in the reply. Omitted, " +
             "<journal root>/<sha>.seeds.tsv is used at an import if it exists, and <sha>-<import_tag>.seeds.tsv at any " +
             "import after the first.")]
         string? seedFile = null,

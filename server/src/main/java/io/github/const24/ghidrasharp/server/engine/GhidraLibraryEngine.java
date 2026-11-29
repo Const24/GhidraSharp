@@ -18,6 +18,7 @@ import ghidra.app.script.GhidraScriptProvider;
 import ghidra.app.script.GhidraScriptUtil;
 import ghidra.app.script.GhidraState;
 import ghidra.app.script.ScriptControls;
+import ghidra.app.util.PseudoDisassembler;
 import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.app.util.opinion.PeLoader;
@@ -50,6 +51,7 @@ import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
 import ghidra.program.model.lang.Register;
+import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.util.DefaultLanguageService;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
@@ -105,6 +107,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
@@ -1023,8 +1026,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (program == null) {
                     return DefineFunctionResult.failure("no program open; call OpenProgram first");
                 }
-                Address entry = parseAddress(address);
-                if (entry == null) {
+                Address asked = parseAddress(address);
+                if (asked == null) {
                     return DefineFunctionResult.failure("bad address: " + address);
                 }
                 String wanted = name == null ? "" : name.trim();
@@ -1032,15 +1035,63 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (badName != null) {
                     return DefineFunctionResult.refused("name_refused", badName);
                 }
-                DefineFunctionResult refused = refusalAt(program, entry);
+                // Null where the address names no instruction set: an even one, or a language that keeps none in the bit.
+                RegisterValue named = PseudoDisassembler.getTargetContextRegisterValueForDisassembly(program, asked);
+                Address entry = FlowBody.entryOf(program, asked);
+                DefineFunctionResult refused = refusalAt(program, entry, named);
                 if (refused != null) {
                     return refused;
                 }
-                return mutate("GhidraSharp define function", () -> defineAt(program, entry, wanted));
+                return mutate("GhidraSharp define function", () -> {
+                    if (named != null) {
+                        PseudoDisassembler.setTargetContextForDisassembly(program, asked);
+                    }
+                    return defineAt(program, entry, wanted);
+                });
             }
         } catch (Exception e) {
             return DefineFunctionResult.failure(describe(e));
         }
+    }
+
+    @Override
+    public PointedFunctionsResult definePointedFunctions(String address, int count) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return PointedFunctionsResult.failure("no program open; call OpenProgram first");
+                }
+                if (parseAddress(address) == null) {
+                    return PointedFunctionsResult.failure("bad address: " + address);
+                }
+                if (count < 1 || count > PointerTables.MOST_POINTERS) {
+                    return PointedFunctionsResult.failure("count is " + count + "; it takes 1 to " + PointerTables.MOST_POINTERS);
+                }
+                long before = program.getModificationNumber();
+                List<SeedOutcome> rows = mutate("GhidraSharp define pointed functions", () -> {
+                    // The import's own steps in its order: the bit into the context, the code decoded, then the functions.
+                    List<PointerTables.Pointed> pointed = PointerTables.read(program, List.of(new PointerTable(address, count)));
+                    decodePointed(program, pointed);
+                    return inTableOrder(pointed, seedPointedFunctions(program, pointed));
+                });
+                return new PointedFunctionsResult(true, "", rows, program.getModificationNumber() != before);
+            }
+        } catch (Exception e) {
+            return PointedFunctionsResult.failure(describe(e));
+        }
+    }
+
+    // seedPointedFunctions makes the highest first and gives its rows in that order; a caller reads a table top down.
+    private static List<SeedOutcome> inTableOrder(List<PointerTables.Pointed> pointed, List<SeedOutcome> rows) {
+        Map<String, SeedOutcome> bySlot = new HashMap<>();
+        for (SeedOutcome row : rows) {
+            bySlot.put(row.address(), row);
+        }
+        List<SeedOutcome> ordered = new ArrayList<>(rows.size());
+        for (PointerTables.Pointed at : pointed) {
+            ordered.add(bySlot.get(at.slot()));
+        }
+        return ordered;
     }
 
     @Override
@@ -1153,7 +1204,21 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 bodyRanges(created),
                 instructions,
                 carvedFrom,
-                decodingStops(p, created));
+                decodingStops(p, created),
+                underTheLowBitSet(p, created.getEntryPoint()));
+    }
+
+    // Whether the instruction at entry stands under the instruction set an address's low bit names (ARM's Thumb):
+    // what a journal line needs to make the same function again, whoever decoded the code and by what address.
+    private static boolean underTheLowBitSet(Program p, Address entry) {
+        if ((entry.getOffset() & 1) != 0) {
+            return false;
+        }
+        RegisterValue named =
+                PseudoDisassembler.getTargetContextRegisterValueForDisassembly(p, entry.getNewAddress(entry.getOffset() | 1));
+        var standing = named == null ? null : p.getListing().getInstructionAt(entry);
+        RegisterValue under = standing == null ? null : standing.getRegisterValue(named.getRegister());
+        return under != null && under.getUnsignedValueIgnoreMask().equals(named.getUnsignedValueIgnoreMask());
     }
 
     // The body ends short of a place its flow could not decode, so it reads like a whole function, and only the
@@ -1197,6 +1262,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // given here has to leave the program as it was. Only defineAt's not_a_function comes after decoding, and keeps
     // that code (D113).
     private static DefineFunctionResult refusalAt(Program program, Address entry) {
+        return refusalAt(program, entry, null);
+    }
+
+    // named: the instruction set the address's low bit asked for, null where it asked for none.
+    private static DefineFunctionResult refusalAt(Program program, Address entry, RegisterValue named) {
         MemoryBlock block = program.getMemory().getBlock(entry);
         if (block == null) {
             return DefineFunctionResult.refused("not_in_memory", entry + " is in no memory block");
@@ -1218,14 +1288,20 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
         var holding = program.getListing().getInstructionContaining(entry);
         if (holding != null) {
-            return holding.getAddress().equals(entry)
+            if (!holding.getAddress().equals(entry)) {
+                return DefineFunctionResult.refused(
+                        "inside_instruction", entry + " is inside the instruction at " + holding.getAddress());
+            }
+            // Code is not decoded twice, so a function made here would be of the other set than the one asked for.
+            RegisterValue standing = named == null ? null : holding.getRegisterValue(named.getRegister());
+            return standing == null || standing.combineValues(named).equals(standing)
                     ? null
-                    : DefineFunctionResult.refused(
-                            "inside_instruction", entry + " is inside the instruction at " + holding.getAddress());
+                    : DefineFunctionResult.refused("other_instruction_set", "the instruction that stands at " + entry
+                            + " was decoded under the other instruction set than the address's low bit names");
         }
         // The decoder the write would use: PseudoDisassembler passed words the listing then refused, leaving a bookmark.
         var decoded = Disassembler.getDisassembler(program, TaskMonitor.DUMMY, DisassemblerMessageListener.IGNORE)
-                .pseudoDisassembleBlock(entry, null, 1);
+                .pseudoDisassembleBlock(entry, named, 1);
         if (decoded == null || decoded.getInstructionAt(entry) == null) {
             return DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
         }
@@ -2747,7 +2823,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try {
             for (PointerTables.Pointed at : leading) {
                 String target = at.target().toString();
-                rows.add(seedFunctionAt(p, new LocatedSeed(target, at.target(), "")).ofPointer(at.slot(), target));
+                SeedOutcome row = seedFunctionAt(p, new LocatedSeed(target, at.target(), ""));
+                rows.add(row.ofPointer(at.slot(), target, !"failed".equals(row.outcome()) && underTheLowBitSet(p, at.target())));
             }
         } finally {
             p.endTransaction(tx, true);

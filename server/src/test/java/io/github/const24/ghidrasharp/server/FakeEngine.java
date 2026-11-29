@@ -60,7 +60,7 @@ class FakeEngine implements GhidraEngine {
         return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null, false, 40L,
                 new ImportReport(List.of("a warning"), List.of(new AnalyzerOutcome("Toy Analyzer", false, "set")),
                         List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"),
-                                SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100"))),
+                                SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100", true))),
                 "/created.bin", List.of());
     }
 
@@ -233,7 +233,19 @@ class FakeEngine implements GhidraEngine {
     public DefineFunctionResult defineFunction(String address, String name) {
         return new DefineFunctionResult(
                 true, "", "", "", "00002040", name, List.of(new BodyRange("00002040", "00002045")), 3, "00002000",
-                List.of(new DecodingStop("00002046", "Unable to resolve constructor at 00002046 (flow from 00002044)")));
+                List.of(new DecodingStop("00002046", "Unable to resolve constructor at 00002046 (flow from 00002044)")),
+                address.endsWith("1"));
+    }
+
+    int pointedCount = -1;
+
+    @Override
+    public PointedFunctionsResult definePointedFunctions(String address, int count) {
+        pointedCount = count;
+        return new PointedFunctionsResult(true, "", List.of(
+                new SeedOutcome("pointer", "00001000", "created", "", "", "FUN_00002040", "00002000", "", "00002040", true),
+                SeedOutcome.failed("pointer", "00001004", "null_pointer", "the pointer at 00001004 is 0, an unused slot")
+                        .ofPointer("00001004", "", false)), true);
     }
 
     @Override

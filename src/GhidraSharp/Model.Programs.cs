@@ -229,6 +229,19 @@ public sealed record SeedOutcome
 
     /// <summary>On <c>pointer</c>, the code it leads to, with any instruction-set bit taken off.</summary>
     public string? Target { get; init; }
+
+    /// <summary>On <c>pointer</c>: the code it leads to stands under the instruction set an address's low bit names (ARM's Thumb).</summary>
+    public bool InstructionSetBit { get; init; }
+}
+
+/// <summary>What <see cref="GhidraClient.DefinePointedFunctionsAsync"/> made of a table of code pointers.</summary>
+public sealed record PointedFunctions
+{
+    /// <summary>One row for each pointer, in the order they stand, each of kind <c>pointer</c>.</summary>
+    public required IReadOnlyList<SeedOutcome> Pointers { get; init; }
+
+    /// <summary>Code was decoded or a function made: the program is not what it was.</summary>
+    public bool Changed { get; init; }
 }
 
 /// <summary>

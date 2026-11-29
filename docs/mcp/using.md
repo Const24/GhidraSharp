@@ -218,6 +218,11 @@ Three more things only you can know, all part of the import's identity, so one t
   names. A pointer with bit 0 set is Thumb code on ARM and is decoded as Thumb even under a language that starts in ARM.
   `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to. A slot that holds 0, as an
   unused one does, is a failed row with `reason` `null_pointer` and is not decoded as a pointer to address 0.
+  - **No table is read unless a row states it.** The import follows no register that holds a table's address, so a
+    table the code installs at run time, an application's vector table set from the reset code among them, needs a row of
+    its own. Its address is usually learned from the open program, and a seed file is part of the import's identity:
+    stating the table there is another import. `define_pointed_functions` reads the same table on the program that is
+    open, by the same rule, and journals each function it makes.
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
   `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
@@ -279,8 +284,8 @@ back reopens the program rather than importing a copy.
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
-- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
-  `transfer_markup`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `define_pointed_functions` `analyze`
+  `markup_history` `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -403,6 +408,17 @@ A few are worth knowing about before you need them:
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
   left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
   and no journal line holds it, so `replay_markup` does not put it back (D119).
+  - **An odd address on ARM is Thumb.** Under a language that keeps its instruction set in an address's low bit, `0x8001`
+    makes the function at `0x8000` decoded as Thumb, `entry` is the even address, and the journal line carries
+    `instruction_set_bit` so that `replay_markup` decodes it the same way. Code is not decoded twice: where ARM code
+    already stands at `0x8000` the call is refused with `other_instruction_set`.
+- **`define_pointed_functions`** — reads `count` code pointers at an address, a vector or handler table, and makes a
+  function where each leads: what a `pointers` row of the seed file does at an import, for a table found once the program
+  is open. `pointers` has a row for each slot in table order, `{pointer, target, outcome, name, reason}`, the first 256 of
+  them, with `pointers_total` when there are more; `created`, `existing` and `failed` count every slot. A slot that holds 0
+  is `null_pointer`, one outside initialized memory `no_bytes`, and a pointer whose low bit is set leads to Thumb code on
+  ARM. Each function made is a `define_function` line in the journal, so `replay_markup` puts it back without reading the
+  table again. Call `analyze` afterwards for what the new functions call.
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal

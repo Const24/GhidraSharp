@@ -72,6 +72,13 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   the decompiler folds two reads of a register into one, so a loop that waits for a register to change reads as one
   that never ends, and a register write from a function that never returns is dropped. `GhidraMemoryBlock.Volatile`
   says which blocks carry the mark.
+- **A table of code pointers** is stated as `ImportPlan.PointerTables`, and nothing reads one the plan does not state. One
+  found after the import, such as a vector table the reset code installs, is read on the open program with
+  `DefinePointedFunctionsAsync(address, count)`: the same rule, a `SeedOutcome` for each pointer in the order they stand,
+  and the change in memory until `SaveProgramAsync`. Under a language that keeps its instruction set in an address's low
+  bit (ARM's Thumb) a pointer with the bit set leads to code decoded under that set, and `DefineFunctionAsync` takes
+  such an odd address too; `InstructionSetBit` on the outcome says the function's code stands under that set, which its
+  even entry does not.
 
 ## A corpus, in parallel
 

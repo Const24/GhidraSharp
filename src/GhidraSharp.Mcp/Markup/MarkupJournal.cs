@@ -75,6 +75,10 @@ public sealed record MarkupEntry
 
     internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind;
 
+    /// <summary>Whether the line has a kind-specific field set true.</summary>
+    public bool Flag(string name) =>
+        Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.True;
+
     /// <summary>A kind-specific field as text, or <c>null</c> when the line has none.</summary>
     public string? Detail(string name) =>
         Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
@@ -222,18 +226,34 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             @new,
         });
 
-    /// <summary>Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.</summary>
-    public Task AppendDefineFunctionAsync(string key, string address, string? old, string @new) =>
-        AppendLineAsync(key, new
-        {
-            v = FormatVersion,
-            ts = Now(),
-            kind = "define_function",
-            actor = MarkupEntry.Agent,
-            address = AddressForm.Normalize(address),
-            old,
-            @new,
-        });
+    /// <summary>
+    /// Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.
+    /// <paramref name="instructionSetBit"/> says it was decoded under the instruction set an address's low bit names;
+    /// the line holds the entry, which is even, so a replay needs it to make the same function.
+    /// </summary>
+    public Task AppendDefineFunctionAsync(string key, string address, string? old, string @new, bool instructionSetBit = false) =>
+        instructionSetBit
+            ? AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = "define_function",
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(address),
+                old,
+                @new,
+                instruction_set_bit = true,
+            })
+            : AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = "define_function",
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(address),
+                old,
+                @new,
+            });
 
     /// <summary>
     /// Record a run of analysis after it ended: where it was told to look, <c>null</c> for the whole program, what it ran

@@ -1328,3 +1328,25 @@ order and so runs through a literal pool and past a return.
 - **What holds it:** `Sh2ImageTests` compares the reply's fingerprint with the defined function's on a hand-built
   image, with part of the code already in the listing and with none of it; the Java service test and
   `DecodeContractTests` hold the mapping of every field.
+
+## B-A2-3 — `DefinePointedFunctions` reads a pointer table by the import's rule, and `DefineFunction` takes the low bit
+
+**Accepted.** `PointerTables` read a table only inside an import's placement, and `DefineFunction` took an address as
+written: under ARM an odd one was refused as unaligned, so a client could not make a Thumb function where no Thumb code
+stood yet.
+
+- **`DefinePointedFunctions(address, count)` runs the import's three steps in the import's order** on the open program:
+  the pointers are read and the instruction-set bit goes into the context at each target, the targets are decoded, and
+  the functions are made highest first so that none is cut out of another. The reply's rows are `SeedOutcome`s in the
+  order the pointers stand, and `changed` says whether anything was written. `count` is 1 to 4096, the import's bound.
+- **Code that stands is not decoded again.** Ghidra refuses a context change over an instruction, so a pointer whose bit
+  names the other set than the code at its target was decoded under makes the function of that code, as at an import.
+- **`DefineFunction` takes an odd address under a language with `LowBitCodeMode`:** the entry is the even address, the
+  bit is written to the context there before decoding, and `other_instruction_set` refuses the call where an instruction
+  already stands under the other set. Under any other language an odd address is judged as before.
+- **`instruction_set_bit` says how the code stands, not how the address was spelled.** It is read from the context of
+  the instruction at the entry after the function is made, on `DefineFunctionReply` and on a pointer's `SeedOutcome`.
+  So an even address over Thumb code that already stood reports it too, and a caller that records the bit can make the
+  same function again on a program where that code does not stand yet.
+- **What holds it:** `PointedFunctionsIntegrationTests` and the service test
+  `definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer`.

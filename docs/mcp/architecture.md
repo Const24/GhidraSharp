@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 45 tools over one binary at a time, 46 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 46 tools over one binary at a time, 47 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -105,7 +105,7 @@ commit the server that wrote it was built from (D164):
 | `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
 | `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`                                                |
-| `define_function` | `address`, `old` (the function it took its body from), `new`                                    |
+| `define_function` | `address`, `old` (the function it took its body from), `new`, `instruction_set_bit` when true   |
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
 | `script_result`   | `source`, `outcome`, `changed`, `effects_complete`, `effects`, `stdoutBytes`, `stderr`, `error` |
@@ -207,8 +207,8 @@ The tools, by group:
 - **Read code**: `decompile`, `decompile_all`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `call_arguments`, `field_access`, `anchors`, `function_fingerprint`,
   `function_fingerprints`, `survey_program`
-- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`,
-  `transfer_markup`
+- **Mark up**: `rename`, `define_function`, `define_pointed_functions`, `analyze`, `comment`, `bookmark`, `set_type`,
+  `markup_history`, `replay_markup`, `transfer_markup`
 - **Gated**: `run_script`
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is

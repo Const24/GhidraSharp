@@ -249,18 +249,7 @@ public sealed partial class GhidraClient
         {
             Warnings = [.. report.Warnings],
             Analyzers = [.. report.Analyzers.Select(a => new AnalyzerOutcome { Name = a.Name, Enabled = a.Enabled, Status = a.Status })],
-            Seeds = [.. report.Seeds.Select(s => new SeedOutcome
-            {
-                Kind = s.Kind,
-                Address = s.Address,
-                Outcome = s.Outcome,
-                Reason = NullIfEmpty(s.Reason),
-                Detail = NullIfEmpty(s.Detail),
-                Name = NullIfEmpty(s.Name),
-                CarvedFrom = NullIfEmpty(s.CarvedFrom),
-                ReplacedName = NullIfEmpty(s.ReplacedName),
-                Target = NullIfEmpty(s.Target),
-            })],
+            Seeds = [.. report.Seeds.Select(ToSeed)],
         },
     };
 
@@ -367,4 +356,18 @@ public sealed partial class GhidraClient
             Volatile = b.Volatile,
         })];
     }
+
+    internal static SeedOutcome ToSeed(Protocol.SeedOutcome s) => new()
+    {
+        Kind = s.Kind,
+        Address = s.Address,
+        Outcome = s.Outcome,
+        Reason = NullIfEmpty(s.Reason),
+        Detail = NullIfEmpty(s.Detail),
+        Name = NullIfEmpty(s.Name),
+        CarvedFrom = NullIfEmpty(s.CarvedFrom),
+        ReplacedName = NullIfEmpty(s.ReplacedName),
+        Target = NullIfEmpty(s.Target),
+        InstructionSetBit = s.InstructionSetBit,
+    };
 }

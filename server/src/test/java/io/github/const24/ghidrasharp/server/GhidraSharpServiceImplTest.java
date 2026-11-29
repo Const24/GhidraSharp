@@ -496,6 +496,34 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void defineFunction_says_when_the_low_bit_named_the_instruction_set() {
+        assertTrue(stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("00002041").build()).getInstructionSetBit());
+        assertFalse(stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("00002040").build()).getInstructionSetBit());
+    }
+
+    @Test
+    void definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer() {
+        DefinePointedFunctionsReply r = stub.definePointedFunctions(
+                DefinePointedFunctionsRequest.newBuilder().setAddress("00001000").setCount(2).build());
+        assertTrue(r.getSuccess());
+        assertEquals(2, engine.pointedCount);
+        assertTrue(r.getChanged());
+        assertEquals(2, r.getPointersCount());
+        SeedOutcome made = r.getPointers(0);
+        assertEquals("pointer", made.getKind());
+        assertEquals("00001000", made.getAddress());
+        assertEquals("created", made.getOutcome());
+        assertEquals("FUN_00002040", made.getName());
+        assertEquals("00002000", made.getCarvedFrom());
+        assertEquals("00002040", made.getTarget());
+        assertTrue(made.getInstructionSetBit());
+        SeedOutcome unused = r.getPointers(1);
+        assertEquals("failed", unused.getOutcome());
+        assertEquals("null_pointer", unused.getReason());
+        assertFalse(unused.getInstructionSetBit());
+    }
+
+    @Test
     void defineFunction_maps_where_decoding_stopped() {
         DefineFunctionReply r = stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("0x2040").build());
         assertEquals(1, r.getDecodingStoppedCount());

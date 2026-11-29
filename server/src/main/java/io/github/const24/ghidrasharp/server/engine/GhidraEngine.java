@@ -124,6 +124,20 @@ public interface GhidraEngine {
     DecodeResult decodeInstructions(String address, int count, String languageId);
 
     /**
+     * Reads {@code count} code pointers at {@code address} and makes a function where each leads, by the rule an
+     * import's pointer table is read by.
+     */
+    PointedFunctionsResult definePointedFunctions(String address, int count);
+
+    /** One row for each pointer, in the order they stand, and whether the program changed. */
+    record PointedFunctionsResult(boolean success, String error, List<SeedOutcome> pointers, boolean changed) {
+
+        public static PointedFunctionsResult failure(String error) {
+            return new PointedFunctionsResult(false, error, List.of(), false);
+        }
+    }
+
+    /**
      * The body a function made at {@code address} would have, where none holds it: the instructions flow reaches,
      * the listing's where they stand and decoded from the bytes where they do not, writing nothing.
      */
@@ -338,20 +352,20 @@ public interface GhidraEngine {
     /** One seed's result: a failed seed is a row, and leaves the import standing. */
     record SeedOutcome(
             String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName,
-            String target) {
+            String target, boolean instructionSetBit) {
 
         public SeedOutcome(
                 String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
-            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "");
+            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "", false);
         }
 
         public static SeedOutcome failed(String kind, String address, String reason, String detail) {
             return new SeedOutcome(kind, address, "failed", reason, detail, "", "", "");
         }
 
-        /** The same outcome, told of the pointer at slot that leads to target. */
-        public SeedOutcome ofPointer(String slot, String to) {
-            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to);
+        /** The same outcome, told of the pointer at slot that leads to target, and whether that code stands under the low bit's instruction set. */
+        public SeedOutcome ofPointer(String slot, String to, boolean underTheBit) {
+            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to, underTheBit);
         }
     }
 
@@ -495,14 +509,15 @@ public interface GhidraEngine {
             List<BodyRange> body,
             int instructionCount,
             String carvedFrom,
-            List<DecodingStop> decodingStopped) {
+            List<DecodingStop> decodingStopped,
+            boolean instructionSetBit) {
 
         public static DefineFunctionResult failure(String error) {
-            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of());
+            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of(), false);
         }
 
         public static DefineFunctionResult refused(String refusal, String reason) {
-            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of());
+            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of(), false);
         }
     }
 

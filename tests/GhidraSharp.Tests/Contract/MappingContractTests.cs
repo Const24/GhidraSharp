@@ -498,6 +498,36 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("Unable to resolve constructor at 00002046 (flow from 00002044)", stop.Reason);
     }
 
+    // The entry a Thumb function reports is even, so the bit is all that says how it was decoded.
+    [Fact]
+    public async Task DefineFunction_maps_whether_the_code_stands_under_the_low_bits_instruction_set()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.True((await Client.DefineFunctionAsync("0x2041", ct: ct)).InstructionSetBit);
+        Assert.False((await Client.DefineFunctionAsync("0x2040", ct: ct)).InstructionSetBit);
+    }
+
+    [Fact]
+    public async Task DefinePointedFunctions_sends_the_table_and_maps_a_row_for_each_pointer()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var ct = TestContext.Current.CancellationToken;
+
+        var made = await server.Client.DefinePointedFunctionsAsync("0x1000", 3, ct);
+
+        Assert.Equal(("0x1000", 3u), (fake.PointedAsked!.Address, fake.PointedAsked.Count));
+        Assert.True(made.Changed);
+        Assert.Equal(
+            [("00001000", "created", "00002040", true), ("00001004", "failed", null, false), ("00001008", "existing", "00003000", false)],
+            made.Pointers.Select(row => (row.Address, row.Outcome, row.Target, row.InstructionSetBit)));
+        Assert.All(made.Pointers, row => Assert.Equal("pointer", row.Kind));
+        Assert.Equal(("FUN_00002040", "00002000"), (made.Pointers[0].Name, made.Pointers[0].CarvedFrom));
+        Assert.Equal(("null_pointer", "the pointer at 00001004 is 0, an unused slot"), (made.Pointers[1].Reason, made.Pointers[1].Detail));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => server.Client.DefinePointedFunctionsAsync("0x1000", 0, ct));
+    }
+
     [Fact]
     public async Task Analyze_maps_the_analyzers_and_the_counts_either_side()
     {

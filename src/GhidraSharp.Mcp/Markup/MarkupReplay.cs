@@ -288,7 +288,7 @@ internal sealed class MarkupReplay(
             Count(Applied, edit);
             return;
         }
-        var outcome = await _client.DefineFunctionAsync(place, edit.Wanted, ct).ConfigureAwait(false);
+        var outcome = await _client.DefineFunctionAsync(edit.InstructionSetBit ? AddressForm.WithLowBit(place) : place, edit.Wanted, ct).ConfigureAwait(false);
         if (outcome.Refusal is null)
         {
             NoteWrite();

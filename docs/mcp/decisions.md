@@ -4198,3 +4198,32 @@ program for a question that only reads. `decompile` already takes `asEntry` for 
   a body cut by a word no instruction encodes, the read-only reply with the fingerprint of the function
   `define_function` makes from the same image, field by field, and checks that the program is unchanged; one test
   pins the stub case as stated above.
+
+## D-A2-7 — `define_pointed_functions` reads a pointer table on the open program, and a function's line says when it is Thumb
+
+**Accepted.** A pointer table was read only at an import, from a `pointers` row of the seed file (D85). The address of a
+table the code installs at run time is learned from the open program, and seeds are part of the import's identity, so
+stating the table meant another import with another `program_id`, markup and journal. The route on the open program was
+`define_function`, one address a call, with the pointers read and their instruction-set bit handled by the caller.
+
+- **`define_pointed_functions` takes `address` and `count`** and makes a function where each pointer leads, through the
+  engine's pointer rule (B-A2-3): the rows are the import's, `null_pointer` and `no_bytes` among them, in table order.
+  The reply lists at most 256 rows and says `pointers_total` when there are more; the three counts are of every slot.
+- **Journaled as `define_function` lines,** one for each function made, not as a line of its own kind: a replay then needs
+  neither the table nor a new kind, and a table whose bytes a later import places elsewhere still gets its functions.
+  A function that already stood writes no line, as `define_function` on one writes none.
+- **A line says when the function is Thumb.** A function's entry is the even address, so a line holding the entry alone
+  made ARM code of a Thumb function on a rebuilt store. The line of a function whose code stands under the instruction
+  set an address's low bit names carries `instruction_set_bit: true`, read from the code and not from how the address
+  was spelled, and `replay_markup` gives the address with the bit. `define_function` takes an odd address the same way,
+  which is what a replay calls. A line without the field reads as before.
+- **`other_instruction_set` refuses an odd address over code of the other set.** Code is not decoded twice, so the
+  function would be ARM where the caller asked for Thumb. A pointer naming such code goes by the import's rule instead:
+  the function is made of the code that stands, and its line does not say Thumb.
+- **Not built: following a register that holds a table's address.** Which register and which write is a rule for each
+  processor. `open_program`'s `seedFile` description and the guide now say no table is read unless stated.
+- **Rejected: a loop over `define_function` in the MCP server.** It would read pointers by a second rule beside the
+  engine's, for the pointer size, the byte order, the unused slot and the low bit.
+- **What holds it:** `PointedFunctionsIntegrationTests`, on an SH-2 image with a table of three handlers and three
+  unused slots and on an ARM image with a Thumb pointer: the functions equal an import's that states the table, a wiped
+  store gets them back by replay, Thumb comes back Thumb, and a read-only program refuses the call.

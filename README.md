@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 45 tools, 46 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 46 tools, 47 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -176,12 +176,16 @@ The writes run on any open program and stay in memory until `SaveProgram`, which
 that `CreateProject` left open or that was opened with `writable: true`. On a program opened read-only, or imported
 with no project, a write still succeeds and shows in later reads; the save is what fails, and the writes are gone
 when the program closes. `RenameSymbol`, `SetComment` and `SetBookmark` return the value they replaced,
-`CreateLabel` returns nothing, `DefineFunction` the function or why it was refused, and `Analyze` the counts.
+`CreateLabel` returns nothing, `DefineFunction` the function or why it was refused, `DefinePointedFunctions` a row for
+each pointer, and `Analyze` the counts.
 `GetComments`, `ListComments` and `GetBookmarks` only read.
 
 - `RenameSymbol` (`RenameSymbolAtAsync`, `RenameSymbolByNameAsync`) — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on
-- `DefineFunction` — decode at an address and make a function there, with no re-analysis
+- `DefineFunction` — decode at an address and make a function there, with no re-analysis; an odd address under a
+  language that keeps its instruction set in the low bit (ARM's Thumb) is the even one decoded under that set
+- `DefinePointedFunctions` — read a table of code pointers at an address and make a function where each leads, by the
+  rule an import's pointer-table seed is read by
 - `Analyze` — run auto-analysis again over the program or one range, with analyzers switched for that run alone,
   counting functions and instructions before and after
 - `SetComment` / `GetComments` — comments, all five Ghidra types
@@ -222,11 +226,11 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 45 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 46 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 46th tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 47th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh

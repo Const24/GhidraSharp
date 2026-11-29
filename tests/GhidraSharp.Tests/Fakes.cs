@@ -549,7 +549,34 @@ internal sealed class HappyFake : CurrentWireFake
             InstructionCount = 3,
             CarvedFrom = "00002000",
             DecodingStopped = { new Protocol.DecodingStop { Address = "00002046", Reason = "Unable to resolve constructor at 00002046 (flow from 00002044)" } },
+            InstructionSetBit = request.Address.EndsWith('1'),
         });
+
+    /// <summary>The last table of pointers as it was asked for.</summary>
+    public DefinePointedFunctionsRequest? PointedAsked { get; private set; }
+
+    public override Task<DefinePointedFunctionsReply> DefinePointedFunctions(DefinePointedFunctionsRequest request, ServerCallContext context)
+    {
+        PointedAsked = request;
+        return Task.FromResult(new DefinePointedFunctionsReply
+        {
+            Success = true,
+            Changed = true,
+            Pointers =
+            {
+                new Protocol.SeedOutcome
+                {
+                    Kind = "pointer", Address = "00001000", Outcome = "created", Name = "FUN_00002040", CarvedFrom = "00002000", Target = "00002040",
+                    InstructionSetBit = true,
+                },
+                new Protocol.SeedOutcome
+                {
+                    Kind = "pointer", Address = "00001004", Outcome = "failed", Reason = "null_pointer", Detail = "the pointer at 00001004 is 0, an unused slot",
+                },
+                new Protocol.SeedOutcome { Kind = "pointer", Address = "00001008", Outcome = "existing", Name = "main", Target = "00003000" },
+            },
+        });
+    }
 
     public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
         Task.FromResult(new AnalyzeReply
@@ -945,6 +972,9 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new DefineFunctionReply { Success = false, Error = Boom });
+
+    public override Task<DefinePointedFunctionsReply> DefinePointedFunctions(DefinePointedFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new DefinePointedFunctionsReply { Success = false, Error = Boom });
 
     public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
         Task.FromResult(new AnalyzeReply { Success = false, Error = Boom });

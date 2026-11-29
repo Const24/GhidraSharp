@@ -42,6 +42,11 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public PointedFunctionsResult definePointedFunctions(String address, int count) {
+        return PointedFunctionsResult.failure("DefinePointedFunctions not implemented yet (StubEngine)");
+    }
+
+    @Override
     public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
         return FlowBodyResult.failure("GetFlowBody not implemented yet (StubEngine)");
     }

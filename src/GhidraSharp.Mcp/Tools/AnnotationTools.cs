@@ -71,14 +71,16 @@ public sealed partial class AnnotationTools
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
         "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
-        "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was, " +
+        "inside_instruction, undecodable, conflict, name_refused, not_a_function, other_instruction_set, and the program stays as it was, " +
         "except after not_a_function: Ghidra refused the function once the code was decoded, and that code stays, " +
         "counted as an unsaved change, with no journal line, so replay_markup does not put it back; notice says so. " +
         "conflict means the bytes decode, and the instruction or its delay slot would run over code or data already " +
         "there, which is a question about the layout and not about whether they are code. Inside " +
         "another function's body it takes what it reaches out of that function, and carved_from names it. unaligned " +
-        "goes by what the processor's language declares, and SH-2's declares no alignment. " +
-        "Journaled; needs a writable program.")]
+        "goes by what the processor's language declares, and SH-2's declares no alignment. Under a language that keeps " +
+        "its instruction set in an address's low bit (ARM's Thumb), an odd address is the even one decoded under the set " +
+        "the bit names, entry is the even address, and other_instruction_set refuses it where code already stands there " +
+        "under the other set. Journaled, with the bit, so replay_markup makes the same function; needs a writable program.")]
     public static async Task<object> DefineFunction(
         SessionManager sessions,
         MarkupJournal journal,
@@ -93,6 +95,76 @@ public sealed partial class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
         return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
+    }
+
+    /// <summary>The most rows one reply lists; the counts are of every pointer.</summary>
+    internal const int MostPointerRows = 256;
+
+    [McpServerTool(Name = "define_pointed_functions", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Read count code pointers at an address, a vector or handler table, and make a function where each leads: what a " +
+        "pointers row of open_program's seedFile does at an import, for a table found once the program is open. A pointer " +
+        "is the program's pointer size in its byte order. A slot that holds 0 is unused and not a pointer to address 0 " +
+        "(null_pointer), one with no bytes is no_bytes, and under a language that keeps its instruction set in an " +
+        "address's low bit (ARM's Thumb) the bit sets it for the code the pointer leads to. Code that already stands is " +
+        "not decoded again, and a function already there is existing. Decoding follows the flow from each target and " +
+        "nothing is re-analyzed: analyze follows what the new functions call. The reply counts created, existing and " +
+        "failed, and pointers has a row for each in table order, the first 256 of them, with pointers_total when there are " +
+        "more: pointer is where it is, target " +
+        "the code it leads to with the bit taken off, and a failed row's reason is null_pointer, no_bytes, bad_address " +
+        "or one of define_function's refusals. Each function made is journaled as a define_function line, so " +
+        "replay_markup puts it back without the table being read again; code decoded where no function could be made " +
+        "(not_a_function) stays with no line, and notice says so. Needs a writable program.")]
+    public static async Task<object> DefinePointedFunctions(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to edit.")] string programId,
+        [Description("Where the first pointer is, hex.")] string address,
+        [Description("How many pointers stand there, one after another: 1 to 4096.")] int count,
+        CancellationToken ct = default)
+    {
+        if (count is < 1 or > 4096)
+        {
+            throw new McpException($"count is {count}; it takes 1 to 4096");
+        }
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        RequireWritable(s);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var made = await s.Client.DefinePointedFunctionsAsync(address, count, turn.Closing).ConfigureAwait(false);
+        if (made.Changed)
+        {
+            s.NoteEdit();
+        }
+        string? notice = null;
+        foreach (var row in made.Pointers.Where(row => row.Outcome == "created"))
+        {
+            notice ??= await RecordAsync(
+                () => journal.AppendDefineFunctionAsync(s.StoreKey, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit),
+                EditUnrecorded).ConfigureAwait(false);
+        }
+        if (made.Pointers.Any(row => row.Reason == "not_a_function"))
+        {
+            notice = notice is null ? DecodedUnrecorded : notice + " " + DecodedUnrecorded;
+        }
+        return new
+        {
+            created = made.Pointers.Count(row => row.Outcome == "created"),
+            existing = made.Pointers.Count(row => row.Outcome == "existing"),
+            failed = made.Pointers.Count(row => row.Outcome == "failed"),
+            pointers = made.Pointers.Take(MostPointerRows).Select(row => new
+            {
+                pointer = row.Address,
+                target = row.Target,
+                outcome = row.Outcome,
+                name = row.Name,
+                reason = row.Reason,
+                detail = row.Detail,
+                carved_from = row.CarvedFrom,
+            }).ToList(),
+            pointers_total = made.Pointers.Count > MostPointerRows ? made.Pointers.Count : (int?)null,
+            notice,
+        };
     }
 
     [McpServerTool(Name = "analyze", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
@@ -158,7 +230,8 @@ public sealed partial class AnnotationTools
         {
             s.NoteEdit();
             notice = await RecordAsync(
-                () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
+                () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit),
+                EditUnrecorded).ConfigureAwait(false);
         }
         else if (DecodedBeforeRefusing(outcome))
         {

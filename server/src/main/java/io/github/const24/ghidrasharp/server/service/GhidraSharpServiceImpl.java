@@ -7,6 +7,8 @@ import io.github.const24.ghidrasharp.proto.DecodingStop;
 import io.github.const24.ghidrasharp.proto.DefineFunctionReply;
 import io.github.const24.ghidrasharp.proto.CreateLabelRequest;
 import io.github.const24.ghidrasharp.proto.DefineFunctionRequest;
+import io.github.const24.ghidrasharp.proto.DefinePointedFunctionsReply;
+import io.github.const24.ghidrasharp.proto.DefinePointedFunctionsRequest;
 import io.github.const24.ghidrasharp.proto.FindBytesReply;
 import io.github.const24.ghidrasharp.proto.FindBytesRequest;
 import io.github.const24.ghidrasharp.proto.FindValuesReply;
@@ -407,7 +409,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setEntry(nullToEmpty(r.entry()))
                 .setName(nullToEmpty(r.name()))
                 .setInstructionCount(r.instructionCount())
-                .setCarvedFrom(nullToEmpty(r.carvedFrom()));
+                .setCarvedFrom(nullToEmpty(r.carvedFrom()))
+                .setInstructionSetBit(r.instructionSetBit());
         for (GhidraEngine.BodyRange range : r.body()) {
             reply.addBody(AddressRange.newBuilder().setStart(range.start()).setEnd(range.end()));
         }
@@ -416,6 +419,36 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
+    }
+
+    @Override
+    public void definePointedFunctions(
+            DefinePointedFunctionsRequest request, StreamObserver<DefinePointedFunctionsReply> responseObserver) {
+        GhidraEngine.PointedFunctionsResult r = engine.definePointedFunctions(request.getAddress(), request.getCount());
+        DefinePointedFunctionsReply.Builder reply = DefinePointedFunctionsReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setChanged(r.changed());
+        for (GhidraEngine.SeedOutcome row : r.pointers()) {
+            reply.addPointers(seedOutcome(row));
+        }
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    private static SeedOutcome seedOutcome(GhidraEngine.SeedOutcome seed) {
+        return SeedOutcome.newBuilder()
+                .setKind(seed.kind())
+                .setAddress(seed.address())
+                .setOutcome(seed.outcome())
+                .setReason(nullToEmpty(seed.reason()))
+                .setDetail(nullToEmpty(seed.detail()))
+                .setName(nullToEmpty(seed.name()))
+                .setCarvedFrom(nullToEmpty(seed.carvedFrom()))
+                .setReplacedName(nullToEmpty(seed.replacedName()))
+                .setTarget(nullToEmpty(seed.target()))
+                .setInstructionSetBit(seed.instructionSetBit())
+                .build();
     }
 
     @Override
@@ -1219,16 +1252,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                         .setStatus(analyzer.status()));
             }
             for (GhidraEngine.SeedOutcome seed : r.importReport().seeds()) {
-                report.addSeeds(SeedOutcome.newBuilder()
-                        .setKind(seed.kind())
-                        .setAddress(seed.address())
-                        .setOutcome(seed.outcome())
-                        .setReason(nullToEmpty(seed.reason()))
-                        .setDetail(nullToEmpty(seed.detail()))
-                        .setName(nullToEmpty(seed.name()))
-                        .setCarvedFrom(nullToEmpty(seed.carvedFrom()))
-                        .setReplacedName(nullToEmpty(seed.replacedName()))
-                        .setTarget(nullToEmpty(seed.target())));
+                report.addSeeds(seedOutcome(seed));
             }
             reply.setImportReport(report);
         }

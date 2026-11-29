@@ -17,6 +17,13 @@ internal static partial class AddressForm
     [GeneratedRegex(@"^(?:[^:\s]+::?)?(?:0[xX])?[0-9A-Fa-f]+(?:\.[0-9A-Fa-f]+)?$")]
     private static partial Regex AddressShape();
 
+    /// <summary>The address with its low bit set, which under some languages names the instruction set of the code there.</summary>
+    internal static string WithLowBit(string address)
+    {
+        var last = Convert.ToInt32(address[^1..], 16) | 1;
+        return string.Concat(address.AsSpan(0, address.Length - 1), last.ToString("x", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     /// <summary>
     /// Lowercase hex with no <c>0x</c> and no leading zeros, after any address space: <c>0x00FF</c> is
     /// <c>ff</c> and <c>ram:00401000</c> is <c>ram:401000</c>. The space keeps its case, because Ghidra

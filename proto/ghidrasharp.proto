@@ -170,6 +170,12 @@ service GhidraSharpService {
   // Ghidra refused the function once the code was decoded, and that code stays.
   rpc DefineFunction(DefineFunctionRequest) returns (DefineFunctionReply);
 
+  // Reads the code pointers at an address and makes a function where each leads, by the rule an import's pointer
+  // table is read by: a 0 is an unused slot, a slot with no bytes is a row, and under a language that keeps its
+  // instruction set in an address's low bit the bit sets it for the code the pointer leads to. Code that already
+  // stands is not decoded again, and a function already there is a row and stays as it is.
+  rpc DefinePointedFunctions(DefinePointedFunctionsRequest) returns (DefinePointedFunctionsReply);
+
   // Imported functions/symbols, each carrying the library/module it comes from.
   // The import-name table is NOT reachable via FindStrings/ListSymbols with library
   // attribution — this is the typed way to answer "which crypto/format API does this
@@ -320,6 +326,7 @@ message SeedOutcome {
   string carved_from = 7; // the function this one was cut out of, when it was
   string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one
   string target = 9;      // on pointer: the code it leads to, with any instruction-set bit taken off
+  bool instruction_set_bit = 10; // on pointer: that code stands under the instruction set an address's low bit names
 }
 
 message PlacedEntry {
@@ -1306,8 +1313,22 @@ message FindValuesReply {
 }
 
 message DefineFunctionRequest {
+  // Where the function starts. Under a language that keeps its instruction set in an address's low bit (ARM's
+  // Thumb), an odd address is the even one decoded under the set the bit names; elsewhere it is unaligned.
   string address = 1;
   string name = 2;     // empty = Ghidra's default name
+}
+
+message DefinePointedFunctionsRequest {
+  string address = 1;  // where the first pointer is
+  uint32 count = 2;    // how many, each of the program's pointer size, one after another: 1 to 4096
+}
+
+message DefinePointedFunctionsReply {
+  bool success = 1;    // false only when the call itself failed; a pointer that leads to no function is a row
+  string error = 2;
+  repeated SeedOutcome pointers = 3;  // one per pointer, in the order they stand, each of kind "pointer"
+  bool changed = 4;    // code was decoded or a function made: the program is not what it was
 }
 
 message DefineFunctionReply {
@@ -1315,7 +1336,7 @@ message DefineFunctionReply {
   string error = 2;
 
   // Empty when a function was made. Otherwise one of not_in_memory, no_bytes, unaligned, already_a_function,
-  // defined_data, inside_instruction, undecodable, conflict, name_refused, not_a_function.
+  // defined_data, inside_instruction, undecodable, conflict, name_refused, not_a_function, other_instruction_set.
   string refusal = 3;
   string reason = 4;
 
@@ -1331,6 +1352,10 @@ message DefineFunctionReply {
   // Where the function's own flow went on and decoding could not follow it: a word no instruction encodes, defined
   // data, or memory that does not exist. Empty when the flow ended in code. The body ends short of each.
   repeated DecodingStop decoding_stopped = 10;
+
+  // The function's code stands under the instruction set an address's low bit names (ARM's Thumb), whether this call
+  // or an earlier one decoded it. Its entry is the even address, so only this says how to make the same function again.
+  bool instruction_set_bit = 11;
 }
 
 message DecodingStop {
