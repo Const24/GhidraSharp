@@ -142,10 +142,12 @@ distributions {
 tasks.named('startScripts') { enabled = false }
 
 // A Java @argfile (classpath + main class) lets a non-Gradle launcher (the C#
-// GhidraServer) start the server with `java @<file>`. Keeps the Ghidra jars in
-// place (layout/native discovery) and dodges the Windows command-line length limit.
+// GhidraServer) start the server from this build: `java @<file>` by hand, and the C#
+// client reads the file itself. Keeps the Ghidra jars in place (layout/native discovery).
 // Backslash is an escape character inside an argfile, so the classpath goes in with
-// forward slashes (accepted by the JVM on Windows too).
+// forward slashes (accepted by the JVM on Windows too). Written as UTF-8, which is how
+// the client reads it; java itself reads an argfile through the ANSI code page on Windows,
+// so `java @<file>` by hand wants a checkout under a path that code page shares with UTF-8.
 def javaArgFile = { String classpath, String mainClass ->
     "-cp\n\"${classpath.replace('\\', '/')}\"\n${mainClass}\n"
 }
@@ -157,7 +159,7 @@ tasks.register('writeServerArgs') {
     def cpProvider = sourceSets.main.runtimeClasspath
     def mainClassProvider = application.mainClass
     doLast {
-        out.get().asFile.text = javaArgFile(cpProvider.asPath, mainClassProvider.get())
+        out.get().asFile.setText(javaArgFile(cpProvider.asPath, mainClassProvider.get()), 'UTF-8')
     }
 }
 
@@ -172,7 +174,7 @@ tasks.register('publishServerBeside', Sync) {
     def mainClassProvider = application.mainClass
     doLast {
         def bundled = fileTree("${destinationDir}/lib") { include '*.jar' }
-        new File(destinationDir, 'ghidrasharp-java.args').text =
-            javaArgFile((bundled + ghidraJars).asPath, mainClassProvider.get())
+        new File(destinationDir, 'ghidrasharp-java.args').setText(
+            javaArgFile((bundled + ghidraJars).asPath, mainClassProvider.get()), 'UTF-8')
     }
 }

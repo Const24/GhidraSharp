@@ -29,6 +29,12 @@ public final class GhidraSharpServer {
     private static final int SHUTDOWN_GRACE_SECONDS = 10;
 
     public static void main(String[] args) throws IOException, InterruptedException {
+        // A client that started this with its classpath in one jar waits for this line before the one below: a
+        // server that listens without it left java.class.path naming that jar, and its Ghidra finds no class.
+        String classPathTaken = LaunchClassPath.expandProperty();
+        if (classPathTaken != null) {
+            System.out.println(classPathTaken);
+        }
         int port = resolvePort();
         GhidraEngine engine = resolveEngine();
 
