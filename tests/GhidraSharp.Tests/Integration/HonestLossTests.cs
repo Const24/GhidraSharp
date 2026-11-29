@@ -467,7 +467,9 @@ public sealed class HonestLossTests
             new DirectoryProgramResolver(Path.GetTempPath()),
             journal);
 
-        await Assert.ThrowsAsync<FileNotFoundException>(() => sessions.LanguagesAsync(ct));
+        // A start that fails on a server a flag names says what to point the flag at, around the client's own failure.
+        var failed = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => sessions.LanguagesAsync(ct));
+        Assert.IsType<FileNotFoundException>(failed.InnerException);
 
         File.Copy(options.ArgFile!, argFile);
         Assert.Contains(await sessions.LanguagesAsync(ct), l => l.Id == Sh2);
