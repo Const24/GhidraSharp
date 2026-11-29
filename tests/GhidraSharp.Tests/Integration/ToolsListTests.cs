@@ -23,15 +23,83 @@ public sealed class ToolsListTests
         Assert.Equal(["summary", "full", "calls"], Values(tools, "function", "detail"));
         Assert.Equal(["up", "down", "path"], Values(tools, "call_graph", "direction"));
         Assert.Equal(["to", "from", "function"], Values(tools, "xrefs", "direction"));
-        // One set of names for both, so a name carried from one to the other is not refused (D118).
-        Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "read_string", "encoding"));
-        Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "find_bytes", "encoding"));
+        // One set of names for both, so a name carried from one to the other is not refused (D118): the four a reply
+        // names first, then their other spellings, and the null find_bytes takes for an encoding left out (D160).
+        Assert.Equal(EncodingSpellings, Values(tools, "read_string", "encoding"));
+        Assert.Equal([.. EncodingSpellings, null], Values(tools, "find_bytes", "encoding"));
         Assert.Equal(["Eol", "Pre", "Post", "Plate", "Repeatable"], Values(tools, "comment", "commentType"));
         Assert.Equal(
             [1, 2, 4, 8],
             Properties(tools.Single(t => t.Name == "find_values")).GetProperty("size").GetProperty("enum")
                 .EnumerateArray().Select(v => v.GetInt32()));
     }
+
+    // The four names a reply gives, then the other spellings the descriptions name for them.
+    private static readonly string[] EncodingSpellings =
+        ["ascii", "utf-8", "utf-16le", "utf-16be", "utf8", "utf16le", "utf16be", "utf-16", "utf16"];
+
+    // A client that validates a call against the schema sends only what the enum lists, whatever the tool behind it
+    // would take: each spelling the docs promise for an encoding is listed, the one read_string took in 0.7.0 too (D160).
+    [Theory]
+    [InlineData("read_string")]
+    [InlineData("find_bytes")]
+    public async Task Each_encoding_spelling_the_docs_promise_validates_against_the_schema(string tool)
+    {
+        var schema = Properties((await ToolsAsync()).Single(t => t.Name == tool)).GetProperty("encoding");
+
+        Assert.All(EncodingSpellings, spelling => Assert.True(Validates(schema, spelling), spelling));
+        // Case is folded by the tool and promised to nobody, and a validator that passed everything would hide a lost name.
+        Assert.False(Validates(schema, "UTF-8"));
+        Assert.False(Validates(schema, "latin1"));
+    }
+
+    // The default is what a client sends when it fills a call in from the schema, and what a strict one checks the
+    // schema itself by. find_bytes leaves encoding null, which the SDK keeps out of an enum (D160).
+    [Fact]
+    public async Task Each_option_with_an_enum_validates_its_own_default()
+    {
+        var options = (from tool in await ToolsAsync("--dangerously-allow-scripts")
+                       from option in Properties(tool).EnumerateObject()
+                       where option.Value.TryGetProperty("enum", out _)
+                       select (Name: $"{tool.Name}.{option.Name}", Schema: option.Value)).ToList();
+
+        Assert.All(options, option => Assert.True(Validates(option.Schema, option.Schema.GetProperty("default")), option.Name));
+        // The one whose default is null is among them, or the rule above was held on strings alone.
+        Assert.Contains(options, option => option.Schema.GetProperty("default").ValueKind == JsonValueKind.Null);
+    }
+
+    private static bool Validates(JsonElement schema, string value) => Validates(schema, JsonSerializer.SerializeToElement(value));
+
+    // The JSON Schema keywords an option's schema uses, and a refusal to judge by one this does not read.
+    private static bool Validates(JsonElement schema, JsonElement value)
+    {
+        foreach (var keyword in schema.EnumerateObject())
+        {
+            var holds = keyword.Name switch
+            {
+                "type" => keyword.Value.ValueKind == JsonValueKind.Array
+                    ? keyword.Value.EnumerateArray().Any(type => Is(value, type.GetString()))
+                    : Is(value, keyword.Value.GetString()),
+                "enum" => keyword.Value.EnumerateArray().Any(listed => JsonElement.DeepEquals(listed, value)),
+                "description" or "default" => true,
+                _ => throw new InvalidOperationException($"the validator does not read '{keyword.Name}'"),
+            };
+            if (!holds)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Is(JsonElement value, string? type) => type switch
+    {
+        "string" => value.ValueKind == JsonValueKind.String,
+        "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
+        "null" => value.ValueKind == JsonValueKind.Null,
+        _ => throw new InvalidOperationException($"the validator does not read the type '{type}'"),
+    };
 
     [Fact]
     public async Task Every_limit_states_its_ceiling()
@@ -387,10 +455,10 @@ public sealed class ToolsListTests
             .Select(p => p.Value.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "")
             .Prepend(tool.Description);
 
-    private static List<string> Values(IList<McpClientTool> tools, string tool, string parameter) =>
+    private static List<string?> Values(IList<McpClientTool> tools, string tool, string parameter) =>
         [.. Properties(tools.Single(t => t.Name == tool))
             .GetProperty(parameter)
             .GetProperty("enum")
             .EnumerateArray()
-            .Select(v => v.GetString()!)];
+            .Select(v => v.GetString())];
 }

@@ -85,6 +85,7 @@ internal static class ToolOptions
                 foreach (var option in schema["properties"]?.AsObject().Select(p => p.Value).OfType<JsonObject>() ?? [])
                 {
                     CloseEntries(option);
+                    ListNull(option);
                 }
                 tool.InputSchema = JsonElement.Parse(schema.ToJsonString());
             }
@@ -105,6 +106,19 @@ internal static class ToolOptions
             {
                 CloseEntries(field);
             }
+        }
+    }
+
+    // The SDK writes no null into an enum, so an option that may be null would list an enum that refuses its own
+    // default, and a client that validates a call would refuse the null the tool takes (D160).
+    private static void ListNull(JsonObject option)
+    {
+        if (option["enum"] is JsonArray values
+            && option["type"] is JsonArray types
+            && types.Any(type => type?.GetValue<string>() == "null")
+            && !values.Any(value => value is null))
+        {
+            values.Add(null);
         }
     }
 
