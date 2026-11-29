@@ -774,6 +774,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setFileBacked(b.fileBacked())
                     .setLoaded(b.loaded())
                     .setOverlay(b.overlay())
+                    .setVolatile(b.isVolatile())
                     .build());
         }
         responseObserver.onNext(reply.build());
@@ -1116,7 +1117,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                                 range.getStart(),
                                 range.getSize(),
                                 range.hasFileOffset() ? range.getFileOffset() : null,
-                                range.getPermissions()))
+                                range.getPermissions(),
+                                range.getVolatile()))
                         .toList(),
                 request.getAnalyzerOptionsMap(),
                 request.getCodeSeedsList(),

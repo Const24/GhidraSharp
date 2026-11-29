@@ -4051,3 +4051,28 @@ published version cannot be replaced. Each of these went through on the tree D16
   version, a jar of another commit and a jar that names none, beside the one that packs; `ToolPackageTests` holds
   the tool to the same target, its package to the dist's jars and to nothing left in either publish folder, and a
   suffixed pack with no build to its refusal.
+
+## D-A2-1 — a memory plan entry can say its bytes are volatile
+
+**Accepted.** A `memoryPlan` entry takes `volatile: true`, the server sets the block's volatile flag as it applies the
+plan, and `memory_map` reports the flag for every block.
+
+- **What it cures.** Ghidra's decompiler takes memory as changing only when the program writes it. On a block of
+  peripheral registers that is false, and two shapes lose code. A wait `first = *reg; do {} while (*reg == first)`
+  comes out as `do { } while( true )` under "Do nothing block with infinite loop", its exit removed as unreachable.
+  A write to a register from a function that never returns is dropped once the pool holding the register's address is
+  read-only, which is the plan `using.md` recommends for code. With the block volatile both keep their reads and
+  writes. `ImportPlanIntegrationTests` holds the two shapes on a hand-written SH-2 image, with the unmarked plan as the
+  control.
+- **On the plan and nowhere else.** Ghidra reads volatility from the language's own ranges or from the block
+  (`MappedEntry.getMutabilityOfAddress`), and a block edit after import is what D128 rejected: it is outside the
+  import's identity, and analysis has already run without it. So the flag is a field of the plan entry, through the
+  proto's `MemoryRange`, and part of the placement an import is found by.
+- **Unset and `false` are one plan.** The canonical form leaves the field out unless it is true, so a plan stated
+  before the field existed keeps its text, its tag and its store entry, and `volatile: false` reopens that import
+  rather than making a third. `ImportTagTests` holds a tag hashed from the 0.7.x text.
+- **Only ever set.** A range the plan carves or makes starts out not volatile, and a plan cannot name a block the
+  processor's definition made, so there is no flag to clear.
+- **Not built: volatility of one data item.** A mutability setting on a defined datum does the same for one register,
+  and could follow on `set_type`. The block form answers the case measured, and a register block is what a caller
+  knows from a datasheet's memory map.

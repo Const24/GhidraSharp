@@ -547,6 +547,7 @@ internal sealed class HappyFake : CurrentWireFake
             Read = true,
             Write = false,
             Execute = true,
+            Volatile = true,
         });
         return Task.FromResult(reply);
     }

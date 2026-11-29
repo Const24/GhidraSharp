@@ -158,6 +158,85 @@ public sealed class ImportPlanIntegrationTests
         Assert.DoesNotContain("DAT_00002008", claimed.CCode, StringComparison.Ordinal);
     }
 
+    // Two routines on a register block at ffffe000, with their pools:
+    //   2000  mov.l @(pool,pc),r1; mov.b @r1,r0; again: mov.b @r1,r2; cmp/eq r0,r2; bt again; rts; mov r2,r0
+    //         waits until the register at ffffe004 reads another value than it first did.
+    //   2020  mov.l @(pool,pc),r1; mov #0x5a,r0; again: mov.b r0,@r1; bra again; nop
+    //         writes 0x5a to ffffe010 for ever.
+    private static readonly byte[] PollsARegister =
+    [
+        0xD1, 0x03, 0x60, 0x10, 0x62, 0x10, 0x32, 0x00, 0x89, 0xFC, 0x00, 0x0B, 0x60, 0x23, 0x00, 0x09,
+        0xFF, 0xFF, 0xE0, 0x04, .. new byte[0x0C],
+        0xD1, 0x03, 0xE0, 0x5A, 0x21, 0x00, 0xAF, 0xFD, 0x00, 0x09, 0x00, 0x09, 0x00, 0x09, 0x00, 0x09,
+        0xFF, 0xFF, 0xE0, 0x10,
+    ];
+
+    private const string Writer = "00002020";
+
+    private static async Task<(string Waiter, string Writer)> DecompiledOverRegistersAsync(Bench bench, bool? isVolatile)
+    {
+        await bench.OpenAsync([Range("code", "0x2000", "0x34", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = isVolatile }]);
+        return await bench.WithClientAsync(async client =>
+        {
+            await client.DefineFunctionAsync(Writer, ct: Ct);
+            return ((await client.DecompileAtAsync(Sh2Image.Entry, ct: Ct)).CCode, (await client.DecompileAtAsync(Writer, ct: Ct)).CCode);
+        });
+    }
+
+    [Fact]
+    public async Task A_volatile_range_keeps_each_read_of_a_register_and_a_write_no_return_follows()
+    {
+        const string LoopWithNothingInIt = "Do nothing block with infinite loop";
+
+        // The control: with the registers an ordinary block, two reads of one address are one value, so the wait never
+        // ends, and nothing reads what a function that never returns wrote.
+        await using var plain = new Bench(PollsARegister);
+        var folded = await DecompiledOverRegistersAsync(plain, isVolatile: null);
+        Assert.Contains(LoopWithNothingInIt, folded.Waiter, StringComparison.Ordinal);
+        Assert.DoesNotContain("0x5a", folded.Writer, StringComparison.Ordinal);
+
+        await using var marked = new Bench(PollsARegister);
+        var kept = await DecompiledOverRegistersAsync(marked, isVolatile: true);
+        Assert.DoesNotContain(LoopWithNothingInIt, kept.Waiter, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Count(kept.Waiter, @"= \w*ffffe004;"));
+        Assert.Matches(@"\w*ffffe010 = 0x5a;", kept.Writer);
+    }
+
+    [Fact]
+    public async Task The_memory_map_says_which_block_a_plan_marked_volatile()
+    {
+        await using var bench = new Bench(PollsARegister);
+        await bench.OpenAsync([Range("code", "0x2000", "0x34", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = true }]);
+
+        var map = (System.Collections.IEnumerable)await ProgramTools.MemoryMap(bench.Sessions, bench.ProgramId, Ct);
+
+        Assert.Equal(
+            [("code", false), ("io", true)],
+            map.Cast<object>().Select(b => ((string)ToolReply.Field(b, "name")!, (bool)ToolReply.Field(b, "volatile")!)));
+    }
+
+    [Fact]
+    public async Task A_plan_differing_only_in_volatile_opens_another_import_and_stating_it_again_reopens_it()
+    {
+        await using var bench = new Bench(PollsARegister);
+        MemoryPlanEntry[] plain = [Range("code", "0x2000", "0x34", "rx"), Range("io", "0xffffe000", "0x100", "rw")];
+        MemoryPlanEntry[] marked = [plain[0], plain[1] with { Volatile = true }];
+        await bench.OpenAsync(plain);
+        var first = bench.ProgramId;
+
+        var opened = await bench.OpenAsync(marked);
+        var second = bench.ProgramId;
+        Assert.StartsWith(first + "-", second, StringComparison.Ordinal);
+        Assert.Contains("\"volatile\":true", Rendered(ToolReply.Field(opened, "memory_plan")!), StringComparison.Ordinal);
+
+        await bench.CloseAsync();
+        await bench.OpenAsync(marked);
+        Assert.Equal(second, bench.ProgramId);
+        // false is what leaving it out says, so it is the first import and no third.
+        await bench.OpenAsync([plain[0], plain[1] with { Volatile = false }]);
+        Assert.Equal(first, bench.ProgramId);
+    }
+
     [Fact]
     public async Task An_unmapped_range_is_a_window_with_no_bytes_or_with_the_file_bytes_it_names()
     {

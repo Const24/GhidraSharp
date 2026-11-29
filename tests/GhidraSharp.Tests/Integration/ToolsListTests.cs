@@ -399,6 +399,27 @@ public sealed class ToolsListTests
         Assert.Contains("fileOffset", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_volatile_that_is_no_boolean_is_refused_and_a_boolean_gets_through()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync("open_program", OpenStatingVolatileAs("\"yes\""), cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.DoesNotContain("no_such_program", Text(reply), StringComparison.Ordinal);
+
+        reply = await client.CallToolAsync("open_program", OpenStatingVolatileAs("true"), cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.Contains("no_such_program", Text(reply), StringComparison.Ordinal);
+    }
+
+    private static Dictionary<string, object?> OpenStatingVolatileAs(string json) => new()
+    {
+        ["program"] = "no_such_program",
+        ["memoryPlan"] = JsonElement.Parse(
+            $$"""[{"name": "io", "start": "0xffffe000", "size": "0x100", "permissions": "rw", "volatile": {{json}}}]"""),
+    };
+
     private static Dictionary<string, object?> OpenStatingAnEntryWith(string offsetName) => new()
     {
         ["program"] = "no_such_program",

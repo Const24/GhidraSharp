@@ -2886,7 +2886,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             b.isExecute(),
                             holdsFileBytes(b),
                             b.isLoaded(),
-                            b.isOverlay()));
+                            b.isOverlay(),
+                            b.isVolatile()));
                 }
                 return new MemoryBlocksResult(true, out, "");
             }

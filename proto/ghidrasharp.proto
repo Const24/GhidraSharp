@@ -817,6 +817,10 @@ message MemoryRange {
   uint64 size = 3;
   optional uint64 file_offset = 4;
   string permissions = 5;          // some of "rwx", in that order, and never defaulted
+
+  // The bytes change without the program writing them, as a peripheral register's do. The decompiler then keeps
+  // every read of the range and every write to it, where it would fold two reads into one.
+  bool volatile = 6;
 }
 
 message FunctionSeed {
@@ -1027,6 +1031,7 @@ message MemoryBlockInfo {
   bool file_backed = 9;     // holds bytes of the imported file; a processor-defined block does not
   bool loaded = 10;         // in the running program's address space; a file's headers, say, are not
   bool overlay = 11;        // shares its addresses with another block, in a space of its own
+  bool volatile = 12;       // marked as changing without the program writing it, by a memory plan or by other means
 }
 
 message ListMemoryBlocksReply {

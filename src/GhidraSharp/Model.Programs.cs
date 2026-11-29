@@ -124,6 +124,13 @@ public sealed record MemoryRange
 
     /// <summary>Some of r, w and x, in that order. Stated every time: read-only changes what decompiled code says.</summary>
     public required string Permissions { get; init; }
+
+    /// <summary>
+    /// Whether the bytes change without the program writing them, as a peripheral register's do. The decompiler then
+    /// keeps every read of the range and every write to it; without it a loop that waits for a register to change
+    /// reads as one that never ends.
+    /// </summary>
+    public bool Volatile { get; init; }
 }
 
 /// <summary>A function an import is to make.</summary>
@@ -304,6 +311,12 @@ public sealed record GhidraMemoryBlock
 
     /// <summary>Whether it shares its addresses with another block, in a space of its own.</summary>
     public bool Overlay { get; init; }
+
+    /// <summary>
+    /// Whether the block is marked as changing without the program writing it, by a memory plan's
+    /// <see cref="MemoryRange.Volatile"/> or by other means. Always <c>false</c> from a server before wire revision 2.
+    /// </summary>
+    public bool Volatile { get; init; }
 }
 
 /// <summary>A program in a project on disk, as <see cref="GhidraClient.ListProjectProgramsAsync"/> lists it.</summary>

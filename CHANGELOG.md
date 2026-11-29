@@ -531,6 +531,9 @@ below says what an older server answers, it is one that reports this client's wi
   run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
 - **`GhidraClient.WireRevision`** is the wire this client speaks, which `PingReply.wire_revision` gives for a server and the
   `wire-revision` resource in the server jar holds. ([B52](docs/bridge/decisions.md))
+- **`MemoryRange.Volatile`** marks a range of an `ImportPlan` as changing without the program writing it, as peripheral
+  registers do, and `GhidraMemoryBlock.Volatile` says which blocks carry the mark. The decompiler then keeps every read of the
+  range and every write to it. ([D-A2-1](docs/mcp/decisions.md))
 
 #### New in the MCP server
 
@@ -757,6 +760,11 @@ below says what an older server answers, it is one that reports this client's wi
   there, as before.
 - **A read tool's `destructiveHint: false` and `idempotentHint: true` change nothing for a host:** the protocol gives those two
   a meaning only for a tool that is not read-only. For a read, the closed world is the one hint that reads differently.
+- **A `memoryPlan` entry takes `volatile: true`,** for a range whose bytes change without the program writing them, such as
+  peripheral registers. Without it a loop that waits on a register decompiles to "Do nothing block with infinite loop" and the
+  code after it is dropped, and a register write from a function that never returns is lost once the code is marked `rx`. It is
+  part of the import's identity: a plan that differs only in it is another import, and a plan stated without it, or with
+  `false`, opens the import it always did. `memory_map` gives `volatile` for each block. ([D-A2-1](docs/mcp/decisions.md))
 
 ### Fixed
 

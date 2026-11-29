@@ -516,6 +516,7 @@ class GhidraSharpServiceImplTest {
         assertTrue(b.getRead());
         assertFalse(b.getWrite());
         assertTrue(b.getExecute());
+        assertTrue(b.getVolatile());
     }
 
     @Test
@@ -674,6 +675,7 @@ class GhidraSharpServiceImplTest {
                 .setProjectName("prog")
                 .addMemoryPlan(MemoryRange.newBuilder().setName("code").setStart("1000").setSize(16).setPermissions("rx"))
                 .addMemoryPlan(MemoryRange.newBuilder().setName("copy").setStart("8000").setSize(16).setFileOffset(0).setPermissions("r"))
+                .addMemoryPlan(MemoryRange.newBuilder().setName("io").setStart("f000").setSize(16).setPermissions("rw").setVolatile(true))
                 .putAnalyzerOptions("Toy Analyzer", false)
                 .addCodeSeeds("1040")
                 .addFunctionSeeds(FunctionSeed.newBuilder().setAddress("1020").setName("named"))
@@ -685,6 +687,8 @@ class GhidraSharpServiceImplTest {
         // Offset 0 is an offset, and absent is none, which only presence on the wire can tell apart.
         assertEquals(null, plan.memoryPlan().get(0).fileOffset());
         assertEquals(0L, plan.memoryPlan().get(1).fileOffset());
+        assertFalse(plan.memoryPlan().get(1).isVolatile());
+        assertTrue(plan.memoryPlan().get(2).isVolatile());
         assertEquals(false, plan.analyzerOptions().get("Toy Analyzer"));
         assertEquals("1040", plan.codeSeeds().get(0));
         assertEquals("named", plan.functionSeeds().get(0).name());

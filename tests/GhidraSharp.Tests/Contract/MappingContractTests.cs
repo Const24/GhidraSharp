@@ -552,6 +552,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.True(b.Read);
         Assert.False(b.Write);
         Assert.True(b.Execute);
+        Assert.True(b.Volatile);
     }
 
     [Fact]

@@ -45,6 +45,30 @@ started this way loads Ghidra under its first `Ping`, so on a machine where the 
 GhidraScript — plus file and memory access. It is a local tool for a client on the same host. Do not
 expose it.
 
+## Describing a headerless image
+
+A raw image has no container to say where it runs or what its memory is, so `CreateProjectAsync` takes an `ImportPlan`
+beside the base and the entry. Everything in it is applied before analysis and cannot be changed by reopening.
+
+```csharp
+var plan = new ImportPlan
+{
+    MemoryPlan =
+    [
+        new MemoryRange { Name = "code", Start = "0x2000", Size = 0x8000, Permissions = "rx" },
+        new MemoryRange { Name = "io", Start = "0xffffe000", Size = 0x200, Permissions = "rw", Volatile = true },
+    ],
+};
+await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2", baseAddress: "0x2000", plan: plan, ct: ct);
+```
+
+- **Read-only code** lets the decompiler read a literal pool or a jump table as constants; a raw import's one block is
+  writable, where it will not.
+- **`Volatile`** marks bytes that change without the program writing them, as a peripheral register's do. Without it
+  the decompiler folds two reads of a register into one, so a loop that waits for a register to change reads as one
+  that never ends, and a register write from a function that never returns is dropped. `GhidraMemoryBlock.Volatile`
+  says which blocks carry the mark.
+
 ## A corpus, in parallel
 
 One server holds one program at a time. To work through a whole corpus, run a pool of independent

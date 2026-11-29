@@ -65,7 +65,10 @@ public sealed class ProgramTools
             "read literal pools or jump tables in it as constants. Mark only what you know, since bytes that differ " +
             "between builds, marked read-only, get folded into constants too. An unmapped range is a window with no " +
             "bytes, or with fileOffset those file bytes placed there; windows do not help find code, and one reaching " +
-            "the last address of the space draws a warning. Anything else refuses the import.")]
+            "the last address of the space draws a warning. volatile:true on an entry says its bytes change without the " +
+            "program writing them, as a peripheral register's do: the decompiler then keeps every read and write there, " +
+            "where a loop waiting on a register otherwise reads as one that never ends and the code after it is dropped. " +
+            "Anything else refuses the import.")]
         IReadOnlyList<MemoryPlanEntry>? memoryPlan = null,
         [Description(
             "Analyzer name to true or false, for this import. An unknown name refuses the import, and the refusal " +
@@ -439,7 +442,8 @@ public sealed class ProgramTools
     [Description(
         "List the program's memory blocks/sections: for each, its name, address range, size, permissions, and whether " +
         "it has bytes (initialized), holds bytes of the imported file (file_backed), is in the running program's " +
-        "address space (loaded), and shares its addresses with another block in a space of its own (overlay).")]
+        "address space (loaded), shares its addresses with another block in a space of its own (overlay), and is marked " +
+        "as changing without the program writing it (volatile), which a memoryPlan entry states at import.")]
     public static async Task<object> MemoryMap(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -461,6 +465,7 @@ public sealed class ProgramTools
             file_backed = b.FileBacked,
             loaded = b.Loaded,
             overlay = b.Overlay,
+            @volatile = b.Volatile,
         }).ToList();
     }
 }

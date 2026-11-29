@@ -375,7 +375,7 @@ class FakeEngine implements GhidraEngine {
     @Override
     public MemoryBlocksResult listMemoryBlocks() {
         return new MemoryBlocksResult(true,
-                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true, true, false)), "");
+                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true, true, false, true)), "");
     }
 
     @Override

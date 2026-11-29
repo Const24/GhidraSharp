@@ -184,10 +184,20 @@ language and seconds for ARM's.
 
 Three more things only you can know, all part of the import's identity, so one that differs opens another import:
 
-- **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
+- **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset, volatile}`. A raw import's one block
+  is otherwise
   writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
   Read-only is your
   claim: bytes that differ between builds of the same code, marked read-only, become constants in the decompiled text. Leave those `rw`.
+  - **Peripheral registers take `volatile: true`,** on a window over them (`{name: "io", start: "0xffffe000", size: "0x200",
+    permissions: "rw", volatile: true}`). A register changes without the program writing it, and the decompiler assumes memory does
+    not: two reads of one address become one value, so a loop that waits for a register to change comes out as
+    `do { } while( true )` under "Do nothing block with infinite loop", with the code after it removed as unreachable. Marked
+    volatile, every read of the range and every write to it stays in the C.
+  - **Marking code `rx` is what exposes a second loss, and `volatile` cures that one too.** Once the pool that holds a register's
+    address is a constant, a write to that register from a function that never returns is dropped, since nothing reads it back: a
+    routine that feeds a register for ever decompiles to an empty loop. With the register's range volatile the write is kept.
+  - `memory_map` says `volatile` on each block.
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after

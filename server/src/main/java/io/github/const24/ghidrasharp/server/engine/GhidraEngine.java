@@ -287,8 +287,11 @@ public interface GhidraEngine {
     record PointerTable(String address, int count) {
     }
 
-    /** One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none. */
-    record MemoryRange(String name, String start, long size, Long fileOffset, String permissions) {
+    /**
+     * One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none.
+     * isVolatile marks bytes that change without the program writing them.
+     */
+    record MemoryRange(String name, String start, long size, Long fileOffset, String permissions, boolean isVolatile) {
     }
 
     /** A function to make; a blank name leaves it to Ghidra. */
@@ -741,7 +744,8 @@ public interface GhidraEngine {
             boolean execute,
             boolean fileBacked,
             boolean loaded,
-            boolean overlay) {
+            boolean overlay,
+            boolean isVolatile) {
     }
 
     /** Result of listing memory blocks. */

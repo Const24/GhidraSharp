@@ -196,6 +196,7 @@ public sealed partial class GhidraClient
                 Start = range.Start,
                 Size = range.Size,
                 Permissions = range.Permissions,
+                Volatile = range.Volatile,
             };
             if (range.FileOffset is { } offset)
             {
@@ -361,6 +362,7 @@ public sealed partial class GhidraClient
             FileBacked = b.FileBacked,
             Loaded = b.Loaded,
             Overlay = b.Overlay,
+            Volatile = b.Volatile,
         })];
     }
 }

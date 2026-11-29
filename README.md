@@ -107,12 +107,12 @@ unless its line names the client's methods in parentheses after the RPC.
 - `OpenProgram` — open an analyzed project's program by its name, its path, or the SHA-256 of the file it was
   imported from (looked for only once the project's lock is taken); or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analyzed and saved; takes
-  `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
-  switches and code, function and pointer-table seeds, reporting what became of each
+  `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions and a volatile
+  mark, analyzer switches and code, function and pointer-table seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from; asked to
   compare, it says for each what the other languages of its processor decode that it does not
-- `ListMemoryBlocks` — the program's sections: name, range, size, permissions
+- `ListMemoryBlocks` — the program's sections: name, range, size, permissions, and whether it is marked volatile
 - `ListProjectPrograms` — every program a project holds, by its path in the project's folders, read under the
   project's lock; a project another process holds is refused, as an open of it is, with the holder its lock file
   names; `OpenProgram` opens one in a folder by that path
