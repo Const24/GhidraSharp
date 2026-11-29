@@ -4051,3 +4051,24 @@ published version cannot be replaced. Each of these went through on the tree D16
   version, a jar of another commit and a jar that names none, beside the one that packs; `ToolPackageTests` holds
   the tool to the same target, its package to the dist's jars and to nothing left in either publish folder, and a
   suffixed pack with no build to its refusal.
+
+## D-D-1 — `command_line` reads what is still on the line
+
+**Accepted.** A start carries the jars of the server and of Ghidra in a jar's manifest
+([B-D-1](../bridge/decisions.md)), so the two failures `server_info`'s `command_line` check was added for, a tool
+under a profile the machine's ANSI code page cannot write and a Ghidra under a long path, are starts that work,
+and the check reads `ok` for them. It stays, on Windows, for what a start still refuses, and says which it is.
+
+- **The java.** A JDK under a folder the code page cannot write does not find its own runtime: `failed`, naming
+  the java's path, with the remedy to use a JDK under a folder that code page writes and point `--java` or
+  `JAVA_HOME` at it.
+- **What an argfile leaves on the line.** An option in the `--argfile` file that the code page cannot write, a
+  path in it for one, or the argfile's own path where the file names no classpath and java reads it itself:
+  `failed`, naming that text, with the remedy to move the file it names or to leave `--argfile` out where a server
+  is beside the dll. The tool passes java no option of its own that names a path.
+- **The length.** Only an argfile's options can now fill the 32,766 characters: `failed` with both numbers, and
+  the remedy is fewer or shorter options.
+- **`ok` says why:** the two numbers, the code page, and that the jars of the server and of Ghidra are not on the
+  line wherever they are. An open that fails on the line still ends with the check's remedy.
+- **What holds it:** `ServerDiagnosticsTests`, for a server under such a folder that passes and a java under one
+  that fails with its remedy; `ToolPackageTests`, for `ok` on a tool installed under such a folder.

@@ -133,13 +133,27 @@ public sealed class ServerDiagnosticsTests
         Assert.Null(ServerDiagnostics.NamedServerGone(run.Options.ToServerOptions()));
     }
 
-    // The tool's own server sits under the user's profile, and java on Windows reads its classpath through the ANSI
-    // code page: under a profile name that code page lacks, java exits saying it cannot find its main class.
+    // The tool's own server sits under the user's profile, and java on Windows reads its command line through the ANSI
+    // code page. The classpath is not on that line, so a profile name the code page lacks keeps no start from its jars.
     [Fact]
-    public void A_server_under_a_folder_the_code_page_cannot_write_fails_the_command_line_check_which_says_what_to_move()
+    public void A_server_under_a_folder_the_code_page_cannot_write_passes_the_command_line_check()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
         var run = new Scene { WithServerDir = true, ServerFolder = "\u5de5\u5177" };
+
+        var line = run.Checks().Single(c => c.Name == "command_line");
+
+        Assert.Equal(ServerDiagnostics.Ok, line.Status);
+        Assert.Contains("not on the line", line.Detail, StringComparison.Ordinal);
+        Assert.Null(ServerDiagnostics.CommandLineRefused(run.Options.ToServerOptions()));
+    }
+
+    // Java finds its own runtime from its path, through that code page: this one no launch can keep off the line.
+    [Fact]
+    public void A_java_under_a_folder_the_code_page_cannot_write_fails_the_command_line_check_which_says_what_to_point_at_another()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
+        var run = new Scene { WithServerDir = true, JavaFolder = "\u5de5\u5177" };
         var good = new Scene { WithServerDir = true };
 
         var line = run.Checks().Single(c => c.Name == "command_line");
@@ -154,9 +168,9 @@ public sealed class ServerDiagnosticsTests
             return;
         }
         Assert.Equal(ServerDiagnostics.Failed, line.Status);
-        Assert.Contains(Path.Combine(run.Options.ServerDir!, "lib"), line.Detail, StringComparison.Ordinal);
+        Assert.Contains($"'{run.Java}'", line.Detail, StringComparison.Ordinal);
         Assert.Contains("ANSI code page", line.Detail, StringComparison.Ordinal);
-        Assert.Contains("point --server-dir at it", line.Remedy, StringComparison.Ordinal);
+        Assert.Contains("point --java or JAVA_HOME at it", line.Remedy, StringComparison.Ordinal);
         Assert.Equal(line.Remedy, refused);
     }
 
@@ -324,7 +338,7 @@ public sealed class ServerDiagnosticsTests
             ? Path.Combine(_root, "nowhere", FakeJava.FileName)
             : Launcher
                 ? FakeJava.Launcher(Path.Combine(_root, "launchers"), 0x014C)
-                : FakeJava.Runtime(Path.Combine(_root, "jdk"), JdkVersion, JdkArch);
+                : FakeJava.Runtime(Path.Combine(_root, JavaFolder, "jdk"), JdkVersion, JdkArch);
 
         public bool WithGhidraFolder { get; init; } = true;
 
@@ -334,6 +348,9 @@ public sealed class ServerDiagnosticsTests
 
         /// <summary>The folder the server folder is in, under the scene's root.</summary>
         public string ServerFolder { get; init; } = "";
+
+        /// <summary>The folder the java's runtime is in, under the scene's root.</summary>
+        public string JavaFolder { get; init; } = "";
 
         /// <summary>The number in the server's <c>wire-revision</c>, or <c>null</c> for a server from before it had one.</summary>
         public int? ServerWire { get; init; } = GhidraClient.WireRevision;

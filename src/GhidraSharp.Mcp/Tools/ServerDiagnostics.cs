@@ -282,9 +282,10 @@ internal static class ServerDiagnostics
     internal static string? CommandLineRefused(GhidraServerOptions server) =>
         OperatingSystem.IsWindows() && CommandLine(server) is { Status: Failed } refused ? refused.Remedy : null;
 
-    // Java on Windows reads its classpath through the ANSI code page, and the tool's own server sits under the user's
-    // profile by default, so a profile name outside that code page is a server java cannot find; and Windows takes a
-    // command line of 32,767 characters, which the classpath spends a jar at a time (B53).
+    // Java on Windows reads its command line, and finds its own runtime, through the ANSI code page, and Windows takes a
+    // line of 32,767 characters. A start keeps the jars of the server and of Ghidra off the line, in the manifest of a
+    // jar, so a tool under a profile named outside the code page starts: what can still fail is the java's own path, and
+    // what an argfile puts on the line (B53, B-D-1).
     [SupportedOSPlatform("windows")]
     private static Check CommandLine(GhidraServerOptions options)
     {
@@ -299,34 +300,24 @@ internal static class ServerDiagnostics
             return new Check(name, Unknown, "There is no launch to measure: the server or the Ghidra install is missing, as its own check says.");
         }
         var measured = $"{line.Length} of the {line.Limit} characters Windows takes";
-        if (line.UnwritablePath is { } path)
+        if (line.UnwritablePath is { } text)
         {
-            var server = GhidraServer.Locate(options);
-            var inServer = server.Path is { } folder && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
-            return new Check(name, Failed,
-                $"'{path}' is on java's command line, and this machine's ANSI code page ({line.CodePage}) cannot write that path: java reads " +
-                "its classpath through it, and would exit saying it cannot find its main class.",
-                !inServer
-                    ? "Put the Ghidra install under a folder whose name that code page writes, such as plain ASCII, and point --ghidra or GHIDRA_INSTALL_DIR at it."
-                    : server.Source == ServerSource.BesideApp
-                        ? "Put this tool under such a folder, plain ASCII for one: install it with 'dotnet tool install --tool-path <folder>', or " +
-                          "set NUGET_PACKAGES to one for 'dotnet tool execute'. Or copy the ghidrasharp-server folder beside this dll to one and " +
-                          "pass --server-dir, again at each update."
-                        : $"Put that server under a folder whose name that code page writes, such as plain ASCII, and point {Flag(server.Source)} at it.");
+            return text == GhidraServer.LocateJava(options).Path
+                ? new Check(name, Failed,
+                    $"The java a start runs is '{text}', and this machine's ANSI code page ({line.CodePage}) cannot write that path: java finds " +
+                    "its own runtime through it, and would exit saying it could not find java.dll.",
+                    "Use a JDK under a folder whose name that code page writes, such as plain ASCII, and point --java or JAVA_HOME at it.")
+                : new Check(name, Failed,
+                    $"'{text}' is on java's command line, and this machine's ANSI code page ({line.CodePage}) cannot write it: java reads the " +
+                    "line through it, and would read another text. The jars of the server and of Ghidra are not on the line, so this is from the " +
+                    "argfile: an option in it that names a file, or the argfile itself where it names no classpath.",
+                    "Put that file under a folder whose name that code page writes, such as plain ASCII, or leave --argfile out where a server is beside this dll.");
         }
         return line.Fits
-            ? new Check(name, Ok, $"{measured}, and code page {line.CodePage} writes every path on it")
+            ? new Check(name, Ok, $"{measured}, and code page {line.CodePage} writes all of it; the jars of the server and of Ghidra are not on the line, wherever they are")
             : new Check(name, Failed,
-                $"{measured}: Windows would refuse to start java. The classpath names every jar of the server and of Ghidra by its whole path.",
-                "Put the Ghidra install under a shorter path: each character of it is spent once for every jar Ghidra has, well over a hundred.");
-
-        static string Flag(ServerSource source) => source switch
-        {
-            ServerSource.ArgFileOption => "--argfile",
-            ServerSource.EnvironmentVariable => "GHIDRASHARP_SERVER_DIR",
-            ServerSource.ServerDirectoryOption or ServerSource.BesideApp or ServerSource.NotFound => "--server-dir",
-            _ => throw new ArgumentOutOfRangeException(nameof(source)),
-        };
+                $"{measured}: Windows would refuse to start java. The jars of the server and of Ghidra are not on the line, so what fills it is the argfile's options.",
+                "Give the argfile fewer options, or shorter ones.");
     }
 
     internal const string WireRevisionResource = "wire-revision";
