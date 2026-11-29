@@ -278,9 +278,13 @@ public sealed partial class SessionManager(
     {
         var lines = new[]
         {
-            failure is GhidraServerTooOldException or InvalidOperationException
-                ? ServerDiagnostics.ServerStarted(serverOptions, knownOlder: failure is GhidraServerTooOldException)
-                : null,
+            // A command line java would not take started no server, so there is none to name: what to move is the line.
+            failure is InvalidOperationException && ServerDiagnostics.CommandLineRefused(serverOptions) is { } move
+                ? move
+                : failure is GhidraServerTooOldException or InvalidOperationException
+                    ? ServerDiagnostics.ServerStarted(serverOptions, knownOlder: failure is GhidraServerTooOldException)
+                    : null,
+            failure is IOException ? ServerDiagnostics.NamedServerGone(serverOptions) : null,
             ServerDiagnostics.StartHint(serverOptions, environment ?? Environment.GetEnvironmentVariable),
         }.OfType<string>().ToList();
         return lines.Count == 0 ? null : string.Join('\n', lines);

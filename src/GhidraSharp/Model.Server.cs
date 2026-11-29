@@ -64,3 +64,19 @@ public enum JavaSource
 /// <param name="Architecture">What the executable is built for, from its header, else <c>OS_ARCH</c> in the <c>release</c> file;
 /// <c>null</c> when neither says. Ghidra asks for a 64-bit JDK, and a 32-bit one cannot reserve the heap a server asks for.</param>
 public sealed record JavaLocation(JavaSource Source, string? Path, string? Version, System.Runtime.InteropServices.Architecture? Architecture);
+
+/// <summary>
+/// The command line a launch hands java, against what this machine takes (<see cref="GhidraServer.MeasureCommandLine(GhidraServerOptions?)"/>).
+/// Windows takes a command line of 32,767 characters, and java there reads its classpath through the machine's ANSI code
+/// page: a jar under a folder that code page cannot write is one java does not find. Elsewhere neither holds.
+/// </summary>
+/// <param name="Length">Its length in characters, with the java's path and every quote.</param>
+/// <param name="Limit">The most characters the operating system takes, or <c>null</c> where it sets no limit a launch can reach.</param>
+/// <param name="CodePage">The ANSI code page java reads its command line through, or <c>null</c> off Windows.</param>
+/// <param name="UnwritablePath">The first classpath entry, or the argfile, that the code page cannot write; <c>null</c> when
+/// it writes them all, as a machine set to UTF-8 does.</param>
+public sealed record ServerCommandLine(int Length, int? Limit, int? CodePage, string? UnwritablePath)
+{
+    /// <summary>Whether java can take it: within the limit, and every path one the code page writes.</summary>
+    public bool Fits => UnwritablePath is null && (Limit is not { } limit || Length <= limit);
+}

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
 
@@ -24,9 +25,13 @@ internal static class ServerDiagnostics
             GhidraInstall(install, properties),
             Jdk(options, properties, environment),
             Decompiler(install, properties),
-            Server(options),
+            Server(options.ToServerOptions()),
             ServerWire(options),
         };
+        if (OperatingSystem.IsWindows())
+        {
+            checks.Add(CommandLine(options.ToServerOptions()));
+        }
         if (ArgFileGhidra(options, install) is { } argFile)
         {
             checks.Add(argFile);
@@ -241,19 +246,87 @@ internal static class ServerDiagnostics
             : new Check(name, Failed, $"{path} does not exist, so programs open and nothing decompiles.", "A release build carries it for its platforms; otherwise build it with Ghidra's support/buildNatives.");
     }
 
-    private static Check Server(McpOptions options)
+    private static Check Server(GhidraServerOptions options)
     {
         const string name = "server";
-        var server = GhidraServer.Locate(options.ToServerOptions());
+        var server = GhidraServer.Locate(options);
         if (server.Path is null)
         {
             return new Check(name, Failed, "No server is named and none is beside this dll.",
                 $"{OwnServer("--server-dir")} Or pass --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
         }
         var found = server.Source == ServerSource.ArgFileOption ? File.Exists(server.Path) : Directory.Exists(Path.Combine(server.Path, "lib"));
-        return found
-            ? new Check(name, Ok, $"{server.Path}, from {Why(server.Source)}")
-            : new Check(name, Failed, $"{server.Path}, from {Why(server.Source)}, does not exist.", "Pass --server-dir, or --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
+        if (found)
+        {
+            return new Check(name, Ok, $"{server.Path}, from {Why(server.Source)}");
+        }
+        // Only a flag names a server that is not there: the variable and the folder beside the dll count once they exist.
+        // The flag is given already, so the way out is another value for it, or none where this dll has a server.
+        var remedy = server.Source == ServerSource.ArgFileOption
+            ? "Point --argfile at one that exists, from 'writeServerArgs' or 'dotnet publish'" +
+              (ServerBesideThisDll ? "; or leave it out for the server beside this dll." : ".")
+            : ServerBesideThisDll
+                ? "Point --server-dir at a ghidrasharp-server folder that exists, or leave it out for the server beside this dll."
+                : OwnServer("--server-dir");
+        return new Check(name, Failed, $"{server.Path}, from {Why(server.Source)}, does not exist.", remedy);
+    }
+
+    /// <summary>
+    /// A server a flag names that is not there, said where a start fails on it: the client's own refusal speaks of its
+    /// package and options, and a host's entry has flags. <c>null</c> where the server named exists, or none is named.
+    /// </summary>
+    internal static string? NamedServerGone(GhidraServerOptions server) =>
+        GhidraServer.Locate(server).Path is not null && Server(server) is { Status: Failed } gone ? $"{gone.Detail} {gone.Remedy}" : null;
+
+    /// <summary>What to move where java cannot take the command line of a start, said where that start is refused; else <c>null</c>.</summary>
+    internal static string? CommandLineRefused(GhidraServerOptions server) =>
+        OperatingSystem.IsWindows() && CommandLine(server) is { Status: Failed } refused ? refused.Remedy : null;
+
+    // Java on Windows reads its classpath through the ANSI code page, and the tool's own server sits under the user's
+    // profile by default, so a profile name outside that code page is a server java cannot find; and Windows takes a
+    // command line of 32,767 characters, which the classpath spends a jar at a time (D165).
+    [SupportedOSPlatform("windows")]
+    private static Check CommandLine(GhidraServerOptions options)
+    {
+        const string name = "command_line";
+        ServerCommandLine line;
+        try
+        {
+            line = GhidraServer.MeasureCommandLine(options);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException)
+        {
+            return new Check(name, Unknown, "There is no launch to measure: the server or the Ghidra install is missing, as its own check says.");
+        }
+        var measured = $"{line.Length} of the {line.Limit} characters Windows takes";
+        if (line.UnwritablePath is { } path)
+        {
+            var server = GhidraServer.Locate(options);
+            var inServer = server.Path is { } folder && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+            return new Check(name, Failed,
+                $"'{path}' is on java's command line, and this machine's ANSI code page ({line.CodePage}) cannot write that path: java reads " +
+                "its classpath through it, and would exit saying it cannot find its main class.",
+                !inServer
+                    ? "Put the Ghidra install under a folder whose name that code page writes, such as plain ASCII, and point --ghidra or GHIDRA_INSTALL_DIR at it."
+                    : server.Source == ServerSource.BesideApp
+                        ? "Put this tool under such a folder, plain ASCII for one: install it with 'dotnet tool install --tool-path <folder>', or " +
+                          "set NUGET_PACKAGES to one for 'dotnet tool execute'. Or copy the ghidrasharp-server folder beside this dll to one and " +
+                          "pass --server-dir, again at each update."
+                        : $"Put that server under a folder whose name that code page writes, such as plain ASCII, and point {Flag(server.Source)} at it.");
+        }
+        return line.Fits
+            ? new Check(name, Ok, $"{measured}, and code page {line.CodePage} writes every path on it")
+            : new Check(name, Failed,
+                $"{measured}: Windows would refuse to start java. The classpath names every jar of the server and of Ghidra by its whole path.",
+                "Put the Ghidra install under a shorter path: each character of it is spent once for every jar Ghidra has, well over a hundred.");
+
+        static string Flag(ServerSource source) => source switch
+        {
+            ServerSource.ArgFileOption => "--argfile",
+            ServerSource.EnvironmentVariable => "GHIDRASHARP_SERVER_DIR",
+            ServerSource.ServerDirectoryOption or ServerSource.BesideApp or ServerSource.NotFound => "--server-dir",
+            _ => throw new ArgumentOutOfRangeException(nameof(source)),
+        };
     }
 
     internal const string WireRevisionResource = "wire-revision";

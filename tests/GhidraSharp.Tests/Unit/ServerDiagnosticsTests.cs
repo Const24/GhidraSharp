@@ -95,17 +95,69 @@ public sealed class ServerDiagnosticsTests
 
         var wire = old.Checks().Single(c => c.Name == "server_wire");
         var server = ServerDiagnostics.Run(none.Options with { ArgFile = null }, none.Environment).Single(c => c.Name == "server");
+        var gone = ServerDiagnostics.Run(none.Options with { ServerDir = Path.Combine(none.Options.StoreDir, "no-server") }, none.Environment).Single(c => c.Name == "server");
         var start = ServerDiagnostics.ServerStarted(new GhidraServerOptions(), knownOlder: false);
 
         Assert.DoesNotContain("for the one beside this dll", wire.Remedy, StringComparison.Ordinal);
         Assert.Equal(ServerDiagnostics.Failed, server.Status);
-        Assert.All((string[])[wire.Remedy!, server.Remedy!, start], text =>
+        Assert.Equal(ServerDiagnostics.Failed, gone.Status);
+        Assert.All((string[])[wire.Remedy!, server.Remedy!, gone.Remedy!, start], text =>
         {
             Assert.Contains($"the installed Const24.GhidraSharp.Mcp {ServerInfoTools.Version} tool", text, StringComparison.Ordinal);
             Assert.Contains("'installDist'", text, StringComparison.Ordinal);
             Assert.DoesNotContain(".zip", text, StringComparison.Ordinal);
             Assert.DoesNotContain("releases", text, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    // A flag that names a server no longer there is given already, so "pass --server-dir" says nothing: the remedy is
+    // another value for it. No server is beside this dll here, so neither remedy offers leaving the flag out.
+    [Theory]
+    [InlineData(true, "Point --server-dir at the server of this version")]
+    [InlineData(false, "Point --argfile at one that exists")]
+    public void A_flag_naming_a_server_that_is_gone_is_told_what_to_point_it_at(bool serverDir, string remedy)
+    {
+        using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", null);
+        var run = new Scene();
+        var nowhere = Path.Combine(run.Options.StoreDir, "gone");
+        var options = serverDir ? run.Options with { ServerDir = nowhere } : run.Options with { ArgFile = nowhere };
+
+        var server = ServerDiagnostics.Run(options, run.Environment).Single(c => c.Name == "server");
+        var atAStart = ServerDiagnostics.NamedServerGone(options.ToServerOptions());
+
+        Assert.Equal(ServerDiagnostics.Failed, server.Status);
+        Assert.Contains($"{nowhere}, from {(serverDir ? "--server-dir" : "--argfile")}, does not exist.", server.Detail, StringComparison.Ordinal);
+        Assert.Contains(remedy, server.Remedy, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pass --server-dir", server.Remedy, StringComparison.Ordinal);
+        Assert.Equal($"{server.Detail} {server.Remedy}", atAStart);
+        Assert.Null(ServerDiagnostics.NamedServerGone(run.Options.ToServerOptions()));
+    }
+
+    // The tool's own server sits under the user's profile, and java on Windows reads its classpath through the ANSI
+    // code page: under a profile name that code page lacks, java exits saying it cannot find its main class.
+    [Fact]
+    public void A_server_under_a_folder_the_code_page_cannot_write_fails_the_command_line_check_which_says_what_to_move()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows hands java its command line through a code page");
+        var run = new Scene { WithServerDir = true, ServerFolder = "\u5de5\u5177" };
+        var good = new Scene { WithServerDir = true };
+
+        var line = run.Checks().Single(c => c.Name == "command_line");
+        var refused = ServerDiagnostics.CommandLineRefused(run.Options.ToServerOptions());
+
+        Assert.Equal(ServerDiagnostics.Ok, good.StatusOf("command_line"));
+        Assert.Null(ServerDiagnostics.CommandLineRefused(good.Options.ToServerOptions()));
+        if (GhidraServer.MeasureCommandLine(run.Options.ToServerOptions()).CodePage == 65001)
+        {
+            // A machine set to UTF-8 writes every path, and java takes this one there.
+            Assert.Equal(ServerDiagnostics.Ok, line.Status);
+            return;
+        }
+        Assert.Equal(ServerDiagnostics.Failed, line.Status);
+        Assert.Contains(Path.Combine(run.Options.ServerDir!, "lib"), line.Detail, StringComparison.Ordinal);
+        Assert.Contains("ANSI code page", line.Detail, StringComparison.Ordinal);
+        Assert.Contains("point --server-dir at it", line.Remedy, StringComparison.Ordinal);
+        Assert.Equal(line.Remedy, refused);
     }
 
     [Fact]
@@ -199,6 +251,28 @@ public sealed class ServerDiagnosticsTests
         Assert.Contains("This server's environment has no GHIDRA_INSTALL_DIR.", failed.Message, StringComparison.Ordinal);
     }
 
+    // The client's refusal of a folder with no lib speaks of its package and of an option, and a host's entry has a flag.
+    [Fact]
+    public async Task A_start_on_a_server_folder_that_is_gone_says_which_flag_named_it_and_what_to_point_it_at()
+    {
+        using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", null);
+        var root = Directory.CreateTempSubdirectory("ghs_gone_server_").FullName;
+        var options = new McpOptions
+        {
+            StoreDir = Path.Combine(root, "store"),
+            JournalDir = Path.Combine(root, "journal"),
+            ServerDir = Path.Combine(root, "old-unzipped", "ghidrasharp-server"),
+            JavaExe = FakeJava.ExitingWith(3),
+        };
+        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
+            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+
+        var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains($"{options.ServerDir}, from --server-dir, does not exist.", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("Point --server-dir at", failed.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_snapshot_whose_start_fails_says_what_the_environment_lacks()
     {
@@ -258,6 +332,9 @@ public sealed class ServerDiagnosticsTests
 
         public bool WithServerDir { get; init; }
 
+        /// <summary>The folder the server folder is in, under the scene's root.</summary>
+        public string ServerFolder { get; init; } = "";
+
         /// <summary>The number in the server's <c>wire-revision</c>, or <c>null</c> for a server from before it had one.</summary>
         public int? ServerWire { get; init; } = GhidraClient.WireRevision;
 
@@ -287,7 +364,7 @@ public sealed class ServerDiagnosticsTests
                 {
                     Write(Path.Combine(resources, ServerDiagnostics.WireRevisionResource), wire + "\n");
                 }
-                var serverDir = Path.Combine(_root, "server");
+                var serverDir = Path.Combine(_root, ServerFolder, "server");
                 var serverJar = Path.Combine(serverDir, "lib", "GhidraSharpServer.jar");
                 if (WithServerDir && !File.Exists(serverJar))
                 {
