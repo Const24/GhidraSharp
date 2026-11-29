@@ -95,7 +95,23 @@ public sealed class ToolsListTests
         Assert.Equal([.. Listed.Append("run_script").Order(StringComparer.Ordinal)], Names(await ToolsAsync("--dangerously-allow-scripts")));
     }
 
-    private readonly record struct Hints(bool? ReadOnly, bool? Destructive, bool? Idempotent, bool? OpenWorld);
+    private readonly record struct Hints(bool? ReadOnly, bool? Destructive, bool? Idempotent, bool? OpenWorld)
+    {
+        // One line per hint that differs, as the protocol spells it: a collection assert cuts each entry short of the value.
+        internal IEnumerable<string> DifferFrom(Hints table, string tool)
+        {
+            (string Hint, bool? Sent, bool? Table)[] pairs =
+            [
+                ("readOnlyHint", ReadOnly, table.ReadOnly),
+                ("destructiveHint", Destructive, table.Destructive),
+                ("idempotentHint", Idempotent, table.Idempotent),
+                ("openWorldHint", OpenWorld, table.OpenWorld),
+            ];
+            return pairs.Where(p => p.Sent != p.Table).Select(p => $"{tool}: {p.Hint} is {Said(p.Sent)}, and the table has {Said(p.Table)}");
+        }
+
+        private static string Said(bool? hint) => hint switch { true => "true", false => "false", null => "absent" };
+    }
 
     private static readonly Hints Reads = new(true, false, true, false);
 
@@ -152,7 +168,7 @@ public sealed class ToolsListTests
     };
 
     // A hint left out reaches a host as the protocol's default, not as nothing: save_program and server_info, which declared
-    // none, were read as destructive, not idempotent and open world, and every read as one a host may not repeat.
+    // none, were read as destructive, not idempotent and open world, and every other tool but run_script as open world.
     [Fact]
     public async Task Every_tool_declares_all_four_hints_as_the_table_gives_them()
     {
@@ -164,7 +180,8 @@ public sealed class ToolsListTests
             StringComparer.Ordinal);
 
         Assert.Equal(Declared.Keys.Order(StringComparer.Ordinal), sent.Keys.Order(StringComparer.Ordinal));
-        Assert.Empty(sent.Where(s => s.Value != Declared[s.Key]).Select(s => $"{s.Key} sends {s.Value}, and the table has {Declared[s.Key]}"));
+        var differing = sent.OrderBy(s => s.Key, StringComparer.Ordinal).SelectMany(s => s.Value.DifferFrom(Declared[s.Key], s.Key)).ToList();
+        Assert.True(differing.Count == 0, string.Join(Environment.NewLine, differing));
     }
 
     private static readonly string[] CountingDocs = ["README.md", "docs/mcp/architecture.md", "docs/mcp/using.md"];

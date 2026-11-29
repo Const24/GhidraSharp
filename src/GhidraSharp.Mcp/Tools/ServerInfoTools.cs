@@ -17,7 +17,8 @@ public sealed class ServerInfoTools
     [Description(
         "The GhidraSharp MCP server's version, which Ghidra server it starts and what that passed over, and whether this " +
         "machine can run it. Each check says ok, failed or unknown, and what to do about a failure: ask this first when " +
-        "open_program will not start. Needs no open program or Ghidra connection, and starts nothing.")]
+        "open_program will not start. Needs no open program or Ghidra connection, and starts nothing. Not read-only: its " +
+        "store and journal checks create each folder where it is missing, and write and delete an empty probe file there.")]
     public static object ServerInfo(McpOptions options, SessionManager sessions)
     {
         ArgumentNullException.ThrowIfNull(options);

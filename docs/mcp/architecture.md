@@ -184,13 +184,18 @@ moment's refusal from another server on the directory or a tool reading the file
 Composed where composition saves the agent a turn, not mapped 1:1 onto the client (D7).
 
 Every tool declares all four MCP hints, because a hint left out reaches a host as the protocol's default, which is
-destructive, not idempotent and open world (D159). A tool that changes nothing is `ReadOnly`. Three that a caller might
-take for reads are not: `decompile_all` and `function_fingerprints` write a file under the export folder (D146), and
-`server_info` creates the store and journal folders where they are missing and writes and deletes a probe file in each, so
-a host that calls only read-only tools in some mode does not call it there. Those three and `open_program` destroy
-nothing. The markup tools, `save_program` and `close_program` are `Destructive`. A call with the same arguments again
-changes nothing more for every tool but `open_program`, `analyze` and `run_script`, which are not `Idempotent`.
-`run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and nothing else.
+destructive, not idempotent and open world (D159). A tool that changes no program, no project's contents and no file a
+caller names is `ReadOnly`. Such a read can still make the server write its record of an open made earlier: a read of a
+program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the project and, for a
+program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for a JVM found dead.
+Three that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
+under the export folder (D146), and `server_info` creates the store and journal folders where they are missing and writes
+and deletes a probe file in each, so a host that calls only read-only tools in some mode does not call it there. Those
+three and `open_program` are not `Destructive`: an export replaces only the file the same tool wrote for the same program
+before. The markup tools, `save_program`, `close_program` and `run_script` are `Destructive`. A call with the same
+arguments again changes nothing more for every tool but `open_program`, `analyze` and `run_script`, which are not
+`Idempotent`. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and
+nothing else.
 
 The tools, by group:
 
