@@ -267,8 +267,8 @@ back reopens the program rather than importing a copy.
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
-- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
-  `transfer_markup`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `clear_data` `define_function` `analyze` `markup_history`
+  `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -386,6 +386,14 @@ A few are worth knowing about before you need them:
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
   line it writes is not replayed: after `replay_markup` put code back, call `analyze` (D138).
+- **`clear_data`** — takes a type off bytes: the defined data at or around `address` goes back to undefined bytes, whole,
+  an array or a structure from inside it too. With `end` it clears every item that starts from `address` through `end`
+  and the one that holds `address`, and an item that starts in the range goes whole, past `end` too. It clears data
+  only: an instruction there refuses the call with nothing cleared, unless `includeInstructions` is true. `set_type`
+  with the type `undefined` clears one item the same way and does not refuse an instruction, which then leaves its
+  function's listing. A call clears at most 1000 items, and a range that holds more is refused with where to split it.
+  Each item cleared is a `set_type` line to `undefined` in the journal, at the item's start, so `replay_markup` clears
+  it again on a program imported anew (D-B2-4).
 - **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
   with a leading underscore, `_mov.l` for `mov.l`, so a count by mnemonic strips it. The branch's own `pcode` holds the slot's
   operations too, so a count over both counts the slot twice. A nop's `pcode` can be a `COPY` of a register onto itself, as

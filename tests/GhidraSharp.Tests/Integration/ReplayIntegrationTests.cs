@@ -616,6 +616,26 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(2, Total(second, "existing"));
     }
 
+    // The word the code loads its call target from is typed by analysis at every import, so only the clear's own line
+    // takes it away again: set_type to undefined, holding the type it took, which makes finding that type no conflict.
+    [Fact]
+    public async Task An_item_clear_data_took_is_cleared_again_on_a_rebuilt_project()
+    {
+        const string Pool = "00002014";
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        Assert.True((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Pool, ct: Ct);
+
+        await bench.RebuildAsync();
+        Assert.True((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
+        var report = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+
+        Assert.Empty(Rows(report));
+        Assert.Equal(1, Count(report, "applied", "set_type"));
+        Assert.False((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
+    }
+
     [Fact]
     public async Task A_type_taking_data_past_its_first_byte_is_a_conflict_that_says_what_goes()
     {

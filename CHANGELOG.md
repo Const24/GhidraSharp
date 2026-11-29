@@ -757,6 +757,12 @@ below says what an older server answers, it is one that reports this client's wi
   dump. As it can write that file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does
   not: a host that runs only read-only tools in some mode does not call it there.
   ([D-B2-3](docs/mcp/decisions.md))
+- **`clear_data`** is a new tool: it takes a type off bytes. The defined data at or around `address`, or with `end` every
+  item that starts from `address` through `end` and the one that holds `address`, goes back to undefined bytes, and the
+  reply names each item with its type and length. An instruction there refuses the call with nothing cleared unless
+  `includeInstructions` is true. `set_type` with the type `undefined`, the only way until now, clears an instruction
+  without asking, and its description now says what it clears. Each item cleared is journaled as a `set_type` line to
+  `undefined`, so `replay_markup` clears it again and the journal gains no kind. ([D-B2-4](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to

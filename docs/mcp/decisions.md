@@ -4131,3 +4131,32 @@ and nothing else.
 - **What holds it:** `ByteRangesTests` compares the memory of servers written in the test, two builds that differ in 40
   bytes among them, and holds the file to the export folder whatever the program id and the address spell;
   `AddressSpaceEdgeTests` compares and writes where addresses count words.
+
+## D-B2-4 — `clear_data` clears defined data only, and journals each item as `set_type` to `undefined`
+
+**Accepted (extends D22 and D159).** The one way to take a type off bytes was `set_type` with the type `undefined`,
+which no description named: a caller found it by guessing, paid one call per item, and the same call on an instruction
+cleared it, leaving a function whose listing starts past its entry.
+
+- **A verb of its own, composed in the host.** `clear_data` asks what is at the address, lists the data items of the
+  range, reads the instructions in it, and then places `undefined` on each unit it found, all through RPCs that exist.
+  One server call for a range would be a new RPC and a wire revision, which a clear does not need.
+- **`address`, and `end` included.** Without `end` it clears the item at or around the address. With it, every item that
+  starts in the range and the one that holds the range's first address; an item goes whole, past `end` too, since half
+  an array is not a thing a program holds.
+- **Data only, unless asked.** An instruction at the address or in the range refuses the call, and every refusal comes
+  before the first write, so a refused call leaves the program as it was. `includeInstructions` clears the code too.
+  `set_type` keeps its behavior, and its description now says that a type takes its length whatever stands there.
+- **At most 1000 items and 1000 instructions a call,** each being a write and a journal line. A range that holds more is
+  refused with the address to split it at, never cleared in part: a caller reads `cleared` as the range it asked for.
+- **Each item is one `set_type` line to `undefined`, at the item's start.** The line that typed the item is at that
+  address, so the journal's fold reads one place and keeps the later line, and `replay_markup`, `transfer_markup` and
+  `markup_history` learn no new kind. The line holds the type it took, which makes finding that type on a project
+  built again no conflict: analysis types the same bytes at every import, and the replayed line clears them again.
+  Rejected: a `clear_data` kind, which every reader of the journal would have to learn, an older server among them.
+- **A journal that refuses a line stops the clear there (D22).** What a clear took is in no other record, so nothing
+  more is cleared without its line, and the notice says how many of the items found still stand.
+- **Its hints are a markup tool's:** not read-only, destructive, idempotent, closed world.
+- **What holds it:** `ClearDataTests` clears an array from its start and from inside, a range of three items, a range
+  with code in it and a range past the ceiling, on an image written in the test; `ReplayIntegrationTests` clears an item
+  analysis typed, builds the project again and replays.
