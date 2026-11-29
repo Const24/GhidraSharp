@@ -30,7 +30,7 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
 
 - **`Ping().ServerVersion` is empty in a source build**, and that is correct: it is
   `getImplementationVersion()`, read from the jar manifest, and an `@argfile` launch runs loose classes.
-  From the dist or the Release zip it reports the version. A hardcoded constant would let an unversioned
+  From the dist, which both packages carry, it reports the version. A hardcoded constant would let an unversioned
   build claim one.
 - **`GHIDRASHARP_ENGINE=stub`** runs a real gRPC server over the transport-only `StubEngine`, with no Ghidra
   install; any other value selects `GhidraLibraryEngine`.

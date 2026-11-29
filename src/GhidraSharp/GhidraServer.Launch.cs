@@ -70,9 +70,9 @@ public sealed partial class GhidraServer
             ? ""
             : $" GHIDRASHARP_SERVER_DIR is set ('{env}') but does not contain a lib/ folder.";
         throw new InvalidOperationException(
-            "No GhidraSharpServer found." + envHint + " Install the Const24.GhidraSharp.Server package (it ships one next " +
-            "to your app), or download ghidrasharp-server from https://github.com/Const24/GhidraSharp/releases " +
-            "and set GhidraServerOptions.ServerDirectory, or set ArgFile when building from source.");
+            "No GhidraSharpServer found." + envHint + " Install the Const24.GhidraSharp.Server package, which lays one next " +
+            "to your app, or set GhidraServerOptions.ServerDirectory to a ghidrasharp-server folder of this client's " +
+            "version, or set ArgFile when building from source.");
     }
 
     private static List<string> JvmArgs(GhidraServerOptions options)
@@ -106,8 +106,8 @@ public sealed partial class GhidraServer
         if (!Directory.Exists(libDir))
         {
             throw new DirectoryNotFoundException(
-                $"ServerDirectory '{dir}' has no lib/ folder. Point it at an unzipped " +
-                "ghidrasharp-server-<version> from https://github.com/Const24/GhidraSharp/releases.");
+                $"ServerDirectory '{dir}' has no lib/ folder. Point it at a ghidrasharp-server folder: the one the " +
+                "Const24.GhidraSharp.Server package lays next to an app, or the one 'installDist' builds from source.");
         }
 
         var ghidra = options.GhidraInstallDir ?? Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");

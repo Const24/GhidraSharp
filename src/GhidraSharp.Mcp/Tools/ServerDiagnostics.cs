@@ -87,15 +87,16 @@ internal static class ServerDiagnostics
         GhidraServer.Locate(server) is { Path: { } path } located
             ? $"The server it started is {path}, from {Why(located.Source)}. " +
               (knownOlder ? "server_info says which wire that one speaks." : "If that one is older than this tool, server_info's server_wire check fails it.")
-            : $"No server is named and none is beside this dll. {FetchServer("--server-dir")}";
+            : $"No server is named and none is beside this dll. {OwnServer("--server-dir")}";
 
-    // The NuGet tool carries no server, so a remedy may send a user to the folder beside this dll only where one is.
+    // The installed tool and a published copy have a server beside the dll and a build run from its output folder has
+    // none, so a remedy may send a user to the folder beside this dll only where one is.
     private static bool ServerBesideThisDll => Directory.Exists(Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server", "lib"));
 
-    private static string FetchServer(string setting, string lead = "Point") =>
-        $"{lead} {setting} at the server of this version: ghidrasharp-server-{ServerInfoTools.Version}.zip from {Releases}, unzipped.";
-
-    private const string Releases = "https://github.com/Const24/GhidraSharp/releases";
+    private static string OwnServer(string setting, string lead = "Point") =>
+        $"{lead} {setting} at the server of this version: the folder ghidrasharp-server beside the dll of the installed " +
+        $"Const24.GhidraSharp.Mcp {ServerInfoTools.Version} tool or of a copy 'dotnet publish' makes, or the one 'installDist' " +
+        "builds from this version's source.";
 
     private static string Why(ServerSource source) => source switch
     {
@@ -247,7 +248,7 @@ internal static class ServerDiagnostics
         if (server.Path is null)
         {
             return new Check(name, Failed, "No server is named and none is beside this dll.",
-                $"{FetchServer("--server-dir")} Or pass --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
+                $"{OwnServer("--server-dir")} Or pass --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
         }
         var found = server.Source == ServerSource.ArgFileOption ? File.Exists(server.Path) : Directory.Exists(Path.Combine(server.Path, "lib"));
         return found
@@ -279,13 +280,16 @@ internal static class ServerDiagnostics
         {
             ServerSource.ServerDirectoryOption => ServerBesideThisDll
                 ? "Point --server-dir at the server of this version, or leave it out for the one beside this dll."
-                : FetchServer("--server-dir"),
-            ServerSource.ArgFileOption => "Point --argfile at one written for this version's server: 'writeServerArgs' in this version's source, or 'dotnet publish'.",
+                : OwnServer("--server-dir"),
+            ServerSource.ArgFileOption =>
+                "Point --argfile at one written for this version's server: 'writeServerArgs' in this version's source, or 'dotnet publish'" +
+                (ServerBesideThisDll ? "; or leave it out for the server beside this dll." : "."),
             ServerSource.EnvironmentVariable => ServerBesideThisDll
                 ? "Point GHIDRASHARP_SERVER_DIR at the server of this version, or unset it for the one beside this dll."
-                : FetchServer("GHIDRASHARP_SERVER_DIR"),
+                : OwnServer("GHIDRASHARP_SERVER_DIR"),
             ServerSource.BesideApp or ServerSource.NotFound =>
-                "Publish this version again, which lays its own server beside the dll, or " + FetchServer("--server-dir", lead: "point"),
+                "Install this version of the tool again, or publish it again from its source: either lays its own server beside the dll. Or " +
+                OwnServer("--server-dir", lead: "point"),
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
         if (held is not { } revision)

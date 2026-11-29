@@ -161,7 +161,9 @@ public sealed class ToolPackageTests
             PublishedCopyTests.AssertRanOnlyFrom(
                 spelled[(inTheTool + 1)..], repo, await PublishedCopyTests.ClassSourcesOfARunAsync(work, [tool], ["--ghidra", ghidra]));
 
-            // A server a flag or the environment names still wins over it (D30), and the reply says which one lost.
+            // A server a flag or the environment names still wins over it (D30), and the reply says which one lost. This
+            // one holds no jar, as a host entry kept from 0.7.x names a server of no wire revision: the way out the
+            // check gives is the server beside the dll, which is there to take.
             var other = Directory.CreateDirectory(Path.Combine(work, "other", "lib")).Parent!.FullName;
             var argFile = Path.Combine(work, "elsewhere", "other.args");
             Directory.CreateDirectory(Path.GetDirectoryName(argFile)!);
@@ -177,6 +179,9 @@ public sealed class ToolPackageTests
                 var (reply, _) = await PublishedCopyTests.ServerInfoAsync(work, [tool], [.. locator, "--ghidra", ghidra], variable);
                 Assert.Equal(source, reply.GetProperty("server").GetProperty("source").GetString());
                 Assert.Equal([beside], reply.GetProperty("server").GetProperty("passed_over").EnumerateArray().Select(p => p.GetString()));
+                var wire = reply.GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "server_wire");
+                Assert.Equal("failed", wire.GetProperty("status").GetString());
+                Assert.Contains("beside this dll", wire.GetProperty("remedy").GetString(), StringComparison.Ordinal);
             }
         }
         finally

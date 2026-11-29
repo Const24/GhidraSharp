@@ -6,7 +6,9 @@ in [`docs/`](docs/) — this file states, and links.
 ## 0.8.0 — not published
 
 The client, the server and the MCP tool move together in this release: a client of this version refuses a server that speaks
-an older wire at its first call other than `Ping`, so update the server with the client.
+an older wire at its first call other than `Ping`, so update the server with the client. The MCP tool carries its own server
+from this release, and the GitHub Release attaches no server zip: the server comes in the `Const24.GhidraSharp.Server` package
+for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
 
 ### What you have to change
 
@@ -37,7 +39,12 @@ an older wire at its first call other than `Ping`, so update the server with the
   server in `ghidrasharp-server/` beside the dll, with an argfile naming those copies, so a published copy runs on its own and a
   rebuild of the checkout cannot change it. Point a host at it with `--server-dir <copy>/ghidrasharp-server --ghidra <install>`,
   and drop any `--argfile` into a checkout's `server/build`. A `GHIDRASHARP_SERVER_DIR` in the host's environment wins over the
-  folder beside the dll. The NuGet tool does not carry a server. ([D29, D30](docs/mcp/decisions.md))
+  folder beside the dll. ([D29, D30](docs/mcp/decisions.md))
+- **`dotnet pack src/GhidraSharp.Mcp` needs `./gradlew installDist` run first.** The tool's package carries that distribution,
+  as the server package does, and a pack with none under `server/build/install/ghidrasharp-server/` stops with an error. Pack
+  with `dotnet pack`: it keeps a server an earlier publish left in the publish folder out of the package, whose argfile names
+  the publishing machine's Ghidra, and `dotnet msbuild -t:Pack`, which cannot, stops with an error.
+  ([D162](docs/mcp/decisions.md))
 
 #### The client
 
@@ -165,11 +172,18 @@ an older wire at its first call other than `Ping`, so update the server with the
 
 #### The MCP server
 
-- **A host entry that names a 0.7.x server stops working at the first call that starts a server, such as `open_program`.** The
-  NuGet tool carries no server, so a 0.7.x install names one through `--server-dir`, `GHIDRASHARP_SERVER_DIR` or `--argfile`.
-  After `dotnet tool update`, that call fails to start the server, the error names it and what chose it, and `server_info`'s
-  `server_wire` check fails it. Unzip `ghidrasharp-server-0.8.0.zip` from the release and point the entry at it, or at an
-  argfile written for it. ([B52](docs/bridge/decisions.md))
+- **The tool carries its own Java server: remove `--server-dir`, `--argfile` and `GHIDRASHARP_SERVER_DIR` from a 0.7.x host
+  entry.** `dotnet tool install`, `update` and `execute` bring both halves in one package, and a start finds the server in
+  `ghidrasharp-server/` beside the tool's dll with no flag. The 0.7.x tool carried none, so its install names one through
+  `--server-dir`, `GHIDRASHARP_SERVER_DIR` or `--argfile`, and a server so named still wins over the tool's own. After
+  `dotnet tool update`, the first call that starts a server, such as `open_program`, fails under such an entry: the error names
+  the 0.7.x server and what chose it, `server_info`'s `server_wire` check fails it, and its remedy is to leave the flag out or
+  unset the variable. `--server-dir` stays as the way to run another server than the tool's own.
+  ([D162](docs/mcp/decisions.md), [B52](docs/bridge/decisions.md))
+- **The GitHub Release attaches no `ghidrasharp-server-<version>.zip`.** What was unzipped from it is the `ghidrasharp-server/`
+  folder the `Const24.GhidraSharp.Server` package lays next to an app, and the one `./gradlew installDist` builds from source;
+  the launchers for running a server by hand are in both. The client's messages for a server not found, not reachable or too
+  old name that package and no download. ([D162](docs/mcp/decisions.md))
 - **The command line is strict.** An argument that is not one of its flags, a bare word such as `stdio` included, a flag with no
   value, and a number it cannot read or one too small for its flag, such as `--max-open 0`, stop it from starting, with a line
   on stderr and exit code 2. 0.7.0 skipped each of them and started on its defaults. `--version` and `--help` print and exit,
@@ -572,9 +586,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`server_info` gains the `server_wire` check,** which fails a server older than the tool with no start. A start refused for
   the server's wire, or failed with the server's port or an early exit, names the server's folder or argfile and what chose it
   (`--server-dir`, `--argfile`, `GHIDRASHARP_SERVER_DIR`, the folder beside the dll), and calls the server older only after the
-  wire refusal. Where no server sits beside the dll, as with the NuGet tool, the remedy for a server named by `--server-dir` or
-  `GHIDRASHARP_SERVER_DIR`, or for none found, names `ghidrasharp-server-<version>.zip` from the release; for an `--argfile` it
-  says to write one for this version's server. ([B52](docs/bridge/decisions.md))
+  wire refusal. Where a server sits beside the dll, as in the installed tool and in a published copy, the remedy for one named
+  by `--server-dir`, `--argfile` or `GHIDRASHARP_SERVER_DIR` offers it: leave the flag out, or unset the variable. Where none
+  does, as in a build run from its output folder, the remedy names where this version's server is, beside the dll of the
+  installed tool or of a published copy, or built by `installDist`; for an `--argfile` it says to write one for this version's
+  server. ([B52](docs/bridge/decisions.md), [D162](docs/mcp/decisions.md))
 - **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.

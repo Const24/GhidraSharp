@@ -15,10 +15,9 @@ namespace Const24.GhidraSharp;
 /// The server holds a single "current program" — call
 /// <see cref="OpenProgramAsync"/> before decompiling or querying references.
 /// <para>
-/// This client needs a running <c>GhidraSharpServer</c>: download
-/// <c>ghidrasharp-server</c> from https://github.com/Const24/GhidraSharp/releases
-/// and run it, then <see cref="Connect"/> to it — or let <see cref="GhidraServer"/>
-/// spawn and own one for you.
+/// This client needs a running <c>GhidraSharpServer</c>: let <see cref="GhidraServer"/>
+/// spawn and own one for you, or run the launcher in the <c>ghidrasharp-server</c> folder the
+/// <c>Const24.GhidraSharp.Server</c> package lays next to your app, then <see cref="Connect"/> to it.
 /// </para>
 /// </remarks>
 public sealed partial class GhidraClient : IAsyncDisposable, IDisposable

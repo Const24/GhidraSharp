@@ -10,9 +10,9 @@ namespace Const24.GhidraSharp;
 /// connected to it. Dispose to shut the server down.
 /// </summary>
 /// <remarks>
-/// Point <see cref="GhidraServerOptions.ServerDirectory"/> at an unzipped
-/// <c>ghidrasharp-server</c> (download it from the GitHub Releases) and
-/// <see cref="StartAsync"/> launches it for you — no manual run, no port juggling.
+/// With the <c>Const24.GhidraSharp.Server</c> package installed, <see cref="StartAsync"/> finds the
+/// <c>ghidrasharp-server</c> folder next to the app and launches it for you — no manual run, no port juggling;
+/// <see cref="GhidraServerOptions.ServerDirectory"/> names another such folder.
 /// When building from source, set <see cref="GhidraServerOptions.ArgFile"/> from the
 /// <c>writeServerArgs</c> task instead.
 /// </remarks>

@@ -82,15 +82,14 @@ public sealed class ServerDiagnosticsTests
         Assert.Contains("--server-dir", wire.Remedy, StringComparison.Ordinal);
     }
 
-    // Seen on an upgrade of the NuGet tool, which carries no server, under a host entry naming a 0.7.0 folder: "leave it
-    // out for the one beside this dll" led to a start that found none. Each remedy where no server is beside the dll
-    // names where this version's server comes from.
+    // A build run from its output folder has no server beside its dll, and "leave it out for the one beside this dll"
+    // would lead it to a start that finds none. Each remedy there names where this version's server is: with the installed
+    // tool or a published copy, or built from source. No release has attached a server to download since 0.8.0.
     [Fact]
-    public void With_no_server_beside_this_dll_each_remedy_names_the_release_of_this_version()
+    public void With_no_server_beside_this_dll_each_remedy_names_the_tool_and_the_build_that_have_one_and_no_download()
     {
-        Assert.False(Directory.Exists(Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server")), "the test needs no server beside its dll, as in the NuGet tool");
+        Assert.False(Directory.Exists(Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server")), "the test needs no server beside its dll");
         using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", null);
-        var release = $"ghidrasharp-server-{ServerInfoTools.Version}.zip from https://github.com/Const24/GhidraSharp/releases";
         var old = new Scene { WithServerDir = true, ServerWire = null };
         var none = new Scene();
 
@@ -98,11 +97,15 @@ public sealed class ServerDiagnosticsTests
         var server = ServerDiagnostics.Run(none.Options with { ArgFile = null }, none.Environment).Single(c => c.Name == "server");
         var start = ServerDiagnostics.ServerStarted(new GhidraServerOptions(), knownOlder: false);
 
-        Assert.Contains(release, wire.Remedy, StringComparison.Ordinal);
-        Assert.DoesNotContain("beside this dll", wire.Remedy, StringComparison.Ordinal);
+        Assert.DoesNotContain("for the one beside this dll", wire.Remedy, StringComparison.Ordinal);
         Assert.Equal(ServerDiagnostics.Failed, server.Status);
-        Assert.Contains(release, server.Remedy, StringComparison.Ordinal);
-        Assert.Contains(release, start, StringComparison.Ordinal);
+        Assert.All((string[])[wire.Remedy!, server.Remedy!, start], text =>
+        {
+            Assert.Contains($"the installed Const24.GhidraSharp.Mcp {ServerInfoTools.Version} tool", text, StringComparison.Ordinal);
+            Assert.Contains("'installDist'", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(".zip", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("releases", text, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     [Fact]

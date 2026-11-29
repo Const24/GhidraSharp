@@ -76,7 +76,7 @@ static void PrintUsage() =>
         --spawn starts (and stops) its own Java server; otherwise it connects to --server.
         """);
 
-// --serverdir launches an unzipped release dist; otherwise --argfile launches a source build.
+// --serverdir launches a server dist, a folder holding lib/; otherwise --argfile launches a source build.
 static GhidraServerOptions SpawnOptions(Dictionary<string, string> opts) =>
     opts.TryGetValue("serverdir", out var serverDir)
         ? new GhidraServerOptions { ServerDirectory = serverDir, GhidraInstallDir = opts.GetValueOrDefault("ghidra") }

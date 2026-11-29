@@ -31,8 +31,8 @@ It is the layer that turns Ghidra's vocabulary into one a .NET caller expects: a
 strings everywhere (B7), a truncated result carries its own flag (B6), and "nobody asked" is null
 while "genuinely none" is empty (B8).
 
-**`GhidraServer`** owns a process. It launches the JVM two ways — an unzipped distribution
-(`ServerDirectory`, what the Releases ship) or a `@argfile` from the `writeServerArgs` Gradle task
+**`GhidraServer`** owns a process. It launches the JVM two ways — a distribution folder
+(`ServerDirectory`, what the server package and the MCP tool carry) or a `@argfile` from the `writeServerArgs` Gradle task
 (a source build) — waits for the port to answer, and keeps a bounded tail of what the JVM printed so
 a death mid-call can say why (B10). Disposing it shuts the server down. The java it runs is `JavaExe`, else
 `JAVA_HOME`'s, else the first on `PATH`, searched here rather than by the OS, so `LocateJava` names the one a

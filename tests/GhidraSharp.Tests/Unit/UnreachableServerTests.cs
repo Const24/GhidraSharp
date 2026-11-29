@@ -24,7 +24,7 @@ public sealed class UnreachableServerTests
         var ex = await Assert.ThrowsAsync<GhidraException>(
             () => client.PingAsync(TestContext.Current.CancellationToken));
 
-        // The interceptor should point the user at the server download, not leak a raw RpcException.
-        Assert.Contains("releases", ex.Message, StringComparison.OrdinalIgnoreCase);
+        // The interceptor should point the user at where a server comes from, not leak a raw RpcException.
+        Assert.Contains("Const24.GhidraSharp.Server package", ex.Message, StringComparison.Ordinal);
     }
 }

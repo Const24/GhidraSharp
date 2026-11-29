@@ -232,11 +232,12 @@ dotnet tool install -g Const24.GhidraSharp.Mcp
 ```jsonc
 { "mcpServers": { "ghidra": {
     "command": "ghidrasharp-mcp",
-    "args": ["--server-dir", "C:\\path\\to\\ghidrasharp-server"]
+    "args": ["--ghidra", "C:\\path\\to\\ghidra_12.2_PUBLIC"]
 } } }
 ```
 
-The rest — flags, headerless images, what each tool is for — is in
+The tool carries its own Java server, so the install is the whole of it: there is no server to download or
+name. The rest — flags, headerless images, what each tool is for — is in
 [docs/mcp/using.md](https://github.com/Const24/GhidraSharp/blob/main/docs/mcp/using.md).
 
 ## Correctness

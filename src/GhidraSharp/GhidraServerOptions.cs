@@ -4,7 +4,7 @@ namespace Const24.GhidraSharp;
 public sealed class GhidraServerOptions
 {
     /// <summary>
-    /// Path to an unzipped server distribution (the folder holding <c>lib/</c>). Leave
+    /// Path to a server distribution (the folder holding <c>lib/</c>). Leave
     /// <c>null</c> to auto-detect: the <c>GHIDRASHARP_SERVER_DIR</c> environment variable,
     /// else a <c>ghidrasharp-server</c> folder next to the app (shipped by the
     /// <c>Const24.GhidraSharp.Server</c> package). Set explicitly only to override,

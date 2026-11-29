@@ -8,9 +8,10 @@ does not: running a server yourself, and running many at once.
 Worth doing when the server should outlive one program run — reused across many client runs, driven
 from something other than .NET, or run as a service.
 
-Download `ghidrasharp-server-<version>.zip` from
-[Releases](https://github.com/Const24/GhidraSharp/releases), unzip it, point `GHIDRA_INSTALL_DIR` at
-your Ghidra install, and run the launcher. It runs the first `java` on `PATH`, and that has to be the JDK your
+The launcher is in every `ghidrasharp-server/` folder: the one the `Const24.GhidraSharp.Server` package lays
+next to your app in its build output, or `server/build/install/ghidrasharp-server/` after
+`./gradlew installDist` in a checkout. Point `GHIDRA_INSTALL_DIR` at your Ghidra install and run it from that
+folder. It runs the first `java` on `PATH`, and that has to be the JDK your
 Ghidra requires: 25 for 12.2 and later, 21 or later for 12.1.x.
 
 ```powershell
@@ -31,8 +32,8 @@ It listens on `127.0.0.1:50080` and runs until you stop it. There is no idle tim
 await using var ghidra = GhidraClient.Connect("http://127.0.0.1:50080");
 ```
 
-`GHIDRASHARP_PORT` overrides the port, and 0 takes any free one: the line the server prints names it. Building from source instead of downloading:
-`cd server && ./gradlew writeServerArgs`, then `java @build/ghidrasharp-java.args`.
+`GHIDRASHARP_PORT` overrides the port, and 0 takes any free one: the line the server prints names it. A source build runs with no
+distribution too: `cd server && ./gradlew writeServerArgs`, then `java @build/ghidrasharp-java.args`.
 
 The client asks the server which wire it speaks before its first call other than `PingAsync`, and a server older than
 the client is refused with `GhidraServerTooOldException`. That question waits two minutes for its answer. A server

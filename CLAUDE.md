@@ -18,11 +18,14 @@ skill, so a rule that every change needs belongs here and nowhere else.
 
 ## Three artifacts that move together
 
-| Artifact    | Built from                                      | Ships as                                                    |
-| ----------- | ----------------------------------------------- | ----------------------------------------------------------- |
-| C# client   | `src/GhidraSharp/` (`net10.0`)                  | NuGet `Const24.GhidraSharp`                                 |
-| Java server | `server/` (Gradle, Ghidra as a library)         | NuGet `Const24.GhidraSharp.Server` and a GitHub Release zip |
-| MCP server  | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp`                 |
+| Artifact    | Built from                                      | Ships as                                                       |
+| ----------- | ----------------------------------------------- | -------------------------------------------------------------- |
+| C# client   | `src/GhidraSharp/` (`net10.0`)                  | NuGet `Const24.GhidraSharp`                                    |
+| Java server | `server/` (Gradle, Ghidra as a library)         | NuGet `Const24.GhidraSharp.Server`, and inside the MCP tool    |
+| MCP server  | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp`, its server inside |
+
+Three NuGet packages and nothing else: the GitHub Release has its notes and no file attached
+([D162](docs/mcp/decisions.md)).
 
 `proto/ghidrasharp.proto` is the one source of the wire contract: both sides generate from it, and
 nobody hand-writes a DTO. On the C# side the generated types are `Access="Internal"` and reach the tests
@@ -65,6 +68,8 @@ cd server && ./gradlew test
 - `ServerPoolTests` runs the stub engine and needs only `JAVA_HOME` and that argfile.
 - `PublishedCopyTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and the build in the source tree it
   publishes, which a build under `--artifacts-path` does not leave.
+- `ToolPackageTests` needs what `PublishedCopyTests` does, and the dist the tool packs,
+  `server/build/install/ghidrasharp-server/`, which `cd server && ./gradlew installDist` builds.
 - `ReleasedOlderServerTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and `GHIDRASHARP_V070_SERVER_DIR`, the
   unzipped `ghidrasharp-server` of release 0.7.0: the folder holding `lib/`, from that release's zip or
   from `installDist` at tag `v0.7.0`.
@@ -106,6 +111,11 @@ fail for the reason it names, restore. Two traps:
   path is the `Const24.GhidraSharp.Server` package, whose MSBuild `.targets` copy `ghidrasharp-server/`
   into the consumer's build output; one `dotnet add package Const24.GhidraSharp.Server` brings the client
   with it.
+- **The MCP tool carries its own server, and the Release attaches none.** The tool's package holds
+  `installDist`'s distribution in `ghidrasharp-server/` beside the dll, so an install, an update or
+  `dotnet tool execute` brings both halves of one version and a start needs no `--server-dir`. Never the
+  folder a publish lays there: its argfile names the publishing machine's Ghidra
+  ([D162](docs/mcp/decisions.md), which replaces the last bullet of D29).
 - **`FindStrings` is a server-side RPC.** Composed on the client, it filters on Ghidra's sanitized
   `s_`/`u_` label instead of the decoded text, and drops multi-word, punctuated, renamed and imported
   strings.

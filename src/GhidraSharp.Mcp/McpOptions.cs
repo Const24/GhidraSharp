@@ -27,7 +27,7 @@ public sealed record McpOptions
     /// <summary>Max programs open at once (one server JVM each). Bounded to keep host memory predictable.</summary>
     public int MaxOpen { get; init; } = 4;
 
-    /// <summary>Unzipped <c>ghidrasharp-server</c> directory. Given with ArgFile, this is the one a launch runs.</summary>
+    /// <summary>A <c>ghidrasharp-server</c> directory to run in place of the one beside the dll. Given with ArgFile, this is the one a launch runs.</summary>
     public string? ServerDir { get; init; }
 
     /// <summary>Java <c>@argfile</c> from a source build or a published copy. A ServerDir given beside it wins, and this is not read.</summary>
@@ -77,8 +77,8 @@ public sealed record McpOptions
         ("--export-dir", "<dir>", "what a tool writes that is too large for a reply, such as decompile_all's file"),
         ("--source-dir", "<dir>", "binaries filed by sha256, for open_program by sha"),
         ("--max-open", "<n>", "programs resident at once, one JVM each; default 4"),
-        ("--server-dir", "<dir>", "an unzipped ghidrasharp-server"),
-        ("--argfile", "<file>", "a Java @argfile that names the server's classpath"),
+        ("--server-dir", "<dir>", "another ghidrasharp-server than the one beside this dll"),
+        ("--argfile", "<file>", "a Java @argfile that names another server's classpath"),
         ("--ghidra", "<dir>", "the Ghidra install; default GHIDRA_INSTALL_DIR"),
         ("--java", "<file>", "the java to run; default JAVA_HOME's, else the first on PATH"),
         ("--call-limit-seconds", "<n>", "how long a JVM may answer nothing before it is killed, 0 for never; default 1800"),

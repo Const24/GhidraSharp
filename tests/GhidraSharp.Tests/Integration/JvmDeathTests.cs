@@ -18,7 +18,7 @@ public sealed class JvmDeathTests
     [Fact]
     public async Task A_JVM_that_dies_mid_call_is_described_to_the_caller_on_that_call()
     {
-        // Not the advice to download a server: this process started that one and watched it die.
+        // Not the advice to start a server: this process started that one and watched it die.
         const string LastWords = "last words of this JVM";
         const int ExitCode = 173;
         await using var run = await Program.OpenAsync("ghs_death_midcall_");
@@ -33,7 +33,7 @@ public sealed class JvmDeathTests
         var told = McpReply.Text(reply);
         Assert.Contains(LastWords, told, StringComparison.Ordinal);
         Assert.Matches($@"\b{ExitCode}\b", told);
-        Assert.DoesNotContain("releases", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("Could not reach a GhidraSharpServer", told, StringComparison.Ordinal);
 
         var death = (await run.ListedRowAsync()).GetProperty("last_jvm_death");
         Assert.Equal(ExitCode, death.GetProperty("exit_code").GetInt32());

@@ -19,22 +19,24 @@ dotnet tool install -g Const24.GhidraSharp.Mcp   # needs .NET 10
   "mcpServers": {
     "ghidra": {
       "command": "ghidrasharp-mcp",
-      "args": ["--server-dir", "C:\\path\\to\\ghidrasharp-server"]
+      "args": ["--ghidra", "C:\\path\\to\\ghidra_12.2_PUBLIC"]
     }
   }
 }
 ```
 
-The tool does not carry the server. Download `ghidrasharp-server-<version>.zip` from
-[Releases](https://github.com/Const24/GhidraSharp/releases), unzip it anywhere, and point
-`--server-dir` at the unzipped folder. The host also needs a Ghidra install (`GHIDRA_INSTALL_DIR`)
+The tool carries its own Java server, in `ghidrasharp-server/` beside its dll, and a start finds it there with
+no flag: `dotnet tool install`, `update` and `execute` each bring both halves, of one version. An entry kept
+from 0.7.x names a server of that version, which this one refuses at its start: take `--server-dir` and
+`--argfile` out of its `args`, and `GHIDRASHARP_SERVER_DIR` out of its environment. The host also needs a
+Ghidra install (`--ghidra`, or `GHIDRA_INSTALL_DIR`)
 and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 12.1.x), found through
 `JAVA_HOME`, else as the first java on `PATH`. An MCP client may hand the server neither variable: see
 [a client that passes on only part of your environment](#a-client-that-passes-on-only-part-of-your-environment).
 
 | flag                          |                                                                                                      |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--server-dir`                | the unzipped server folder, or `ghidrasharp-server/` in a copy you published                         |
+| `--server-dir`                | another server than the one beside the dll: a `ghidrasharp-server/` folder, which then wins over it  |
 | `--argfile`                   | in place of `--server-dir`, for a source build or a copy you published                               |
 | `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                               |
 | `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`        |
@@ -83,7 +85,6 @@ a 32-bit Java 8 refuses the 8192 MB heap ceiling and exits before the server lis
   "mcpServers": {
     "ghidra": {
       "command": "ghidrasharp-mcp",
-      "args": ["--server-dir", "C:\\path\\to\\ghidrasharp-server"],
       "env": {
         "JAVA_HOME": "C:\\path\\to\\jdk-25",
         "GHIDRA_INSTALL_DIR": "C:\\path\\to\\ghidra_12.2_PUBLIC"
@@ -98,7 +99,8 @@ or as flags, `"--java", "C:\\path\\to\\jdk-25\\bin\\java.exe", "--ghidra", "C:\\
 from its files without running it, and fails a 32-bit one. A start that fails says which java it ran and which of
 the two variables neither a flag nor the server's environment gives. A server older than this tool is refused at
 its start, and the refusal names the server's folder or argfile and what chose it; `server_info`'s `server_wire`
-check says the same with no start, from the `wire-revision` file in the server's jar or class folders.
+check says the same with no start, from the `wire-revision` file in the server's jar or class folders. The server
+beside the dll is never that one: an older server is one a flag or `GHIDRASHARP_SERVER_DIR` names.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is

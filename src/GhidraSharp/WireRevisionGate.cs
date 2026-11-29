@@ -82,7 +82,7 @@ internal sealed class WireRevisionGate(CallInvoker transport) : Interceptor
         return new GhidraServerTooOldException(
             $"The GhidraSharpServer{version} {speaks}, and this client speaks revision {Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)}. " +
             "An older server drops what it does not know without a word, so nothing was sent to it. Use the server of this client's " +
-            "version: the Const24.GhidraSharp.Server package, or ghidrasharp-server from https://github.com/Const24/GhidraSharp/releases.");
+            "version, which the Const24.GhidraSharp.Server package of that version carries.");
     }
 
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(

@@ -18,9 +18,8 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
         [StatusCode.Unavailable, StatusCode.Unimplemented, StatusCode.ResourceExhausted];
 
     private const string Unreachable =
-        "Could not reach a GhidraSharpServer. Start one — download ghidrasharp-server from " +
-        "https://github.com/Const24/GhidraSharp/releases and run it, or use " +
-        "GhidraServer.StartAsync(...) — then retry.";
+        "Could not reach a GhidraSharpServer. Start one — GhidraServer.StartAsync(...) spawns it, or run the launcher in " +
+        "the ghidrasharp-server folder the Const24.GhidraSharp.Server package lays next to your app — then retry.";
 
     private static GhidraException Translate(RpcException ex, string method)
     {
@@ -39,8 +38,8 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
         }
         return new GhidraServerTooOldException(
             $"The GhidraSharpServer does not implement '{method}'. It is most likely older than " +
-            "this client — download a matching server version from " +
-            "https://github.com/Const24/GhidraSharp/releases.", ex);
+            "this client — use the server of this client's version, which the Const24.GhidraSharp.Server package " +
+            "of that version carries.", ex);
     }
 
     public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(

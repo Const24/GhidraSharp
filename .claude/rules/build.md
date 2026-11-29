@@ -74,3 +74,8 @@ friction, and consumers are pinned by the nuspec.
 - **`PublishJavaServerBesideApp`** in the MCP csproj runs after `Publish` and puts the Java server beside
   the published dll; why it runs there, and what it has to stay out of, is
   [D29](../../docs/mcp/decisions.md).
+- **The MCP csproj packs the Gradle dist too**, as `tools/net10.0/any/ghidrasharp-server/` in the tool's
+  package, so `./gradlew installDist` comes before `dotnet pack` of it. The pack refuses a dist with no
+  `lib/`, and refuses to carry a published server, whose argfile names this machine's Ghidra: `dotnet pack`
+  removes one an earlier publish left in the publish folder, and `dotnet msbuild -t:Pack`, whose own publish
+  lays one down, is refused ([D162](../../docs/mcp/decisions.md), `ToolPackageTests`).
