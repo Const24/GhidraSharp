@@ -62,20 +62,21 @@ internal sealed class TransferMatching
     private readonly List<Group> _groups = [];
 
     // The members of those groups, by entry: the functions a later tier may still pair.
-    private readonly HashSet<string> _sourceOpen = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _targetOpen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Member> _sourceOpen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Member> _targetOpen = new(StringComparer.Ordinal);
 
     // The calls a matched caller makes, instruction for instruction beside its match's, read once per pair of callers.
     private readonly Dictionary<string, CallerSites> _sites = new(StringComparer.Ordinal);
 
-    // What a run found it could not trust, kept for the run that starts over: a caller one of whose calls disagrees with
-    // a match made on stronger evidence, and a function two callers place differently.
-    private readonly HashSet<string> _silencedCallers = new(StringComparer.Ordinal);
+    // What a run found it could not build on, kept for the run that starts over: a function whose pair by call sites
+    // did not hold, which no call site pairs again, and a caller whose word made a pair and then turned out to disagree
+    // with a match made on stronger evidence, which makes no pair again. The word of both still counts against a pair.
     private readonly HashSet<string> _disputedSource = new(StringComparer.Ordinal);
     private readonly HashSet<string> _disputedTarget = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _distrustedCallers = new(StringComparer.Ordinal);
 
-    // The callers whose call sites made a pair in this run.
-    private readonly HashSet<string> _witnessing = new(StringComparer.Ordinal);
+    // The callers whose call sites made each pair by call sites of this run, by the pair's source function.
+    private readonly Dictionary<string, List<string>> _witnesses = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, TransferMatch> _matches = new(StringComparer.Ordinal);
 
@@ -113,15 +114,16 @@ internal sealed class TransferMatching
             {
                 var group = new Group(Members(sharing), Members(target.ByHash[hash]));
                 _groups.Add(group);
-                _sourceOpen.UnionWith(group.Source.Select(member => member.Function.Entry));
-                _targetOpen.UnionWith(group.Target.Select(member => member.Function.Entry));
+                group.Source.ForEach(member => _sourceOpen[member.Function.Entry] = member);
+                group.Target.ForEach(member => _targetOpen[member.Function.Entry] = member);
             }
         }
     }
 
     /// <summary>
     /// Match every function of <paramref name="source"/> to at most one of <paramref name="target"/>. The two clients
-    /// are asked for the call sites of matched callers, and only where a caller reaches a function still unpaired.
+    /// are asked for the call sites of matched callers, and only where a caller or its match calls a function of a
+    /// shared or short text.
     /// </summary>
     public static async Task<TransferMatching> ComputeAsync(
         TransferSide source, TransferSide target, GhidraClient sourceClient, GhidraClient targetClient, int minInstructions, CancellationToken ct)
@@ -140,15 +142,15 @@ internal sealed class TransferMatching
 
     private async Task RunAsync(CancellationToken ct)
     {
-        // A pair by call sites that later evidence disputes is undone with everything made through it: the table is
-        // made again from the matches by text, without the caller or the function the dispute named. Each such run
-        // names at least one more, so there is a last one.
+        // A pair by call sites that later evidence does not bear out is undone with everything made through it: the
+        // table is made again from the matches by text, and what the run learned stays out of pairing. Each such run
+        // names at least one more function or caller, so there is a last one.
         for (var again = true; again;)
         {
             again = false;
             _matches.Clear();
             _sourceOf.Clear();
-            _witnessing.Clear();
+            _witnesses.Clear();
             foreach (var (entry, match) in _byText)
             {
                 _matches[entry] = match;
@@ -176,7 +178,8 @@ internal sealed class TransferMatching
 
     // A function of a shared text that no evidence paired names the functions of that text still unpaired on each side:
     // one the pass gave to another function is no candidate for this one. One left alone on each side is not a pair for
-    // that: being what is left says nothing of a function that was added or removed.
+    // that: being what is left says nothing of a function that was added or removed. Where the pass gave every function
+    // of the text in the target to another, the target has none left for this one, which is what unmatched says.
     private void LeaveCandidates()
     {
         foreach (var group in _groups)
@@ -189,7 +192,9 @@ internal sealed class TransferMatching
             var targets = group.Target.Select(member => member.Function).Where(function => !_sourceOf.ContainsKey(function.Entry)).ToList();
             foreach (var left in sources)
             {
-                _matches[left.Entry] = _matches[left.Entry] with { SourceSharing = sources, TargetHolding = targets };
+                _matches[left.Entry] = targets.Count == 0
+                    ? new TransferMatch(TransferReason.Unmatched, null, null, null)
+                    : _matches[left.Entry] with { SourceSharing = sources, TargetHolding = targets };
             }
         }
     }
@@ -321,16 +326,16 @@ internal sealed class TransferMatching
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);
 
-    // Only a matched caller that reaches a function still open on each side is read: two calls for it and two for its match.
+    // Only a matched caller whose calls can say something of a function of a shared or short text is read, two calls
+    // for it and two for its match: one that calls such a function, or whose match does. A call to one from where the
+    // other side calls a function of another text is its caller's word too.
     private async Task ReadCallSitesAsync(CancellationToken ct)
     {
         foreach (var caller in _source.Functions)
         {
             if (_matches[caller.Entry] is not { IsMatch: true, To: { } to }
-                || _silencedCallers.Contains(caller.Entry)
                 || (_sites.TryGetValue(caller.Entry, out var read) && read.Target == to.Entry)
-                || caller.Function.CallEntries?.Any(_sourceOpen.Contains) != true
-                || to.Function.CallEntries?.Any(_targetOpen.Contains) != true)
+                || (caller.Function.CallEntries?.Any(_sourceOpen.ContainsKey) != true && to.Function.CallEntries?.Any(_targetOpen.ContainsKey) != true))
             {
                 continue;
             }
@@ -374,31 +379,29 @@ internal sealed class TransferMatching
     }
 
     // Two functions of one text are a pair where a matched caller calls one from the instruction its match calls the
-    // other from, and no matched caller says otherwise of either (D-B3-2). Paired tells whether a pair was made; Again
-    // that a pair made earlier in this run no longer holds, and the run starts over without what the dispute named.
+    // other from, and no matched caller places either elsewhere (D-B3-2). Paired tells whether a pair was made; Again
+    // that a pair made earlier in this run does not hold, and the run starts over with what that taught.
     private (bool Paired, bool Again) PairByCallSites()
     {
-        var again = false;
+        // Every call of a matched caller is its word on where the function it calls is in the target, whatever the two
+        // functions are: a pair needs every word on either of its two to name the other.
         var named = new Dictionary<string, Dictionary<string, List<(string At, string Caller)>>>(StringComparer.Ordinal);
         var namedBy = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var speaking = new HashSet<string>(StringComparer.Ordinal);
         foreach (var caller in _source.Functions)
         {
-            if (!_sites.TryGetValue(caller.Entry, out var sites)
-                || _silencedCallers.Contains(caller.Entry)
-                || _matches[caller.Entry] is not { IsMatch: true, To: { } to }
-                || to.Entry != sites.Target)
-            {
-                continue;
-            }
             // Where a masked operand points is not compared, so a caller's own match can be wrong, or one of its calls can
-            // have changed: one call that disagrees with a match made on stronger evidence, and none of its calls is a witness.
-            if (sites.Calls.Any(Disagrees))
+            // have changed: one call that disagrees with a match made on stronger evidence, and none of its calls counts.
+            // The matches of this round decide that, not those of a run that was undone.
+            if (!_sites.TryGetValue(caller.Entry, out var sites)
+                || _matches[caller.Entry] is not { IsMatch: true, To: { } to }
+                || to.Entry != sites.Target
+                || sites.Calls.Any(Disagrees))
             {
-                _silencedCallers.Add(caller.Entry);
-                again |= _witnessing.Contains(caller.Entry);
                 continue;
             }
-            foreach (var site in sites.Calls.Where(Witnesses))
+            speaking.Add(caller.Entry);
+            foreach (var site in sites.Calls)
             {
                 if (!named.TryGetValue(site.From, out var places))
                 {
@@ -416,13 +419,23 @@ internal sealed class TransferMatching
                 sources.Add(site.From);
             }
         }
+        var again = false;
         foreach (var (from, match) in _matches.Where(m => m.Value.By == ByCallSites).ToList())
         {
             var to = match.To!.Entry;
-            if (!named.TryGetValue(from, out var places) || places.Count != 1 || !places.ContainsKey(to) || namedBy[to].Count != 1)
+            var elsewhere = (named.TryGetValue(from, out var places) && places.Keys.Any(place => place != to))
+                || (namedBy.TryGetValue(to, out var sources) && sources.Any(source => source != from));
+            if (elsewhere || !CanBePaired(from, to))
             {
                 _disputedSource.Add(from);
                 _disputedTarget.Add(to);
+                again = true;
+            }
+            else if (!_witnesses[from].Any(speaking.Contains))
+            {
+                // A caller matched since may be matched through this very pair, so its word does not hold the pair up:
+                // only the callers that made it do, and each of them has a call that disagrees with a stronger match now.
+                _distrustedCallers.UnionWith(_witnesses[from]);
                 again = true;
             }
         }
@@ -438,32 +451,62 @@ internal sealed class TransferMatching
                 continue;
             }
             var (to, at) = places.Single();
-            if (namedBy[to].Count != 1 || _sourceOf.ContainsKey(to))
+            var witnesses = at.Where(site => !_distrustedCallers.Contains(site.Caller)).ToList();
+            if (namedBy[to].Count != 1 || witnesses.Count == 0 || !CanBePaired(from.Entry, to))
             {
                 continue;
             }
-            Pair(from, _target.ByEntry[to], ByCallSites, [.. at.Select(site => site.At).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(ThroughAtMost)]);
-            _witnessing.UnionWith(at.Select(site => site.Caller));
+            Pair(from, _target.ByEntry[to], ByCallSites, [.. witnesses.Select(site => site.At).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(ThroughAtMost)]);
+            _witnesses[from.Entry] = [.. witnesses.Select(site => site.Caller).Distinct(StringComparer.Ordinal)];
             paired = true;
         }
         return (paired, false);
     }
 
     // A call from a function matched by text or by callees to anything but that function's match, or into a match of
-    // another function: a pair by call sites is weighed against its other witnesses instead.
+    // another function: a pair by call sites is weighed against the other words on it instead.
     private bool Disagrees(CallSite site) =>
         (_matches.TryGetValue(site.From, out var match) && match.IsMatch && match.By != ByCallSites && match.To!.Entry != site.To)
         || (_sourceOf.TryGetValue(site.To, out var source) && _matches[source].By != ByCallSites && source != site.From);
 
-    // A call site speaks for a pair of functions of one text that call as many functions, neither of them matched on
-    // stronger evidence, and neither one that callers have disagreed about.
-    private bool Witnesses(CallSite site) =>
-        _sourceOpen.Contains(site.From) && _targetOpen.Contains(site.To)
-        && !_disputedSource.Contains(site.From) && !_disputedTarget.Contains(site.To)
-        && _source.ByEntry[site.From].Print is var from && _target.ByEntry[site.To].Print is var to
-        && from.CodeHash == to.CodeHash && from.CalleeCount == to.CalleeCount
-        && (!_matches[site.From].IsMatch || _matches[site.From].By == ByCallSites)
-        && (!_sourceOf.TryGetValue(site.To, out var source) || _matches[source].By == ByCallSites);
+    // What call sites may pair: two functions of one text that call as many functions, neither one whose pair by call
+    // sites did not hold before, and whose callees, where stronger evidence places them, are the same in the target.
+    private bool CanBePaired(string from, string to) =>
+        _sourceOpen.TryGetValue(from, out var source) && _targetOpen.TryGetValue(to, out var target)
+        && !_disputedSource.Contains(from) && !_disputedTarget.Contains(to)
+        && source.Function.Print.CodeHash == target.Function.Print.CodeHash
+        && source.Function.Print.CalleeCount == target.Function.Print.CalleeCount
+        && PlacedCalls(source, inSource: true).SetEquals(PlacedCalls(target, inSource: false));
+
+    // What a function calls, or forwards to, that evidence stronger than a call site places, as the target holds it: the
+    // function itself, an imported function by its name, and the match of a callee matched by text or by callees. A
+    // callee matched by call sites is weighed by the words on it, and one with no match says nothing yet.
+    private HashSet<string> PlacedCalls(Member member, bool inSource)
+    {
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var call in member.Calls)
+        {
+            var thunk = call.StartsWith(ThunkOf, StringComparison.Ordinal);
+            var callee = thunk ? call[ThunkOf.Length..] : call;
+            if (callee != Self && !callee.StartsWith(External, StringComparison.Ordinal))
+            {
+                if (inSource)
+                {
+                    if (!_matches.TryGetValue(callee, out var match) || !match.IsMatch || match.By == ByCallSites)
+                    {
+                        continue;
+                    }
+                    callee = match.To!.Entry;
+                }
+                else if (!_sourceOf.TryGetValue(callee, out var source) || _matches[source].By == ByCallSites)
+                {
+                    continue;
+                }
+            }
+            placed.Add(thunk ? ThunkOf + callee : callee);
+        }
+        return placed;
+    }
 
     private void Pair(TransferFunction from, TransferFunction to, string by, IReadOnlyList<string> through)
     {
