@@ -54,8 +54,8 @@ an older wire at its first call other than `Ping`, so update the server with the
   first `Ping`: where that takes longer, await `PingAsync` first, which waits as long as its token allows, and the call after it
   asks nothing more. A client from `GhidraServer.StartAsync` has asked already, under `StartupTimeout`.
   ([B52](docs/bridge/decisions.md))
-- **A custom server or test double that answers `Ping` must set `PingReply.wire_revision`** to at least
-  `GhidraClient.WireRevision`, or every other call is refused. ([B52](docs/bridge/decisions.md))
+- **A custom server or test double that answers `Ping` must set `wire_revision` in `PingReply`** to at least
+  `GhidraClient.WireRevision`, which is 1 in this release, or every other call is refused. ([B52](docs/bridge/decisions.md))
 - **Function counts mean the functions the program defines.** `ProgramInfo.FunctionCount` and `FunctionsBeforeAnalysis`, and
   `BinaryExtractSummary.FunctionCount`, leave out imported functions, so they equal `ListFunctionsAsync().Count`. To get the old
   number, add the imports with `IsFunction` set. `ListFunctionsAsync`, those counts and `DecompileManyAsync(all: true)` also
@@ -73,11 +73,11 @@ an older wire at its first call other than `Ping`, so update the server with the
   `ExitCode`, `LastOutput`, `Server` and `KilledFor`. One still running that does not answer says that. Code reading the old
   message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
 - **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
-  one: first at the wire revision above, and past it, for a server built between two releases, at an RPC the server lacks, an
-  open by hash it answered without the hash, callees without their entries, a function with no body, a read that does not say
-  where it goes on, a `ReadDataAsAsync` answered with what the program holds, and a `FindBytesAsync` match that comes without
-  its bytes. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to change.
-  ([B34, B42, B52](docs/bridge/decisions.md))
+  one: first at the wire revision above, and past it, for a server that reports this client's wire but lacks part of it, at an
+  RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no body,
+  a read that does not say where it goes on, a `ReadDataAsAsync` answered with what the program holds, and a `FindBytesAsync`
+  match that comes without its bytes. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException`
+  there has to change. ([B34, B42, B52](docs/bridge/decisions.md))
 - **A failed script throws `GhidraScriptFailedException`,** a `GhidraException`, from `RunScriptAsync`, where it threw
   `GhidraException` itself. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has
   to change.
@@ -165,6 +165,11 @@ an older wire at its first call other than `Ping`, so update the server with the
 
 #### The MCP server
 
+- **A host entry that names a 0.7.x server stops working at the first `open_program`.** The NuGet tool carries no server, so
+  a 0.7.x install names one through `--server-dir`, `GHIDRASHARP_SERVER_DIR` or `--argfile`. After `dotnet tool update`, the
+  open fails to start that server, the error names it and what chose it, and `server_info`'s `server_wire` check fails it. Unzip
+  `ghidrasharp-server-0.8.0.zip` from the release and point the entry at it, or at an argfile written for it.
+  ([B52](docs/bridge/decisions.md))
 - **The command line is strict.** An argument that is not one of its flags, a bare word such as `stdio` included, a flag with no
   value, and a number it cannot read or one too small for its flag, such as `--max-open 0`, stop it from starting, with a line
   on stderr and exit code 2. 0.7.0 skipped each of them and started on its defaults. `--version` and `--help` print and exit,
@@ -203,8 +208,9 @@ an older wire at its first call other than `Ping`, so update the server with the
 - **Every tool refuses an option under a name it does not have,** and says which names it has. So does a `memoryPlan` entry for
   a field it does not have, matched in any case as the entry binds it, where a `file_offset` was dropped and left an unmapped
   range with no bytes. `detail`, `direction`, `commentType` and `encoding` list the values they take in an `enum`, and the tool
-  refuses an unknown value and names the ones it takes. A client that validates a call against `tools/list` sends only a
-  spelling the `enum` lists and refuses any other itself, `FULL`, `eol` or `UTF-8` among them, which 0.7.0 had no `enum` to
+  refuses an unknown value and names the ones it takes, where `function` in 0.7.0 answered an unknown `detail` as `summary` and
+  `comment` took `1` or `Eol,Pre` as a `commentType`. A client that validates a call against `tools/list` sends only a
+  spelling the `enum` lists and refuses any other itself, `FULL`, `eol` or `UTF8` among them, which 0.7.0 had no `enum` to
   refuse by: write a value as its `enum` lists it. Every schema in `tools/list` has `additionalProperties: false`, as does the
   schema of a `memoryPlan` entry. Each `limit` states its ceiling of 1000, and no order of tools is promised.
   ([D32, D38, D118, D160](docs/mcp/decisions.md))
@@ -328,6 +334,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 ### What is new
 
 #### New in the client and the server
+
+A released server older than this client is refused at its first call (The client, above), so where an item below says what an
+older server answers, it is one that reports this client's wire but lacks part of it, as a custom server or a test double can.
 
 - **`DescribeAddressAsync`** returns the memory block and the function holding an address, where having neither is an answer.
   ([D60](docs/mcp/decisions.md))
@@ -563,8 +572,12 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **`server_info` gains the `server_wire` check,** which fails a server older than the tool with no start. A start refused for
   the server's wire, or failed with the server's port or an early exit, names the server's folder or argfile and what chose it
   (`--server-dir`, `--argfile`, `GHIDRASHARP_SERVER_DIR`, the folder beside the dll), and calls the server older only after the
-  wire refusal. Where no server sits beside the dll, as with the NuGet tool, the remedy names `ghidrasharp-server-<version>.zip`
-  from the release. ([B52](docs/bridge/decisions.md))
+  wire refusal. Where no server sits beside the dll, as with the NuGet tool, the remedy for a server named by `--server-dir` or
+  `GHIDRASHARP_SERVER_DIR`, or for none found, names `ghidrasharp-server-<version>.zip` from the release; for an `--argfile` it
+  says to write one for this version's server. ([B52](docs/bridge/decisions.md))
+- **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+  from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+  allow for both.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
   `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
 - **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the
@@ -577,9 +590,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   copy is open. A program this server had suspended, or whose JVM died, is opened again if it can be, and if another process took
   the project meanwhile the copy takes its place under the same `program_id`, with `jvm_death` saying what a dead JVM took with
   it. ([D99](docs/mcp/decisions.md))
-- **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it: `ascii` when
-  omitted or null, which its `enum` lists beside the names, `utf-8`, `utf-16le` or `utf-16be`, named as `read_string` takes
-  them, with no terminator and no byte order mark. `ignoreCase` matches its ASCII letters in either case and every other
+- **`find_bytes` finds text.** `text`, given instead of `pattern`, is searched as the bytes `encoding` writes for it: `ascii`,
+  `utf-8`, `utf-16le` or `utf-16be`, named as `read_string` takes them, with no terminator and no byte order mark; an
+  `encoding` omitted or null, a value its `enum` lists, is `ascii`. `ignoreCase` matches its ASCII letters in either case and every other
   character exactly. It finds the text whether or not Ghidra defined it as a string, in the loaded blocks `find_bytes` walks.
   `ascii` refuses a character outside it, and `encoding` or `ignoreCase` beside a hex `pattern` is refused.
   ([D103, D118, D160](docs/mcp/decisions.md))
@@ -830,7 +843,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   when two pyghidra runs differed anywhere, so a bridge difference at one function passed behind a flap at another. A function
   is now excused only when the two pyghidra runs differ at it and the bridge's text equals one of them, with the same functions
   in all three dumps; `bench/REPORT.md` names each excused address, and a flap the bridge matches over unequal dumps is
-  reported as one, not as a bridge difference. Two runs can miss a function that differs rarely: run again before reading a
+  named as one in the target's note, which still fails the run. Two runs can miss a function that differs rarely: run again before reading a
   decompile mismatch as a bridge bug.
 - `TrackedFilesTests` refuses a NUL byte in any tracked file but the Gradle wrapper jar, on disk and in the staged copy. A raw
   NUL inside a string literal had made git keep `ImportPlanIntegrationTests.cs` as binary, outside the line-ending rule; the
