@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -16,11 +15,11 @@ namespace Const24.GhidraSharp.Tests.Integration;
 public sealed class PublishedCopyTests
 {
 #if DEBUG
-    private const string Configuration = "Debug";
+    internal const string Configuration = "Debug";
 #else
-    private const string Configuration = "Release";
+    internal const string Configuration = "Release";
 #endif
-    private const string Dll = "Const24.GhidraSharp.Mcp.dll";
+    internal const string Dll = "Const24.GhidraSharp.Mcp.dll";
 
     [Fact]
     public async Task A_published_copy_runs_from_its_own_java_server_however_it_is_located()
@@ -46,7 +45,7 @@ public sealed class PublishedCopyTests
             }
 
             var ownServer = $"{copyName}/ghidrasharp-server";
-            var viaArgFile = await ClassSourcesOfARunAsync(work, copy, ["--argfile", argFile, "--ghidra", ghidra]);
+            var viaArgFile = await ClassSourcesOfARunAsync(work, Dotnet(copy), ["--argfile", argFile, "--ghidra", ghidra]);
             AssertRanOnlyFrom(ownServer, repo, viaArgFile);
 
             // The search for strangers has to be able to refuse. Nothing in a healthy run gets past the
@@ -58,7 +57,7 @@ public sealed class PublishedCopyTests
                 [.. viaArgFile, "[0.9s][info][class,load] Stray source: file:/C:/Users/me/.gradle/caches/modules-2/stray.jar"]));
 
             // No flag naming the server at all: the resolver finds it beside the dll.
-            AssertRanOnlyFrom(ownServer, repo, await ClassSourcesOfARunAsync(work, copy, ["--ghidra", ghidra]));
+            AssertRanOnlyFrom(ownServer, repo, await ClassSourcesOfARunAsync(work, Dotnet(copy), ["--ghidra", ghidra]));
         }
         finally
         {
@@ -83,11 +82,11 @@ public sealed class PublishedCopyTests
             CopyTree(ownServer, otherServer);
 
             AssertRanOnlyFrom($"{copyName}/ghidrasharp-server", repo,
-                await ClassSourcesOfARunAsync(work, copy, ["--server-dir", ownServer, "--ghidra", ghidra], serverDirVariable: otherServer));
+                await ClassSourcesOfARunAsync(work, Dotnet(copy), ["--server-dir", ownServer, "--ghidra", ghidra], serverDirVariable: otherServer));
 
             // The launch the docs warn about, and the control that the variable reached the launch at all.
             AssertRanOnlyFrom(otherName, repo,
-                await ClassSourcesOfARunAsync(work, copy, ["--ghidra", ghidra], serverDirVariable: otherServer));
+                await ClassSourcesOfARunAsync(work, Dotnet(copy), ["--ghidra", ghidra], serverDirVariable: otherServer));
         }
         finally
         {
@@ -109,14 +108,14 @@ public sealed class PublishedCopyTests
             var argFile = await PublishAsync(repo, project, copy);
             var ownServer = Path.Combine(copy, "ghidrasharp-server");
 
-            Assert.Empty(await PassedOverAsync(work, copy, ["--server-dir", ownServer, "--ghidra", ghidra]));
-            Assert.Empty(await PassedOverAsync(work, copy, ["--server-dir", ownServer + "/", "--ghidra", ghidra]));
-            Assert.Empty(await PassedOverAsync(work, copy, ["--argfile", argFile, "--ghidra", ghidra]));
-            Assert.Empty(await PassedOverAsync(work, copy, ["--ghidra", ghidra], serverDirVariable: ownServer));
+            Assert.Empty(await PassedOverAsync(work, Dotnet(copy), ["--server-dir", ownServer, "--ghidra", ghidra]));
+            Assert.Empty(await PassedOverAsync(work, Dotnet(copy), ["--server-dir", ownServer + "/", "--ghidra", ghidra]));
+            Assert.Empty(await PassedOverAsync(work, Dotnet(copy), ["--argfile", argFile, "--ghidra", ghidra]));
+            Assert.Empty(await PassedOverAsync(work, Dotnet(copy), ["--ghidra", ghidra], serverDirVariable: ownServer));
 
             // The control that this reply can name a loser: a server elsewhere still beats the one beside the dll.
             var other = Directory.CreateDirectory(Path.Combine(work, "other", "lib")).Parent!.FullName;
-            Assert.Equal([ownServer], await PassedOverAsync(work, copy, ["--ghidra", ghidra], serverDirVariable: other));
+            Assert.Equal([ownServer], await PassedOverAsync(work, Dotnet(copy), ["--ghidra", ghidra], serverDirVariable: other));
         }
         finally
         {
@@ -124,38 +123,8 @@ public sealed class PublishedCopyTests
         }
     }
 
-    [Fact]
-    public async Task The_tool_package_stays_without_a_java_server_even_after_a_publish_to_the_default_folder()
-    {
-        // Packing a tool runs the Publish target and then packs all of PublishDir, so what the publish
-        // target lays down and whatever an earlier publish left there would both end up inside the package.
-        var (repo, project, _) = RequireBuiltCheckout();
-
-        var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
-        try
-        {
-            var (publishExit, publishOutput) = await CommandLine.RunAsync(
-                "dotnet", ["publish", project, "-c", Configuration, "--no-build", "-nr:false"], repo);
-            Assert.True(publishExit == 0, publishOutput);
-
-            var (packExit, packOutput) = await CommandLine.RunAsync(
-                "dotnet", ["pack", project, "-c", Configuration, "--no-build", "-o", feed, "-nr:false", DatedChangelogHeadingTests.RehearsalSwitch], repo);
-            Assert.True(packExit == 0, packOutput);
-
-            using var package = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(feed, "*.nupkg")));
-            var entries = package.Entries.Select(e => e.FullName).ToList();
-            Assert.Contains(entries, e => e.EndsWith(Dll, StringComparison.Ordinal));
-            var server = entries.Where(e => e.EndsWith(".jar", StringComparison.Ordinal) || e.EndsWith(".args", StringComparison.Ordinal)).ToList();
-            Assert.True(server.Count == 0, "the tool package carries a server: " + string.Join(", ", server));
-        }
-        finally
-        {
-            TryDelete(feed);
-        }
-    }
-
     // --no-build: the publish reuses the build this suite already ran from, which keeps it in seconds.
-    private static (string Repo, string Project, string Ghidra) RequireBuiltCheckout()
+    internal static (string Repo, string Project, string Ghidra) RequireBuiltCheckout()
     {
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
         var repo = RepoLayout.Root;
@@ -196,8 +165,12 @@ public sealed class PublishedCopyTests
         Assert.True(stranger.Count == 0, "classpath entries outside the copy and the Ghidra install: " + string.Join("; ", stranger));
     }
 
-    // Serves a real program from the copy and hands back the " source: " lines of every JVM that ran.
-    private static async Task<List<string>> ClassSourcesOfARunAsync(string work, string copy, string[] locator, string? serverDirVariable = null)
+    // How a published copy is started: its dll under dotnet. An installed tool is started by its own command.
+    private static string[] Dotnet(string copy) => ["dotnet", Path.Combine(copy, Dll)];
+
+    // Serves a real program from the copy and hands back the " source: " lines of every JVM that ran. launch is the
+    // command that starts the copy and the arguments that come before its own.
+    internal static async Task<List<string>> ClassSourcesOfARunAsync(string work, string[] launch, string[] locator, string? serverDirVariable = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
@@ -206,8 +179,8 @@ public sealed class PublishedCopyTests
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
-            Command = "dotnet",
-            Arguments = [Path.Combine(copy, Dll), .. locator, "--data-dir", Path.Combine(run, "data")],
+            Command = launch[0],
+            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(run, "data")],
             WorkingDirectory = run,
             EnvironmentVariables = new Dictionary<string, string?>
             {
@@ -240,23 +213,30 @@ public sealed class PublishedCopyTests
         return [.. Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
     }
 
-    // What the copy's own server_info says it passed over. That call starts no JVM.
-    private static async Task<List<string?>> PassedOverAsync(string work, string copy, string[] locator, string? serverDirVariable = null)
+    // What the copy's own server_info says it passed over.
+    private static async Task<List<string?>> PassedOverAsync(string work, string[] launch, string[] locator, string? serverDirVariable = null)
+    {
+        var (info, _) = await ServerInfoAsync(work, launch, locator, serverDirVariable);
+        return [.. info.GetProperty("server").GetProperty("passed_over").EnumerateArray().Select(p => p.GetString())];
+    }
+
+    // The copy's own server_info, and the version its handshake names. That call starts no JVM.
+    internal static async Task<(JsonElement Info, string? HandshakeVersion)> ServerInfoAsync(
+        string work, string[] launch, string[] locator, string? serverDirVariable = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
-            Command = "dotnet",
-            Arguments = [Path.Combine(copy, Dll), .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}")],
+            Command = launch[0],
+            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}")],
             WorkingDirectory = work,
             EnvironmentVariables = new Dictionary<string, string?> { ["GHIDRASHARP_SERVER_DIR"] = serverDirVariable },
         });
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: ct);
-        var info = JsonSerializer.Deserialize<JsonElement>(await CallAsync(client, "server_info", []));
-        return [.. info.GetProperty("server").GetProperty("passed_over").EnumerateArray().Select(p => p.GetString())];
+        return (JsonSerializer.Deserialize<JsonElement>(await CallAsync(client, "server_info", [])), client.ServerInfo?.Version);
     }
 
-    private static void AssertRanOnlyFrom(string serverFolder, string devTree, List<string> sources)
+    internal static void AssertRanOnlyFrom(string serverFolder, string devTree, List<string> sources)
     {
         // The one line every launch must have is the positive control: with no such line, an empty log
         // would pass the search for strangers below.
@@ -311,7 +291,7 @@ public sealed class PublishedCopyTests
         }
     }
 
-    private static void TryDelete(string directory)
+    internal static void TryDelete(string directory)
     {
         try
         {

@@ -6,8 +6,10 @@ namespace Const24.GhidraSharp.Tests;
 internal static class CommandLine
 {
     // withoutVariables: environment variables the tool must not inherit from whoever runs the tests.
+    // withVariables: the ones it gets a value of its own for.
     public static async Task<(int ExitCode, string Output)> RunAsync(
-        string exe, IEnumerable<string> args, string workingDirectory, IEnumerable<string>? withoutVariables = null)
+        string exe, IEnumerable<string> args, string workingDirectory, IEnumerable<string>? withoutVariables = null,
+        IReadOnlyDictionary<string, string>? withVariables = null)
     {
         var psi = new ProcessStartInfo(exe)
         {
@@ -25,6 +27,10 @@ internal static class CommandLine
         foreach (var variable in withoutVariables ?? [])
         {
             psi.Environment.Remove(variable);
+        }
+        foreach (var (variable, value) in withVariables ?? new Dictionary<string, string>())
+        {
+            psi.Environment[variable] = value;
         }
 
         var ct = TestContext.Current.CancellationToken;
