@@ -123,6 +123,12 @@ public interface GhidraEngine {
      */
     DecodeResult decodeInstructions(String address, int count, String languageId);
 
+    /**
+     * The body a function made at {@code address} would have, where none holds it: the instructions flow reaches,
+     * the listing's where they stand and decoded from the bytes where they do not, writing nothing.
+     */
+    FlowBodyResult flowBodyAt(String address, int maxInstructions);
+
     /** Full detail for one function (by entry address or name): typed signature, params, locals, callers. */
     FunctionDetailResult getFunction(String address, String name, boolean includeCallers);
 
@@ -636,6 +642,30 @@ public interface GhidraEngine {
      * Result of a disassembly-listing query. skippedBytes is how many bytes an address-order read passed before its
      * first instruction, and negative where it does not apply: nothing read, or a whole function's body.
      */
+    /** {@code heldBy} is the entry of the function that holds the address, and then nothing else is filled. */
+    record FlowBodyResult(
+            boolean success,
+            String error,
+            String heldBy,
+            String entry,
+            List<BodyRange> body,
+            long size,
+            List<InstructionInfo> instructions,
+            int decodedInstructions,
+            List<String> calls,
+            List<String> callEntries,
+            boolean truncated,
+            List<DecodingStop> stops) {
+
+        public static FlowBodyResult failure(String error) {
+            return new FlowBodyResult(false, error, "", "", List.of(), 0, List.of(), 0, List.of(), List.of(), false, List.of());
+        }
+
+        public static FlowBodyResult heldBy(String functionEntry) {
+            return new FlowBodyResult(true, "", functionEntry, "", List.of(), 0, List.of(), 0, List.of(), List.of(), false, List.of());
+        }
+    }
+
     record InstructionsResult(boolean success, List<InstructionInfo> instructions, long skippedBytes, String error) {
 
         public InstructionsResult(boolean success, List<InstructionInfo> instructions, String error) {

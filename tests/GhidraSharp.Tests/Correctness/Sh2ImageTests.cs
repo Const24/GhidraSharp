@@ -929,7 +929,7 @@ public sealed class Sh2ImageTests
 
         // A function that holds the address is decompiled as it is.
         var held = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.LeafOne, asEntry: true, ct: Ct);
-        Assert.Null(ToolReply.Field(held, "no_function"));
+        Assert.DoesNotContain(held.GetType().GetProperties(), p => p.Name == "no_function");
         Assert.Equal(Sh2Image.LeafOne, ToolReply.Field(held, "entry"));
     }
 
@@ -1187,6 +1187,143 @@ public sealed class Sh2ImageTests
         Assert.Contains("cbz", Assert.Single(v7.NotDecoded, g => g.LanguageId == "ARM:LE:32:Cortex").Mnemonics);
     }
 
+    // code_hash masks where an operand points, so two callers of one function match wherever they sit; the bytes hash is
+    // for the question it cannot answer, whether the bytes are the same.
+    [Fact]
+    public async Task Functions_alike_in_code_share_both_hashes_and_the_bytes_hash_alone_tells_two_displacements_apart()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.FingerprintCases(), Sh2Image.Base, writable: true);
+        Assert.Equal(["00002000"], await bench.FunctionEntriesAsync());
+        foreach (var start in new[] { "0x2008", "0x2010", "0x2018", "0x2020", "0x2028", "0x2060" })
+        {
+            Assert.Equal(true, ToolReply.Field(await bench.DefineAsync(start), "defined"));
+        }
+
+        var same = await bench.FingerprintAsync("0x2008");
+        var sameElsewhere = await bench.FingerprintAsync("0x2010");
+        var otherConstant = await bench.FingerprintAsync("0x2018");
+        var caller = await bench.FingerprintAsync("0x2020");
+        var callerElsewhere = await bench.FingerprintAsync("0x2028");
+        var inTwoRanges = await bench.FingerprintAsync("0x2060");
+
+        Assert.Equal(ToolReply.CodeHash(same), ToolReply.CodeHash(sameElsewhere));
+        Assert.Equal(BytesHash(same), BytesHash(sameElsewhere));
+        Assert.NotEqual(ToolReply.CodeHash(same), ToolReply.CodeHash(otherConstant));
+        Assert.NotEqual(BytesHash(same), BytesHash(otherConstant));
+        Assert.Equal(ToolReply.CodeHash(caller), ToolReply.CodeHash(callerElsewhere));
+        Assert.NotEqual(BytesHash(caller), BytesHash(callerElsewhere));
+        // In address order, and the words between the two ranges are no part of it.
+        Assert.Equal(6, ToolReply.Field(inTwoRanges, "instruction_count"));
+        byte[] reached = [0x8B, 0x06, 0x00, 0x0B, 0x00, 0x09, 0xE0, 0x06, 0x00, 0x0B, 0x00, 0x09];
+        Assert.Equal("b1:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(reached))[..16], BytesHash(inTwoRanges));
+    }
+
+    // What asEntry is for: code a read-only program holds in no function. The control is the function define_function
+    // makes from the same bytes: the two fingerprints have to be one, or a match between them means nothing.
+    [Theory]
+    [InlineData("0x2020", 4, 1, null)]          // a call: the callee is counted
+    [InlineData("0x2060", 6, 0, null)]          // a branch over words that decode to nothing: a body in two ranges
+    [InlineData("0x2048", 4, 0, null)]          // falling through into what follows
+    [InlineData("0x2050", 1, 0, "00002052")]    // cut short by a word no instruction encodes
+    public async Task A_fingerprint_as_an_entry_writes_nothing_and_is_the_one_the_defined_function_has(
+        string address, int instructions, int callees, string? stoppedAt)
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.FingerprintCases(), Sh2Image.Base);
+
+        var asEntry = await bench.FingerprintAsync(address, asEntry: true);
+
+        Assert.Equal(true, ToolReply.Field(asEntry, "no_function"));
+        Assert.Equal(instructions, ToolReply.Field(asEntry, "instruction_count"));
+        Assert.Equal(instructions, ToolReply.Field(asEntry, "decoded_instructions"));
+        Assert.Equal(callees, ToolReply.Field(asEntry, "callee_count"));
+        Assert.Equal(["00002000"], await bench.FunctionEntriesAsync());
+        Assert.False(await bench.IsDirtyAsync());
+        using (var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct))
+        {
+            // Nothing was decoded into the program either: the listing still has no instruction there.
+            Assert.Empty((await lease.Session.Client.ReadListingAsync(address, 1, Ct)).Instructions);
+        }
+
+        await using var written = Bench.Create();
+        await written.OpenAsync(Sh2Image.FingerprintCases(), Sh2Image.Base, writable: true);
+        var defined = await written.DefineAsync(address);
+        var ofFunction = await written.FingerprintAsync(address);
+
+        foreach (var field in new[] { "entry", "size", "instruction_count", "code_hash", "instruction_bytes_hash", "masked_operands", "callee_count" })
+        {
+            Assert.Equal(ToolReply.Field(ofFunction, field), ToolReply.Field(asEntry, field));
+        }
+        Assert.Equal((IEnumerable<string>)ToolReply.Field(ofFunction, "named_callees")!, (IEnumerable<string>)ToolReply.Field(asEntry, "named_callees")!);
+        var stops = ((IEnumerable<object>?)ToolReply.Field(asEntry, "decoding_stopped") ?? []).Select(s => (string)ToolReply.Field(s, "at")!);
+        Assert.Equal(stoppedAt is null ? [] : [stoppedAt], stops);
+        Assert.Equal(((IEnumerable<object>)ToolReply.Field(defined, "decoding_stopped")!).Select(s => (string)ToolReply.Field(s, "at")!), stops);
+    }
+
+    // Where the listing already holds instructions the walk reads them, as define_function does, and decodes the rest.
+    [Fact]
+    public async Task A_fingerprint_as_an_entry_reads_the_instructions_the_listing_holds_and_decodes_the_others()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.FingerprintCases(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("DecodeTheTail", "disassemble(toAddr(0x204a));");
+
+        var whole = await bench.FingerprintAsync("0x2048", asEntry: true);
+        var tail = await bench.FingerprintAsync("0x204a", asEntry: true);
+
+        Assert.Equal((4, 1), (ToolReply.Field(whole, "instruction_count"), ToolReply.Field(whole, "decoded_instructions")));
+        Assert.Equal((3, 0), (ToolReply.Field(tail, "instruction_count"), ToolReply.Field(tail, "decoded_instructions")));
+        await bench.DefineAsync("0x2048");
+        var ofFunction = await bench.FingerprintAsync("0x2048");
+        Assert.Equal(ToolReply.CodeHash(ofFunction), ToolReply.CodeHash(whole));
+        Assert.Equal(BytesHash(ofFunction), BytesHash(whole));
+        Assert.Equal(ToolReply.Field(ofFunction, "size"), ToolReply.Field(whole, "size"));
+    }
+
+    // The one place the two part, pinned so that it stays a stated difference: Ghidra makes of a stub that only jumps
+    // away a thunk, the stub alone, and a second function where it lands; no function is made here, so the jump is followed.
+    [Fact]
+    public async Task A_stub_that_jumps_away_is_followed_through_its_jump_where_define_function_makes_a_thunk_of_it()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.FingerprintCases(), Sh2Image.Base, writable: true);
+
+        var asEntry = await bench.FingerprintAsync("0x2030", asEntry: true);
+
+        Assert.Equal(5, ToolReply.Field(asEntry, "instruction_count"));
+        Assert.Equal(10ul, ToolReply.Field(asEntry, "size"));
+        var defined = await bench.DefineAsync("0x2030");
+        Assert.Equal(2, ToolReply.Field(defined, "instruction_count"));
+        Assert.StartsWith("thunk_", (string)ToolReply.Field(defined, "name")!, StringComparison.Ordinal);
+        Assert.Equal(["00002000", "00002030", "00002040"], await bench.FunctionEntriesAsync());
+    }
+
+    [Fact]
+    public async Task A_fingerprint_as_an_entry_is_refused_where_no_code_starts_and_is_the_functions_where_one_holds_the_address()
+    {
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(Sh2Image.FingerprintCases(), Sh2Image.Base, writable: true);
+        await bench.ScriptAsync("DataAtTheEnd", "createDWord(toAddr(0x2058));");
+
+        var undecodable = await Assert.ThrowsAsync<GhidraException>(() => bench.FingerprintAsync("0x2034", asEntry: true));
+        Assert.Contains("decode to no instruction", undecodable.Message, StringComparison.Ordinal);
+        var data = await Assert.ThrowsAsync<GhidraException>(() => bench.FingerprintAsync("0x2058", asEntry: true));
+        Assert.Contains("defined data", data.Message, StringComparison.Ordinal);
+
+        // Inside the entry's function: its fingerprint, as without the option.
+        var held = await bench.FingerprintAsync("0x2002", asEntry: true);
+        Assert.Equal("00002000", ToolReply.Field(held, "entry"));
+        Assert.DoesNotContain(held.GetType().GetProperties(), p => p.Name == "no_function");
+        Assert.Equal(ToolReply.CodeHash(await bench.FingerprintAsync("0x2000")), ToolReply.CodeHash(held));
+
+        // And without the option an address no function holds stays refused: the option is what was asked for.
+        await Assert.ThrowsAsync<McpException>(() => bench.FingerprintAsync("0x2020"));
+        Assert.False(await bench.IsDirtyAsync());
+    }
+
+    private static string BytesHash(object fingerprint) => (string)ToolReply.Field(fingerprint, "instruction_bytes_hash")!;
+
     private static object EntryReport(object opened) =>
         ToolReply.Field(ToolReply.Field(opened, "import")!, "entry")!;
 
@@ -1260,6 +1397,9 @@ public sealed class Sh2ImageTests
 
         public Task<object> DefineAsync(string address, string? name = null) =>
             AnnotationTools.DefineFunction(Sessions, Journal, ProgramId, address, name, Ct);
+
+        public Task<object> FingerprintAsync(string address, bool asEntry = false) =>
+            GraphTools.FunctionFingerprint(Sessions, ProgramId, address, asEntry, Ct);
 
         public Task<object> FindAsync(
             string pattern, string? start = null, string? end = null, int limit = 100, int? alignment = null, bool runs = false) =>

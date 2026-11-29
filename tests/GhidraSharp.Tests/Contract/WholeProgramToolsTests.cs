@@ -24,7 +24,7 @@ public sealed class WholeProgramToolsTests : IDisposable
         var page = (Page<object>)await GraphTools.FingerprintsOf(server.Client, 0, 100, Ct);
 
         var row = Assert.Single(page.Items);
-        foreach (var field in new[] { "entry", "code_hash", "instruction_count", "masked_operands", "callee_count" })
+        foreach (var field in new[] { "entry", "code_hash", "instruction_bytes_hash", "instruction_count", "masked_operands", "callee_count" })
         {
             Assert.Equal(ToolReply.Field(one, field), ToolReply.Field(row, field));
         }
@@ -42,6 +42,7 @@ public sealed class WholeProgramToolsTests : IDisposable
 
         var row = Assert.Single(page.Items);
         Assert.Null(ToolReply.Field(row, "code_hash"));
+        Assert.Null(ToolReply.Field(row, "instruction_bytes_hash"));
         Assert.Equal(0, ToolReply.Field(row, "instruction_count"));
     }
 
@@ -59,7 +60,8 @@ public sealed class WholeProgramToolsTests : IDisposable
         var fields = Assert.Single(lines[1..]).Split('\t');
         Assert.Equal(["00001000", "fn"], fields[..2]);
         Assert.Equal(ToolReply.Field(one, "code_hash"), fields[4]);
-        Assert.Equal("helper", fields[7]);
+        Assert.Equal(ToolReply.Field(one, "instruction_bytes_hash"), fields[5]);
+        Assert.Equal("helper", fields[8]);
         Assert.Equal(1, ToolReply.Field(reply, "functions"));
         Assert.Empty(Directory.GetFiles(_folder, "*.partial"));
     }
@@ -74,7 +76,7 @@ public sealed class WholeProgramToolsTests : IDisposable
         await GraphTools.FingerprintsToFileAsync(server.Client, path, Ct);
 
         var fields = (await File.ReadAllLinesAsync(path, Ct))[1].Split('\t');
-        Assert.Equal(["helper", "pair<int,int>::first"], fields[7].Split(' '));
+        Assert.Equal(["helper", "pair<int,int>::first"], fields[8].Split(' '));
     }
 
     // The page's own notice was replaced by the note on reading a hash, so an offset past the end read as an empty program.

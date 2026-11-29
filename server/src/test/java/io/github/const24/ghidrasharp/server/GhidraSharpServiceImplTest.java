@@ -363,6 +363,34 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void getFlowBody_passes_its_request_and_maps_the_body_its_instructions_calls_and_stops() {
+        FlowBodyReply r = stub.getFlowBody(FlowBodyRequest.newBuilder().setAddress("00002000").setMaxInstructions(40).build());
+        assertTrue(r.getSuccess());
+        assertEquals(40, engine.flowBodyMaxInstructions);
+        assertEquals("", r.getHeldBy());
+        assertEquals("00002000", r.getEntry());
+        assertEquals(2, r.getBodyCount());
+        assertEquals("00002010", r.getBody(1).getStart());
+        assertEquals("00002011", r.getBody(1).getEnd());
+        assertEquals(8L, r.getSize());
+        assertEquals(1, r.getDecodedInstructions());
+        assertEquals(List.of("helper"), r.getCallsList());
+        assertEquals(List.of("00003000"), r.getCallEntriesList());
+        assertTrue(r.getTruncated());
+        assertEquals("00002012", r.getDecodingStopped(0).getAddress());
+        assertEquals("Unable to resolve constructor", r.getDecodingStopped(0).getReason());
+        Instruction row = r.getInstructions(0);
+        assertEquals("bsr ADDR", row.getMaskedRepresentation());
+        assertEquals(2, row.getRawBytes().size());
+        assertTrue(row.getOperands(0).getFlowTarget());
+
+        FlowBodyReply held = stub.getFlowBody(FlowBodyRequest.newBuilder().setAddress("00001000").build());
+        assertTrue(held.getSuccess());
+        assertEquals("00001000", held.getHeldBy());
+        assertEquals(0, held.getInstructionsCount());
+    }
+
+    @Test
     void getDataAt_maps_data_item() {
         DataReply r = stub.getDataAt(DataAtRequest.newBuilder().setAddress("0x3000").build());
         assertTrue(r.getData().getDefined());

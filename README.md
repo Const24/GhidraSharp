@@ -141,6 +141,9 @@ unless its line names the client's methods in parentheses after the RPC.
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `DecodeInstructions` — the bytes at an address decoded into instructions in address order, under the program's language
   or another, writing nothing, each row saying what the listing holds there
+- `GetFlowBody` — the code a function starting at an address no function holds would have: its ranges, its instructions, the
+  functions it calls and where decoding stopped, followed from the address by the rule a function's body is made by, writing
+  nothing
 - `ReadBytes` — raw program memory, for a pure-C# byte/table layer
 
 ### Symbols, references, data

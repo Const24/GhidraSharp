@@ -472,6 +472,52 @@ public sealed record ListingRead
     public required ulong? SkippedBytes { get; init; }
 }
 
+/// <summary>
+/// The body a function made at an address would have, where no function holds it, worked out with nothing written
+/// (<see cref="GhidraClient.GetFlowBodyAsync"/>).
+/// </summary>
+public sealed record FlowBody
+{
+    /// <summary>
+    /// The entry of the function whose body holds the address, or <c>null</c> when none does. Nothing else is
+    /// filled then: its instructions are <see cref="GhidraClient.GetInstructionsAsync"/>'s.
+    /// </summary>
+    public string? HeldBy { get; init; }
+
+    /// <summary>Where flow was followed from: the address asked, without the low bit a language keeps its instruction set in.</summary>
+    public required string Entry { get; init; }
+
+    /// <summary>The runs of addresses in the body, ascending, as <see cref="GhidraClient.DefineFunctionAsync"/> would make them.</summary>
+    public required IReadOnlyList<AddressRange> Body { get; init; }
+
+    /// <summary>Addresses in the body, as a function's size.</summary>
+    public ulong Size { get; init; }
+
+    /// <summary>
+    /// The body's instructions in address order. One the listing does not hold was decoded from the bytes, and its
+    /// <see cref="GhidraInstruction.StackVariables"/> are empty.
+    /// </summary>
+    public required IReadOnlyList<GhidraInstruction> Instructions { get; init; }
+
+    /// <summary>How many of <see cref="Instructions"/> the listing does not hold.</summary>
+    public int DecodedInstructions { get; init; }
+
+    /// <summary>The functions the body calls, by name, as <see cref="GhidraFunction.Calls"/>; a call to code no function holds is not among them.</summary>
+    public required IReadOnlyList<string> Calls { get; init; }
+
+    /// <summary>The entry of each function in <see cref="Calls"/>, at the same index.</summary>
+    public required IReadOnlyList<string> CallEntries { get; init; }
+
+    /// <summary>The walk ended at its instruction limit with flow still to follow, and the body is short of it.</summary>
+    public bool Truncated { get; init; }
+
+    /// <summary>
+    /// Where flow went on and could not be followed, ascending: bytes that decode to nothing, memory that is not
+    /// there, or what the listing already holds as data or as another instruction. The body ends short of each.
+    /// </summary>
+    public IReadOnlyList<DecodingStop> DecodingStopped { get; init; } = [];
+}
+
 /// <summary>An instruction decoded from the program's bytes with nothing written, and what the listing holds there.</summary>
 public sealed record DecodedInstruction
 {

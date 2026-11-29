@@ -86,6 +86,47 @@ internal sealed class HappyFake : CurrentWireFake
                 EntryAddress = "00001000",
             });
 
+    /// <summary>The last flow body as it was asked for.</summary>
+    public FlowBodyRequest? FlowBodyAsked { get; private set; }
+
+    public override Task<FlowBodyReply> GetFlowBody(FlowBodyRequest request, ServerCallContext context)
+    {
+        FlowBodyAsked = request;
+        if (request.Address == "00001000")
+        {
+            return Task.FromResult(new FlowBodyReply { Success = true, HeldBy = "00001000" });
+        }
+        return Task.FromResult(new FlowBodyReply
+        {
+            Success = true,
+            Entry = "00002000",
+            Body = { new Protocol.AddressRange { Start = "00002000", End = "00002005" }, new Protocol.AddressRange { Start = "00002010", End = "00002011" } },
+            Size = 8,
+            Instructions =
+            {
+                new Protocol.Instruction
+                {
+                    Address = "00002000",
+                    Mnemonic = "bsr",
+                    Representation = "bsr 0x00003000",
+                    RawBytes = ByteString.CopyFrom(0xB7, 0xFE),
+                    Length = 2,
+                    MaskedRepresentation = "bsr ADDR",
+                    Operands = { new ListingOperand { Text = "0x00003000", IsAddress = true, FlowTarget = true, MaskedText = "ADDR" } },
+                },
+                new Protocol.Instruction
+                {
+                    Address = "00002010", Mnemonic = "rts", Representation = "rts", RawBytes = ByteString.CopyFrom(0x00, 0x0B), Length = 2, MaskedRepresentation = "rts",
+                },
+            },
+            DecodedInstructions = 1,
+            Calls = { "helper", "FUN_00004000" },
+            CallEntries = { "00003000", "00004000" },
+            Truncated = request.MaxInstructions == 2,
+            DecodingStopped = { new Protocol.DecodingStop { Address = "00002012", Reason = "Unable to resolve constructor" } },
+        });
+    }
+
     /// <summary>The last decode as it was sent.</summary>
     public DecodeInstructionsRequest? Decoded { get; private set; }
 
@@ -871,6 +912,9 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<DecodeInstructionsReply> DecodeInstructions(DecodeInstructionsRequest request, ServerCallContext context) =>
         Task.FromResult(new DecodeInstructionsReply { Success = false, Error = Boom });
+
+    public override Task<FlowBodyReply> GetFlowBody(FlowBodyRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowBodyReply { Success = false, Error = Boom });
 
     public override Task<InstructionDetailReply> GetInstructionDetail(InstructionDetailRequest request, ServerCallContext context) =>
         Task.FromResult(new InstructionDetailReply { Success = false, Error = Boom });

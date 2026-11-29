@@ -4148,3 +4148,53 @@ uses it.
 - **What holds it:** `Sh2ImageTests` on a function whose pool lies between the two ranges of its body: the pool word
   names the function after analysis and nothing before, a value in an instruction names none, and `ffff8000` is
   found as `0x8000` at size 2 through the form the empty reply names.
+
+## D-A2-5 — a fingerprint carries a hash of the instruction bytes beside the hash of the masked text
+
+**Accepted.** `code_hash` masks every operand that prints as an address, so that code which moved hashes equal. That
+makes it blind to the question asked next: are these the same bytes? Two callers of one function match in it wherever
+they sit, and so do two functions that read different globals. A reader with the bytes in hand had to fetch the
+listing and hash them itself, per function.
+
+- **`instruction_bytes_hash` in `CodeFingerprint`, in `function_fingerprint` and in each `function_fingerprints` row.**
+  It is `b1:` and the first 16 hex digits of the SHA-256 of the bytes of the body's instructions, one after another in
+  address order. The instructions are the ones `code_hash` is of, so the two hashes are of one set, and the bytes of
+  the body that are no instruction (a literal pool between two ranges) are in neither.
+- **Named for what it hashes.** `bytes_hash` would read as the body's bytes, pool and padding included, and a function
+  whose pool holds another address would then differ from its copy. The prefix names the recipe, as `v2:` does for
+  the text, so a recorded value says which rule made it.
+- **A column of the file, right after `code_hash`.** The file and the record are new in this release, so no reader
+  holds a column by its place yet. A function with no instructions has neither hash.
+- **Equal means the same instruction bytes and nothing more.** Code that moved hashes equal only where no instruction
+  encodes a distance that changed or an absolute address. Unequal says the bytes differ somewhere, not where.
+- **Rejected: a flag that turns masking off in `code_hash`.** One column would then mean two things, and a recorded
+  value would not say which.
+- **What holds it:** `Sh2ImageTests` on two callers of one function at different distances from it, equal in
+  `code_hash` and unequal here, on two copies of the same bytes, equal in both, and on a body in two ranges, whose
+  value is the SHA-256 of the instruction bytes alone; `DecodeContractTests` and `BatchListingRowsTests` compute the
+  value by hand.
+
+## D-A2-6 — `function_fingerprint` takes `asEntry`, and follows code no function holds without writing
+
+**Accepted.** `function_fingerprint` refused an address no function holds. To compare code analysis left undefined
+with a function elsewhere, a caller had to open the program writable and call `define_function`, which changes the
+program for a question that only reads. `decompile` already takes `asEntry` for the same code.
+
+- **`asEntry` fingerprints the body a function starting there would have** (B-A2-2), on a read-only program too. The
+  reply has the fields of a function's fingerprint and no `name`, says `no_function`, and adds `decoded_instructions`
+  and `decoding_stopped` in the rows `define_function` gives, since a body cut short reads like a whole one.
+- **Where a function holds the address the option changes nothing:** the reply is that function's fingerprint. Without
+  the option an address no function holds stays refused, so a caller who did not ask is not handed a body nothing in
+  the program vouches for.
+- **The same values as after `define_function`, with one stated exception.** Ghidra makes a thunk of code that only
+  jumps away: the stub alone, and a second function where it lands. Its test reads the listing and writes, so it is
+  not run here, and `asEntry` follows the jump. A stub's own fingerprint is one masked jump and matches every other
+  stub, so the loss is small, and the description says it.
+- **A body past 16384 instructions is refused**, not hashed in part: a hash of part of a body reads like any other and
+  compares to nothing. `define_function` has no such limit.
+- **Rejected: a new verb.** The question is the one `function_fingerprint` answers, and `decompile` set the name of
+  the option.
+- **What holds it:** `Sh2ImageTests` compares, for a call, a fall into the code that follows, a body in two ranges and
+  a body cut by a word no instruction encodes, the read-only reply with the fingerprint of the function
+  `define_function` makes from the same image, field by field, and checks that the program is unchanged; one test
+  pins the stub case as stated above.

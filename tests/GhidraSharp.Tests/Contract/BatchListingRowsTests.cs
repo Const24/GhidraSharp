@@ -45,8 +45,8 @@ public sealed class BatchListingRowsTests : IDisposable
         Assert.Equal(
             [
                 CodeFingerprint.TsvHeader,
-                $"00001000\ta\t7\t2\tv2:{HashOf("CALL ADDR", "RET")}\t1\t2\thelper",
-                $"00002000\tb\t3\t1\tv2:{HashOf("mov.l @(ADDR,pc),r1")}\t1\t0\t",
+                $"00001000\ta\t7\t2\tv2:{HashOf("CALL ADDR", "RET")}\tb1:{HashOfBytes(0xE8, 0xFB, 0x0F, 0x00, 0x00, 0xC3)}\t1\t2\thelper",
+                $"00002000\tb\t3\t1\tv2:{HashOf("mov.l @(ADDR,pc),r1")}\tb1:{HashOfBytes(0xD1, 0x02)}\t1\t0\t",
             ],
             await LinesAsync(".functions.tsv"));
         Assert.Equal(2, summary.FingerprintedFunctions);
@@ -87,7 +87,7 @@ public sealed class BatchListingRowsTests : IDisposable
     {
         var summary = await ExtractAsync(new ScriptedServer { ListingRefusedAt = "00002000" });
 
-        Assert.Equal("00002000\tb\t3\t0\t\t0\t0\t", (await LinesAsync(".functions.tsv"))[2]);
+        Assert.Equal("00002000\tb\t3\t0\t\t\t0\t0\t", (await LinesAsync(".functions.tsv"))[2]);
         Assert.DoesNotContain(await LinesAsync(".listing.tsv"), line => line.StartsWith("00002000\t", StringComparison.Ordinal));
         var failure = Assert.Single(summary.Failures);
         Assert.Equal((ExtractFailureKind.Listing, "00002000", "b"), (failure.Kind, failure.Address, failure.Name));
@@ -516,6 +516,9 @@ public sealed class BatchListingRowsTests : IDisposable
     }
 
     private Task<string[]> LinesAsync(string extension) => File.ReadAllLinesAsync(Path.Combine(_outDir, Stem + extension), Ct);
+
+    private static string HashOfBytes(params byte[] instructionBytes) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(instructionBytes))[..16];
 
     private static string HashOf(params string[] maskedLines) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', maskedLines))))[..16];

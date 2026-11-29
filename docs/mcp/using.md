@@ -300,7 +300,14 @@ A few are worth knowing about before you need them:
 - **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
-  the same function in another release, where a recompile changes the text anyway.
+  the same function in another release, where a recompile changes the text anyway. `instruction_bytes_hash` is the
+  stricter one: the bytes of the same instructions with nothing masked, so equal means the same bytes, and two callers of
+  one function that sit at different distances from it differ here and match in `code_hash`. Bytes of the body that are no
+  instruction, a literal pool among them, are in neither. With `asEntry`, an address no function holds is fingerprinted as
+  if a function started there, on a read-only program too: nothing is written, the reply says `no_function`, and
+  `decoding_stopped` lists where the flow went on and decoding could not. The values are the ones `define_function` there
+  and this tool then give, except for code that only jumps away: `define_function` makes of it a thunk, the stub alone, and
+  `asEntry` follows the jump.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
   `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, a UTF name with or without its hyphen, with `utf-16` or
   `utf16` alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.

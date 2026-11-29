@@ -164,11 +164,14 @@ batch from the store. A project another process has open is not waited for: the 
 `BinaryExtractSummary.CacheNote` says so. Left `null`, nothing is kept.
 
 **`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
-`instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values are
-the same instruction text once what moves with the code is masked. Where a masked operand points is not compared, so
-two functions reading different globals or branching differently can hash equal. Unequal values do not mean different
-functions: a compiler can fold an address into an immediate, and a relative value printed as a plain number is not
-masked.
+`instruction_count`, `code_hash`, `instruction_bytes_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal
+`code_hash` values are the same instruction text once what moves with the code is masked. Where a masked operand points
+is not compared, so two functions reading different globals or branching differently can hash equal. Unequal values do
+not mean different functions: a compiler can fold an address into an immediate, and a relative value printed as a plain
+number is not masked. `instruction_bytes_hash` is `b1:` and the first 16 hex digits of the SHA-256 of the instructions'
+bytes, one after another in address order, with nothing masked: equal means the same instruction bytes, and bytes of the
+body that are no instruction are not in it. `CodeFingerprint.Of` gives both for a function and its instructions, and for
+the `FlowBody` that `GetFlowBodyAsync` follows from an address no function holds, which writes nothing.
 
 **`<stem>.listing.tsv`** has what the hash was made of: `function`, `address`, `bytes`, `mnemonic`, `operands`,
 `masked`, `operand_kinds` and `operand_texts`. A function's `code_hash` is `v2:` and the first 16 hex digits of the

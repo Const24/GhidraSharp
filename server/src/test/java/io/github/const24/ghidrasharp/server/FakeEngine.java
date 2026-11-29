@@ -122,6 +122,22 @@ class FakeEngine implements GhidraEngine {
                 "00001002", count == 1 ? "count" : "undecodable");
     }
 
+    int flowBodyMaxInstructions = -1;
+
+    @Override
+    public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
+        flowBodyMaxInstructions = maxInstructions;
+        if ("00001000".equals(address)) {
+            return FlowBodyResult.heldBy("00001000");
+        }
+        return new FlowBodyResult(true, "", "", "00002000",
+                List.of(new BodyRange("00002000", "00002005"), new BodyRange("00002010", "00002011")), 8,
+                List.of(new InstructionInfo("00002000", "bsr", "bsr 0x00003000", new byte[] {(byte) 0xB7, (byte) 0xFE}, 2, "bsr ADDR", List.of(), List.of(),
+                        List.of(new ListingOperand("0x00003000", true, false, true, "", "ADDR")))),
+                1, List.of("helper"), List.of("00003000"), true,
+                List.of(new DecodingStop("00002012", "Unable to resolve constructor")));
+    }
+
     @Override
     public void decompileMany(List<String> addresses, boolean all, int timeoutSeconds,
                               BooleanSupplier canceled, Consumer<DecompileResult> sink) {

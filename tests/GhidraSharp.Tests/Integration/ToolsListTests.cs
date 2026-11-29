@@ -384,6 +384,22 @@ public sealed class ToolsListTests
         Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
     }
 
+    // function_fingerprint refused asEntry as an option it does not have, where decompile takes it.
+    [Fact]
+    public async Task Function_fingerprint_takes_asEntry()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync(
+            "function_fingerprint",
+            new Dictionary<string, object?> { ["programId"] = "no_such_program", ["address"] = "0x1000", ["asEntry"] = true },
+            cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
+        Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
+    }
+
     // An entry of an option dropped a field it does not have, as the tool drops an option: file_offset, which is how a reply
     // spells the field (D55), left an unmapped range with no bytes.
     [Fact]

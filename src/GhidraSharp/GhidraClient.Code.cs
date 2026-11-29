@@ -410,23 +410,68 @@ public sealed partial class GhidraClient
         }
         return new ListingRead
         {
-            Instructions = [.. reply.Instructions.Select(i => new GhidraInstruction
-            {
-                Address = i.Address,
-                Mnemonic = i.Mnemonic,
-                Representation = i.Representation,
-                Bytes = i.RawBytes.ToByteArray(),
-                Length = i.Length,
-                MaskedRepresentation = i.MaskedRepresentation,
-                StackVariables = [.. i.StackVariables],
-                Constants = [.. i.Constants],
-                Operands = [.. i.Operands.Select(o => new ListedOperand(o.Text, o.IsAddress, o.PcRelative, o.FlowTarget)
-                {
-                    SeparatorBefore = o.SeparatorBefore,
-                    MaskedText = o.MaskedText,
-                })],
-            })],
+            Instructions = [.. reply.Instructions.Select(ToInstruction)],
             SkippedBytes = reply.HasSkippedBytes ? reply.SkippedBytes : null,
+        };
+    }
+
+    private static GhidraInstruction ToInstruction(Instruction i) => new()
+    {
+        Address = i.Address,
+        Mnemonic = i.Mnemonic,
+        Representation = i.Representation,
+        Bytes = i.RawBytes.ToByteArray(),
+        Length = i.Length,
+        MaskedRepresentation = i.MaskedRepresentation,
+        StackVariables = [.. i.StackVariables],
+        Constants = [.. i.Constants],
+        Operands = [.. i.Operands.Select(o => new ListedOperand(o.Text, o.IsAddress, o.PcRelative, o.FlowTarget)
+        {
+            SeparatorBefore = o.SeparatorBefore,
+            MaskedText = o.MaskedText,
+        })],
+    };
+
+    /// <summary>
+    /// The body a function made at <paramref name="address"/> would have, where no function holds it, with nothing
+    /// written, so on a program opened read-only too: the instructions flow reaches from the address but through
+    /// calls, the listing's where they stand and decoded from the bytes where they do not. It is the body
+    /// <see cref="DefineFunctionAsync"/> gives there, and <see cref="CodeFingerprint.Of(FlowBody)"/> its fingerprint.
+    /// </summary>
+    /// <param name="address">Where the body is entered (hex).</param>
+    /// <param name="maxInstructions">How many instructions at most; 0 is 16384, and more than 65536 is refused. A walk that ends there says so in <see cref="FlowBody.Truncated"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">
+    /// No program is open, the address is invalid, or code cannot start there: no initialized memory, defined data,
+    /// the inside of an instruction, or bytes that decode to no instruction.
+    /// </exception>
+    public async Task<FlowBody> GetFlowBodyAsync(string address, int maxInstructions = 0, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxInstructions);
+        var reply = await _client.GetFlowBodyAsync(
+            new FlowBodyRequest { Address = address, MaxInstructions = (uint)maxInstructions }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"GetFlowBody failed: {reply.Error}");
+        }
+        if (reply.Calls.Count != reply.CallEntries.Count)
+        {
+            throw new GhidraServerTooOldException(
+                $"the server gave the body at {address} {reply.Calls.Count} callees and {reply.CallEntries.Count} entries for them: it is not this client's; {GhidraServerTooOldException.Remedy}");
+        }
+        return new FlowBody
+        {
+            HeldBy = reply.HeldBy.Length == 0 ? null : reply.HeldBy,
+            Entry = reply.Entry,
+            Body = [.. reply.Body.Select(r => new AddressRange { Start = r.Start, End = r.End })],
+            Size = reply.Size,
+            Instructions = [.. reply.Instructions.Select(ToInstruction)],
+            DecodedInstructions = checked((int)reply.DecodedInstructions),
+            Calls = [.. reply.Calls],
+            CallEntries = [.. reply.CallEntries],
+            Truncated = reply.Truncated,
+            DecodingStopped = [.. reply.DecodingStopped.Select(s => new DecodingStop { Address = s.Address, Reason = s.Reason })],
         };
     }
 

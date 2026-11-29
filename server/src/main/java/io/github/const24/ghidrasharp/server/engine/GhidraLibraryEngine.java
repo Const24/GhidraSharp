@@ -112,6 +112,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
@@ -1821,7 +1822,71 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
+    @Override
+    public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FlowBodyResult.failure("no program open; call OpenProgram first");
+                }
+                Address asked = parseAddress(address);
+                if (asked == null) {
+                    return FlowBodyResult.failure("bad address: " + address);
+                }
+                if (maxInstructions < 0 || maxInstructions > FlowBody.MAX_INSTRUCTIONS) {
+                    return FlowBodyResult.failure("max_instructions " + maxInstructions + " is out of range: 0 for "
+                            + FlowBody.DEFAULT_INSTRUCTIONS + ", at most " + FlowBody.MAX_INSTRUCTIONS);
+                }
+                Address entry = FlowBody.entryOf(program, asked);
+                Function holder = program.getFunctionManager().getFunctionContaining(entry);
+                if (holder != null) {
+                    return FlowBodyResult.heldBy(holder.getEntryPoint().toString());
+                }
+                String refusal = InstructionDecoder.whyNotAnEntry(program, entry);
+                if (refusal != null) {
+                    return FlowBodyResult.failure(refusal);
+                }
+                FlowBody.Walk walk = FlowBody.from(
+                        program, asked, maxInstructions == 0 ? FlowBody.DEFAULT_INSTRUCTIONS : maxInstructions);
+                if (walk.instructions().isEmpty()) {
+                    String why = walk.stops().isEmpty() ? "" : ": " + walk.stops().get(0).reason();
+                    return FlowBodyResult.failure("the bytes at " + entry + " decode to no instruction" + why);
+                }
+                List<InstructionInfo> instructions = new ArrayList<>(walk.instructions().size());
+                int decoded = 0;
+                for (FlowBody.Found f : walk.instructions()) {
+                    Instruction ins = f.instruction();
+                    // What a decoded instruction's operands would refer to once written is where it flows.
+                    instructions.add(toInstruction(ins, List.of(), f.decoded() ? Set.of(ins.getFlows()) : null));
+                    decoded += f.decoded() ? 1 : 0;
+                }
+                List<BodyRange> ranges = new ArrayList<>();
+                for (AddressRange range : walk.body().getAddressRanges()) {
+                    ranges.add(new BodyRange(range.getMinAddress().toString(), range.getMaxAddress().toString()));
+                }
+                List<String> calls = new ArrayList<>();
+                List<String> callEntries = new ArrayList<>();
+                for (Function callee : walk.callees()) {
+                    calls.add(callee.getName());
+                    callEntries.add(edgeEnd(program, callee).getEntryPoint().toString());
+                }
+                List<DecodingStop> stops = new ArrayList<>();
+                for (FlowBody.Stop stop : walk.stops()) {
+                    stops.add(new DecodingStop(stop.address().toString(), stop.reason()));
+                }
+                return new FlowBodyResult(true, "", "", entry.toString(), ranges, walk.body().getNumAddresses(),
+                        instructions, decoded, calls, callEntries, walk.truncated(), stops);
+            }
+        } catch (Exception e) {
+            return FlowBodyResult.failure(describe(e));
+        }
+    }
+
     private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables) {
+        return toInstruction(ins, stackVariables, null);
+    }
+
+    private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables, Set<Address> decodedFlows) {
         byte[] bytes;
         try {
             bytes = ins.getBytes();
@@ -1837,13 +1902,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 maskedRepresentation(ins),
                 stackVariables,
                 constants(ins),
-                listingOperands(ins));
+                listingOperands(ins, decodedFlows));
     }
 
     // What maskedOperand decides, said of each operand, with what prints before it, so the client can tell which
     // operand a mask of the whole text falls on (B48). A flow reference is what analysis recorded: a register a
     // computed call was resolved through has one, and maskedOperand leaves the register as it is.
-    private static List<ListingOperand> listingOperands(Instruction ins) {
+    // decodedFlows is where an instruction the listing does not hold flows, and null for one it holds.
+    private static List<ListingOperand> listingOperands(Instruction ins, Set<Address> decodedFlows) {
         List<ListingOperand> operands = new ArrayList<>();
         for (int operand = 0; operand < ins.getNumOperands(); operand++) {
             List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
@@ -1855,6 +1921,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             boolean flowTarget = false;
             for (Reference ref : ins.getOperandReferences(operand)) {
                 flowTarget |= ref.getReferenceType().isFlow();
+            }
+            if (decodedFlows != null && pieces != null) {
+                flowTarget |= pieces.stream().anyMatch(decodedFlows::contains);
             }
             String before = ins.getSeparator(operand);
             operands.add(new ListingOperand(

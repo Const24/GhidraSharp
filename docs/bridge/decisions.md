@@ -1295,3 +1295,36 @@ true peripheral address was refused as overlapping something else, and nothing i
   caller; the MCP server refuses such a program (D-A2-2).
 - **What holds it:** `ImportPlanIntegrationTests` compares the processor's blocks of an import at base 0 with one at
   `0x80000000`, block by block, and the label of a timer register.
+
+## B-A2-2 — `GetFlowBody` follows a function's body from an address without making the function
+
+**Accepted.** What a function at an address would hold was known only after `DefineFunction` wrote it. A client that
+wants the instructions of code no function holds, to hash or to read, had `DecodeInstructions`, which goes in address
+order and so runs through a literal pool and past a return.
+
+- **The rule is the one Ghidra's `CreateFunctionCmd` uses for a body:** flow is followed through jumps and
+  fall-through, not through calls or indirections, not into another function's entry, and what another function
+  already holds is taken out. So the reply is the body `DefineFunction` there would make.
+- **The listing where it has instructions, the disassembler elsewhere.** An instruction the listing holds is read with
+  its recorded references. Where it holds none, the engine decodes with `Disassembler.pseudoDisassembleBlock`, which
+  is the disassembler's own decoding into memory and writes nothing, under the context the program has at that
+  address, carried along the flow as a write would carry it. `decoded_instructions` counts those. An odd address under
+  a language that keeps its instruction set in the low bit is taken as `DecodeInstructions` takes it.
+- **What it does not do: Ghidra's thunk test.** `CreateFunctionCmd` makes a thunk of code that only jumps away, by a
+  test that reads listing instructions and their effects. It is not mirrored, and such code is followed through its
+  jump. The MCP decision (D-A2-6) states the difference to its caller.
+- **Bounded, and it says so.** `max_instructions` is 16384 when 0 and at most 65536; a body that reaches it comes back
+  with `truncated`, and `CodeFingerprint.Of` refuses it.
+- **A function that holds the address is named, not walked:** `held_by` is its entry and the rest is empty, since its
+  body is already in `GetFunction` and `GetInstructions`.
+- **`calls` and `call_entries` by `ListFunctions`' rule:** each function the body's call instructions reach, a thunk
+  resolved to what it stands for in `call_entries`, so `CodeFingerprint` counts and names callees the same way for
+  both.
+- **Rejected: a field on `GetInstructions`.** A fingerprint also needs the size, the callees and where the flow
+  stopped, and none of them is a row of the listing.
+- **Rejected: decoding into the program inside a transaction and rolling it back.** It would run the real commands,
+  thunk test included, but it writes: a program opened read-only would be changed for the length of the call, and
+  what listens to the program would see code appear and vanish.
+- **What holds it:** `Sh2ImageTests` compares the reply's fingerprint with the defined function's on a hand-built
+  image, with part of the code already in the listing and with none of it; the Java service test and
+  `DecodeContractTests` hold the mapping of every field.

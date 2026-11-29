@@ -453,6 +453,13 @@ below says what an older server answers, it is one that reports this client's wi
   columns of the index, the listing and the strings, for a reader of the files.
 - **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
   `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
+- **`CodeFingerprint.InstructionBytesHash`** is the hash of a body's instruction bytes with nothing masked, `b1:` and 16
+  hex digits, and the `instruction_bytes_hash` column of `<stem>.functions.tsv`: equal means the same bytes, where an equal
+  `CodeHash` means the same text once addresses are masked. ([D-A2-5](docs/mcp/decisions.md))
+- **`GetFlowBodyAsync`** follows the code from an address no function holds by the rule Ghidra makes a function's body with,
+  and writes nothing: the body's ranges and size, its instructions, the functions it calls, how many instructions it decoded
+  because the listing had none there, and where decoding stopped. `CodeFingerprint.Of` takes that `FlowBody`, and refuses
+  one cut at `maxInstructions`. ([B-A2-2](docs/bridge/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
   counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
   masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
@@ -731,6 +738,13 @@ below says what an older server answers, it is one that reports this client's wi
   `toFile` all of them in one tab-separated file, whose `named_callees` are joined by a space. A function with no
   instructions disassembled has a row and no `code_hash`. The tool is not declared read-only, since it writes that file.
   ([D136, D146](docs/mcp/decisions.md))
+- **`function_fingerprint` and `function_fingerprints` give `instruction_bytes_hash`**, a hash of the body's instruction
+  bytes with nothing masked, and a column of the `toFile` file beside `code_hash`: equal means the same bytes, so it tells
+  apart two functions `code_hash` holds equal because only an address in them differs. ([D-A2-5](docs/mcp/decisions.md))
+- **`function_fingerprint` takes `asEntry`:** where no function holds the address, it fingerprints the code followed from
+  it as if a function started there, writing nothing, so on a read-only program too. The reply says `no_function`, and its
+  values are the ones `define_function` there would lead to, except for code that only jumps away, which Ghidra makes a
+  thunk of and `asEntry` follows through the jump. ([D-A2-6](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes only where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions; every other source function that carries markup has a row saying

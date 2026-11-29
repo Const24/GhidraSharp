@@ -27,6 +27,8 @@ import io.github.const24.ghidrasharp.proto.DecompileReply;
 import io.github.const24.ghidrasharp.proto.DecompileRequest;
 import io.github.const24.ghidrasharp.proto.DecodeInstructionsReply;
 import io.github.const24.ghidrasharp.proto.DecodeInstructionsRequest;
+import io.github.const24.ghidrasharp.proto.FlowBodyReply;
+import io.github.const24.ghidrasharp.proto.FlowBodyRequest;
 import io.github.const24.ghidrasharp.proto.DecodedInstruction;
 import io.github.const24.ghidrasharp.proto.FunctionInfo;
 import io.github.const24.ghidrasharp.proto.GhidraSharpServiceGrpc;
@@ -584,25 +586,57 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         }
 
         for (GhidraEngine.InstructionInfo i : r.instructions()) {
-            Instruction.Builder instruction = Instruction.newBuilder()
-                    .setAddress(nullToEmpty(i.address()))
-                    .setMnemonic(nullToEmpty(i.mnemonic()))
-                    .setRepresentation(nullToEmpty(i.representation()))
-                    .setRawBytes(ByteString.copyFrom(i.rawBytes()))
-                    .setLength(i.length())
-                    .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
-                    .addAllStackVariables(i.stackVariables())
-                    .addAllConstants(i.constants());
-            for (GhidraEngine.ListingOperand operand : i.operands()) {
-                instruction.addOperands(ListingOperand.newBuilder()
-                        .setText(nullToEmpty(operand.text()))
-                        .setIsAddress(operand.address())
-                        .setPcRelative(operand.pcRelative())
-                        .setFlowTarget(operand.flowTarget())
-                        .setSeparatorBefore(nullToEmpty(operand.separatorBefore()))
-                        .setMaskedText(nullToEmpty(operand.maskedText())));
-            }
-            reply.addInstructions(instruction.build());
+            reply.addInstructions(instruction(i));
+        }
+
+        responseObserver.onNext(reply.build());
+        responseObserver.onCompleted();
+    }
+
+    private static Instruction instruction(GhidraEngine.InstructionInfo i) {
+        Instruction.Builder instruction = Instruction.newBuilder()
+                .setAddress(nullToEmpty(i.address()))
+                .setMnemonic(nullToEmpty(i.mnemonic()))
+                .setRepresentation(nullToEmpty(i.representation()))
+                .setRawBytes(ByteString.copyFrom(i.rawBytes()))
+                .setLength(i.length())
+                .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
+                .addAllStackVariables(i.stackVariables())
+                .addAllConstants(i.constants());
+        for (GhidraEngine.ListingOperand operand : i.operands()) {
+            instruction.addOperands(ListingOperand.newBuilder()
+                    .setText(nullToEmpty(operand.text()))
+                    .setIsAddress(operand.address())
+                    .setPcRelative(operand.pcRelative())
+                    .setFlowTarget(operand.flowTarget())
+                    .setSeparatorBefore(nullToEmpty(operand.separatorBefore()))
+                    .setMaskedText(nullToEmpty(operand.maskedText())));
+        }
+        return instruction.build();
+    }
+
+    @Override
+    public void getFlowBody(FlowBodyRequest request, StreamObserver<FlowBodyReply> responseObserver) {
+        GhidraEngine.FlowBodyResult r = engine.flowBodyAt(request.getAddress(), request.getMaxInstructions());
+
+        FlowBodyReply.Builder reply = FlowBodyReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setHeldBy(nullToEmpty(r.heldBy()))
+                .setEntry(nullToEmpty(r.entry()))
+                .setSize(r.size())
+                .setDecodedInstructions(r.decodedInstructions())
+                .addAllCalls(r.calls())
+                .addAllCallEntries(r.callEntries())
+                .setTruncated(r.truncated());
+        for (GhidraEngine.BodyRange range : r.body()) {
+            reply.addBody(AddressRange.newBuilder().setStart(range.start()).setEnd(range.end()));
+        }
+        for (GhidraEngine.InstructionInfo i : r.instructions()) {
+            reply.addInstructions(instruction(i));
+        }
+        for (GhidraEngine.DecodingStop stop : r.stops()) {
+            reply.addDecodingStopped(DecodingStop.newBuilder().setAddress(stop.address()).setReason(stop.reason()));
         }
 
         responseObserver.onNext(reply.build());

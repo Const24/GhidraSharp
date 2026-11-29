@@ -9,17 +9,24 @@ namespace Const24.GhidraSharp;
 /// instruction text is the same once what moves with the code is masked; the shape (the two counts and the named
 /// callees) is what to compare where the hash differs, since unequal hashes do not mean a different function: a
 /// compiler can fold an address into an immediate, and a relative value printed as a plain number is not masked.
+/// <see cref="InstructionBytesHash"/> is the stricter question, whether the bytes of those instructions are the same.
 /// </summary>
 /// <param name="InstructionCount">Instructions in the function's body.</param>
 /// <param name="CodeHash">
 /// The hash of the body's masked instruction text, behind the version of the algorithm that made it; hashes whose
 /// versions differ are not comparable. <c>null</c> for a function with no instructions, which would share one hash.
 /// </param>
-/// <param name="MaskedOperands">How many operands the hash masks: where they point is not compared.</param>
+/// <param name="InstructionBytesHash">
+/// The hash of the bytes of the body's instructions, in address order, with nothing masked, behind
+/// <see cref="InstructionBytesHashVersion"/>. Equal means the same instruction bytes: code that moved hashes equal
+/// only where none of them encodes a distance that changed or an absolute address. Bytes of the body that are no
+/// instruction, a literal pool among them, are not hashed. <c>null</c> for a function with no instructions.
+/// </param>
+/// <param name="MaskedOperands">How many operands <see cref="CodeHash"/> masks: where they point is not compared.</param>
 /// <param name="CalleeCount">Functions it calls.</param>
 /// <param name="NamedCallees">The callees whose names are not generated from an address, sorted.</param>
 public sealed partial record CodeFingerprint(
-    int InstructionCount, string? CodeHash, int MaskedOperands, int CalleeCount, IReadOnlyList<string> NamedCallees)
+    int InstructionCount, string? CodeHash, string? InstructionBytesHash, int MaskedOperands, int CalleeCount, IReadOnlyList<string> NamedCallees)
 {
     /// <summary>
     /// What <see cref="CodeHash"/> starts with. Carried in the value so a fingerprint recorded beside a finding stays
@@ -27,6 +34,12 @@ public sealed partial record CodeFingerprint(
     /// look like an ordinary mismatch. It changes whenever the masking or the hashed text does.
     /// </summary>
     public const string CodeHashVersion = "v2:";
+
+    /// <summary>
+    /// What <see cref="InstructionBytesHash"/> starts with, for the reason <see cref="CodeHashVersion"/> gives, and
+    /// so that the two hashes of one function are not taken for each other. It changes whenever the hashed bytes do.
+    /// </summary>
+    public const string InstructionBytesHashVersion = "b1:";
 
     /// <summary>
     /// The fingerprint of one function, from its row of <see cref="GhidraClient.ListFunctionsAsync"/> with calls and
@@ -38,6 +51,34 @@ public sealed partial record CodeFingerprint(
     public static CodeFingerprint Of(GhidraFunction function, IReadOnlyList<GhidraInstruction> instructions)
     {
         ArgumentNullException.ThrowIfNull(function);
+        return Of(function.Calls ?? [], instructions);
+    }
+
+    /// <summary>
+    /// The fingerprint of code no function holds, from the body <see cref="GhidraClient.GetFlowBodyAsync"/> follows
+    /// from an address: the one a function made there by <see cref="GhidraClient.DefineFunctionAsync"/> has.
+    /// </summary>
+    /// <param name="body">The body, whole and not a function's.</param>
+    /// <exception cref="ArgumentException">A function holds the address, so there is no body here, or the walk was cut: a hash of part of a body compares to nothing.</exception>
+    /// <exception cref="GhidraServerTooOldException">The instructions carry no masked text.</exception>
+    public static CodeFingerprint Of(FlowBody body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        if (body.HeldBy is not null)
+        {
+            throw new ArgumentException($"the function at {body.HeldBy} holds the address: fingerprint it from its row and its instructions", nameof(body));
+        }
+        if (body.Truncated)
+        {
+            throw new ArgumentException(
+                $"the body from {body.Entry} was cut at {body.Instructions.Count} instructions with flow still to follow: a hash of part of a body compares to nothing",
+                nameof(body));
+        }
+        return Of(body.Calls, body.Instructions);
+    }
+
+    private static CodeFingerprint Of(IReadOnlyList<string> callees, IReadOnlyList<GhidraInstruction> instructions)
+    {
         ArgumentNullException.ThrowIfNull(instructions);
         if (instructions.Any(i => string.IsNullOrEmpty(i.MaskedRepresentation)))
         {
@@ -53,10 +94,23 @@ public sealed partial record CodeFingerprint(
             ? null
             : CodeHashVersion + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', texts))))[..16];
 
-        var callees = function.Calls ?? [];
+        // Each instruction's own bytes one after another: where one starts and another ends is not hashed, and
+        // neither is what lies between two of them.
+        string? bytesHash = null;
+        if (texts.Count > 0)
+        {
+            using var bytes = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (var instruction in instructions)
+            {
+                bytes.AppendData(instruction.Bytes);
+            }
+            bytesHash = InstructionBytesHashVersion + Convert.ToHexStringLower(bytes.GetHashAndReset())[..16];
+        }
+
         return new CodeFingerprint(
             texts.Count,
             hash,
+            bytesHash,
             texts.Sum(t => AddressMaskPattern().Count(t)),
             callees.Count,
             [.. callees.Where(IsRealName).OrderBy(n => n, StringComparer.Ordinal)]);
@@ -118,11 +172,12 @@ public sealed partial record CodeFingerprint(
     }
 
     /// <summary>The columns of <see cref="TsvRow"/>, tab-separated.</summary>
-    public const string TsvHeader = "entry\tname\tsize\tinstruction_count\tcode_hash\tmasked_operands\tcallee_count\tnamed_callees";
+    public const string TsvHeader =
+        "entry\tname\tsize\tinstruction_count\tcode_hash\tinstruction_bytes_hash\tmasked_operands\tcallee_count\tnamed_callees";
 
     /// <summary>
-    /// This fingerprint as a tab-separated row under <see cref="TsvHeader"/>. <c>code_hash</c> is empty for a function
-    /// with no instructions, and <c>named_callees</c> is one field, the names joined by spaces, which no Ghidra name
+    /// This fingerprint as a tab-separated row under <see cref="TsvHeader"/>. <c>code_hash</c> and
+    /// <c>instruction_bytes_hash</c> are empty for a function with no instructions, and <c>named_callees</c> is one field, the names joined by spaces, which no Ghidra name
     /// holds: a C++ name has commas of its own.
     /// </summary>
     /// <param name="function">The function this is the fingerprint of.</param>
@@ -131,7 +186,7 @@ public sealed partial record CodeFingerprint(
         ArgumentNullException.ThrowIfNull(function);
         return string.Join('\t',
             function.EntryPoint, Field(function.Name), function.Size, InstructionCount, CodeHash ?? "",
-            MaskedOperands, CalleeCount, string.Join(' ', NamedCallees.Select(Field)));
+            InstructionBytesHash ?? "", MaskedOperands, CalleeCount, string.Join(' ', NamedCallees.Select(Field)));
     }
 
     // A tab or a line break in a name would split the row.
