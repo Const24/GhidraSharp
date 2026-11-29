@@ -784,6 +784,12 @@ below says what an older server answers, it is one that reports this client's wi
   and the bookmarks at an address, of every type, the Error bookmark decoding left among them. Until now a comment was
   written and never read back except where `decompile` printed it, and a bookmark not at all.
   ([D-B2-7](docs/mcp/decisions.md))
+- **A start that finds no Java server says what a user of the tool does about it.** The error of `open_program`, and
+  of any call that starts a JVM, opened with the client library's words, a package to install and an option to set,
+  which a host's entry has neither of. It now opens with the folder beside the dll that holds no server, says that an
+  update, an uninstall or a cleaned packages folder can take it from under a running server, and gives the fix:
+  install the version again or restart the server, or point `--server-dir` at a server of this version. The
+  library's words follow, marked as for a program built on the client. ([D-B2-8](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to

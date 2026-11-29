@@ -4239,3 +4239,25 @@ program.
 - **What holds it:** `MarkupReadbackTests` reads back comments written into three slots at three addresses over the
   whole program, a range in two pages and one address, and reads back a note, the Error bookmark where decoding
   stopped inside memory and the one before the place where it stopped outside.
+
+## D-B2-8 — a start that finds no server leads with the tool user's fix
+
+**Accepted (extends D162).** The tool starts its Java server from the folder beside its dll. Where that
+folder is gone and nothing else names a server, the client refuses the start in a library user's words: install the
+server package, or set an option. The host put those first and its own line after them, so a tool user read a fix
+that is not theirs before the one that is.
+
+- **The tool's line comes first there.** It names the folder beside the dll that holds no server, and what else was
+  looked at: no flag or variable names another, or `GHIDRASHARP_SERVER_DIR` names a folder with no `lib`.
+- **It says how the folder goes.** The installed tool and a published copy start with a server in that folder, so for
+  them none there means it went away since: an update or an uninstall of the tool, or a cleaned packages folder, can
+  take it from under a running server.
+- **The fix is the tool's:** install this version again, or restart the server so that the host starts the version
+  installed now; then `--server-dir` at a server of this version, for a build run from its output folder, which never
+  had one beside it.
+- **The client's words stay, last,** after "For a program built on the client library instead:". The client's own
+  message does not change: a program built on the library reads it alone, and there it is the right one.
+- **Only this failure is reordered.** Every other failed start keeps the client's message first, which says what java
+  did, and the host's lines after it.
+- **What holds it:** `ServerDiagnosticsTests` starts a session with no server beside the test's dll and none named,
+  and reads the order of the four parts; a second test reads the variable's case.

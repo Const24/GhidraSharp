@@ -92,7 +92,24 @@ internal static class ServerDiagnostics
         GhidraServer.Locate(server) is { Path: { } path } located
             ? $"The server it started is {path}, from {Why(located.Source)}. " +
               (knownOlder ? "server_info says which wire that one speaks." : "If that one is older than this tool, server_info's server_wire check fails it.")
-            : $"No server is named and none is beside this dll. {OwnServer("--server-dir")}";
+            : NoServerToStart();
+
+    /// <summary>A start with these options finds no server at all, named or beside this dll.</summary>
+    internal static bool NoServerLocated(GhidraServerOptions server) => GhidraServer.Locate(server).Path is null;
+
+    // The tool user's fix, which leads where a start found no server (D-B2-8): the installed tool and a published copy
+    // start with a server beside the dll, so for them none there means the folder went away under a running tool.
+    private static string NoServerToStart()
+    {
+        var beside = Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server");
+        var variable = NonEmpty(Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR")) is { } named
+            ? $"GHIDRASHARP_SERVER_DIR names {named}, which holds no lib folder"
+            : "no --server-dir, --argfile or GHIDRASHARP_SERVER_DIR names another";
+        return $"This tool has no Java server to start: {beside} holds none, and {variable}. The installed tool and a published copy " +
+            "keep their server in that folder, and an update or an uninstall of the tool, or a cleaned packages folder, can take it " +
+            "from under a server that is running. Install this version of the tool again, or restart " +
+            $"this MCP server so that the host starts the version installed now. {OwnServer("--server-dir", "Or point")}";
+    }
 
     // The installed tool and a published copy have a server beside the dll and a build run from its output folder has
     // none, so a remedy may send a user to the folder beside this dll only where one is.

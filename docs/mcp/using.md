@@ -113,7 +113,10 @@ the two variables neither a flag nor the server's environment gives. A server ol
 its start, and the refusal names the server's folder or argfile and what chose it; `server_info`'s `server_wire`
 check says the same with no start, from the `wire-revision` file in the server's jar or class folders. In an
 installed tool the server beside the dll is never that one: an older server is one a flag or
-`GHIDRASHARP_SERVER_DIR` names.
+`GHIDRASHARP_SERVER_DIR` names. A start that finds no server at all names the folder beside the dll it looked in:
+an update or an uninstall of the tool, or a cleaned packages folder, can take that folder from under a server that is
+running, and the cure is the tool's, to install the version again or restart the server so that the host starts the
+one installed now (D-B2-8).
 
 On Windows java reads its command line through the machine's ANSI code page, and the line names every jar of the
 server and of Ghidra by its whole path. So a tool installed under a user profile whose name that code page cannot
