@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
@@ -44,8 +45,39 @@ public sealed class MarkupJournalTests : IDisposable
         return JsonDocument.Parse(line).RootElement.Clone();
     }
 
+    // Each kind's own fields, and after them the one every line ends with.
     private static void AssertFields(JsonElement line, params string[] expected) =>
-        Assert.Equal(expected, line.EnumerateObject().Select(p => p.Name));
+        Assert.Equal([.. expected, "source_revision"], line.EnumerateObject().Select(p => p.Name));
+
+    // A release and each of its candidates' builds state one version, and a line outlives the build that wrote it: the
+    // commit says which build's reading of the program a line records.
+    [Fact]
+    public async Task Every_line_ends_with_the_commit_the_server_that_wrote_it_was_built_from()
+    {
+        using var journal = NewJournal();
+        await journal.AppendRenameAsync(Sha, "1000", "FUN_00001000", "named");
+        await journal.AppendWritableOpenAsync(Sha);
+        await journal.AppendImportAsync(Sha, Imported);
+        await journal.AppendSaveAsync(Sha, "12.2");
+
+        var lines = File.ReadAllLines(FlatFile, new UTF8Encoding(false)).Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToList();
+        Assert.Equal(4, lines.Count);
+        Assert.All(lines, line =>
+        {
+            Assert.Equal(["v", "ts", "kind", "actor"], line.EnumerateObject().Take(4).Select(p => p.Name));
+            var last = line.EnumerateObject().Last();
+            Assert.Equal("source_revision", last.Name);
+            Assert.Equal(ThisBuild.SourceRevision, last.Value.GetString());
+        });
+
+        // A reader has it among the common fields, and not as one of a kind's own.
+        var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(ThisBuild.SourceRevision, entry.SourceRevision);
+            Assert.DoesNotContain("source_revision", entry.Details?.Keys ?? Enumerable.Empty<string>());
+        });
+    }
 
     [Fact]
     public async Task A_new_journal_sits_flat_in_its_root_with_no_byte_order_mark()

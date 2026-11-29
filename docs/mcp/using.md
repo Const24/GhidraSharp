@@ -60,7 +60,9 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 
 At start the server prints to stderr which Ghidra server it will run, what made that one win, what it passed
 over, and any check that fails. `server_info` says the same and more, with no JVM: each check is `ok`, `failed`
-or `unknown`, and `unknown` means it could not be read, not that anything is wrong. `list_store` lists every
+or `unknown`, and `unknown` means it could not be read, not that anything is wrong. It also names the tool's
+`version` and its `source_revision`, the commit it was built from, which tells two builds of one version
+apart. `list_store` lists every
 placement of every binary in the cache, open or not: what each was imported as, and when and by which client.
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with, except that

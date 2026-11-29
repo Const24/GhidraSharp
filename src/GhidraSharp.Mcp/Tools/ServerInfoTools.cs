@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Reflection;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol.Server;
 
@@ -10,12 +9,11 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed class ServerInfoTools
 {
     /// <summary>The version as the package states it: the assembly's own has a fourth part, and its informational one carries the source revision.</summary>
-    public static string Version { get; } =
-        typeof(ServerInfoTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "unknown";
+    public static string Version => ThisBuild.Version;
 
     [McpServerTool(Name = "server_info", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
-        "The GhidraSharp MCP server's version, which Ghidra server it starts and what that passed over, and whether this " +
+        "The GhidraSharp MCP server's version and the commit it was built from, which Ghidra server it starts and what that passed over, and whether this " +
         "machine can run it. Each check says ok, failed or unknown, and what to do about a failure: ask this first when " +
         "open_program will not start. Needs no open program or Ghidra connection, and starts nothing. Not read-only: its " +
         "store and journal checks create each folder where it is missing, and write and delete an empty probe file there.")]
@@ -28,6 +26,7 @@ public sealed class ServerInfoTools
         return new
         {
             version = Version,
+            source_revision = ThisBuild.SourceRevision,
             server = new { source = server.Source.ToString(), path = server.Path, passed_over = server.PassedOver },
             checks = ServerDiagnostics.Run(options, Environment.GetEnvironmentVariable)
                 .Append(ServerDiagnostics.JvmLifetime(running))

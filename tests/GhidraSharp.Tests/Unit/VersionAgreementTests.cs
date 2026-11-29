@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
@@ -30,7 +31,7 @@ public sealed class VersionAgreementTests
             // The changelog's newest heading. A release with no section is the failure this catches:
             // the packages ship and the only page saying what broke still describes the version before.
             ["changelog"] = ChangelogVersion(Path.Combine(root, "CHANGELOG.md")),
-            ["server_info"] = await ServerInfoVersionAsync(),
+            ["server_info"] = WithoutTheSuffixOfThisBuild(await ServerInfoVersionAsync(), BuildSuffix),
         };
 
         var distinct = stamped.Values.Distinct(StringComparer.Ordinal).ToList();
@@ -38,6 +39,26 @@ public sealed class VersionAgreementTests
             distinct.Count == 1,
             "the version must be the same everywhere: " + string.Join(", ", stamped.Select(p => $"{p.Key}={p.Value}")));
     }
+
+    // A candidate is built with -p:VersionSuffix=rc.1 from files that state the release's version, and reports X.Y.Z-rc.1.
+    // Only the suffix the build was given comes off: a build given none that reports one has drifted, as has another suffix.
+    [Theory]
+    [InlineData("0.8.0-rc.1", "rc.1", "0.8.0")]
+    [InlineData("0.8.0-rc.1", "", "0.8.0-rc.1")]
+    [InlineData("0.8.0-rc.2", "rc.1", "0.8.0-rc.2")]
+    [InlineData("0.8.0", "rc.1", "0.8.0")]
+    public void A_reported_version_loses_only_the_suffix_its_build_was_given(string reported, string suffix, string compared) =>
+        Assert.Equal(compared, WithoutTheSuffixOfThisBuild(reported, suffix));
+
+    // What the build stamps is one string, X.Y.Z[-suffix][+commit]: the version is its first half whole, a candidate's
+    // suffix with it, and the commit the second, which a build outside a git checkout does not have.
+    [Theory]
+    [InlineData("0.8.0+0123456789abcdef0123456789abcdef01234567", "0.8.0", "0123456789abcdef0123456789abcdef01234567")]
+    [InlineData("0.8.0-rc.1+0123456789abcdef0123456789abcdef01234567", "0.8.0-rc.1", "0123456789abcdef0123456789abcdef01234567")]
+    [InlineData("0.8.0", "0.8.0", null)]
+    [InlineData(null, "unknown", null)]
+    public void A_build_states_its_version_and_the_commit_it_was_built_from_apart(string? stamped, string version, string? sourceRevision) =>
+        Assert.Equal((version, sourceRevision), ThisBuild.Parse(stamped));
 
     // The handshake's serverInfo is the host's to fill, and left to the SDK it is the assembly version, which has
     // a fourth part the package version does not.
@@ -131,6 +152,12 @@ public sealed class VersionAgreementTests
         Assert.True(version is not null, $"the changelog's newest heading is '{heading}', and a heading is {ChangelogHeading.Forms}");
         return version;
     }
+
+    private static string BuildSuffix { get; } =
+        typeof(VersionAgreementTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "VersionSuffix").Value ?? "";
+
+    private static string WithoutTheSuffixOfThisBuild(string reported, string suffix) =>
+        suffix.Length > 0 && reported.EndsWith("-" + suffix, StringComparison.Ordinal) ? reported[..^(suffix.Length + 1)] : reported;
 
     private static async Task<string> ServerInfoVersionAsync()
     {

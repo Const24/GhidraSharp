@@ -67,6 +67,9 @@ public sealed record MarkupEntry
     /// <summary>A script's text beside its row, only when the caller asks for it.</summary>
     [JsonPropertyName("script_source")] public string? ScriptSource { get; init; }
 
+    /// <summary>The commit the server that wrote the line was built from; <c>null</c> on a line from before 0.8.0, and where that build read none.</summary>
+    [JsonPropertyName("source_revision")] public string? SourceRevision { get; init; }
+
     /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
 
@@ -99,6 +102,7 @@ public sealed record MarkupEntry
 public sealed partial class MarkupJournal(string baseDir) : IDisposable
 {
     private const int FormatVersion = 2;
+    private const string SourceRevisionField = "source_revision";
     private const string ScriptsFolder = "scripts";
     private const int AppendOpenAttempts = 100;
     private static readonly TimeSpan AppendOpenRetryDelay = TimeSpan.FromMilliseconds(50);
@@ -534,7 +538,11 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     // cost the record of it.
     private async Task AppendLineAsync<T>(string key, T line)
     {
-        var text = JsonSerializer.Serialize(line, Json);
+        // Last on every line, which still opens as it did: a version names a release and each of its candidates' builds
+        // alike, and a line outlives the build that wrote it (D164).
+        var fields = JsonSerializer.SerializeToNode(line, Json)!.AsObject();
+        fields[SourceRevisionField] = ThisBuild.SourceRevision;
+        var text = fields.ToJsonString(Json);
         var bytes = Utf8NoBom.GetBytes(text + "\n");
         var path = PathFor(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

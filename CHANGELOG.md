@@ -40,6 +40,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   rebuild of the checkout cannot change it. Point a host at it with `--server-dir <copy>/ghidrasharp-server --ghidra <install>`,
   and drop any `--argfile` into a checkout's `server/build`. A `GHIDRASHARP_SERVER_DIR` in the host's environment wins over the
   folder beside the dll. ([D29, D30](docs/mcp/decisions.md))
+- **A candidate of a release packs under `-p:VersionSuffix=rc.N`.** With `-p:ReleaseRehearsal=true` beside it, a pack of the
+  client, the server package or the MCP tool is `X.Y.Z-rc.N`, and the tool installed from it reports that version; 0.7.x
+  ignored the switch. No file changes for a candidate, and the Java server's own version keeps `X.Y.Z`. Without the rehearsal
+  switch such a pack needs a heading of its own, `## X.Y.Z-rc.N — YYYY-MM-DD`. ([D163](docs/mcp/decisions.md))
 - **`dotnet pack src/GhidraSharp.Mcp` needs `./gradlew installDist` run first.** The tool's package carries that distribution,
   as the server package does, and a pack with none under `server/build/install/ghidrasharp-server/` stops with an error. Pack
   with `dotnet pack`: it keeps a server an earlier publish left in the publish folder out of the package, whose argfile names
@@ -321,6 +325,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **Every new line opens with `v`, `ts`, `kind` and `actor`.** `tool`, `action` and the `sha256` on each edit are gone: read
   `kind ?? tool`. A line with no `v` is format 1, where `old: null` means not captured. `comment` records its `slot`, `bookmark`
   its `type` and `category`, and addresses have one spelling.
+- **Every new line ends with `source_revision`,** the commit the server that wrote it was built from, 40 hexadecimal digits, or
+  null where its build read none. A `markup_history` row has it too; a line from 0.7.x has none.
+  ([D164](docs/mcp/decisions.md))
 - **New kinds:** `set_type` and `define_function` edits, `script_result`, `import`, `writable_open`, `save_attempt`, `save`,
   `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`. [`docs/mcp/architecture.md`](docs/mcp/architecture.md)
   lists each kind's fields.
@@ -583,6 +590,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`server_info`'s `jdk` check reads the java a start would run, wherever it was found**, and names it with what chose it, its
   version and its architecture. A 32-bit java fails it; one whose files say no version stays `unknown`.
   ([D97](docs/mcp/decisions.md))
+- **`server_info` gains `source_revision`,** the commit the tool was built from, beside `version`: two builds of one version,
+  a release's candidates among them, differ in it. ([D164](docs/mcp/decisions.md))
 - **`server_info` gains the `server_wire` check,** which fails a server older than the tool with no start. A start refused for
   the server's wire, or failed with the server's port or an early exit, names the server's folder or argfile and what chose it
   (`--server-dir`, `--argfile`, `GHIDRASHARP_SERVER_DIR`, the folder beside the dll), and calls the server older only after the

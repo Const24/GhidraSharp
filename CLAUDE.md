@@ -35,6 +35,12 @@ through `InternalsVisibleTo`; the public surface is the hand-written records in 
 `server/build.gradle`, and the newest heading of `CHANGELOG.md`. `VersionAgreementTests` fails when they
 disagree with each other or with what the MCP server reports in `server_info` and in its handshake.
 
+**A candidate changes none of the five.** `-p:VersionSuffix=rc.N` on a build or a pack makes `X.Y.Z-rc.N` of
+the three packages and of what the tool reports; Gradle's version takes no suffix. A candidate packs with
+`-p:ReleaseRehearsal=true` beside it and is never pushed. Two builds of one version are told apart by
+`source_revision`, the commit, in `server_info` and on every journal line
+([D163, D164](docs/mcp/decisions.md)).
+
 **The heading is `## X.Y.Z — not published` until the release, and a pack refuses it.** A release dates it,
 as `## X.Y.Z — YYYY-MM-DD`, and `dotnet pack` in any configuration stops with an error on any other newest
 heading, one that names a version other than the package's among them. Between releases a pack of this tree

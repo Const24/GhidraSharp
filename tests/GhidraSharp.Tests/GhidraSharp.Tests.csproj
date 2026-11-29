@@ -38,4 +38,10 @@
     <AssemblyMetadata Include="ChangelogDatedHeading" Value="$(ChangelogDatedHeading)" />
   </ItemGroup>
 
+  <!-- The suffix this build was given, a candidate's (-p:VersionSuffix=rc.1): VersionAgreementTests takes it off what
+       server_info reports before it compares that with the versions the files state. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="VersionSuffix" Value="$(VersionSuffix)" />
+  </ItemGroup>
+
 </Project>

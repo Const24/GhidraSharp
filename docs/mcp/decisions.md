@@ -3935,3 +3935,70 @@ both halves at once.
 - **The Release attaches no zip.** Its readers were the tool's users. A library user takes `Const24.GhidraSharp.Server`,
   and nothing offers the server to clients in other languages, so each half has one way in: three packages.
 - Rejected: a fixed launcher reading a pointer file, which pins a process as well but proves a layout no user installs.
+
+## D163 — a candidate is the release's tree under a version suffix, and Gradle's version takes none
+
+**Accepted for the three packages. For Gradle's version it is the builder's proposal, built as proposed, and the
+maintainer accepts it or turns it in an entry after this one.** A release is tried in the field before it goes out, and
+D162 made a package version the unit of a copy, so a candidate needs a version of its own: `0.8.0-rc.1` beside the
+`0.8.0` it becomes. `dotnet pack -p:VersionSuffix=rc.1 -p:ReleaseRehearsal=true` now packs one, and the tool installed
+from it says `0.8.0-rc.1` in `server_info` and in its handshake.
+
+Measured on 2026-11-29, with SDK 10.0.404:
+
+- **The SDK ignored the suffix.** `Microsoft.NET.DefaultAssemblyInfo.targets` composes `VersionPrefix-VersionSuffix`
+  only where no `Version` is stated, and each package here states its own: a pack with `-p:VersionSuffix=rc.7` wrote
+  `Const24.GhidraSharp.Mcp.0.8.0.nupkg`. `Directory.Build.targets` now appends the suffix to a stated version, and
+  leaves alone one that ends with it already, as the SDK's own does for a project that states none.
+- **With it** the package is `Const24.GhidraSharp.Mcp.0.8.0-rc.1.nupkg`, its assembly's informational version
+  `0.8.0-rc.1+<commit>` and its assembly version `0.8.0.0`.
+- **A candidate builds apart from the tree.** The suffix is in the assembly, so a candidate's pack builds; under
+  `--artifacts-path` it built the client and the tool in about four seconds and left the tree's `bin` as it was, which
+  is how `ToolPackageTests` packs one inside a suite that runs from the tree's build.
+- **The pack guard already had the form.** A heading may name a prerelease (`## 0.9.0-rc.1 — YYYY-MM-DD`), so a
+  suffixed pack against the release's dated heading is refused for naming another version, and one against a heading of
+  its own packs: a candidate goes out as a release only under its own heading, and packs with the rehearsal switch
+  until then (`DatedChangelogHeadingTests`).
+
+- **The five places keep the release's version.** No file changes for a candidate, so `VersionAgreementTests` in a tree
+  built with the suffix takes that suffix, and only that one, off what `server_info` reports before it compares; with
+  that taken out, the same build read `server_info=0.8.0-rc.1` against five places saying `0.8.0`.
+- **Proposed: Gradle's `version` takes no suffix,** so a candidate's server jar is `GhidraSharpServer-0.8.0.jar` and
+  its `Ping` answers `0.8.0`. The server's version is compared nowhere, since the wire revision is the gate (B52); it
+  is written into a store entry's import record, shown as `analyzed_under` and `running_under`, and named in the
+  refusal of an older server. A suffix there would come from a second switch, on a second command (`installDist` runs
+  before the pack), and nothing holds the two together: a candidate whose halves name different candidates would be a
+  new way to be wrong, in a package that pairs them by carrying both. What tells one candidate's server from
+  another's is the tool's `source_revision` (D164), finer than a suffix, with `server.source` saying `BesideApp`.
+- What that gives up: a store entry imported under a candidate records server `0.8.0`, as one imported under the
+  release does. If that has to be told apart, the entry should record the source revision, not a suffix.
+- Rejected: the suffix written into the three csprojs and `build.gradle` for each candidate, which is five edits and a
+  commit a candidate, and makes the candidate's commit differ from the release's by more than the heading's date.
+
+## D164 — `source_revision`: the commit a build came from, in `server_info` and on every journal line
+
+**Accepted (the field's name and shape are the builder's).** A version names a release and every build of each of its
+candidates alike, and a journal line outlives the build that wrote it. `server_info` now has `source_revision` beside
+`version`, and every journal line ends with it.
+
+- **The value is the whole commit hash,** 40 hexadecimal digits, as the build read it from its git checkout: the part
+  of the assembly's informational version after the `+`, which the SDK's source control targets put there. Whole,
+  because a short form's length is the reader's choice and a whole one matches `git log` by prefix either way.
+  `null` where the build read none, as a Debug build outside a checkout does; a Release build there is refused.
+- **`server_info`: a field of its own, not a suffix on `version`,** which a host compares with a package's version.
+- **The journal: on every line, written in the one place every line passes.** All of the journal's writers end in
+  `AppendLineAsync`, which adds the field, so no kind can lack it. On each line, and not once at an import or a start:
+  a line is read alone, by a search, and two servers of different builds can append to one program's journal.
+- **Last on the line.** A line still opens with `v`, `ts`, `kind` and `actor`, and what it says comes before who
+  wrote it. It costs 61 bytes a line.
+- **A reader has it among the common fields:** `MarkupEntry.SourceRevision`, `null` on a line written before this
+  version, and `markup_history` gives it on each row that has one.
+
+Measured: a build in this checkout stamps `0.8.0+<40 digits>` in Debug and in a pack alike. **It names the checkout's
+HEAD, not the tree:** a candidate packed from a tree with nine files changed and not committed reported HEAD's commit.
+So the field says which commit a build started from, and a release, packed from a clean tree, is that commit. Nothing
+marks a build of a changed tree; a mark would cost a `git status` in every build, and was not built.
+
+`ToolPackageTests` holds the candidate installed from its package to the suffixed version and to the checkout's HEAD;
+`MarkupJournalTests` holds every line a writer makes to end with the field, and each kind's line to its fields and
+that one.

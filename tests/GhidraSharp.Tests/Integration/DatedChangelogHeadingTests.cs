@@ -17,7 +17,7 @@ public sealed class DatedChangelogHeadingTests
 
     // A pack reads these from the environment as it does from a switch, and a shell left over from a rehearsal would
     // decide the rows below.
-    private static readonly string[] ReadFromTheEnvironment = ["ReleaseRehearsal", "PackageVersion"];
+    private static readonly string[] ReadFromTheEnvironment = ["ReleaseRehearsal", "PackageVersion", "VersionSuffix"];
 
 #if DEBUG
     private const string Configuration = "Debug";
@@ -34,6 +34,10 @@ public sealed class DatedChangelogHeadingTests
     [InlineData("## {1} — 2026-03-09", null, false)]
     // The package's version is PackageVersion, which a switch sets apart from the project's Version.
     [InlineData("## {0} — 2026-03-09", "-p:PackageVersion={1}", false)]
+    // A candidate's suffix makes the package X.Y.Z-rc.1, which the release's dated heading does not name: a candidate
+    // goes out only under a heading of its own, and packs with the rehearsal switch until then.
+    [InlineData("## {0} — 2026-03-09", "-p:VersionSuffix=rc.1", false)]
+    [InlineData("## {0}-rc.1 — 2026-03-09", "-p:VersionSuffix=rc.1", true)]
     // A switch can empty the list that puts the check before the build, and the check still stands before the nuspec.
     [InlineData("## {0} — not published", "-p:BeforePack=", false)]
     // A dated line Markdown does not show, above the heading it does.

@@ -96,7 +96,8 @@ open by content never finds, and leaves that session as it is (D139).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
 import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
-happened to the program through this server, and opens with `v`, `ts`, `kind` and `actor`:
+happened to the program through this server, opens with `v`, `ts`, `kind` and `actor`, and ends with `source_revision`, the
+commit the server that wrote it was built from (D164):
 
 | `kind`            | adds                                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------- |

@@ -190,6 +190,46 @@ public sealed class ToolPackageTests
         }
     }
 
+    // A candidate is this tree packed under another version, so what answers a host has to say which of the two it is.
+    // The suffix goes into the assembly, so this pack builds, under an artifacts path of its own: the tree's build is
+    // what the rest of the suite runs from.
+    [Fact]
+    public async Task A_candidate_packed_with_a_version_suffix_installs_and_reports_itself_under_the_suffixed_version_and_its_commit()
+    {
+        var (repo, project, ghidra) = PublishedCopyTests.RequireBuiltCheckout();
+        RequireDist(repo);
+        Prerequisite.Require(CommandLine.IsAvailable("git"), "git is not on PATH: the test reads the commit the candidate is packed from");
+
+        var work = Directory.CreateTempSubdirectory("ghs_candidate_").FullName;
+        try
+        {
+            var feed = Path.Combine(work, "feed");
+            var (headExit, head) = await CommandLine.RunAsync("git", ["rev-parse", "HEAD"], repo);
+            Assert.True(headExit == 0, head);
+            var (exit, output) = await CommandLine.RunAsync(
+                "dotnet",
+                ["pack", project, "-c", Configuration, "--artifacts-path", Path.Combine(work, "artifacts"), "-o", feed, "-nr:false",
+                    "-p:VersionSuffix=rc.7", DatedChangelogHeadingTests.RehearsalSwitch],
+                repo);
+            Assert.True(exit == 0, output);
+            var candidate = VersionOf(Assert.Single(Directory.GetFiles(feed, "*.nupkg")));
+            Assert.Matches(@"^[0-9]+\.[0-9]+\.[0-9]+-rc\.7$", candidate);
+
+            var (tool, _) = await InstallAsync(work, feed, candidate);
+            var (info, handshake) = await PublishedCopyTests.ServerInfoAsync(work, [tool], ["--ghidra", ghidra]);
+
+            Assert.Equal(candidate, info.GetProperty("version").GetString());
+            Assert.Equal(candidate, handshake);
+            // Two candidates can be packed under one suffix, and the commit is what tells them apart.
+            Assert.Equal(head.Trim(), info.GetProperty("source_revision").GetString());
+            Assert.Equal(nameof(ServerSource.BesideApp), info.GetProperty("server").GetProperty("source").GetString());
+        }
+        finally
+        {
+            PublishedCopyTests.TryDelete(work);
+        }
+    }
+
     private static string RequireDist(string repo)
     {
         var dist = Path.Combine(repo, "server", "build", "install", "ghidrasharp-server");

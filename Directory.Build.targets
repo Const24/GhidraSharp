@@ -1,6 +1,13 @@
 <Project>
   <!-- This repository's own, with nothing shared in it: Directory.Build.props carries the part kept identical elsewhere. -->
 
+  <!-- A candidate of a release: -p:VersionSuffix=rc.1 makes X.Y.Z-rc.1 of every package, and of what the tool reports.
+       The SDK puts a suffix only on a version no project states, and each package here states its own; a project that
+       states none already has the SDK's. Gradle's version takes no suffix (docs/mcp/decisions.md, D163). -->
+  <PropertyGroup Condition="'$(VersionSuffix)' != '' and !$(Version.EndsWith('-$(VersionSuffix)'))">
+    <Version>$(Version)-$(VersionSuffix)</Version>
+  </PropertyGroup>
+
   <PropertyGroup>
     <ChangelogPath Condition="'$(ChangelogPath)' == ''">$(MSBuildThisFileDirectory)CHANGELOG.md</ChangelogPath>
 

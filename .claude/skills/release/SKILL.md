@@ -53,7 +53,8 @@ cmd.exe, below.
     environment:
     `NUGET_PACKAGES=<scratch>/packages dotnet tool execute Const24.GhidraSharp.Mcp@X.Y.Z --source <pack folder> -- --ghidra <install>`.
     Speak `initialize`, `tools/list`, `server_info` and one `open_program` to it. `server_info` names version
-    `X.Y.Z` and the server's source `BesideApp` under the scratch packages folder; the open starts that server.
+    `X.Y.Z`, the commit being released as `source_revision`, and the server's source `BesideApp` under the
+    scratch packages folder; the open starts that server.
 - Every commit the remote lacks is scanned for downstream terms, in its message, identity, added lines and
   file names, and the maintainer approves the result. This comes last, because a commit made after it goes
   out unread.
