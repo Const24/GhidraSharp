@@ -24,13 +24,52 @@ public sealed class ToolsListTests
         Assert.Equal(["up", "down", "path"], Values(tools, "call_graph", "direction"));
         Assert.Equal(["to", "from", "function"], Values(tools, "xrefs", "direction"));
         // One set of names for both, so a name carried from one to the other is not refused (D118).
-        Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "read_string", "encoding"));
-        Assert.Equal(["ascii", "utf-8", "utf-16le", "utf-16be"], Values(tools, "find_bytes", "encoding"));
+        Assert.Equal(Values(tools, "read_string", "encoding"), Values(tools, "find_bytes", "encoding"));
         Assert.Equal(["Eol", "Pre", "Post", "Plate", "Repeatable"], Values(tools, "comment", "commentType"));
         Assert.Equal(
             [1, 2, 4, 8],
             Properties(tools.Single(t => t.Name == "find_values")).GetProperty("size").GetProperty("enum")
                 .EnumerateArray().Select(v => v.GetInt32()));
+    }
+
+    // A client that validates a call against the schema sends only what the enum lists, whatever the tool behind it
+    // would take: each spelling the docs promise for an encoding is listed, the one read_string took in 0.7.0 too (D160).
+    [Theory]
+    [InlineData("read_string")]
+    [InlineData("find_bytes")]
+    public async Task Each_encoding_spelling_the_docs_promise_validates_against_the_schema(string tool)
+    {
+        var schema = Properties((await ToolsAsync()).Single(t => t.Name == tool)).GetProperty("encoding");
+
+        string[] promised = ["ascii", "utf-8", "utf8", "utf-16le", "utf16le", "utf-16be", "utf16be", "utf-16", "utf16"];
+        Assert.All(promised, spelling => Assert.True(Validates(schema, spelling), spelling));
+        // Case is folded by the tool and promised to nobody, and a validator that passed everything would hide a lost name.
+        Assert.False(Validates(schema, "UTF-8"));
+        Assert.False(Validates(schema, "latin1"));
+    }
+
+    // The JSON Schema keywords an option's schema uses, and a refusal to judge by one this does not read.
+    private static bool Validates(JsonElement schema, string value)
+    {
+        foreach (var keyword in schema.EnumerateObject())
+        {
+            var holds = keyword.Name switch
+            {
+                "type" => keyword.Value.ValueKind == JsonValueKind.Array
+                    ? keyword.Value.EnumerateArray().Any(t => t.GetString() == "string")
+                    : keyword.Value.GetString() == "string",
+                "enum" => keyword.Value.EnumerateArray()
+                    .Any(v => v.ValueKind == JsonValueKind.String && v.GetString() == value),
+                "description" or "default" => true,
+                _ => throw new InvalidOperationException($"the validator does not read '{keyword.Name}'"),
+            };
+            if (!holds)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     [Fact]

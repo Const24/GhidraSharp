@@ -3858,3 +3858,25 @@ declares the four, by what a call does on its own account, at its worst over the
   other tool reads and writes this machine's files and talks to a JVM on loopback.
 - **What holds it:** `ToolsListTests` has a row per tool, 46 with `run_script`, and fails for a tool with no row, a row
   with no tool, and a hint that is absent or differs.
+
+## D160 — an `encoding` schema lists every spelling the docs promise
+
+**Accepted (amends D118 on what the `enum` holds; the matching D32 keeps stands).** D118 gave the `enum` four names and
+had each tool take five more spellings beside them, and D32 has an option with an `enum` match its value in any case. Both
+hold where nothing stands between the caller and the tool: called through the SDK's own client over stdio, `utf16` and
+`UTF8` for `encoding`, `FULL` for `detail`, `UP` for `direction` and `eol` for `commentType` each reached the tool, because
+neither the SDK's server nor its client holds a call against the `enum`. A host that validates the arguments against
+`tools/list` before it sends them refuses each of those itself, and the tool's tolerance is never asked. `utf16` is the
+name `read_string` documented in 0.7.0, which had no `enum`, so such a host refused a call that worked a version before.
+
+- **Every spelling the docs promise is in the `enum`:** the four advertised names first, then `utf8`, `utf16le`,
+  `utf16be`, `utf-16` and `utf16`. D118 declined this as two spellings of each reading as eight encodings; the
+  description says which spellings are one encoding, and a reply still names only the four.
+- **Case is folded, and promised to nobody.** A tool still reads `UTF-8`, `FULL` or `eol` when one arrives. No `enum` can
+  list every case, so the docs name the spellings a schema lists and no others, and a client that validates sends
+  those.
+- **The spellings are written once.** `TextEncodings` holds one table, which `Canonical` reads a name by and both
+  schemas take their `enum` from, so a spelling a tool takes and a schema omits is a case fold and nothing else.
+
+`ToolsListTests.Each_encoding_spelling_the_docs_promise_validates_against_the_schema` holds it for both tools against the
+schema a real server process lists: each of the nine validates, and `UTF-8` and an unknown name do not.

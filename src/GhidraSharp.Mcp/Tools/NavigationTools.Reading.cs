@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.ComponentModel.DataAnnotations;
 using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -25,7 +24,7 @@ public sealed partial class NavigationTools
         [Description("The program_id to query.")] string programId,
         [Description("Address of the first byte (hex).")] string address,
         [Description("Text encoding, named as find_bytes takes it: " + TextEncodings.Spellings + "."),
-            AllowedValues(TextEncodings.Ascii, TextEncodings.Utf8, TextEncodings.Utf16Le, TextEncodings.Utf16Be)]
+            TextEncodings.Listed]
         string encoding = TextEncodings.Ascii,
         [Description("How many bytes to scan for a terminator, at most 16384.")] int maxBytes = 1024,
         CancellationToken ct = default)

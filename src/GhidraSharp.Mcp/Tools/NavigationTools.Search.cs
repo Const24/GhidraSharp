@@ -127,7 +127,7 @@ public sealed partial class NavigationTools
         [Description("Text to find as the bytes encoding writes for it, instead of pattern.")] string? text = null,
         [Description("How text is written, named as read_string takes it: " + TextEncodings.Spellings + "; ascii when " +
             "omitted. ascii refuses a character outside it."),
-            AllowedValues(TextEncodings.Ascii, TextEncodings.Utf8, TextEncodings.Utf16Le, TextEncodings.Utf16Be)]
+            TextEncodings.Listed]
         string? encoding = null,
         [Description("Match the ASCII letters of text in either case; other characters match exactly.")] bool ignoreCase = false,
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,

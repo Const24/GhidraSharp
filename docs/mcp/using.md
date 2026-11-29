@@ -277,7 +277,7 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
-  `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, in any case and with or without the hyphen, with `utf-16`
+  `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, each with or without the hyphen, with `utf-16`
   alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
   find it. A row without one comes from outside every function, as a pointer in data does. Ghidra types a jump that
