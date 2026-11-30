@@ -250,7 +250,10 @@ public sealed partial class GhidraClient
     /// <param name="address">Where to apply the type (hex).</param>
     /// <param name="dataType">Name or path of the type, e.g. <c>"float"</c> or <c>"/MyStructs/Header"</c>.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">Unknown type, or it cannot be applied there.</exception>
+    /// <exception cref="GhidraException">
+    /// Unknown type, or it cannot be applied there: among the reasons, data just before it held short of its type's length
+    /// by what stands there, which the clear would let grow into it. Nothing is changed by such a refusal.
+    /// </exception>
     public async Task<AppliedDataType> ApplyDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);

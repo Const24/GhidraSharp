@@ -374,7 +374,11 @@ public sealed partial class AnnotationTools
     }
 
     [McpServerTool(Name = "set_type", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Apply a named data type at an address (by name or path). Journaled; needs a writable program.")]
+    [Description(
+        "Apply a named data type at an address (by name or path), clearing what stands in its bytes. Refused, with nothing " +
+        "changed, where data just before them is held short of its type's length by what stands there, as after a " +
+        "define_struct replace grew that type: the clear would let it grow over the place, and the refusal names it. " +
+        "Journaled; needs a writable program.")]
     public static async Task<string> SetType(
         SessionManager sessions,
         MarkupJournal journal,

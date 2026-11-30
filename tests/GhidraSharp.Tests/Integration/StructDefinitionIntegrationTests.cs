@@ -354,6 +354,42 @@ public sealed class StructDefinitionIntegrationTests
         Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
     }
 
+    private const string HeldShort = "0x20a0: Rec of 8\n0x20a8: int of 4\n0x20b0: undefined of 1";
+
+    // A replace grows Rec while the int after it holds it to its old length, and a set_type at the int clears it. With no
+    // read before, createData met Rec grown into the place and the int was gone, with no line; after a read, the length
+    // the read cached let the call through. Decided before the clear, it is refused alike, the same type too.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_set_type_whose_clear_would_let_data_held_short_reach_it_is_refused_read_or_not_and_changes_nothing(bool readFirst)
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await SetTypeAsync(bench, NextToTable, "int");
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true);
+        var lines = (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count;
+        if (readFirst)
+        {
+            Assert.Equal(HeldShort, await StandingAsync(bench, []));
+        }
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(() => SetTypeAsync(bench, NextToTable, "short"));
+
+        Assert.Equal(HeldShort, await StandingAsync(bench, []));
+        Assert.Contains("Rec at 000020a0 holds 8 of its 12 bytes, cut short by what stands at 000020a8", refused.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<GhidraException>(() => SetTypeAsync(bench, NextToTable, "int"));
+        await Assert.ThrowsAsync<GhidraException>(() => bench.WithClientAsync(client => client.PreviewDataTypeAsync(NextToTable, "short", Ct)));
+        Assert.Equal(HeldShort, await StandingAsync(bench, []));
+        Assert.Equal(lines, (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count);
+
+        // The way out it names: Rec typed again takes its twelve bytes, the int with them.
+        Assert.StartsWith("type applied", await SetTypeAsync(bench, TableAt, "Rec"), StringComparison.Ordinal);
+        Assert.StartsWith("0x20a0: Rec of 12\n", await StandingAsync(bench, []), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task C_source_that_names_a_program_type_by_its_tag_holds_that_type_as_it_stands()
     {

@@ -3530,7 +3530,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public ApplyDataTypeResult applyDataType(String address, String dataType) {
         try {
             synchronized (lock) {
-                DataTypeFit fit = fitDataType(address, dataType);
+                DataTypeFit fit = fitToClear(address, dataType);
                 if (fit.refusal() != null) {
                     return ApplyDataTypeResult.failure(fit.refusal());
                 }
@@ -3557,7 +3557,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public DataTypePreview previewDataType(String address, String dataType) {
         try {
             synchronized (lock) {
-                DataTypeFit fit = fitDataType(address, dataType);
+                DataTypeFit fit = fitToClear(address, dataType);
                 if (fit.refusal() != null) {
                     return DataTypePreview.failure(fit.refusal());
                 }
@@ -3604,6 +3604,34 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
         }
         return new DataTypeFit(dt, addr, last, null);
+    }
+
+    // What a write that clears the place refuses, and its preview alike. Ghidra lays data out over its type's length cut
+    // at the next defined unit, so data just before the place can be held short by a unit the clear takes; createData
+    // then met that data grown into the place, or did not where an earlier read had cached its old length (D-A2-12).
+    private DataTypeFit fitToClear(String address, String dataType) throws Exception {
+        DataTypeFit fit = fitDataType(address, dataType);
+        if (fit.refusal() != null) {
+            return fit;
+        }
+        Listing listing = program.getListing();
+        CodeUnit straddling = listing.getCodeUnitContaining(fit.start());
+        Address cleared = straddling == null ? fit.start() : straddling.getMinAddress();
+        Address before = cleared.previous();
+        Data held = before == null ? null : listing.getDefinedDataContaining(before);
+        if (held == null) {
+            return fit;
+        }
+        int full = held.getDataType().getLength();
+        long room = fit.start().subtract(held.getAddress());
+        if (full <= held.getLength() || full <= room) {
+            return fit;
+        }
+        String at = held.getAddress().toString();
+        return DataTypeFit.refused(nz(held.getDataType().getName()) + " at " + at + " holds " + held.getLength() + " of its "
+                + full + " bytes, cut short by what stands at " + cleared + ", and the clear this takes would let it take all "
+                + full + ", which reach " + fit.start() + ": set_type " + at + " again first to give it its " + full
+                + " bytes, or a type of at most " + room + " bytes there");
     }
 
     @Override
