@@ -118,6 +118,14 @@ public sealed class ProgramSession
     /// </summary>
     public DateTime? MadeWritableUtc { get; internal set; }
 
+    private int _noCopyAsImportedSaid;
+
+    /// <summary>
+    /// True the first time only: a save's reply says once in a session that the store holds no copy of the program as
+    /// imported, and the saves after it would only repeat it.
+    /// </summary>
+    internal bool NoteNoCopyAsImportedSaid() => Interlocked.Exchange(ref _noCopyAsImportedSaid, 1) == 0;
+
     /// <summary>True once a mutation (rename/comment/type) or a script has reached this JVM with no save after it.</summary>
     public bool IsDirty => Volatile.Read(ref _unsavedEdits) + Volatile.Read(ref _unsavedScripts) > 0;
 

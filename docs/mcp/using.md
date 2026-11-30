@@ -53,8 +53,9 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 
 - `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
 - `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an import after the first, and script sources under `scripts/`.
-- `--source-dir`: needed only for a sha the store has never imported. The store keeps the binary of every import it makes,
-  under `binaries/`, so another placement of a sha it holds opens by the sha alone ([D-B1-3](decisions.md)).
+- `--source-dir`: needed only for a sha whose binary the store does not keep: one it never imported, or one imported before
+  it kept binaries and not opened by path since. The store keeps the binary of every import it makes, under `binaries/`, so
+  another placement of a sha it holds opens by the sha alone ([D-B1-3](decisions.md)).
 - `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
   on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
 - `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
@@ -525,7 +526,7 @@ An entry that lost only the file naming its program is whole: `list_store` shows
 open finds the program in its project by the binary's SHA-256 and writes the file again. While another server holds the
 project, that open is refused as below and writes nothing into the entry.
 
-A server killed while it saved leaves one database Ghidra cannot read that the next open mends by itself. Ghidra writes
+A server killed while it saved can leave one database Ghidra cannot read that the next open mends by itself. Ghidra writes
 the header of a database file last, so the killed save's file has none, and the save before it is whole beside it. The
 open drops the unfinished file, and the program opens as the save before left it. The killed save's edits are in the
 journal: `prior_markup.save_unknown` counts them, a dry `replay_markup` says which of them the project lacks, and a run of
@@ -557,10 +558,12 @@ A copy as saved holds what every save wrote: once one agent saves a script's dec
 alone had found. `asImported: true` opens that instead: a read-only copy of the program as its import left it, under a
 `_copy` id as above, with none of the edits, script runs or analyses saved since. The store keeps it by copying the
 project aside before the program's first save, so the store holds such a program twice, and until that save the project
-itself is the program as imported. `list_store` says which under `as_imported`. An entry saved by a server older than
-0.8.0 has no such copy, and the refusal names the way round: a second import of the binary under an `import_tag` of its
-own, which a changed `analyzerOptions` gives. On a copy, `prior_markup` counts what the program it was taken of holds, and
-its `note` says how much of that the copy has ([D-B1-2](decisions.md)).
+itself is the program as imported. `list_store` says which under `as_imported`. An entry imported before the store kept
+such copies has none, saved or not, and neither has one an older server saved since: its first save in a session says so,
+and the refusal names the way round, a second import of the binary under an `import_tag` of its own, which a changed
+`analyzerOptions` gives, and that it needs the binary's path when the store keeps no binary of it. On a copy,
+`prior_markup` counts what the program it was taken of holds, and its `note` says how much of that the copy has
+([D-B1-2](decisions.md)).
 
 ## run_script is off by default and not even listed
 

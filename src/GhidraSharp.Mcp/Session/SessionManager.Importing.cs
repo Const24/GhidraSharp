@@ -427,8 +427,10 @@ public sealed partial class SessionManager
         return new McpException(
             $"the store holds {imports.Count} import{(imports.Count == 1 ? "" : "s")} of {Short(sha)} " +
             $"({string.Join(", ", imports.Select(ProgramSession.IdFor))}) and none placed as this open states, so this is a new " +
-            "import, which reads the binary again, and the store holds no copy of it: it keeps one from 0.8.0 on, at an import " +
-            $"or at the first open by path of a binary it holds already.{damaged} {cure} list_store shows each import's placement " +
+            "import, which reads the binary again, and the store holds no copy of it: it keeps one at an " +
+            "import, and at an open by path once that open has its program, so these imports were made before it kept " +
+            "binaries, or its copy went." +
+            $"{damaged} {cure} list_store shows each import's placement " +
             "and, under binary_kept, whether the binary is there.");
     }
 }

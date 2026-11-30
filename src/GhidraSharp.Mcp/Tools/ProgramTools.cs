@@ -60,7 +60,7 @@ public sealed class ProgramTools
         SessionManager sessions,
         MarkupJournal journal,
         [Description("A content sha256 (already cached) or a path to the binary.")] string program,
-        [Description("Open for modification (needed by the write tools); default read-only.")] bool writable = false,
+        [Description("Open for modification (needed by the write tools). Without it a program not open here opens read-only, and one open writable here already is returned as it is, writable.")] bool writable = false,
         [Description(
             "Processor to import as, e.g. 'SuperH:BE:32:SH-2' — required for a binary with no container " +
             "for Ghidra to read it from (a raw image, a decrypted payload, a memory dump); list_languages " +
@@ -122,8 +122,8 @@ public sealed class ProgramTools
             "Open a read-only copy of the program as its import left it, under a program_id of its own: the analysis alone, with " +
             "none of the edits, script runs or analyses anyone saved into the project since, which separateCopy does hold. The " +
             "store keeps that state aside before a program's first save, and list_store says of each entry whether the store " +
-            "has it; one saved before the store kept it is refused, and the refusal names the way round. Nothing done on the " +
-            "copy reaches the project or the journal, close_program deletes it, and each call takes another copy on a JVM of its " +
+            "has it; an entry it holds none for, as one imported before the store kept such copies, saved or not, is " +
+            "refused, and the refusal names the way round. Nothing done on the copy reaches the project or the journal, close_program deletes it, and each call takes another copy on a JVM of its " +
             "own. Needs the program in the store already.")]
         bool asImported = false,
         [Description(
@@ -475,8 +475,10 @@ public sealed class ProgramTools
         "stated of the rest), when and by whom (the MCP client, server process and machine; this_process when that " +
         "process is this one), and the server version that imported it. as_imported says what open_program asImported " +
         "would open: 'the project, not saved since its import', 'a copy kept before the first save', or null when the " +
-        "store holds the program only as saved. binary_kept says whether the store holds the binary itself, so that " +
-        "open_program by sha can make another import of it with no path. A field an older import did not record is " +
+        "store holds no such copy, as for an entry imported before it kept them, saved or not. binary_kept says whether " +
+        "the store keeps a copy of the binary, so that open_program by sha can make another import of it with no path; " +
+        "an import checks the copy against the sha, and one that no longer matches is refused and deleted. A field an " +
+        "older import did not record is " +
         "null. list_programs knows only what this process opened. Starts no JVM.")]
     public static object ListStore(
         SessionManager sessions,

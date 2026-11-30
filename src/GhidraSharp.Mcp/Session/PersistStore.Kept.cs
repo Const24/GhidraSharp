@@ -17,10 +17,21 @@ public sealed partial class PersistStore
     private const int KeepAttempts = 3;
     private static readonly TimeSpan AbandonedCopyAge = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// Why an entry has no copy as imported, as a refusal or a reply says it. A version would mislead: builds of one version
+    /// came before the store kept such copies and after.
+    /// </summary>
+    internal const string NoAsImportedCause =
+        "it was imported, or saved since, by a server from before the store kept such copies or by another tool, or its " +
+        "first save could not copy it, which that save's reply said";
+
     /// <summary>What holds a program as its import left it.</summary>
     internal enum AsImportedSource
     {
-        /// <summary>Nothing: the entry was saved before the store kept such a copy, or its copy went.</summary>
+        /// <summary>
+        /// Nothing: the entry was imported or saved by a server from before the store kept such copies, or by another tool,
+        /// or its copy went.
+        /// </summary>
         None,
 
         /// <summary>The project itself, which nothing has saved since its import.</summary>

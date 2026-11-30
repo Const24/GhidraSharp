@@ -300,13 +300,16 @@ public sealed partial class SessionManager
             var source = store.AsImported(key);
             if (source == PersistStore.AsImportedSource.None)
             {
+                var binary = store.KeptBinaryPath(PersistStore.Sha256OfKey(key)) is null
+                    ? " That import reads the binary, and the store keeps none of this one: give open_program its path, or " +
+                      "start the server with --source-dir."
+                    : "";
                 throw new McpException(
-                    $"'{ProgramSession.IdFor(key)}' has no copy as imported in this store: a save reached its project before the " +
-                    "store kept one, which it does from 0.8.0 on before a program's first save, or another tool imported it. " +
+                    $"'{ProgramSession.IdFor(key)}' has no copy as imported in this store: {PersistStore.NoAsImportedCause}. " +
                     "To read the analysis alone, import the binary again beside this program: open_program with the same " +
                     "placement and one more stated analyzer option, such as analyzerOptions {\"ASCII Strings\": true} where " +
                     "that analyzer is on already, which makes another import under an id of its own (import_tag) and takes as " +
-                    "long as the first did. list_store shows as_imported for each entry.");
+                    $"long as the first did.{binary} list_store shows as_imported for each entry.");
             }
             var from = source == PersistStore.AsImportedSource.KeptCopy ? store.AsImportedCopyDirectoryFor(key) : store.DirectoryFor(key);
             var taken = ProjectSnapshot.Take(store.SnapshotsDirectory, from, PersistStore.Sha256OfKey(key), ct);
@@ -332,6 +335,16 @@ public sealed partial class SessionManager
     /// </summary>
     internal string? KeepAsImportedBeforeSave(ProgramSession session, CancellationToken ct) =>
         session.Snapshot is null ? store.KeepAsImportedBeforeSave(session.StoreKey, ct) : null;
+
+    /// <summary>
+    /// After a save of <paramref name="session"/>: whether its reply says that the store holds no copy of the program as
+    /// imported, which it does at the first such save of a session. A save that keeps nothing is otherwise silent, and the
+    /// caller learns it only when an asImported open is refused.
+    /// </summary>
+    internal bool SayNoCopyAsImported(ProgramSession session) =>
+        session.Snapshot is null
+        && store.AsImported(session.StoreKey) == PersistStore.AsImportedSource.None
+        && session.NoteNoCopyAsImportedSaid();
 
     // An open that did not ask for a copy is never handed one, and the copy has the program_id the project would.
     private static McpException CopyInTheWay(string programId) =>

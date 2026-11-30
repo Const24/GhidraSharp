@@ -111,6 +111,9 @@ public sealed class KeptBinaryTests
         Assert.Contains("none placed as this open states", refused.Message, StringComparison.Ordinal);
         Assert.Contains("--source-dir", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("is not cached", refused.Message, StringComparison.Ordinal);
+        // Builds of 0.8.0 ran before the store kept binaries too, and "from 0.8.0 on" read as a store that should have one.
+        Assert.Contains("made before it kept binaries, or its copy went", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("0.8.0", refused.Message, StringComparison.Ordinal);
         Assert.False(bench.StoreSaysBinaryKept());
 
         var unknown = await Assert.ThrowsAsync<McpException>(() => bench.OpenByShaAsync(new string('0', 64), AnotherBase));

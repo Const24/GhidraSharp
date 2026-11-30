@@ -4393,3 +4393,26 @@ note did not say so.
 - **What holds it:** `Sh2ImageTests` imports at base 0 a head of zeros and a head of small numbers and reads no word
   counted and no note, and a head of sixteen nops in a 1 MiB image and reads eight counted under the note of one value;
   its table image still reads eight under the table note.
+
+## D-B1-11 — what an entry lacks is said by the condition, not a version, and a save says once that no copy as imported is kept
+
+**Accepted (amends D-B1-2's refusal and D-B1-3's bullet on what remains refused; the rest of both stands).** Both
+refusals said the store keeps a copy as imported, and a binary, "from 0.8.0 on", and the `asImported` refusal gave as its
+causes a save that reached the project first or another tool. Builds of 0.8.0 ran before the store kept either, so every
+entry of a store such a build wrote read as though its version should have had one, and an entry it imported and never
+saved got a save for its cause. The first save of such an entry kept nothing and answered `saved`: its caller learned
+that only from a refused `asImported` open. The way round that refusal names, a second import, was then refused again by
+sha when the store kept no binary of the entry either.
+
+- **A refusal names the condition.** No copy as imported: the entry was imported, or saved since, by a server from before
+  the store kept such copies or by another tool, or its first save could not copy it. No binary: the store keeps one at
+  an import and at an open by path, so the imports were made before it kept binaries, or the copy went. The CHANGELOG,
+  read by a user of the release before, names 0.7.x.
+- **The `asImported` refusal says when its second import needs a path:** when the store keeps no binary of the sha, it
+  names the path and `--source-dir`.
+- **The first save in a session of a program with no copy as imported says so** in its reply. The saves after it in that
+  session answer `saved`: they would repeat it, and a line that comes every time trains a reader to skip it.
+- **What holds it:** `AsImportedTests` deletes an entry's record and reads the note on its first save and `saved` on the
+  second, a refusal that names no version and asks no path while the binary is kept, and the path asked once the binary
+  is gone. `KeptBinaryTests` reads the refusal of a new placement with no binary kept, which names the condition and no
+  version.

@@ -779,13 +779,13 @@ below says what an older server answers, it is one that reports this client's wi
 - **`open_program` takes `asImported`,** a read-only copy of the program as its import left it, under a `_copy` id like
   `separateCopy`'s: the analysis alone, with none of the edits, script runs or analyses saved since. The store copies a
   project aside before its first save, so a program that was saved takes its room in the store twice. `list_store` says
-  under `as_imported` what the option would open, and `list_programs` marks such a copy. A program a server older than
-  0.8.0 saved has no such copy; the refusal names a second import under an `import_tag` of its own as the way to the
-  analysis alone. ([D-B1-2](docs/mcp/decisions.md))
+  under `as_imported` what the option would open, and `list_programs` marks such a copy. A program a 0.7.x server
+  imported has no such copy, saved or not, and its first `save_program` in a session says so; the refusal names a second
+  import under an `import_tag` of its own as the way to the analysis alone. ([D-B1-2, D-B1-11](docs/mcp/decisions.md))
 - **The store keeps the binary of each import,** under `binaries/` at its root, so `open_program` by sha makes another
   placement of a binary the store holds with no path and no `--source-dir`. `list_store` says `binary_kept`. An entry a
-  server older than 0.8.0 imported has no binary until its first open by path, which keeps it. A store grows by the size
-  of each binary. ([D-B1-3](docs/mcp/decisions.md))
+  0.7.x server imported has no binary until its first open by path, which keeps it. A store grows by the size of each
+  binary. ([D-B1-3, D-B1-11](docs/mcp/decisions.md))
 - **`open_program` takes `placementFrom`,** the `program_id` of another import, open or in the store: the open takes that
   import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none, so a second image of the same hardware gets
   the same blocks without the plan stated again. What the call states wins, and the import is the one those values stated by

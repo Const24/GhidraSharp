@@ -140,9 +140,14 @@ public sealed class AsImportedTests
         Assert.Contains("FUN_" + X86Image.ReturnsOne, await bench.NamesAsync(Id(copy)));
         await ProgramTools.CloseProgram(bench.Sessions, Id(copy), ct: Ct);
 
-        // An entry stored before the store kept anything has no record of what its import left, and may have been saved.
+        // An entry stored before the store kept anything has no record of what its import left, saved or not. Its first
+        // save keeps nothing, and said only "saved": the caller learned it at a refused asImported open.
         Directory.Delete(Path.Combine(bench.Store.BaseDirectory, PersistStore.AsImportedFolder), recursive: true);
         Assert.Null(bench.StoreSaysAsImported());
+        var firstSave = await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, id, Ct);
+        Assert.StartsWith("saved. The store holds no copy of this program as imported", firstSave, StringComparison.Ordinal);
+        Assert.Contains("from before the store kept such copies", firstSave, StringComparison.Ordinal);
+        // Once in a session: the saves after it would only repeat it.
         Assert.Equal("saved", await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, id, Ct));
 
         var refused = await Assert.ThrowsAsync<McpException>(bench.OpenAsImportedAsync);
@@ -150,7 +155,16 @@ public sealed class AsImportedTests
         Assert.Contains("has no copy as imported", refused.Message, StringComparison.Ordinal);
         Assert.Contains("analyzerOptions", refused.Message, StringComparison.Ordinal);
         Assert.Contains("import_tag", refused.Message, StringComparison.Ordinal);
+        // A version would mislead: builds of one version came before the store kept such copies and after.
+        Assert.DoesNotContain("0.8.0", refused.Message, StringComparison.Ordinal);
+        // The store keeps the binary, so the second import the refusal names needs no path.
+        Assert.DoesNotContain("--source-dir", refused.Message, StringComparison.Ordinal);
         Assert.Null(bench.StoreSaysAsImported());
         Assert.Equal([id], bench.Sessions.OpenSessions().Select(s => s.ProgramId));
+
+        // With no binary kept, as for an import made before the store kept binaries, that import by sha alone is refused.
+        Directory.Delete(Path.Combine(bench.Store.BaseDirectory, PersistStore.BinariesFolder), recursive: true);
+        var noBinary = await Assert.ThrowsAsync<McpException>(bench.OpenAsImportedAsync);
+        Assert.Contains("give open_program its path, or start the server with --source-dir", noBinary.Message, StringComparison.Ordinal);
     }
 }

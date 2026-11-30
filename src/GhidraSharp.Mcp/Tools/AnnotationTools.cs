@@ -319,7 +319,9 @@ public sealed partial class AnnotationTools
     [McpServerTool(Name = "save_program", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Persist what this program's JVM holds to its project on disk; needs a writable program. Before a program's first " +
-        "save the store copies its project aside as the import left it, which open_program asImported opens. Journaled: " +
+        "save the store copies its project aside as the import left it, which open_program asImported opens, for an " +
+        "import the store recorded; the reply says when the store holds no such copy, as for an entry imported before it " +
+        "kept them. Journaled: " +
         "that line says the edits since the last writable_open line reached the project, and says nothing " +
         "of edits above that line, which went with the JVM that held them if no save came first.")]
     public static async Task<string> SaveProgram(
@@ -371,10 +373,13 @@ public sealed partial class AnnotationTools
             throw;
         }
         s.NoteSaved();
-        var saved = asImportedNotKept is null
-            ? "saved"
-            : $"saved. The program as imported could not be copied aside before this, its first save ({asImportedNotKept}), so " +
-              "open_program asImported has nothing to open for it";
+        var saved = asImportedNotKept is not null
+            ? $"saved. The program as imported could not be copied aside before this, its first save ({asImportedNotKept}), so " +
+              "open_program asImported has nothing to open for it"
+            : sessions.SayNoCopyAsImported(s)
+                ? "saved. The store holds no copy of this program as imported, so open_program asImported has nothing to " +
+                  $"open for it: {PersistStore.NoAsImportedCause}. list_store says as_imported of each entry"
+                : "saved";
         return WithNotice(saved, await RecordAsync(() => journal.AppendSaveAsync(s.StoreKey, engine.GhidraVersion), SaveUnrecorded).ConfigureAwait(false));
     }
 
