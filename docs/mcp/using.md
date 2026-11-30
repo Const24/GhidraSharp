@@ -175,8 +175,9 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
 the base unless `entryPoint` says otherwise, and a raw block is marked executable. Blocks, labels and entry points the processor's
 definition places, such as a microcontroller's peripheral registers or ARM's vectors, stay at the processor's addresses whatever
-the base; a block the image lies over is not made, and `import.warnings` says so. A vector table the image holds is read where a
-`pointers` row of `seedFile` names it, or `define_pointed_functions` reads it after the import.
+the base; a block the image lies over is not made, and `import.warnings` says so. A vector table the image holds is read where
+`seedFile` names it, a `code` row for each slot of a table of branches such as classic ARM's and a `pointers` row for a table
+of addresses, or `define_pointed_functions` reads a table of addresses after the import.
 
 The language variant matters too. Under a language that lacks an instruction the image uses, decoding stops at the first one, and the
 code behind it is never reached. `list_languages` with a `filter` says, for each language it matches, what each other language

@@ -336,11 +336,14 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   is refused: one under a language that places and names neither, SuperH and PowerPC among them, opens as before. A library
   reads the same from `ProgramInfo.DisplacedBlocks` and `ProgramInfo.DisplacedEntryPoints`, and is not refused.
   ([D-A2-2](docs/mcp/decisions.md), [B-A2-1](docs/bridge/decisions.md))
-- **Under those languages analysis of a raw image at a base no longer starts at the image's first words.** The processor's
-  entry points now stay where the processor has them, as Ghidra's own raw import at that base leaves them, so a Cortex-M
-  image at `0x08000000` is no longer analyzed from its vector slots, which the old move put its entry points on. Where the
-  image's own words are where code starts, say so: `entryPoint`, `code` rows in `seedFile` for code, and a `pointers` row for
-  a vector table, or `define_pointed_functions` on the open program. ([B-A2-1](docs/bridge/decisions.md))
+- **Under those languages a raw image at a base is no longer analyzed from the processor's entry points moved onto it.**
+  The processor's entry points now stay where the processor has them, as Ghidra's own raw import at that base leaves them,
+  so a Cortex-M image at `0x08000000` is no longer analyzed from its vector slots, which the old move put its entry points
+  on. The base itself is still decoded as code, as before, unless `entryPoint` names another start. Where the image's own
+  words say where code starts, say so: `entryPoint`, `code` rows in `seedFile` for code, one for each slot of a classic
+  ARM vector table of branches, and a `pointers` row for a table of addresses, or `define_pointed_functions` on the open
+  program.
+  ([B-A2-1](docs/bridge/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 

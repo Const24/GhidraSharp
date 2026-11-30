@@ -54,7 +54,9 @@ public sealed class ProgramTools
             "import succeeds and analyzes to almost nothing rather than failing. Establish it from the " +
             "image itself — the base where the most of its own 32-bit words point back inside it. The base moves the " +
             "image alone: the blocks, labels and entry points the processor's definition places stay at the processor's " +
-            "addresses, so a vector table the image holds is read only where a pointers row of seedFile names it.")]
+            "addresses, and analysis starts at the base or entryPoint. Where else the image's code starts is said by a " +
+            "code row of seedFile, one for each slot of a table of branches such as classic ARM's vectors, a pointers " +
+            "row for a table of addresses, or define_pointed_functions on the open program.")]
         string? baseAddress = null,
         [Description(
             "Where to start disassembling, hex; defaults to the base address for a headerless import. " +
