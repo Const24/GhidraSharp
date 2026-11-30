@@ -15,16 +15,13 @@ public sealed class HeldProjectTests
 
     private sealed class TwoServers : IAsyncDisposable
     {
-        private readonly string _image;
-        private readonly MarkupJournal _holderJournal;
-
         private TwoServers(string root, string image)
         {
             var engine = ToolBench.RealEngine();
-            _image = image;
-            _holderJournal = new MarkupJournal(Path.Combine(root, "journal"));
+            Image = image;
+            HolderJournal = new MarkupJournal(Path.Combine(root, "journal"));
             OtherJournal = new MarkupJournal(Path.Combine(root, "journal"));
-            Holder = new SessionManager(1, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), _holderJournal);
+            Holder = new SessionManager(1, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), HolderJournal);
             Other = new SessionManager(1, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), OtherJournal);
         }
 
@@ -32,7 +29,11 @@ public sealed class HeldProjectTests
 
         public SessionManager Other { get; }
 
+        public MarkupJournal HolderJournal { get; }
+
         public MarkupJournal OtherJournal { get; }
+
+        public string Image { get; }
 
         public static async Task<TwoServers> StartAsync(string prefix)
         {
@@ -43,12 +44,12 @@ public sealed class HeldProjectTests
         }
 
         public Task<ProgramSession> OpenAsync(SessionManager sessions, bool writable) =>
-            sessions.OpenAsync(_image, writable, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
+            sessions.OpenAsync(Image, writable, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
 
         // Another binary, whose open takes the one slot each server has and so suspends the program.
         public async Task OpenAnotherAsync(SessionManager sessions)
         {
-            var another = Path.ChangeExtension(_image, ".other.bin");
+            var another = Path.ChangeExtension(Image, ".other.bin");
             await File.WriteAllBytesAsync(another, [.. X86Image.FiveFunctions(), 0x90], Ct);
             await sessions.OpenAsync(another, writable: false, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
         }
@@ -58,7 +59,7 @@ public sealed class HeldProjectTests
             await Other.DisposeAsync();
             await Holder.DisposeAsync();
             OtherJournal.Dispose();
-            _holderJournal.Dispose();
+            HolderJournal.Dispose();
         }
     }
 
@@ -101,6 +102,27 @@ public sealed class HeldProjectTests
         await two.Other.CloseAsync(copy.ProgramId, force: false, Ct);
 
         Assert.False(Directory.Exists(folder));
+    }
+
+    // A snapshot has the program_id the project would, so on its own server "list_programs shows unsaved_changes" on that
+    // id meant the copy, which has nothing unsaved: a live edit in the holder read there as one no save would keep.
+    [Fact]
+    public async Task A_snapshots_prior_markup_sends_its_reader_to_the_holder_for_an_edit_with_no_save_after_it()
+    {
+        await using var two = await TwoServers.StartAsync("ghs_held_unsaved_");
+        var opened = await ProgramTools.OpenProgram(two.Holder, two.HolderJournal, two.Image, true, X86Image.Language, X86Image.Base, ct: Ct);
+        var id = (string)ToolReply.Field(opened, "program_id")!;
+        await AnnotationTools.Rename(two.Holder, two.HolderJournal, id, "0x" + X86Image.ReturnsOne, "held_unsaved", Ct);
+
+        var copy = await ProgramTools.OpenProgram(two.Other, two.OtherJournal, two.Image, snapshot: true, ct: Ct);
+
+        Assert.Equal(id, ToolReply.Field(copy, "program_id"));
+        var note = (string)ToolReply.Field(ToolReply.Field(copy, "prior_markup")!, "note")!;
+        Assert.Contains("a copy of its project as last saved, which another process holds open", note, StringComparison.Ordinal);
+        Assert.Contains(
+            $"alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{id}': 1.",
+            note,
+            StringComparison.Ordinal);
     }
 
     [Fact]

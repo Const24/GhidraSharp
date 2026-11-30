@@ -325,6 +325,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
   against the schema too. The reply's `encoding` is one of the first four: `ascii`, not `us-ascii`; `utf-16le`, not `utf-16`;
   `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118, D160](docs/mcp/decisions.md))
+- **`open_program` without `writable` no longer takes a writable program read-only.** On a program this server has open
+  writable it returns the program as it is, `writable` true, where 0.7.x swapped it to read-only under whoever was editing, or
+  refused with advice to `save_program` when it held unsaved edits. To take a program read-only, `close_program` and open it
+  again; to read it as saved beside its editor, `separateCopy`. ([D-B1-1](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -572,6 +576,13 @@ below says what an older server answers, it is one that reports this client's wi
   does not decode, and above zero `undecodable`, with the lowest ten and `decoded_by_variants`, the other languages of the
   processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
+- **An import that found no code says where to look.** On a defaulted entry, `import.entry.head_pointers` counts the words at the
+  entry that are addresses inside the image outside those words, and a `note` says when they may be the head of a table of addresses,
+  which a dense encoding decodes as code, and when they are one value repeated, which is no table. An import that decoded nothing
+  adds `import.decode_sample`, and `survey_program` gives it for a program with no function: up to 16 places over the image,
+  those that are fill, and those that start eight instructions in a row under the language. Runs point at the entry, none at the
+  language. `open_program` no longer says that `entry.decoded` false means the image does not open with code: code of another
+  language answers the same. ([D-B1-5](docs/mcp/decisions.md), [D-B1-10](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
@@ -703,7 +714,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
   `toFile` all of them in one tab-separated file, whose `named_callees` are joined by a space. A function with no
   instructions disassembled has a row and no `code_hash`. The tool is not declared read-only, since it writes that file.
-  ([D136, D146](docs/mcp/decisions.md))
+  Each call writes a file of its own, named by kind and time, and the reply gives the time as `written_at`.
+  ([D136, D146, D-B1-4](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes only where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions; every other source function that carries markup has a row saying
@@ -716,10 +728,11 @@ below says what an older server answers, it is one that reports this client's wi
   ([D147, D148, D149, D156](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
   beside it, and replies with their paths and counts. It is not declared read-only. Other calls on the program are answered
-  while it runs, and an edit made meanwhile shows only in the functions decompiled after it.
-  ([D136, D146, D153](docs/mcp/decisions.md))
+  while it runs, and an edit made meanwhile shows only in the functions decompiled after it. Each call writes files of its
+  own, named by `written_at`. ([D136, D146, D153, D-B1-4](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
-  ([D136](docs/mcp/decisions.md))
+  No call replaces a file there, so a reader holding an earlier export costs the next call nothing, and a write deletes
+  the exports of every program there older than seven days. ([D136, D-B1-4, D-B1-9](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
@@ -757,6 +770,28 @@ below says what an older server answers, it is one that reports this client's wi
   there, as before.
 - **A read tool's `destructiveHint: false` and `idempotentHint: true` change nothing for a host:** the protocol gives those two
   a meaning only for a tool that is not read-only. For a read, the closed world is the one hint that reads differently.
+- **An open that makes a program writable says so, and `run_script` takes `expectReadOnly`.** A `program_id` serves every
+  caller of one server, so `open_program` with `writable: true` on a program open read-only makes it writable for all who hold
+  the id: its reply has `made_writable` with `at` and `by_this_open`, and later opens and `list_programs` (`made_writable_at`)
+  repeat the time. `run_script` with `expectReadOnly: true` is refused on a writable program before the script is stored,
+  journaled or run, and the refusal names `separateCopy`; without it, the reply's `notice` says when the program was made
+  writable. ([D-B1-1](docs/mcp/decisions.md))
+- **`open_program` takes `asImported`,** a read-only copy of the program as its import left it, under a `_copy` id like
+  `separateCopy`'s: the analysis alone, with none of the edits, script runs or analyses saved since. The store copies a
+  project aside before its first save, so a program that was saved takes its room in the store twice. `list_store` says
+  under `as_imported` what the option would open, and `list_programs` marks such a copy. A program a 0.7.x server
+  imported has no such copy, saved or not, and its first `save_program` in a session says so; the refusal names a second
+  import under an `import_tag` of its own as the way to the analysis alone. ([D-B1-2, D-B1-11](docs/mcp/decisions.md))
+- **The store keeps the binary of each import,** under `binaries/` at its root, so `open_program` by sha makes another
+  placement of a binary the store holds with no path and no `--source-dir`. `list_store` says `binary_kept`. An entry a
+  0.7.x server imported has no binary until its first open by path, which keeps it. A store grows by the size of each
+  binary. ([D-B1-3, D-B1-11](docs/mcp/decisions.md))
+- **`open_program` takes `placementFrom`,** the `program_id` of another import, open or in the store: the open takes that
+  import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none, so a second image of the same hardware gets
+  the same blocks without the plan stated again. What the call states wins, and the import is the one those values stated by
+  hand open. The reply's `placement_taken` names what was taken, with a note when the base came from another image's
+  import, since a wrong base imports and analyzes to almost nothing rather than failing.
+  ([D-B1-6, D-B1-12](docs/mcp/decisions.md))
 
 ### Fixed
 
@@ -772,6 +807,26 @@ below says what an older server answers, it is one that reports this client's wi
 - `list_languages` kept a failed first fetch as its answer until the server restarted.
 - A journal read beside an edit refused the edit. ([D41](docs/mcp/decisions.md))
 - `run_script` on a read-only program marked it as holding unsaved changes that could never clear.
+- A script that did not compile left a writable program marked as holding unsaved changes, though it never started. Its
+  attempt stays in the journal, and the program stays as clean as it was. ([D-B1-1](docs/mcp/decisions.md))
+- `open_program` by sha with a placement the store did not hold was refused as "is not cached" for a sha `list_store`
+  listed. The refusal says how many imports of the sha the store holds, that none is placed as the open states, and that
+  the new import needs the binary. ([D-B1-3](docs/mcp/decisions.md))
+- On a `snapshot` or `separateCopy`, `prior_markup` sent its reader to `unsaved_changes` on the copy for edits no save
+  followed, which a copy never holds. Its `note` says what the copy holds of the counts, and the unsaved line names the
+  program whose `list_programs` row shows them. ([D-B1-2](docs/mcp/decisions.md))
+- A server killed while it saved could leave a program no open could read. Ghidra writes a database file's header last and
+  opens the newest file, so the killed save's file, with no header, stood in front of the save before it, and every open
+  failed with `Unrecognized file format`. The next open drops that file and opens the program as the save before left it:
+  `prior_markup.save_unknown` counts the killed save's edits, and `replay_markup` puts back those the project lacks.
+  `AnalysisStore.Heal` does the same for the client library. ([D-B1-7](docs/mcp/decisions.md),
+  [B-B1-1](docs/bridge/decisions.md))
+- A server killed as it finished an import could leave an entry with no program name and no placement, and the same
+  `open_program`, sent again, imported the binary a second time beside it. An import's markers are written whole, its
+  record before its name, and an entry such a kill left earlier is set aside and imported again.
+  ([D-B1-7](docs/mcp/decisions.md), [B-B1-1](docs/bridge/decisions.md))
+- A `snapshot` or a `separateCopy` of a project that is open copied Ghidra's buffer of its holder's unsaved changes, a
+  file as large as the program's database that no copy reads. It is left out. ([D-B1-7](docs/mcp/decisions.md))
 - A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
   items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.

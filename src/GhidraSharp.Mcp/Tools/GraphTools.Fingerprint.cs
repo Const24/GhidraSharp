@@ -68,7 +68,8 @@ public sealed partial class GraphTools
     [McpServerTool(Name = "function_fingerprints", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "function_fingerprint for every function this program defines, in the order list_functions gives: a paged row " +
-        "each, or with toFile all of them in one tab-separated file, whose path the reply gives. For matching the " +
+        "each, or with toFile all of them in one tab-separated file, whose path the reply gives with written_at, the time " +
+        "in its name. For matching the " +
         "functions of two releases, which is left to the caller: compare code_hash first, and the shape where it " +
         "differs, as function_fingerprint says. A function with no instructions disassembled has no code_hash. One " +
         "listing read per function, so a whole large program takes minutes.")]
@@ -78,13 +79,13 @@ public sealed partial class GraphTools
         [Description("The program_id to query.")] string programId,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
-        [Description("Write every function's row to a file under the server's export folder and reply with its path, instead of a page. The file is rewritten on each call.")] bool toFile = false,
+        [Description("Write every function's row to a file under the server's export folder and reply with its path, instead of a page. Each call writes a file of its own and replaces none; the exports of any program older than 7 days are deleted then.")] bool toFile = false,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var client = lease.Session.Client;
         return toFile
-            ? await FingerprintsToFileAsync(client, ExportFiles.PathFor(options, programId, "fingerprints.tsv"), ct).ConfigureAwait(false)
+            ? await FingerprintsToFileAsync(client, ExportFiles.FolderFor(options, programId), ct).ConfigureAwait(false)
             : await FingerprintsOf(client, offset, limit, ct).ConfigureAwait(false);
     }
 
@@ -115,7 +116,7 @@ public sealed partial class GraphTools
     // The library's, which the batch extractor writes as <stem>.functions.tsv: one file format from either (D155).
     internal const string FingerprintsHeader = CodeFingerprint.TsvHeader;
 
-    internal static async Task<object> FingerprintsToFileAsync(GhidraClient client, string path, CancellationToken ct)
+    internal static async Task<object> FingerprintsToFileAsync(GhidraClient client, ExportFiles.Folder folder, CancellationToken ct)
     {
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
         var text = new System.Text.StringBuilder(FingerprintsHeader).Append('\n');
@@ -126,10 +127,12 @@ public sealed partial class GraphTools
             unhashed += print.CodeHash is null ? 1 : 0;
             text.Append(print.TsvRow(function)).Append('\n');
         }
-        await ExportFiles.WriteAsync(path, text.ToString(), ct).ConfigureAwait(false);
+        var written = await folder.WriteAsync("fingerprints", [(".tsv", text.ToString())], ct).ConfigureAwait(false);
         return new
         {
-            path,
+            path = written.Paths[0],
+            written_at = written.AtUtc,
+            older_exports_removed = written.OlderRemoved,
             functions = functions.Count,
             without_code_hash = unhashed,
             columns = FingerprintsHeader.Split('\t'),

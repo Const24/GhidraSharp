@@ -25,6 +25,9 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
     private static readonly TimeSpan DeleteRetryDelay = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan StartTimeSlack = TimeSpan.FromSeconds(2);
 
+    /// <summary>Whether the copy is of the program as its import left it, rather than as it was last saved.</summary>
+    internal bool AsImported { get; init; }
+
     /// <summary>The copy's own <c>.gpr</c>, which is what its JVM opens.</summary>
     internal string GprPath => Path.Combine(Folder, PersistStore.ProjectName + ".gpr");
 
@@ -36,42 +39,56 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
     {
         SweepAbandoned(snapshotsRoot);
         var gpr = Path.Combine(projectDir, PersistStore.ProjectName + ".gpr");
-        var rep = Path.Combine(projectDir, PersistStore.ProjectName + ".rep");
         for (var attempt = 1; ; attempt++)
         {
             var taken = DateTime.UtcNow;
             var folder = FreshFolder(snapshotsRoot, sha256, taken);
-            string? failure;
-            try
+            if (CopyProject(projectDir, folder, ct) is not { } failure)
             {
-                var before = Inventory(gpr, rep);
-                CopyFile(gpr, Path.Combine(folder, Path.GetFileName(gpr)), ct);
-                foreach (var file in Directory.EnumerateFiles(rep, "*", SearchOption.AllDirectories))
-                {
-                    CopyFile(file, Path.Combine(folder, Path.GetRelativePath(projectDir, file)), ct);
-                }
-                // A save the holder made meanwhile leaves files from both sides of it, which open as neither.
-                if (Inventory(gpr, rep).SequenceEqual(before))
-                {
-                    return new ProjectSnapshot(folder, gpr, taken);
-                }
-                failure = "it changed while it was copied, as its holder was saving it";
+                return new ProjectSnapshot(folder, gpr, taken);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                failure = e.Message;
-            }
-            catch
-            {
-                DeleteNow(folder);
-                throw;
-            }
-            DeleteNow(folder);
             if (attempt == CopyAttempts)
             {
                 throw new McpException($"could not copy the project {gpr} in {CopyAttempts} attempts: {failure}; retry shortly");
             }
         }
+    }
+
+    /// <summary>
+    /// Copy the project in <paramref name="projectDir"/> into the empty folder <paramref name="folder"/>, once. Returns
+    /// <c>null</c> when the copy is whole, and otherwise why it is not, with the folder deleted.
+    /// </summary>
+    internal static string? CopyProject(string projectDir, string folder, CancellationToken ct)
+    {
+        var gpr = Path.Combine(projectDir, PersistStore.ProjectName + ".gpr");
+        var rep = Path.Combine(projectDir, PersistStore.ProjectName + ".rep");
+        string failure;
+        try
+        {
+            var before = Inventory(gpr, rep);
+            CopyFile(gpr, Path.Combine(folder, Path.GetFileName(gpr)), ct);
+            foreach (var file in Directory.EnumerateFiles(rep, "*", SearchOption.AllDirectories).Where(file => !IsHolderScratch(file)))
+            {
+                CopyFile(file, Path.Combine(folder, Path.GetRelativePath(projectDir, file)), ct);
+            }
+            // A save the holder made meanwhile leaves files from both sides of it, which open as neither.
+            if (Inventory(gpr, rep).SequenceEqual(before))
+            {
+                return null;
+            }
+            failure = "it changed while it was copied, as its holder was saving it";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            failure = e.Message;
+        }
+        catch
+        {
+            DeleteNow(folder);
+            throw;
+        }
+        DeleteNow(folder);
+        return failure;
     }
 
     /// <summary>Delete the copy, once the JVM that had it open has gone. One still in use stays, for a later sweep.</summary>
@@ -112,9 +129,17 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
         source.CopyTo(target);
     }
 
+    // Ghidra's buffer of what an open program has not saved, tmp<n>.ps beside the database file, as large as that file:
+    // no part of the project as saved, and every edit of the holder's writes to it.
+    private static bool IsHolderScratch(string file) =>
+        Path.GetFileName(file) is var name
+        && name.StartsWith("tmp", StringComparison.Ordinal)
+        && name.EndsWith(".ps", StringComparison.Ordinal);
+
     private static List<(string Path, long Length, DateTime Written)> Inventory(string gpr, string rep) =>
     [
         .. new DirectoryInfo(rep).EnumerateFiles("*", SearchOption.AllDirectories)
+            .Where(f => !IsHolderScratch(f.FullName))
             .Append(new FileInfo(gpr))
             .Select(f => (f.FullName, f.Length, f.LastWriteTimeUtc))
             .Order(),
@@ -159,7 +184,7 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
         }
     }
 
-    private static bool DeleteNow(string folder)
+    internal static bool DeleteNow(string folder)
     {
         try
         {

@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 
 public sealed partial class SessionManager
 {
-    private async Task<(GhidraServer Server, string ProgramName, ProgramInfo Opened, ImportOutcome? Imported)> OpenOrCreateAsync(
+    private async Task<(GhidraServer Server, string ProgramName, ProgramInfo Opened, ImportOutcome? Imported, string SourcePath)> OpenOrCreateAsync(
         string key, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
     {
         // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
@@ -36,8 +36,8 @@ public sealed partial class SessionManager
             {
                 if (string.IsNullOrEmpty(sourcePath))
                 {
-                    throw new McpException(
-                        $"{Short(key)} is not cached and its source binary could not be located; open_program with a path");
+                    // A sha with no path, and a placement the store has no import of: the binary it kept (D-B1-3).
+                    sourcePath = store.KeptBinary(PersistStore.Sha256OfKey(key), out var keptDamaged) ?? throw NoBinaryFor(key, keptDamaged);
                 }
                 // A store wiped by hand leaves its placement on the journal's import line and nowhere else.
                 var placementFromJournal = false;
@@ -91,9 +91,9 @@ public sealed partial class SessionManager
                 // write nothing, so a project with no line would read as if old edits could be in it. A
                 // kill in between leaves a spare line, beside the re-import Heal then forces.
                 await journal.AppendImportAsync(key, imported).ConfigureAwait(false);
-                store.SaveProgramName(key, created.Name);
-                store.SaveImport(
+                store.FinishImport(
                     key,
+                    created.Name,
                     spec with { CompilerSpec = created.CompilerSpec },
                     server.Info.ServerVersion,
                     new PersistStore.ImportedPlacement(created.LanguageId, created.ImageBase, created.Entry?.Address),
@@ -121,7 +121,17 @@ public sealed partial class SessionManager
                 store.SaveProgramName(key, name);
             }
             await RecordOpenAsync(key, writable).ConfigureAwait(false);
-            return (server, name, opened, imported);
+            // The binary beside its imports, so a later placement of this sha needs no path (D-B1-3).
+            if (imported is not null && store.KeepBinary(PersistStore.Sha256OfKey(key), sourcePath) is { } notKept)
+            {
+                imported = imported with
+                {
+                    Report = WithWarning(
+                        imported.Report,
+                        $"The store could not keep a copy of the binary ({notKept}), so another placement of this sha needs its path again."),
+                };
+            }
+            return (server, name, opened, imported, sourcePath);
         }
         catch
         {
@@ -369,12 +379,59 @@ public sealed partial class SessionManager
     // The default file may change between imports, as adding to it is how a later one gets better. The open still has to
     // say so, as it can leave out functions the journal's edits were made on and otherwise reads as a faithful rebuild.
     private static ImportReport WithSeedsWarning(ImportReport? report, string? before, string? now) =>
-        (report ?? new ImportReport { Warnings = [], Analyzers = [], Seeds = [] }) with
+        WithWarning(
+            report,
+            $"The last import applied seeds {before ?? "none"} and this one applied {now ?? "none"}, so this program can differ from the one the journal's edits were made on. replay_markup's baseline compares the two.");
+
+    private static ImportReport WithWarning(ImportReport? report, string warning) =>
+        (report ?? new ImportReport { Warnings = [], Analyzers = [], Seeds = [] }) with { Warnings = [.. report?.Warnings ?? [], warning] };
+
+    /// <summary>
+    /// What another import was placed with, named by its program_id: a program open here, a copy of one, or an entry of
+    /// the store that this process never opened (D-B1-6). Only what that import's caller stated: a container's own
+    /// placement is nothing a second image could take.
+    /// </summary>
+    /// <param name="programId">The program whose import is asked about.</param>
+    /// <returns>The store key of that import, whose sha says whether it is of the same binary, and its placement.</returns>
+    /// <exception cref="McpException">The id names nothing here, or its import stated no language, base or memory plan.</exception>
+    public (string Key, PersistStore.ImportSpec Placement) PlacementOf(string programId)
+    {
+        var key = OpenSessions().FirstOrDefault(s => s.ProgramId == programId)?.StoreKey
+            ?? store.FinishedKeys().FirstOrDefault(k => ProgramSession.IdFor(k) == programId)
+            ?? throw new McpException(
+                $"placementFrom names {programId}, which is no program open here and no entry of the store: list_programs " +
+                "and list_store give the ids there are");
+        var placement = store.ReadImport(key);
+        return placement is { LanguageId: null, BaseAddress: null, MemoryPlan: null or { Count: 0 } }
+            ? throw new McpException(
+                $"placementFrom names {programId}, whose import stated no languageId, baseAddress or memoryPlan: the loader " +
+                "placed it by what its file says, as it does a container, so there is nothing to take. State this image's own " +
+                "placement.")
+            : (key, placement);
+    }
+
+    // An import needs the binary, and a sha alone names it only where something holds the bytes: the resolver's tree, or
+    // the copy the store keeps. The refusal used to say the sha "is not cached" for a sha list_store listed, the
+    // missing thing being the placement stated, and read the same for a sha the store never saw.
+    private McpException NoBinaryFor(string key, string? keptDamaged)
+    {
+        var sha = PersistStore.Sha256OfKey(key);
+        var imports = new[] { sha }.Concat(store.OtherImportKeys(sha)).Where(k => store.IsAnalyzed(k) && store.IsImportFinished(k)).ToList();
+        var damaged = keptDamaged is null ? "" : $" The copy the store kept, {keptDamaged}, could not be read as the bytes of that sha and was not used.";
+        var cure = "Pass the binary's path to open_program once, or start the server with --source-dir.";
+        if (imports.Count == 0)
         {
-            Warnings =
-            [
-                .. report?.Warnings ?? [],
-                $"The last import applied seeds {before ?? "none"} and this one applied {now ?? "none"}, so this program can differ from the one the journal's edits were made on. replay_markup's baseline compares the two.",
-            ],
-        };
+            return new McpException(
+                $"{Short(sha)} is not in the store, and a sha alone opens only what the store holds: no import of it is there, " +
+                $"and no binary to import.{damaged} {cure}");
+        }
+        return new McpException(
+            $"the store holds {imports.Count} import{(imports.Count == 1 ? "" : "s")} of {Short(sha)} " +
+            $"({string.Join(", ", imports.Select(ProgramSession.IdFor))}) and none placed as this open states, so this is a new " +
+            "import, which reads the binary again, and the store holds no copy of it: it keeps one at an " +
+            "import, and at an open by path once that open has its program, so these imports were made before it kept " +
+            "binaries, or its copy went." +
+            $"{damaged} {cure} list_store shows each import's placement " +
+            "and, under binary_kept, whether the binary is there.");
+    }
 }

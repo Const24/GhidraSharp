@@ -53,6 +53,9 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 
 - `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
 - `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an import after the first, and script sources under `scripts/`.
+- `--source-dir`: needed only for a sha whose binary the store does not keep: one it never imported, or one imported before
+  it kept binaries and not opened by path since. The store keeps the binary of every import it makes, under `binaries/`, so
+  another placement of a sha it holds opens by the sha alone ([D-B1-3](decisions.md)).
 - `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
   on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
 - `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
@@ -65,6 +68,8 @@ or `unknown`, and `unknown` means it could not be read, not that anything is wro
 apart; a build made outside a git checkout has none, and a tree with changes not committed reports the commit
 it started from. `list_store` lists every
 placement of every binary in the cache, open or not: what each was imported as, and when and by which client.
+Its `as_imported` says whether `open_program` with `asImported` has the program as its import left it, and its
+`binary_kept` whether the store holds the binary, which a new placement of that sha is imported from.
 
 `--max-open` is a memory knob, not a limit on how many programs you can work with, except that
 `transfer_markup` holds two programs resident for its whole pass and needs 2 or more. Past it the
@@ -188,6 +193,10 @@ Three more things only you can know, all part of the import's identity, so one t
   writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
   Read-only is your
   claim: bytes that differ between builds of the same code, marked read-only, become constants in the decompiled text. Leave those `rw`.
+  A range with no `fileOffset` is a window with no bytes, and that is how peripheral registers, and RAM the file does not hold, get a
+  block: `memory_map` then names the range, and a word of the image that holds an address in it is read as a pointer, with a reference
+  from it. With no block there, only an instruction whose operand names the address refers to it, and a table of such addresses stays
+  plain bytes.
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
@@ -209,6 +218,15 @@ Three more things only you can know, all part of the import's identity, so one t
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
   `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
+- **`placementFrom` states a plan once.** Give it the `program_id` of another import, open or in `list_store`, and this open takes
+  that import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none of its own: for a second image of the same
+  hardware, whose windows and permissions are the same ranges. What the call states wins, field by field, and `memoryPlan: []`
+  takes no plan. `entryPoint`, `analyzerOptions` and `seedFile` belong to each image and are never taken. The import is the one
+  the same values stated by hand name, so either spelling opens it again, and a range that does not fit this image refuses the
+  import as a stated one does. An import that stated no placement, as a container's does, has none to give (D-B1-6). The
+  reply's `placement_taken` names the parameters taken, and a base taken from an import of another image gets a note: a base
+  belongs to each image, and a wrong one shows only as an import that finds almost nothing, so state `baseAddress` where
+  this image runs elsewhere (D-B1-12).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it
@@ -226,6 +244,20 @@ jump or call target, in initialized memory, holding no instruction and no define
 decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`, how many of them each other language of the
 processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
 decode under some language too, so a count is a lead and not a verdict.
+
+A raw image's import says two more things where its numbers read two ways. `entry.decoded` says only whether an instruction of the
+language decodes at the entry: false on a defaulted entry means data at the base or another language's code, and true is no proof
+of code, since a dense encoding decodes a table of addresses too. On a defaulted entry `entry.head_pointers` counts, of the first
+eight address-size words there, those that hold an address inside the image outside the eight, `into_image` of `words`: a zero or a
+small number in an image placed at 0 points among them and is not counted. When most do, with more than one value among them, its
+`note` says the image may open with a table, as a vector table does: if it does, state `entryPoint`, or give the table to
+`seedFile` as a `pointers` row. One value repeated, as fill or a run of one instruction leaves, is no table, and the note says so. An
+import that decoded no instruction at all adds `decode_sample`, and `survey_program` gives the same for a program with no function:
+up to 16 places spread over the image's bytes, `places` of them, since a small image has fewer distinct ones, `uniform_fill` of
+them one byte value repeated and not tried, and `starting_a_run`, those that start eight instructions in a row under the program's
+language, with the `first`. Runs elsewhere point at the entry, none at
+the language and `list_languages`, and all fill at neither; a base is never the cause, since bytes decode the same at any base.
+Each is a lead: data decodes too, and code can sit between the places.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
@@ -335,9 +367,13 @@ A few are worth knowing about before you need them:
   `unresolved_call_sites` counts the calls it could not resolve. An imported function has no code in the program, so
   it is refused, as `decompile` refuses it.
 - **`decompile_all` and `function_fingerprints` with `toFile`** — write a whole program's C, or a row per function, to a file
-  in the server's export folder and reply with its path: a folder per program, a fixed name per kind, rewritten on each call.
-  The caller names no path, so a program's own content cannot steer a write anywhere else (D136). `decompile_all` lists the
-  functions the C lacks, with the reason, in `decompiled.failures.tsv` beside it.
+  in the server's export folder and reply with its path: a folder per program, and a file of its own for each call, named
+  by kind and by the UTC time it was written, `fingerprints-20260102T030405006Z.tsv`, which the reply gives as `written_at`.
+  No call replaces a file, so a reader with an earlier export open keeps it and costs the next call nothing. A write deletes
+  the exports of every program there older than seven days and says how many under `older_exports_removed`: copy what you
+  want kept (D-B1-9).
+  The caller names no path, so a program's own content cannot steer a write anywhere else (D136, D-B1-4). `decompile_all`
+  lists the functions the C lacks, with the reason, in a `.failures.tsv` beside it under the same time.
 - **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the
   signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass
   fewer than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a
@@ -493,6 +529,13 @@ An entry that lost only the file naming its program is whole: `list_store` shows
 open finds the program in its project by the binary's SHA-256 and writes the file again. While another server holds the
 project, that open is refused as below and writes nothing into the entry.
 
+A server killed while it saved can leave one database Ghidra cannot read that the next open mends by itself. Ghidra writes
+the header of a database file last, so the killed save's file has none, and the save before it is whole beside it. The
+open drops the unfinished file, and the program opens as the save before left it. The killed save's edits are in the
+journal: `prior_markup.save_unknown` counts them, a dry `replay_markup` says which of them the project lacks, and a run of
+it puts those back. A server killed while it imported leaves either an import that never finished, which the next open
+sets aside and makes again, or a finished one.
+
 ## A program another server holds
 
 Ghidra lets one process at a time hold a project. Two servers on one store, such as two agents' on one machine, cannot
@@ -514,6 +557,17 @@ read-only and on a JVM of its own, under the program's `program_id` with `_copy`
 server has open keeps its unsaved work, a script's decoding for one, and other agents keep using it, so this is how to see
 the program as saved without `close_program` with `force`. Close the copy when done; each call takes another (D139).
 
+A copy as saved holds what every save wrote: once one agent saves a script's decoding, no agent can see what the analysis
+alone had found. `asImported: true` opens that instead: a read-only copy of the program as its import left it, under a
+`_copy` id as above, with none of the edits, script runs or analyses saved since. The store keeps it by copying the
+project aside before the program's first save, so the store holds such a program twice, and until that save the project
+itself is the program as imported. `list_store` says which under `as_imported`. An entry imported before the store kept
+such copies has none, saved or not, and neither has one an older server saved since: its first save in a session says so,
+and the refusal names the way round, a second import of the binary under an `import_tag` of its own, which a changed
+`analyzerOptions` gives, and that it needs the binary's path when the store keeps no binary of it. On a copy,
+`prior_markup` counts what the program it was taken of holds, and its `note` says how much of that the copy has
+([D-B1-2](decisions.md)).
+
 ## run_script is off by default and not even listed
 
 It executes arbitrary GhidraScript — arbitrary code with your privileges — and a hostile binary's own
@@ -525,6 +579,15 @@ opened read-only a script runs as on any other, but nothing it changes is saved,
 `notice` saying so. A script that throws once it has started may have changed the program too, and its error carries the same notice.
 There, and on a snapshot, nothing is journaled: what a script changes cannot reach the project, and the host's transcript of
 the call is its record. What it changed does show in later reads of that open program, until it is closed.
+
+A `program_id` and its writability belong to every caller of one server. Agents on one server share its one session of a
+program, so an `open_program` with `writable: true` by any of them makes the id writable for all who hold it, whatever their
+own opens answered. That open says so under `made_writable`, every later open and `list_programs` repeat when it happened, and
+a script any holder runs from then on is journaled and can be saved. An open without `writable` returns a program already open
+writable as it is, with `writable` true; `close_program` and an open are the way back to read-only. A throwaway script belongs
+on a `separateCopy`, or carries `expectReadOnly: true`, which refuses the run on a writable program before anything is stored
+or run. A script that did not compile never started: its attempt stays in the journal, and the program is as clean as it was
+(D-B1-1).
 
 A script that throws is told where: its frames from the throw down to its own deepest one, a run of one frame folded to a
 count, and an inline snippet's own line numbers. Its error carries what it printed before it threw, as a reply carries what

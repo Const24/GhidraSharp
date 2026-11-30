@@ -25,7 +25,12 @@ public sealed partial class ScriptTools
         "and how long, and stdout holds its head. A script that throws is told where, in its own frames, and what it printed first. " +
         "On a program opened read-only a script runs as on any other, and what it changes is not saved: the reply says " +
         "writable false, and a notice says so. A script that throws once it has started may have changed the program too, and its " +
-        "error carries the same notice. " +
+        "error carries the same notice. A program_id and its writability belong to every caller of this server: an open_program " +
+        "with writable:true by anyone makes the id writable for all who hold it, and a run on it is then journaled and can be " +
+        "saved, whatever your own open answered. expectReadOnly:true refuses the run on a writable program before anything is " +
+        "stored; without it, the reply's notice, or the error of a run that failed, says when the program was made writable " +
+        "after it was opened read-only. A " +
+        "throwaway script belongs on open_program's separateCopy. " +
         "Nothing stops a script once it runs but ending its JVM: canceling only stops the waiting, and until it ends other writes to " +
         "this program wait behind it. Cancel this call, then close_program with force: that is the way out of one that never ends. " +
         "DANGER: this executes code with your privileges. On a writable program the script's source and outcome are journaled; " +
@@ -39,6 +44,10 @@ public sealed partial class ScriptTools
         [Description("Path to a GhidraScript file on disk. Provide this or inlineText. A .java file compiles alone: a class " +
             "it uses from another file in its folder belongs in this file.")] string? scriptPath = null,
         [Description("Arguments passed to the script.")] string[]? args = null,
+        [Description(
+            "Refuse the run when the program is writable, before the script is stored, journaled or run: for a script whose " +
+            "changes must not reach the project. Another caller's open_program can have made the id writable since you opened it.")]
+        bool expectReadOnly = false,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -46,6 +55,11 @@ public sealed partial class ScriptTools
         // The journal is of the project, and nothing a script changes on a read-only program or on a copy can reach it: there
         // its lines only counted as script runs that might have changed the program, and filled the consumer's folder (D129).
         var journaled = session.Writable && session.Snapshot is null;
+        // The server cannot tell its callers apart, so what a caller expects travels with the call (D-B1-1).
+        if (expectReadOnly && session.Writable)
+        {
+            throw new McpException(WritableRefusal(session));
+        }
 
         string path;
         string? tempDir = null;
@@ -124,7 +138,7 @@ public sealed partial class ScriptTools
                 stderr_chars = printed.StderrFile is null ? (int?)null : output.Stderr.Length,
                 effects = EffectsReply(output.Effects),
                 writable = session.Writable,
-                notice = session.Writable ? null : ReadOnlyNotice,
+                notice = session.Writable ? MadeWritableNotice(session.MadeWritableUtc) : ReadOnlyNotice,
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -137,7 +151,7 @@ public sealed partial class ScriptTools
         }
         catch (GhidraScriptFailedException failed)
         {
-            throw Failure(failed, session.Writable, session.Sha256, OutputFolder);
+            throw Failure(failed, session.Writable, session.Sha256, OutputFolder, session.MadeWritableUtc);
         }
 
         // Keeps the turn after the caller goes, for as long as the script really runs: nothing stops one,
@@ -162,6 +176,12 @@ public sealed partial class ScriptTools
                     {
                         return null;
                     }
+                    // One that did not compile never started: the attempt keeps its lines (D22), and the program is as clean
+                    // as it was, so nothing asks for a save or holds back an eviction on its account (D-B1-1).
+                    if (e is GhidraScriptFailedException { Effects: null } && session.Writable)
+                    {
+                        session.NoteScriptNeverStarted();
+                    }
                     await RecordOutcomeAsync(journal, journaled, session, source, "error", null, null, e.Message, (e as GhidraScriptFailedException)?.Effects).ConfigureAwait(false);
                     throw;
                 }
@@ -180,10 +200,32 @@ public sealed partial class ScriptTools
         "This program is open read-only, so what this script changed will not be saved: it lasts until the program is " +
         "closed or evicted or its JVM ends. Run a script whose changes should be kept on a program opened with writable: true.";
 
+    // To a caller whose own open answered writable false, and who has heard nothing since: its runs are journaled now. A
+    // script that never started changed nothing, and its source is journaled all the same.
+    private static string? MadeWritableNotice(DateTime? madeWritableUtc, bool started = true) => madeWritableUtc is not { } at
+        ? null
+        : Invariant($"This program was opened read-only, and an open_program with writable:true made it writable at {at:o} for every ") +
+          (started
+              ? "caller holding this id: this run is journaled, and the next save_program saves what it changed. "
+              : "caller holding this id: this run is journaled, though the script never started and changed nothing, and " +
+                "the next save_program saves what a run that starts changes. ") +
+          "For a script whose changes should not last, open_program with separateCopy:true and run it there, or pass " +
+          "expectReadOnly:true to be refused on a writable program.";
+
+    private static string WritableRefusal(ProgramSession session) =>
+        $"'{session.ProgramId}' is writable" +
+        (session.MadeWritableUtc is { } at
+            ? Invariant($": it was opened read-only, and an open_program with writable:true made it writable at {at:o} for every caller holding this id")
+            : "") +
+        ", so this script would be journaled and what it changed could be saved. Nothing was stored or run. " +
+        "open_program with separateCopy:true gives a read-only copy under an id of its own, which nothing saves: run it there, " +
+        "or drop expectReadOnly to run it here.";
+
     // Where it threw and what it printed first, which is often the one clue to how far it got (D130). What a script did
     // before it threw stands, so on a read-only program its caller needs the notice as much as one whose script ended. A
     // script with no effects never started, and changed nothing.
-    internal static McpException Failure(GhidraScriptFailedException failed, bool writable, string sha256, string folder)
+    internal static McpException Failure(
+        GhidraScriptFailedException failed, bool writable, string sha256, string folder, DateTime? madeWritableUtc = null)
     {
         var text = new StringBuilder(failed.Message);
         // Frames that alternate do not fold into a count, so a deep recursion's stack alone passed the ceiling (D131).
@@ -201,6 +243,10 @@ public sealed partial class ScriptTools
         if (!writable && failed.Effects is not null)
         {
             text.Append('\n').Append(ReadOnlyNotice);
+        }
+        if (writable && MadeWritableNotice(madeWritableUtc, started: failed.Effects is not null) is { } madeWritable)
+        {
+            text.Append('\n').Append(madeWritable);
         }
         return new McpException(text.ToString(), failed);
     }

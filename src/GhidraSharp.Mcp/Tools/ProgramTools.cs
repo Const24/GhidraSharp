@@ -11,6 +11,21 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class ProgramTools
 {
+    private const string HeadIsATableNote =
+        "most of the words at this entry are addresses inside the image outside them, of more than one value, as at the head of " +
+        "a table of addresses such as a vector table: a lead, whatever decoded says, since a language with a dense " +
+        "encoding decodes a table too. If it is one, state entryPoint, one of the table's targets, or give the table to " +
+        "seedFile as a pointers row.";
+
+    private const string HeadRepeatsOneValueNote =
+        "most of the words at this entry are one value repeated, as fill or a run of one instruction leaves: that it lies " +
+        "inside the image says nothing of a table.";
+
+    private const string BaseTakenFromAnotherImageNote =
+        "base_address was taken from an import of another image. A base belongs to each image, and at a wrong one the import " +
+        "succeeds and analyzes to almost nothing rather than failing: few functions for the image's size is the sign. Where " +
+        "this image runs elsewhere, open it again stating baseAddress.";
+
     [McpServerTool(Name = "open_program", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
@@ -21,7 +36,10 @@ public sealed class ProgramTools
         "language, base or entry an import left to the container or the loader counts as what it came to, the value " +
         "list_store gives, so stating that back reopens the program. The first " +
         "open of an uncached binary blocks through import and full analysis (minutes); a cached reopen " +
-        "is fast. Pass writable:true only when you intend to edit. A headerless binary needs languageId. " +
+        "is fast. Pass writable:true only when you intend to edit: a program_id and its writability belong to every caller of " +
+        "this server, so that open makes the id writable for all who hold it, and its reply and every later one say when under " +
+        "made_writable. An open without writable returns a program already open writable as it is, writable true; " +
+        "close_program and an open are the way back to read-only. A headerless binary needs languageId. " +
         "The reply says how many functions the program has, on a first import whether analysis is what " +
         "found them — for a headerless image that is how a wrong base shows itself — whether " +
         "earlier sessions left markup on record, and what became of it, which Ghidra analyzed this " +
@@ -30,8 +48,15 @@ public sealed class ProgramTools
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
         "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
         "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
-        "false on an entry defaulted to the base means the image does not open with code, and a stated entry that " +
-        "decodes nothing is refused. An import counts in undecodable_flow_targets the places code flows on to whose bytes the " +
+        "says only whether an instruction of this language decodes there. False on an entry defaulted to the base means " +
+        "the image opens with data, or its code is another language's; true is no proof of code, since a language with a " +
+        "dense encoding decodes a table of addresses and fill too. On a defaulted entry, entry.head_pointers says how many " +
+        "of the first eight address-size words there are addresses inside the image outside them, as a vector table's are " +
+        "under any language, and its note says when they read as a table. A stated entry that decodes nothing is refused. An import that decodes no instruction at all adds " +
+        "decode_sample: places spread over the image's bytes, how many were fill and not tried, and how many start eight " +
+        "instructions in a row under this language, with the first. Runs elsewhere point at the entry, none at the " +
+        "language, and either is a lead, since data decodes too. survey_program gives the same sample for a program with " +
+        "no function. An import counts in undecodable_flow_targets the places code flows on to whose bytes the " +
         "language decodes to nothing, and names each other variant of the processor that decodes them: an image for a " +
         "variant with instructions this language lacks loses its code there. A project another process holds open is refused, naming that process; snapshot:true then " +
         "opens a read-only copy of what it last saved. separateCopy:true opens such a copy under a program_id of its own even " +
@@ -40,7 +65,7 @@ public sealed class ProgramTools
         SessionManager sessions,
         MarkupJournal journal,
         [Description("A content sha256 (already cached) or a path to the binary.")] string program,
-        [Description("Open for modification (needed by the write tools); default read-only.")] bool writable = false,
+        [Description("Open for modification (needed by the write tools). Without it a program not open here opens read-only, and one open writable here already is returned as it is, writable.")] bool writable = false,
         [Description(
             "Processor to import as, e.g. 'SuperH:BE:32:SH-2' — required for a binary with no container " +
             "for Ghidra to read it from (a raw image, a decrypted payload, a memory dump); list_languages " +
@@ -49,10 +74,11 @@ public sealed class ProgramTools
         [Description(
             "Where this headerless image actually runs, hex. The raw loader places it at 0, where its own " +
             "pointers, jump tables and PC-relative constants resolve to nothing and analysis finds almost " +
-            "no code. The base belongs to the individual image and must NOT be carried from a sibling: two " +
+            "no code. The base belongs to the individual image: two " +
             "kernels from one product routinely load at different addresses, and at the wrong one the " +
             "import succeeds and analyzes to almost nothing rather than failing. Establish it from the " +
-            "image itself — the base where the most of its own 32-bit words point back inside it.")]
+            "image itself — the base where the most of its own 32-bit words point back inside it. placementFrom " +
+            "takes another import's base where this is not stated, and its reply says so under placement_taken.")]
         string? baseAddress = null,
         [Description(
             "Where to start disassembling, hex; defaults to the base address for a headerless import. " +
@@ -98,6 +124,24 @@ public sealed class ProgramTools
             "list_programs shows the copy the first one left. Close each when done. " +
             "Needs the program in the store already.")]
         bool separateCopy = false,
+        [Description(
+            "Open a read-only copy of the program as its import left it, under a program_id of its own: the analysis alone, with " +
+            "none of the edits, script runs or analyses anyone saved into the project since, which separateCopy does hold. The " +
+            "store keeps that state aside before a program's first save, and list_store says of each entry whether the store " +
+            "has it; an entry it holds none for, as one imported before the store kept such copies, saved or not, is " +
+            "refused, and the refusal names the way round. Nothing done on the copy reaches the project or the journal, close_program deletes it, and each call takes another copy on a JVM of its " +
+            "own. Needs the program in the store already.")]
+        bool asImported = false,
+        [Description(
+            "A program_id, open here or kept in the store, whose import's languageId, baseAddress and memoryPlan this open " +
+            "takes wherever it states none of its own: for another image of the same hardware, or another import of this " +
+            "one, without stating the plan again. What this call states wins, field by field, and an empty memoryPlan " +
+            "takes no plan. The base comes with the plan, whose ranges are addresses, though a base belongs to each image: " +
+            "state baseAddress where this image runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image " +
+            "and are not taken. It is the same import as one stating those values by hand, and the reply says the language, " +
+            "base and plan it has, and under placement_taken which of them were taken, with a note when the base came from " +
+            "another image.")]
+        string? placementFrom = null,
         CancellationToken ct = default)
     {
         if ((snapshot || separateCopy) && writable)
@@ -105,6 +149,36 @@ public sealed class ProgramTools
             throw new McpException(separateCopy
                 ? "a separate copy is one that nothing saves, so it opens read-only; drop writable or separateCopy"
                 : "a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
+        }
+        if (asImported && (writable || snapshot || separateCopy))
+        {
+            throw new McpException(writable
+                ? "a copy as imported is one that nothing saves, so it opens read-only; drop writable or asImported"
+                : "asImported opens the program as its import left it, and snapshot and separateCopy open it as last saved: " +
+                  "state one of them");
+        }
+        string[]? took = null;
+        string? tookFromSha = null;
+        if (placementFrom is not null)
+        {
+            // Taken as plain values before anything reads them, so the import is the one these values name: stating them
+            // by hand opens it again, and nothing downstream knows where they came from (D-B1-6). Only the reply says
+            // which were taken, since a base taken from another image is the one value this call may not have meant (D-B1-12).
+            var (fromKey, taken) = sessions.PlacementOf(placementFrom);
+            tookFromSha = PersistStore.Sha256OfKey(fromKey);
+            took = [];
+            if (languageId is null && taken.LanguageId is not null)
+            {
+                (languageId, took) = (taken.LanguageId, [.. took, nameof(languageId)]);
+            }
+            if (baseAddress is null && taken.BaseAddress is not null)
+            {
+                (baseAddress, took) = (taken.BaseAddress, [.. took, nameof(baseAddress)]);
+            }
+            if (memoryPlan is null && taken.MemoryPlan is not null)
+            {
+                (memoryPlan, took) = (taken.MemoryPlan, [.. took, nameof(memoryPlan)]);
+            }
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
         // it, and one naming a different one opens the import made with what it names (D123).
@@ -114,17 +188,30 @@ public sealed class ProgramTools
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
         };
-        var s = separateCopy
-            ? await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false)
+        var opened = asImported
+            ? new SessionManager.Opened(await sessions.OpenAsImportedAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
+            : separateCopy
+            ? new SessionManager.Opened(await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
             : snapshot
-                ? await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false)
-                : await sessions.OpenAsync(program, writable, spec, ct).ConfigureAwait(false);
+                ? new SessionManager.Opened(await sessions.OpenSnapshotAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
+                : await sessions.OpenReportingAsync(program, writable, spec, ct).ConfigureAwait(false);
+        var s = opened.Session;
         var imported = s.ClaimImport();
         // Earlier markup is the one thing an opener cannot see and most needs to: the program shows the
         // names but not that a previous session chose them, nor why. D13 — a discipline the caller would
         // otherwise have to remember belongs in the return shape, so the open says it rather than
         // relying on the habit of asking.
-        var prior = MarkupSummary.Of(await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), sessions.Store, s.StoreKey);
+        var prior = MarkupSummary.Of(
+            await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false),
+            sessions.Store,
+            s.StoreKey,
+            s.Snapshot is { } readAs
+                ? new MarkupSummary.CopyOf(
+                    ProgramSession.IdFor(s.StoreKey),
+                    readAs.AsImported,
+                    // A snapshot has the program_id the project would; separateCopy and asImported take one of their own.
+                    HeldByAnotherProcess: s.ProgramId == ProgramSession.IdFor(s.StoreKey))
+                : null);
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
         // before the lease, which would refuse this call to say the same thing.
         var death = s.ClaimUntoldDeath();
@@ -138,17 +225,36 @@ public sealed class ProgramTools
         var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
         // On the open that imported, where the language was just chosen and a wrong one shows as code that stops (D126).
         var gaps = imported is not null && counted ? await lease.Session.Client.GetFlowGapsAsync(null, ct).ConfigureAwait(false) : null;
+        // Two places where the import's own numbers read two ways: an entry left to the base, and no code at all (D-B1-5).
+        var head = counted && imported?.Placed is { Stated: false } defaulted
+            ? await ImportLeads.HeadPointersAsync(lease.Session.Client, s.Language, defaulted.Address, ct).ConfigureAwait(false)
+            : null;
+        var sample = counted && imported is { Instructions: 0 }
+            ? await ImportLeads.DecodeSampleAsync(lease.Session.Client, ct).ConfigureAwait(false)
+            : null;
         return new
         {
             program_id = s.ProgramId,
             sha = s.Sha256,
             import_tag = s.ImportTag,
             writable = s.Writable,
+            made_writable = s.MadeWritableUtc is not { } raised ? null : new
+            {
+                at = raised,
+                by_this_open = opened.MadeWritable ? true : (bool?)null,
+                note = MadeWritableNote,
+            },
             language = s.Language,
             base_address = s.ImageBase,
             entry_point = s.Import?.EntryPoint,
             compiler_spec = s.CompilerSpec,
             memory_plan = MemoryPlanEntry.Reply(s.Import?.MemoryPlan),
+            placement_taken = took is null ? null : new
+            {
+                from = placementFrom,
+                parameters = took,
+                note = took.Contains(nameof(baseAddress)) && tookFromSha != s.Sha256 ? BaseTakenFromAnotherImageNote : null,
+            },
             analyzer_options = s.Import?.AnalyzerOptions,
             seeds_sha256 = s.Import?.SeedsSha256,
             functions = functions?.Count,
@@ -159,7 +265,8 @@ public sealed class ProgramTools
                 of_project = copy.OfProject,
                 taken_at = copy.TakenUtc,
                 separate_copy = s.IsSeparateCopy ? true : (bool?)null,
-                note = s.IsSeparateCopy ? SeparateCopyNote : SnapshotNote,
+                as_imported = copy.AsImported ? true : (bool?)null,
+                note = copy.AsImported ? AsImportedNote : s.IsSeparateCopy ? SeparateCopyNote : SnapshotNote,
             },
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
@@ -187,7 +294,16 @@ public sealed class ProgramTools
                     stated = e.Stated,
                     decoded = e.Decoded,
                     function_created = e.FunctionCreated,
+                    head_pointers = head is null ? null : new
+                    {
+                        words = head.Words,
+                        into_image = head.IntoImage,
+                        note = head.IntoImage * 2 <= head.Words ? null
+                            : head.Values > 1 ? HeadIsATableNote
+                            : HeadRepeatsOneValueNote,
+                    },
                 },
+                decode_sample = sample is null ? null : ImportLeads.Reply(sample, s.Language),
             },
             // Null — which the transport drops — when there is none: a first open has nothing to say,
             // and an "edits: 0" on every open trains a reader to skip the field on the open that matters.
@@ -216,6 +332,12 @@ public sealed class ProgramTools
         "A script is running on this program, so functions and external_functions are left out: counting waits for the " +
         "engine, which the script holds until it ends. list_programs shows script_running until then.";
 
+    private const string MadeWritableNote =
+        "This program was open read-only on this server, and an open_program with writable:true made it writable at that " +
+        "time, under the same program_id, for every caller holding it: an edit or a script any of them sends now reaches the " +
+        "program, a script run is journaled, and save_program saves it all. A caller that needs a program nothing saves " +
+        "opens it with separateCopy:true.";
+
     private const string SnapshotNote =
         "A read-only copy of the project as its holder last saved it, taken at taken_at: what the holder has not saved is not " +
         "in it, nothing done on it reaches the project or the journal, and close_program deletes it. Once the holder has " +
@@ -225,6 +347,12 @@ public sealed class ProgramTools
         "A read-only copy of the project as it was last saved, taken at taken_at, under a program_id of its own: what any session " +
         "holds unsaved, this server's own of the program among them, is not in it, nothing done on it reaches the project or " +
         "the journal, and close_program deletes it.";
+
+    private const string AsImportedNote =
+        "A read-only copy of the program as its import left it, taken at taken_at, under a program_id of its own: the analysis " +
+        "alone. None of the edits, script runs or analyses on record for the program are in it, saved or not; prior_markup " +
+        "counts them for the project, which the id without _copy opens. Nothing done on the copy reaches the project or the " +
+        "journal, and close_program deletes it.";
 
     // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
     private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
@@ -322,13 +450,15 @@ public sealed class ProgramTools
 
     [McpServerTool(Name = "list_programs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Every program this server knows: program_id, sha, import_tag, writability, whether it has unsaved markup, " +
+        "Every program this server knows: program_id, sha, import_tag, writability, made_writable_at when an open_program " +
+        "with writable:true made a program opened read-only writable for everyone holding its id, whether it has unsaved markup, " +
         "and whether it is resident (holding a live JVM) or not. A program_id stays valid until you " +
         "close it — a suspended program comes back by itself on the next call that uses it, and so does " +
         "one whose JVM died, which is listed with what went with it. call_given_up names a call whose caller " +
         "canceled it with nothing answered since: canceling ends the wait and not the work, so the JVM may " +
         "still be on it, with later calls queued behind it. A script keeps running after its caller leaves. snapshot marks a " +
-        "read-only copy of a project, which open_program made when asked for one, and separate_copy one under an id of its own.")]
+        "read-only copy of a project, which open_program made when asked for one, separate_copy one under an id of its own, and " +
+        "as_imported one of the program as its import left it rather than as last saved.")]
     public static object ListPrograms(SessionManager sessions) =>
         sessions.OpenSessions().Select(s => new
         {
@@ -338,8 +468,15 @@ public sealed class ProgramTools
             program = s.ProgramName,
             source = s.SourcePath,
             writable = s.Writable,
+            made_writable_at = s.MadeWritableUtc,
             snapshot = s.Snapshot is { } copy
-                ? new { of_project = copy.OfProject, taken_at = copy.TakenUtc, separate_copy = s.IsSeparateCopy ? true : (bool?)null }
+                ? new
+                {
+                    of_project = copy.OfProject,
+                    taken_at = copy.TakenUtc,
+                    separate_copy = s.IsSeparateCopy ? true : (bool?)null,
+                    as_imported = copy.AsImported ? true : (bool?)null,
+                }
                 : null,
             unsaved_changes = s.IsDirty,
             language = s.Language,
@@ -364,7 +501,12 @@ public sealed class ProgramTools
         "first import), its program name (null when its marker went: the next open reads it from the project), what it " +
         "was imported as (language, base_address and entry_point as the import placed them, and what the caller " +
         "stated of the rest), when and by whom (the MCP client, server process and machine; this_process when that " +
-        "process is this one), and the server version that imported it. A field an older import did not record is " +
+        "process is this one), and the server version that imported it. as_imported says what open_program asImported " +
+        "would open: 'the project, not saved since its import', 'a copy kept before the first save', or null when the " +
+        "store holds no such copy, as for an entry imported before it kept them, saved or not. binary_kept says whether " +
+        "the store keeps a copy of the binary, so that open_program by sha can make another import of it with no path; " +
+        "an import checks the copy against the sha, and one that no longer matches is refused and deleted. A field an " +
+        "older import did not record is " +
         "null. list_programs knows only what this process opened. Starts no JVM.")]
     public static object ListStore(
         SessionManager sessions,
@@ -394,6 +536,14 @@ public sealed class ProgramTools
                     this_process = by.IsThisProcess(),
                 },
                 analyzed_by_server = e.AnalyzedByServer,
+                as_imported = sessions.Store.AsImported(e.Key) switch
+                {
+                    PersistStore.AsImportedSource.UnsavedProject => "the project, not saved since its import",
+                    PersistStore.AsImportedSource.KeptCopy => "a copy kept before the first save",
+                    PersistStore.AsImportedSource.None => null,
+                    _ => null,
+                },
+                binary_kept = sessions.Store.KeptBinaryPath(e.Sha256) is not null,
             })],
             offset,
             limit);

@@ -240,6 +240,96 @@ public sealed class PersistStoreHealTests : IDisposable
         Assert.False(store.IsAnalyzed(Sha));
     }
 
+    // What a server killed while it wrote the name left, when the name was written in place and first.
+    [Fact]
+    public void A_name_marker_with_nothing_in_it_finishes_no_import()
+    {
+        var dir = MakeProject(healthy: true);
+        DatabaseFile(dir, "~00000000.db", 1, finished: true);
+        File.WriteAllText(Path.Combine(dir, ".program"), "");
+        var store = NewStore();
+
+        Assert.False(store.IsImportFinished(Sha));
+        Assert.Null(store.ReadProgramName(Sha));
+        var aside = store.Heal(Sha);
+        Assert.NotNull(aside);
+        Assert.Contains("neither its .import nor its .program", aside.Reason, StringComparison.Ordinal);
+        Assert.False(store.IsAnalyzed(Sha));
+    }
+
+    // A database file as Ghidra leaves it: finished, with the header it writes last, or from a save killed before that,
+    // with none.
+    private static string DatabaseFile(string dir, string database, int version, bool finished)
+    {
+        var file = Path.Combine(dir, "prog.rep", "idata", "00", database, $"db.{version}.gbf");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, [.. finished ? [0x2f, 0x30, 0x31, 0x2c, 0x34, 0x29, 0x2c, 0x2a] : new byte[8], (byte)version, 0, 0, 0]);
+        return file;
+    }
+
+    // Ghidra opens the highest version in the folder, so with this file there every open failed on it.
+    [Fact]
+    public void A_save_killed_while_it_wrote_is_dropped_and_the_save_before_it_stays()
+    {
+        var dir = MakeProject(healthy: true);
+        var before = DatabaseFile(dir, "~00000000.db", 2, finished: true);
+        var killed = DatabaseFile(dir, "~00000000.db", 3, finished: false);
+
+        Assert.Null(NewStore().Heal(Sha));
+
+        Assert.False(File.Exists(killed));
+        Assert.True(File.Exists(before));
+        Assert.True(NewStore().IsAnalyzed(Sha));
+    }
+
+    [Fact]
+    public void A_database_file_goes_only_as_the_newest_of_its_folder_with_no_header_over_one_that_has_it()
+    {
+        var dir = MakeProject(healthy: true);
+        string[] stay =
+        [
+            // The newest is finished, and it is the one Ghidra opens.
+            DatabaseFile(dir, "~00000001.db", 2, finished: false),
+            DatabaseFile(dir, "~00000001.db", 10, finished: true),
+            // Nothing finished is behind it to open instead.
+            DatabaseFile(dir, "~00000002.db", 1, finished: false),
+            DatabaseFile(dir, "~00000003.db", 4, finished: false),
+            DatabaseFile(dir, "~00000003.db", 5, finished: false),
+            // Two saves that finished.
+            DatabaseFile(dir, "~00000004.db", 1, finished: true),
+            DatabaseFile(dir, "~00000004.db", 2, finished: true),
+        ];
+
+        Assert.Null(NewStore().Heal(Sha));
+
+        Assert.All(stay, file => Assert.True(File.Exists(file), file));
+    }
+
+    // A save under way looks the same as one that was killed, until its last write.
+    [Fact]
+    [UnsupportedOSPlatform("macos")]
+    public void A_save_under_way_in_a_live_owner_is_left_alone()
+    {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "byte-range locks are unavailable on macOS");
+        var dir = MakeProject(healthy: true);
+        DatabaseFile(dir, "~00000000.db", 2, finished: true);
+        var underWay = DatabaseFile(dir, "~00000000.db", 3, finished: false);
+        var channelLock = Path.Combine(dir, "prog.lock~");
+        File.WriteAllText(channelLock, "");
+
+        using var held = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        held.Lock(0, long.MaxValue);
+        try
+        {
+            NewStore().Heal(Sha);
+            Assert.True(File.Exists(underWay));
+        }
+        finally
+        {
+            held.Unlock(0, long.MaxValue);
+        }
+    }
+
     [Fact]
     public void A_project_missing_its_rep_directory_is_discarded()
     {

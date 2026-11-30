@@ -4051,3 +4051,392 @@ published version cannot be replaced. Each of these went through on the tree D16
   version, a jar of another commit and a jar that names none, beside the one that packs; `ToolPackageTests` holds
   the tool to the same target, its package to the dist's jars and to nothing left in either publish folder, and a
   suffixed pack with no build to its refusal.
+
+## D-B1-1 — an id's writability belongs to every caller: only an open that asks for it changes it, and `run_script` takes what its caller expects
+
+**Accepted (replaces D14's "including across a writability change" for the way down, from writable to read-only; narrows D22's
+and D129's attempt line by the guard; D3 and D139 stand).** A field report from two agents on one server. One opened a program
+read-only and ran throwaway scripts on it. The other opened the same binary with `writable: true`, got the same `program_id`,
+and from then on the first agent's scripts were journaled and could be saved, one that did not compile among them, with no word
+to the first agent: its own open had answered `writable` false. The mirror was there too. A default open by a third caller took
+a clean writable program read-only under its editor, whose next rename was refused, and on a program holding unsaved edits the
+same open was refused with advice to `save_program`, which told a reader to save other callers' work.
+
+- **A default open returns a writable program as it is.** `open_program` without `writable` on a program this server has open
+  writable answers `writable` true and changes nothing: no JVM is swapped, and no caller is asked to save for another. The way
+  back to read-only is `close_program` and an open, which whoever does it does knowingly.
+- **The open that makes a program writable says so, and the session keeps when.** Its reply carries `made_writable` with `at`,
+  `by_this_open` and a note; every later open's reply and `list_programs` (`made_writable_at`) repeat the time. A program
+  opened writable from the start has neither. The time lives in the session and not in the journal: the `writable_open` line
+  that JVM writes is the journal's record, as before.
+- **`run_script` takes `expectReadOnly`.** MCP passes nothing that tells two agents in one client apart (D124's rejected
+  identity), so no warning can come from who is calling: what a caller expects travels with its call. With it, a run on a
+  writable program is refused before the source is stored, a line is written or the script runs, and the refusal names
+  `separateCopy` (D139) as where a throwaway script belongs. Without it, the reply's `notice`, and a thrown script's error,
+  say when the program was made writable after it was opened read-only.
+- **A script that never compiled leaves the program clean.** A failure with no effects is one the engine never started, so it
+  takes back the unsaved mark it was given before the run, and nothing asks for a save or holds back an eviction on its
+  account. Its `run_script` and `script_result` lines stay, as D22 and D129 keep the attempt for the failed run above all, and
+  `prior_markup.scripts` still counts it: that field counts runs on record, and the line beside it says `error`.
+- **Rejected: refusing a default open of a writable program, naming the cure.** It keeps one answer per call, but every
+  reader then needs the editor's cooperation to read at all, and `writable` in the reply already says what the caller holds.
+- **Rejected: writability per caller.** One JVM holds the program one way (D3), and the server cannot tell callers apart.
+- **Rejected: the paragraph in `using.md` alone.** It leaves the mirror, and a caller still learns of the change only by
+  reading a document after the fact.
+- **What holds it:** `SharedWritabilityTests` opens read-only and then writable under one id and reads `made_writable`, the
+  guarded script's refusal with no line and no `scripts/` folder, and the unguarded one's notice; opens writable, renames, and
+  takes a default open that is not refused and leaves the edit and the writability; and runs a script that does not compile
+  beside one that throws once started, with `unsaved_changes` false after the first and true after the second.
+
+## D-B1-2 — the store keeps a program as its import left it, and `asImported` opens a copy of that
+
+**Accepted (adds to D139, whose copy "as last saved" stands; D99's copy is the mechanism; D3 stands).** D139 answered a field
+report: an agent could not see what the analysis had found before another agent's script ran. Its copy is of the project as
+last saved, so it answers only until somebody saves. Agents on one server share a program and its saves (D3), and after the
+first `save_program` with a script's decoding in it, no option of any tool gave the analysis alone, and nothing said so.
+
+- **The store records what an import left.** Once an import's markers are written, `as-imported/<aa>/<key>/record` names the
+  import, by the time in its `.import`, and the project's database files by path and length. Measured on Ghidra 12.2: an
+  import leaves `db.1.gbf`, a save adds `db.2.gbf`, the next adds `db.3.gbf` and drops `db.1.gbf`, and a writable open closed
+  with no save changes none of them. So a project whose files are the recorded ones has not been saved, whatever opened it.
+- **`save_program` copies the project aside before the first save,** to `project/` beside the record, by a temporary folder
+  and one rename, so that a kill during the copy leaves no half of one to be read. Later saves find the copy and take nothing.
+  A copy that cannot be taken does not hold the save back: the save is its caller's work, and the reply says that `asImported`
+  has nothing to open for the program.
+- **`asImported: true` on `open_program`** opens a copy of whichever holds the program as imported, the project while nothing
+  has saved it or the copy kept aside, as D139 opens one of the project: read-only, on a JVM of its own, under
+  `prog_<16 hex digits>_copy<n>`, reaching no journal line, deleted at `close_program`. It is refused with `writable`,
+  `snapshot` or `separateCopy`. `list_store` says under `as_imported` which of the two an entry has, and `list_programs` marks
+  the copy.
+- **An entry with no record has nothing as imported, and the refusal names the way round.** That is every entry stored before
+  this, and one an older server sharing the store saved, whose files are no longer the recorded ones. The way round is a
+  second import of the binary under an `import_tag` of its own (D123), which one more stated analyzer option gives.
+- **Rejected: reading an old entry that holds only `db.1.gbf` as never saved.** The numbering is Ghidra's, measured on one
+  version and promised by none. A wrong guess hands a program with saved edits to a caller who asked for the analysis alone,
+  a clean reply over a wrong program (D86), where a refusal costs an import.
+- **Rejected: a copy at every import.** It doubles every entry, most of which are never saved, and until a save the project is
+  the copy. The cost taken instead: a program that was saved takes its room in the store twice, once.
+- **Rejected: importing again behind the option.** It takes as long as the first import, and a newer Ghidra or analyzer set
+  need not find what the stored import found, so the reply would be another analysis under the first one's name.
+- **A copy's `prior_markup` is worded against the program it was taken of.** The counts are of that program's journal. On a
+  copy the `note` says whether the copy holds none of what is counted (`asImported`) or what a save reached (`snapshot`,
+  `separateCopy`), and the line on unsaved edits names the id whose `list_programs` row shows them, where it used to send
+  the copy's reader to `unsaved_changes` on the copy, which a copy never has.
+- **No key moves.** `as-imported/` is not a two-letter folder, so nothing under it is an entry, and an entry stored before
+  this opens as it did.
+- **What holds it:** `PersistStoreKeptTests` reads the three states off files a test writes as an import and two saves leave
+  them, the record of an import made again, and a key computed for a fixed placement against the value it had before this.
+  `AsImportedTests` imports, saves twice under two renames, restarts the server and opens the copy with neither name beside
+  a `separateCopy` holding both; opens a copy before any save beside a session holding an unsaved rename; and deletes the
+  record, saves, and reads the refusal. `MarkupSummaryTests` reads a copy's note and its unsaved line.
+
+## D-B1-3 — the store keeps the binary of an import, so a new placement of a stored sha needs no path
+
+**Accepted (adds to D123; the resolver and `--source-dir` stand).** `open_program` by sha with another base, language or
+memory plan is a new import (D123), and an import reads the binary. For a sha `list_store` listed, it was refused as "is not
+cached and its source binary could not be located": false in its first half, and the caller's only way on was a path the
+caller might no longer have, on a machine the binary was imported on.
+
+- **The binary is kept once per sha,** at `binaries/<aa>/<sha>/<file name>` in the store, under the name the import named its
+  program by. It is copied after the import is recorded, by a temporary file whose hash is read before the rename, so a
+  source that changed after it was hashed for the key is not kept under that key. An import whose binary could not be kept
+  stands, with a warning in its `import` report.
+- **An entry stored before this gets its binary at the first open by path.** Such an open hashes the file anyway, and where
+  the store holds an import of that hash and no binary, it keeps the file, of a program open already too.
+- **An import with no path reads the resolver's file first and the kept one second.** The kept file is hashed again before
+  it is used, since an import under a sha's key must read the bytes the sha names. One that hashes to something else is
+  deleted, the refusal names it, and the next open by path keeps a whole one. A file that cannot be read now is left.
+- **What remains refused says which half is missing.** A sha the store has no import of: not in the store, and a sha alone
+  opens only what the store holds. A sha it has imports of and no binary: how many imports and their ids, that none is placed
+  as this open states, that the new import needs the binary, and that the store keeps one from 0.8.0 on. Both name the
+  path and `--source-dir`. `list_store` says `binary_kept` for each entry.
+- **Rejected: hashing every file a resolver returns.** A resolver is the embedder's word on where a sha's bytes are, as
+  `--source-dir` is the operator's, and its tree is theirs to keep right; the store checks what the store wrote.
+- **Rejected: a kept binary per placement.** One sha has one content.
+- **The cost is the binary's size per sha,** small beside its project. Deleting `binaries/` loses only the opens above.
+- **No key moves.** `binaries/` is not a two-letter folder, and `list_store` lists what it listed.
+- **What holds it:** `KeptBinaryTests` imports by path, deletes the file and opens the sha at another base, with a resolver
+  that finds nothing, and reads the session's source as the kept file; overwrites the kept file and reads the refusal and
+  the file's absence; reads the refusal for a stored sha with no binary and for a sha never stored; and writes the file back
+  and opens by path, after which `binary_kept` is true. `PersistStoreKeptTests` keeps a binary once and refuses a source
+  that hashes to something else.
+
+## D-B1-4 — each export call writes a file of its own, named by its time, and old ones age out
+
+**Accepted (replaces D136's "a fixed name per kind" and "A file is rewritten on each call"; D136's folder, its refusal of a
+caller's path, and its write beside and move stand; D146's and D159's hints stand, for the reason below).** One file per
+kind meant that a call's last step replaced the file the call before it wrote. On Windows a file open in a viewer or a diff
+cannot be replaced, so the move was refused after the whole pass, minutes to hours on a large program, and the pass was
+lost. A reader that did not hold the file open had another trouble: a second agent's call changed the file under it, and
+nothing in a path said which call's rows it held.
+
+- **A call's files are `<kind>-<UTC time>.<extension>`** in the program's folder: `fingerprints-20260102T030405006Z.tsv`,
+  and for `decompile_all` a `.c` and a `.failures.tsv` under one time. The reply gives the time as `written_at` and the
+  path as before. A path now names one call's answer, and no reader's file changes under it.
+- **No call replaces a file.** The move into place refuses an existing name, and a call that finds its millisecond taken, by
+  another server sharing the folder too, takes the next one, which `written_at` then says. `decompile_all` moves the
+  failures first: a call killed between the two leaves a list that names no C, and not a C that reads whole with no list.
+- **A write deletes that program's exports older than seven days,** by their last write time, and the reply counts them
+  under `older_exports_removed`. Only names of the shape above go, and the `.partial` files a cut-off call left; a file a
+  reader holds open stays for a later write, and whatever else a user put in the folder is the user's. Seven days is the
+  age the server already gives a script's printed output.
+- **Rejected: keeping the last N per kind.** Two agents comparing two releases write in bursts, and N is either too few for
+  the burst or more than a week of ordinary use; an age is what a user reasons about when asking where a file went.
+- **Rejected: a flag for the age.** An export is rebuilt by asking again (D136), a user who wants one kept copies it, and
+  no report asks for another age. A flag would be one more thing to set for a folder of regenerable files.
+- **Rejected: the fixed name kept as a copy of the latest.** It is the file a reader holds, so writing it fails as before.
+- **The hints stand.** D159 says `Idempotent` of the program and its project, as of a repeated edit that writes one more
+  journal line: a repeated export writes one more file and changes neither. `Destructive` stays false: what goes is the
+  same tools' own answers for the same program, past the age each description states.
+- **What holds it:** `WholeProgramToolsTests` writes twice in one millisecond with the first file held open for reading, and
+  reads two names, two whole files and both times; ages files of both kinds, a cut-off call's file, a user's file and one a
+  reader holds, and reads which went and the count; reads the pair of names `decompile_all` writes; and reads the folder of
+  an id that holds separators.
+
+## D-B1-5 — an import's entry says what its head holds, and an import that decoded nothing samples the image
+
+**Accepted (adds to D67's report on a defaulted entry and to D126; D67's refusal of a stated entry stands).** Two field
+reports of one kind: the import's numbers were true, and read two ways.
+
+`entry.decoded` true was read as "the image opens with code". A raw image whose head is eight addresses of its own code,
+imported under SH-2A with no entry, answered `decoded` true and one function over the table: SH-2A decodes each such word
+as an instruction, and nothing flagged it. The description claimed the other direction only, and that falsely: `decoded`
+false on a defaulted entry "means the image does not open with code", where an image that opens with another language's
+code answers the same.
+
+An import that decoded nothing read the same for a wrong language and for a wrong entry: zero functions, zero
+instructions, `decoded` false, under PowerPC and under SH-2 alike, with nothing but the caller's own input differing.
+
+- **The description says what `decoded` is.** An instruction of this language decodes at the entry, or none does. False
+  means data at the base or code of another language; true is no proof of code.
+- **On a defaulted entry, `entry.head_pointers` counts addresses.** Of the first eight words of the language's address size
+  there, in its byte order, `into_image` is how many hold an address inside the blocks the file's bytes are in. A vector
+  table answers eight under any language, and a `note` then says the image opens with a table and names `entryPoint` and a
+  `pointers` seed. It is read through `ReadBytes` and the memory blocks, on the open that imported. A stated entry has
+  none: D67 already refuses one that decodes nothing, and one that decodes is the caller's word.
+- **An import with no instruction at all adds `decode_sample`.** Sixteen places, the middles of sixteen equal parts of the
+  image's bytes, each on a multiple of four from its block's start. A place where sixteen bytes are one value is fill and is
+  counted, not decoded: a dense encoding decodes fill, as PowerPC does all ones. The others are decoded through the
+  existing decode call, which writes nothing, and `starting_a_run` counts those that give eight instructions in a row,
+  with the `first`. The `note` says what the count points at: runs elsewhere at the entry, none at the language and
+  `list_languages`, and all fill at nothing.
+- **Both are leads, and say so.** Data decodes under a dense encoding, code can sit between sixteen places, and a head of
+  small numbers at a base of zero counts as addresses. The witness that would settle it is a census of what each range
+  holds, which is another entry's work and a new call on the wire.
+- **A base is not in it.** Bytes decode the same at any base, so the sample cannot blame one, and its note says so. A wrong
+  base shows where it did before: in an analysis that adds nothing to what the entry found.
+- **Rejected: the wording alone.** It gives up the one witness that costs a read, and leaves the caller to find a vector
+  table by decoding it.
+- **Not built: the same sample on a refused stated entry.** The refused import leaves no program, and the decode call needs
+  one. It takes a field on the wire, so it waits for the wave that changes the wire.
+- **`survey_program` gives the same sample** for a program with no function: a caller that reopens a kept import has no
+  import reply to read, and the survey is where triage starts. Its gate is the function count, the number it already has.
+- **What holds it:** `Sh2ImageTests` imports an image that opens with eight addresses of its code under SH-2A and SH-2, and
+  reads `decoded` true and false over the same `into_image` of eight; imports a code image with no entry and reads one
+  address of eight, its first function's literal, no note, and no sample from the import or the survey, and no count on a
+  stated entry; imports the table image under SH-2 and PowerPC and reads sixteen places, ten of them fill, six runs with
+  the first under one and none under the other, from the import and from the survey; and imports an image of zeros under
+  both and reads sixteen fill. With the fill decoded, PowerPC answered ten runs on the table image.
+
+## D-B1-6 — an open takes another import's placement by its id, and a window with no bytes is said where the plan is
+
+**Accepted (adds to D123 and D128; the import's identity is unchanged).** A field report had two halves: no memory block for
+a peripheral range, and an I/O block whose size differed between two imports of one chip.
+
+The first half was a reading of the docs. A `memoryPlan` range with no `fileOffset` has made a block with no bytes since the
+plan was built, and the tool's description says so, but `using.md`'s bullet on the plan spoke of permissions alone. It now
+says that such a range is how peripheral registers and RAM get a block, and what the block changes. Measured on an SH-2
+image whose code reads a register through a literal: `xrefs` to the register gave the reading instruction with or without
+the window, and the reference from the literal that holds its address only with it.
+
+The second half was not reproduced. The engine makes a block only from a stated range, and the processors named define no
+blocks of their own, so two imports of one chip with two I/O sizes are two callers stating two plans. What allowed that is
+that a plan of the hardware had to be stated again, in full, for every image of it.
+
+- **`open_program` takes `placementFrom`,** a `program_id`: a program open here, a copy of one, or an entry of the store this
+  process never opened. The open takes that import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none of
+  its own.
+- **What the call states wins, field by field,** and an empty `memoryPlan` takes no plan. A plan's ranges are addresses, so
+  the base comes with it; an image that runs elsewhere states its own.
+- **`entryPoint`, `analyzerOptions` and `seedFile` are not taken.** They are one image's: an entry and a seed file name
+  places in its code, and the analyzers turned off for one image were turned off for what it holds.
+- **The values are taken before anything reads them,** as if the caller had typed them. So the import's key, its marker and
+  its journal line are those of the values, a later open stating them by hand opens the same import, and no entry records
+  where a placement came from: D123's identity has no new field, and no store key moves.
+- **A plan taken is checked as a plan stated is.** A range that does not fit the image taking it refuses the import, with
+  the range named, and leaves nothing.
+- **Refused: an id that names nothing here, and an import that stated none of the three.** A container's import states no
+  placement, the loader having read it from the file, and there is nothing in it a raw image could take.
+- **Rejected: a plan kept by name in the store.** A second thing to list, rename and delete, where every import already
+  keeps the plan it was made with and `list_store` gives it.
+- **Rejected: taking the plan alone and leaving the base to the caller.** A plan with another base is ranges that miss the
+  image, and the caller who wants another base states it.
+- **What holds it:** `ImportPlanIntegrationTests` opens a second image with the first one's id and reads the language, the
+  plan in its reply, and the blocks with their sizes and permissions, then opens it again with the values by hand and gets
+  the same id; states a language and an empty plan over a placement taken and gets those; is refused for an id that names
+  nothing and for a container's; and is refused, with the range named, for a plan that does not fit a shorter image.
+
+## D-B1-7 — a server killed while it wrote leaves a store the next open reads whole: measured, and five places fixed
+
+**Accepted (adds to D49, D114 and D-B1-2; B-B1-1 in the bridge's log holds the store's half).** A client ends this server
+by ending its process tree: Claude Code does it about 300 ms after it closes the server's stdin, whatever call is on its
+way. What that leaves on disk had not been measured.
+
+**The measurement.** A hand-built SH-2 image of 4,096 functions, opened writable, 40 renames before each save. The tree was
+ended three ways: `taskkill /T /F` on the server, the server process alone first, and the JVM first. The kill fell
+at a delay after the call was sent, or at the moment a file appeared: the folder of the copy as imported, the journal's
+`save_attempt` line, the save's new database file, the import's journal line, its record, its marker, the kept binary. It
+fell during the first save, a later save, and an import. After each kill a new server opened the program, read
+`prior_markup`, ran `replay_markup`, saved, and opened the program `asImported`. 52 kills, by where they fell:
+
+| The kill fell                                            | Kills | What the next server found                              |
+|----------------------------------------------------------|-------|---------------------------------------------------------|
+| in a save, before its `save_attempt` line                | 6     | the last save; `lost: 40`; replay put the 40 back       |
+| in a save, after that line, before its `save` line       | 7     | `save_unknown: 40`; 5 projects held the save, 2 did not |
+| the same, with the new database file half written        | 2     | **every open failed:** `Unrecognized file format`       |
+| in a save, after its `save` line                         | 19    | the save                                                |
+| in an import, before its database file                   | 11    | nothing; the open imported                              |
+| in an import, after that file, before the journal's line | 1     | a project set aside, said in `prior_markup`; imported   |
+| in an import, at the journal's line                      | 1     | **an entry with no name and no placement**              |
+| in an import, at its `.import` marker                    | 1     | **no copy as imported, for good**                       |
+| in an import, at the record of what it left, or later    | 4     | the import                                              |
+
+What a kill damaged, and what was wrong beside it:
+
+- **A save killed while the JVM wrote its file left a program no open could read.** Ghidra writes a database file's
+  header last and opens the highest version in the folder, so the new file, at full length with zeros for a header, stood
+  in front of the save before it, which was whole. `Heal` now drops such a file before the open (B-B1-1), and the program
+  opens as the save before left it. The edits of the killed save are in the journal above a `save_attempt` line with no
+  `save` line, so they are counted as `save_unknown` as before, and `replay_markup` puts back those the project lacks.
+- **An import killed between its two markers left an entry that counted as finished with no name and no placement.**
+  The same `open_program`, sent again, made a second import beside it under a tag, and the first stayed in `list_store`.
+  `PersistStore.FinishImport` writes the record, `.import`, before the name, and each marker appears whole (B-B1-1). A kill
+  before `.import` leaves an import that never finished, which the next open sets aside and makes again. A kill after it
+  leaves one with its placement, whose name the next open reads back from the project (D114).
+- **An import killed after its markers and before the record of what it left had no copy as imported, ever:** the
+  entry read as one a save had reached before the store kept anything. The record is now written before the markers. It
+  names its import by the import's time, so until the entry's own `.import` says that time it counts for nothing.
+- **The folder of a copy as imported that a kill left half made was never deleted** once a later save had kept the copy:
+  the sweep ran only while there was a copy still to take. It runs at every save.
+- **The copy as imported was twice the size it needed to be.** A project that is open holds Ghidra's buffer of unsaved
+  changes, `tmp<n>.ps`, as large as the database file beside it, and the copy took it. No copy takes it now, nor does a
+  `snapshot` or a `separateCopy`, and a write to it during a copy is no longer read as a save that changed the project.
+
+Decided beside them:
+
+- **No reply gains a field.** After a killed save the open's `prior_markup` already says which edits may not have reached
+  the project, and a dry `replay_markup` says which did not.
+- **Not measured: a machine that loses power, and a system other than Windows.** A killed process keeps what the system
+  had taken from it. Nothing here asks the disk to have it, and a file cut by a power loss can have any shape.
+- **Rejected: setting aside a project whose newest file never finished.** That is what the open's error told the caller
+  to do by hand, and it costs an import and a replay of every edit, where the save before is whole in the same folder.
+- **What holds it:** `KilledSaveTests` leaves the file as the kills left it, opens the program with the name the save
+  before held, saves again and reads both names back; `PersistStoreKeptTests` stops an import before its record and
+  before its name and reads what each leaves, ages a half-made copy past a kept one, and reads a kept copy with no
+  `tmp<n>.ps`; `PersistStoreHealTests` holds the store's half. Nine kills on the fixed build, at the same moments: the two
+  that left the half-written file opened as the save before, with 40 names where the killed save would have made 80, and
+  replay made 80; one fell between `.import` and the name and opened whole, `asImported` too; two fell before `.import`
+  and were imported again; none left a second import.
+
+## D-B1-8 — the binary of an entry stored earlier is kept once an open by path has its program, not before
+
+**Accepted (amends D-B1-3's bullet on an entry stored before it; B52 stands).** D-B1-3 gave such an entry its binary "at
+the first open by path", and the code kept it as the path was hashed, before the open began. An open the server then
+refused had already written into the store. The open B52 refuses for an older server left a binary beside the cached
+project it leaves as it was, and `OlderServerStartTests`, which reads the store file by file, failed.
+
+- **The binary is kept once the open has its program:** a project opened, a program open already joined, or a `snapshot`,
+  `separateCopy` or `asImported` copy made. An open that is refused, whatever refuses it, leaves the store as it was.
+- **Still the first open by path, and still of a program open already.** The file is the one the caller named, and the
+  copy is kept only if it hashes to the sha the open hashed it to.
+- **What holds it:** `OlderServerStartTests` reads the same store files before and after an open refused for the server;
+  `KeptBinaryTests` reads `binary_kept` after an open by path of an entry that had none.
+
+## D-B1-9 — a write ages the exports of every program, and the one-name files of earlier builds
+
+**Accepted (amends D-B1-4's bullet on what a write deletes; the rest of D-B1-4 stands).** D-B1-4 had a write delete only
+the writing program's exports. A program exported in a burst and never again then kept every file for good, where before
+its folder held one file per kind: a `decompile_all` of a large program is tens of MB a call. The one name per kind that
+builds before D-B1-4 rewrote did not have the new shape, so no write ever deleted it either.
+
+- **A write deletes the exports older than seven days in every program's folder** under the export folder, and
+  `older_exports_removed` counts them all. A program folder is one level down; what lies at the export folder's top is no
+  program's, and stays.
+- **The names that go are the server's own:** the shape D-B1-4 gives, the `.partial` files a cut-off call left, and
+  `fingerprints.tsv`, `decompiled.c` and `decompiled.failures.tsv` with their `.partial` files, the names builds before
+  D-B1-4 wrote. Whatever else a user put in a folder stays.
+- **`Destructive` stays false:** what goes is still these tools' own answers, past the age each description states, only
+  of any program now.
+- **Rejected: a sweep at the server's start.** A server that never exports leaves the folder as it found it, and a host
+  that starts many servers would walk the folder at each start for nothing.
+- **What holds it:** `WholeProgramToolsTests` ages an export of another program, the one-name files of both kinds, one a
+  cut-off earlier build left, a recent one of each, and a file at the export folder's top, and reads which went and the
+  count.
+
+## D-B1-10 — a head's words count only where they point outside themselves, and one value repeated is no table
+
+**Accepted (amends D-B1-5's bullet on `entry.head_pointers` and its note; the rest of D-B1-5 stands).** D-B1-5 counted
+every word that held an address inside the image, and its note said the image "opens with a table" whenever most did.
+At an image placed at 0 a word of zero, or a small number, is such an address: a head of zeros and a head of the numbers
+one to eight each answered eight of eight and the table note. So did sixteen nops at the head of a 1 MiB image at 0,
+whose words are 0x00090009 eight times, beside a `decode` that listed the nops as code. D-B1-5 called both leads, and the
+note did not say so.
+
+- **A word counts when it points inside the image and outside the words read.** A table's targets lie outside it, and a zero
+  or a small number at a base of 0 points among the eight. An entry with no plain address to compare gives no count.
+- **The table note needs more than one value among the words counted.** One value repeated is what fill or a run of one
+  instruction leaves, and its own note says that it says nothing of a table. A table whose counted words all name one
+  target gets that note too: it is the rare one, and the caller still has `decode` and the words.
+- **The table note is a lead and says so,** and names `entryPoint` and the `pointers` seed for the case it is one.
+- **Rejected: leaving out every word below the entry too.** A defaulted entry is the base, so in a flat image nothing lies
+  below it, and where a memory plan puts a block lower, a table may point there.
+- **What holds it:** `Sh2ImageTests` imports at base 0 a head of zeros and a head of small numbers and reads no word
+  counted and no note, and a head of sixteen nops in a 1 MiB image and reads eight counted under the note of one value;
+  its table image still reads eight under the table note.
+
+## D-B1-11 — what an entry lacks is said by the condition, not a version, and a save says once that no copy as imported is kept
+
+**Accepted (amends D-B1-2's refusal and D-B1-3's bullet on what remains refused; the rest of both stands).** Both
+refusals said the store keeps a copy as imported, and a binary, "from 0.8.0 on", and the `asImported` refusal gave as its
+causes a save that reached the project first or another tool. Builds of 0.8.0 ran before the store kept either, so every
+entry of a store such a build wrote read as though its version should have had one, and an entry it imported and never
+saved got a save for its cause. The first save of such an entry kept nothing and answered `saved`: its caller learned
+that only from a refused `asImported` open. The way round that refusal names, a second import, was then refused again by
+sha when the store kept no binary of the entry either.
+
+- **A refusal names the condition.** No copy as imported: the entry was imported, or saved since, by a server from before
+  the store kept such copies or by another tool, or its first save could not copy it. No binary: the store keeps one at
+  an import and at an open by path, so the imports were made before it kept binaries, or the copy went. The CHANGELOG,
+  read by a user of the release before, names 0.7.x.
+- **The `asImported` refusal says when its second import needs a path:** when the store keeps no binary of the sha, it
+  names the path and `--source-dir`.
+- **The first save in a session of a program with no copy as imported says so** in its reply. The saves after it in that
+  session answer `saved`: they would repeat it, and a line that comes every time trains a reader to skip it.
+- **What holds it:** `AsImportedTests` deletes an entry's record and reads the note on its first save and `saved` on the
+  second, a refusal that names no version and asks no path while the binary is kept, and the path asked once the binary
+  is gone. `KeptBinaryTests` reads the refusal of a new placement with no binary kept, which names the condition and no
+  version.
+
+## D-B1-12 — an open that takes a placement says which values it took, and a base from another image gets a note
+
+**Accepted (adds to D-B1-6, which stands).** `baseAddress` said a base "must NOT be carried from a sibling", and
+`placementFrom` takes the base of the import it names for another image of the same hardware. Its reply gave the base the
+open came to, and nothing said that it came from the other image: at a wrong base the import succeeds and analyzes to
+almost nothing rather than failing, so the one value that differs between such images went by with no word.
+
+- **The reply's `placement_taken` names the import, under `from`, and the parameters taken, under `parameters`:** only
+  those the call left out, so a call that states all three gets an empty list. An open without `placementFrom` has no
+  `placement_taken`.
+- **A base taken from an import of another binary gets a note** that a wrong base shows only as an import that finds almost
+  nothing, and to state `baseAddress` where this image runs elsewhere. Another import of the same binary takes its own
+  base, and gets none.
+- **The two descriptions say one rule:** a base belongs to each image, `placementFrom` takes one where the call states
+  none, and its reply says so.
+- **Rejected: taking the language and the plan alone.** D-B1-6 rejected that already: a plan is addresses, and without its
+  base its ranges miss the image.
+- **Rejected: refusing a base taken for another binary.** Images of one product that load at one address are the case
+  `placementFrom` is for, and a refusal would make every such call state the base again.
+- **What holds it:** `ImportPlanIntegrationTests` reads the three parameters and the note on a second image, no
+  `placement_taken` on the same open stated by hand, the base alone under a call that states the language and an empty
+  plan, and no note on another import of the first image. `ToolsListTests` reads `placementFrom`, `asImported` and
+  `expectReadOnly` in the schema.

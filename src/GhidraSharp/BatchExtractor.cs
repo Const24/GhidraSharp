@@ -542,13 +542,14 @@ public static partial class BatchExtractor
             ThrowIfChangedSinceHashed(path, sha256);
             var server = await client.PingAsync(ct).ConfigureAwait(false);
             // The markers are what makes the project count, so they come last: a kill before them leaves an entry Heal clears.
-            store.SaveProgramName(sha256, created.Name);
+            // The record before the name, which a later open reads back from the project if a kill comes between the two.
             store.SaveImportRecord(
                 sha256,
                 [],
                 server.ServerVersion,
                 new AnalysisStore.ImportedPlacement(created.LanguageId, created.ImageBase, created.Entry?.Address),
                 AnalysisStore.ImportProvenance.OfThisProcess("GhidraSharp BatchExtractor"));
+            store.SaveProgramName(sha256, created.Name);
             return created;
         }
         catch

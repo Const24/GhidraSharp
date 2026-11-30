@@ -1267,3 +1267,38 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
 - **What holds it:** `ServerCommandLineTests` for the count, the limit's last character, three code pages, an argfile
   and a start refused before java runs; `ServerDiagnosticsTests` for the check and its remedy; `ToolPackageTests`
   for `ok` on the tool installed from its package.
+
+## B-B1-1 — `Heal` drops the file of a save that never finished, and a marker appears whole or not at all
+
+**Accepted (adds to D114 and D154 of the MCP server's log, whose store this is; the measurement is D-B1-7 there).** A
+process that uses the store was killed, with its JVM, at chosen moments of a save and of an import, and the store was
+opened again. Two of the places a kill damaged are the store's own.
+
+- **A save killed while the JVM wrote its file left a project no open could read.** Ghidra writes a database file,
+  `db.<n>.gbf`, with its header last, and opens the highest `<n>` in the folder. The killed save's file had its full
+  length and zeros where the header goes, so every later open failed with Ghidra's `Unrecognized file format`, with
+  the save before it whole in the same folder.
+- **`AnalysisStore.Heal` drops that file.** In each database folder of the project it reads the first eight bytes of
+  the two highest versions, and deletes the highest when it has no header and the one before it has. The project then
+  opens as the save before left it. `Heal` returns nothing for it: no project was set aside.
+- **Only with no live owner.** A save under way looks the same until its last write, and `Heal` leaves a project
+  whose lock is held before it looks at anything.
+- **Deleted, not set aside.** Ghidra takes no file without the header, so nothing reads what the file holds, and a
+  caller that keeps a record of its edits, as the MCP server's journal does, puts them back from that.
+- **Not built: a project whose only database file has no header.** No save leaves that, since a save writes beside
+  the file it read, and nothing whole is there to fall back on. Its open fails with Ghidra's error as before.
+- **A marker is written beside itself and renamed.** `.program` and `.import` were written in place, and a kill
+  between the file's creation and its text left a marker with nothing in it. `SaveProgramName` and
+  `SaveImportRecord` write `<marker>.new` and move it over the marker, so a marker is there whole or not at all.
+- **The record before the name.** Either marker says an import finished. `BatchExtractor` writes `.import` and then
+  `.program`: a kill between the two leaves an entry with its record, whose name the next open reads back from the
+  project, where the other order left a name with no record of the import behind it.
+- **A `.program` file with nothing in it says nothing.** It names no program, and it is what a kill left before
+  this entry. `IsImportFinished` and `ReadProgramName` read it as no marker, so `Heal` sets such a project aside as an
+  import that never finished, unless its `.import` is there.
+- **Not measured: a power loss.** A killed process keeps what the system had taken from it, and nothing here asks
+  the disk to have it.
+- **What holds it:** `PersistStoreHealTests` for the file dropped and the save before it kept, for the four shapes
+  that are left alone (the newest finished, nothing finished behind it, two unfinished, two finished), for a save
+  under way in a live owner, and for the empty name; `KilledSaveTests` for a real project opened, and saved again,
+  after such a file.
