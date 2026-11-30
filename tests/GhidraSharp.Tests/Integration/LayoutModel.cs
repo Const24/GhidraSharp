@@ -3,7 +3,8 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// What the replay sweep's calls do to the struct bench's data, as Ghidra lays it out: data whose type grows takes its new
 /// length cut at the next defined unit, and set_type refuses where its clear would let data held short reach the place
-/// (D-A2-12). The sweep picks by it the sequences that hold data short, and checks it against every one it takes live.
+/// (D-A2-12). The sweep picks by it the sequences that hold data short or type a place twice around a replace, and checks
+/// it against every one it takes live.
 /// </summary>
 internal sealed class LayoutModel
 {
@@ -24,14 +25,23 @@ internal sealed class LayoutModel
     private readonly Dictionary<string, string> _holders = new(StringComparer.Ordinal);
     // The types a call stated by fields, which the sweep's next definition of the same name replaces.
     private readonly HashSet<string> _made = new(StringComparer.Ordinal);
+    // The types each place took, each with the count of replaces that changed a length before it.
+    private readonly Dictionary<int, List<(string Type, int Replaces)>> _typed = [];
+    private int _replaces;
 
     /// <summary>Whether some data stood shorter than its type at any point.</summary>
     public bool HeldShort { get; private set; }
 
+    /// <summary>
+    /// Whether a place took one type and, after a replace that changed a length, another: the journal's fold divides at
+    /// the replace and keeps a line at that place on each side of it.
+    /// </summary>
+    public bool Retyped { get; private set; }
+
     /// <summary>The model as it stands, to take each next call from without taking the calls before again.</summary>
     public LayoutModel Clone()
     {
-        var clone = new LayoutModel { HeldShort = HeldShort };
+        var clone = new LayoutModel { HeldShort = HeldShort, Retyped = Retyped, _replaces = _replaces };
         clone._units.AddRange(_units.Select(unit => new Unit(unit.At, unit.Type, unit.Length)));
         foreach (var (type, length) in _lengths)
         {
@@ -46,6 +56,10 @@ internal sealed class LayoutModel
             clone._holders[holder] = held;
         }
         clone._made.UnionWith(_made);
+        foreach (var (at, typed) in _typed)
+        {
+            clone._typed[at] = [.. typed];
+        }
         return clone;
     }
 
@@ -76,6 +90,7 @@ internal sealed class LayoutModel
                 return false;
             }
             _lengths[type] = length;
+            _replaces++;
             LayOutAgain(type);
         }
         if (holds is not null && byValue)
@@ -111,6 +126,12 @@ internal sealed class LayoutModel
         }
         _units.RemoveAll(unit => unit.At <= at + length - 1 && unit.At + unit.Length - 1 >= at);
         _units.Add(new Unit(at, type, length));
+        if (!_typed.TryGetValue(at, out var typed))
+        {
+            typed = _typed[at] = [];
+        }
+        Retyped |= typed.Any(earlier => earlier.Type != type && earlier.Replaces < _replaces);
+        typed.Add((type, _replaces));
         Mark();
         return true;
     }

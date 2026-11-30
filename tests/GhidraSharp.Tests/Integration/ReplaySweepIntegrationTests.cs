@@ -147,27 +147,26 @@ public sealed class ReplaySweepIntegrationTests
     // The named rows share outcomes: a row's prefix through a refused call is often a row of its own.
     private static readonly ConcurrentDictionary<string, Outcome> Taken = new(StringComparer.Ordinal);
 
+    // The named rows: each run takes them, and the sweep holds them in its population too.
+    private static readonly string[] Named =
+    [
+        .. Sequences,
+        "R8 I8 T0 R12 S8", // r6-new-2: refused where its clear would let Rec held short reach the place
+        "R8 I8 T0 R12 RD S8", // r6-new-2 after a read, whose cached length once let the call through
+        "R8 I8 T0 R12 T0", // r7-new-1: the way out that refusal names, Rec typed again to take its twelve bytes
+        "R8 I8 T0 R12 S8 T0", // r7-new-1 after the refused try
+        "R8 T0 I8 R12 I8'", // r6-new-1: the place typed on both sides of the replace, as an older server let it be
+        "T0 R8 T0 I8 R12 S8", // control: a refused call first and last, and a journal that replays whole
+        "R8 R4 T0 I4 R12", // Rec held short at four and grown: dry and wet agree, and the replay drops it
+        "R4 A0 I8 R8 A0", // Rec held short through an array of it, then typed again
+        "R8 TD I8 Y0 R12 Y0", // Rec held short through a typedef of it, then typed again
+        "R8 H R12", // a replace refused, as it would lay out again a struct that holds Rec and is not stated
+    ];
+
+    public static TheoryData<string> NamedRows => [.. Named];
+
     [Theory]
-    [InlineData("held")]
-    [InlineData("pointer")]
-    [InlineData("comment")]
-    [InlineData("grown")]
-    [InlineData("shrunk")]
-    [InlineData("unjournaled")]
-    [InlineData("retyped")]
-    [InlineData("named")]
-    [InlineData("completed")]
-    [InlineData("completed_over_data")]
-    [InlineData("R8 I8 T0 R12 S8")] // r6-new-2: refused where its clear would let Rec held short reach the place
-    [InlineData("R8 I8 T0 R12 RD S8")] // r6-new-2 after a read, whose cached length once let the call through
-    [InlineData("R8 I8 T0 R12 T0")] // r7-new-1: the way out that refusal names, Rec typed again to take its twelve bytes
-    [InlineData("R8 I8 T0 R12 S8 T0")] // r7-new-1 after the refused try
-    [InlineData("R8 T0 I8 R12 I8'")] // r6-new-1: the place typed on both sides of the replace, as an older server let it be
-    [InlineData("T0 R8 T0 I8 R12 S8")] // control: a refused call first and last, and a journal that replays whole
-    [InlineData("R8 R4 T0 I4 R12")] // Rec held short at four and grown: dry and wet agree, and the replay drops it
-    [InlineData("R4 A0 I8 R8 A0")] // Rec held short through an array of it, then typed again
-    [InlineData("R8 TD I8 Y0 R12 Y0")] // Rec held short through a typedef of it, then typed again
-    [InlineData("R8 H R12")] // a replace refused, as it would lay out again a struct that holds Rec and is not stated
+    [MemberData(nameof(NamedRows))]
     public async Task A_named_sequence_holds_the_five_replay_properties(string sequence)
     {
         var outcome = await TakenAsync(sequence);
@@ -232,24 +231,28 @@ public sealed class ReplaySweepIntegrationTests
     private static int Number(string variable, int otherwise) =>
         int.TryParse(Environment.GetEnvironmentVariable(variable), out var value) && value >= 0 ? value : otherwise;
 
-    // The tiers, each sequence in the first that takes it: every sequence of the core letters up to a length and of all
-    // letters up to one call less; every sequence of the core letters up to a longer length that holds data short, and a
-    // sample of those that do through the other letters; each sequence an earlier sweep found breaking a property; and a
-    // sample of longer sequences drawn afresh on each run from the seed the log names.
+    // The tiers, each sequence in the first that takes it: the named rows, with the shapes no letter writes, a type a script
+    // made and a line an older server wrote; every sequence of the core letters up to a length and of all letters up to
+    // one call less; every sequence of the core letters up to a longer length that holds data short, and a sample of those
+    // that do through the other letters; every sequence of all letters up to a length that types a place twice around a
+    // replace; each sequence an earlier sweep found breaking a property; and a sample of longer sequences drawn afresh on
+    // each run from the seed the log names.
     private static List<(string Sequence, string Tier)> Population(int seed)
     {
         var length = Number("GHIDRASHARP_REPLAY_SWEEP_LENGTH", 3);
         var held = Number("GHIDRASHARP_REPLAY_SWEEP_HELD", 5);
         var random = new Random(seed);
-        var reaching = HeldThroughReaching(held).ToList();
+        var (reaching, retyped) = Shaped(held, Number("GHIDRASHARP_REPLAY_SWEEP_RETYPED", 4));
         random.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(reaching));
         var regressions = Path.Combine(RepoLayout.Root!, "tests", "GhidraSharp.Tests", "Integration", "ReplaySweepRegressions.txt");
 
         return
         [
+            .. Tiered("named", Named),
             .. Tiered("enumerated", Enumerate(Core, length).Concat(Enumerate(Alphabet, length - 1))),
             .. Tiered("held", Enumerate(Core, held).Where(sequence => Modeled(sequence).Model.HeldShort)),
             .. Tiered("held-reaching", reaching.Take(Number("GHIDRASHARP_REPLAY_SWEEP_HELD_SAMPLE", 300))),
+            .. Tiered("retyped", retyped),
             .. Tiered("regression", Listed(File.ReadAllLines(regressions))),
             .. Tiered("random", Sample(random, Number("GHIDRASHARP_REPLAY_SWEEP_SAMPLE", 300), held)),
         ];
@@ -288,21 +291,26 @@ public sealed class ReplaySweepIntegrationTests
     private static bool Kept(IReadOnlyList<string> sequence) =>
         (sequence.Count == 0 || sequence[^1] != Read) && !sequence.Zip(sequence.Skip(1)).Any(pair => pair is (Read, Read));
 
-    // Every sequence up to the length that holds data short and takes a letter outside the core, the model carried from each
-    // prefix to its calls after.
-    private static List<string> HeldThroughReaching(int length)
+    // Over all letters, every sequence up to the held length that holds data short and takes a letter outside the core, and
+    // every one up to the retyped length that types a place twice around a replace, the model carried from each prefix to
+    // the calls after it.
+    private static (List<string> HeldReaching, List<string> Retyped) Shaped(int held, int retyped)
     {
-        var found = new List<string>();
+        var (heldReaching, typedTwice) = (new List<string>(), new List<string>());
         Extend([], new LayoutModel());
-        return found;
+        return (heldReaching, typedTwice);
 
         void Extend(List<string> sequence, LayoutModel model)
         {
-            if (model.HeldShort && Kept(sequence) && sequence.Any(name => Reaching.Any(step => step.Name == name)))
+            if (Kept(sequence) && model.HeldShort && sequence.Count <= held && sequence.Any(name => Reaching.Any(step => step.Name == name)))
             {
-                found.Add(string.Join(' ', sequence));
+                heldReaching.Add(string.Join(' ', sequence));
             }
-            if (sequence.Count == length)
+            if (Kept(sequence) && model.Retyped && sequence.Count <= retyped)
+            {
+                typedTwice.Add(string.Join(' ', sequence));
+            }
+            if (sequence.Count == Math.Max(held, retyped))
             {
                 return;
             }
