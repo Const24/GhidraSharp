@@ -140,25 +140,49 @@ public sealed class MarkupFoldTests : IDisposable
             """{"v":2,"ts":"t","kind":"define_struct","actor":"agent","types":["/Nothing"],"new":"Nothing"}""");
 
         Assert.Equal(13, fold.Entries);
-        Assert.Equal(fold.Entries, fold.Edits.Count + fold.Types.Count + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
+        // A superseded type line stays among the types, where a replay states it, and is counted as superseded alone.
+        Assert.Equal(
+            fold.Entries,
+            fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
         Assert.Equal(3, fold.Damaged);
         Assert.Equal(2, fold.Superseded);
     }
 
     [Fact]
-    public async Task A_type_is_stated_as_its_last_line_states_it_with_the_lines_before_as_its_past()
+    public async Task A_type_is_decided_by_its_last_line_with_the_lines_before_as_its_past_and_every_line_stays_where_it_stands()
     {
         var fold = await FoldAsync(Struct("Rec", "short"), SetType("20", "Rec"), Struct("Other", "char"), Struct("Rec", "int"));
 
-        Assert.Equal(["Other", "Rec"], fold.Types.Select(type => type.Definition.Name));
-        var rec = fold.Types[1];
+        Assert.Equal(
+            [("Rec", "short", true, 0), ("Other", "char", false, 2), ("Rec", "int", false, 3)],
+            fold.Types.Select(type => (type.Definition.Name, type.Definition.Fields[0].Type, type.Superseded, type.Line)));
+        var rec = fold.Types[2];
         Assert.Equal((new StructField(0, "int", "a"), 0, null), (Assert.Single(rec.Definition.Fields), rec.Definition.Size, rec.Definition.Source));
         Assert.Equal(["/Rec"], rec.Types);
         Assert.Equal("short", Assert.Single(Assert.Single(rec.HeldEarlier).Fields).Type);
-        Assert.Empty(fold.Types[0].HeldEarlier);
+        Assert.Equal(["/Rec"], fold.Types[0].StatedLater);
+        Assert.Empty(fold.Types[1].HeldEarlier);
         Assert.Equal(1, fold.Superseded);
-        // The type line is no edit at a place: the set_type line alone is.
-        Assert.Equal("set_type", Assert.Single(fold.Edits).Kind);
+        // The type line is no edit at a place: the set_type line alone is, with its place in the journal between them.
+        var setType = Assert.Single(fold.Edits);
+        Assert.Equal(("set_type", 1), (setType.Kind, setType.Line));
+    }
+
+    // Each line was taken live in the journal's order. A line holding a type whose first line a replace superseded, and
+    // a replace naming that holder, name each other: no order computed from the names replays them, and the journal's does.
+    [Fact]
+    public async Task Type_lines_keep_the_journals_order_where_they_name_each_other()
+    {
+        var fold = await FoldAsync(
+            Struct("Inner", "int"),
+            Struct("Outer", "Inner"),
+            SetType("20", "Outer"),
+            Source("struct Inner { int x; struct Outer *o; };", "/Inner"));
+
+        Assert.Equal(
+            [("/Inner", true, 0), ("/Outer", false, 1), ("/Inner", false, 3)],
+            fold.Types.Select(type => (type.Types.Single(), type.Superseded, type.Line)));
+        Assert.Equal(2, Assert.Single(fold.Edits).Line);
     }
 
     [Fact]
@@ -179,7 +203,9 @@ public sealed class MarkupFoldTests : IDisposable
             Source("struct A { short a; };", "/A"),
             Source("struct B { int b; };", "/B"));
 
-        Assert.Equal(["struct A { short a; };", "struct B { int b; };"], covered.Types.Select(type => type.Definition.Source));
+        Assert.Equal(
+            [("struct A { int a; }; struct B { struct A a; };", true), ("struct A { short a; };", false), ("struct B { int b; };", false)],
+            covered.Types.Select(type => (type.Definition.Source, type.Superseded)));
         Assert.Equal(1, covered.Superseded);
     }
 

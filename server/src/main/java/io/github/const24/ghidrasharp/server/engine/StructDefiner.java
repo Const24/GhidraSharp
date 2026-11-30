@@ -244,9 +244,28 @@ final class StructDefiner {
 
     // A declared type holding, by value and not through a pointer, a tag no one defines has no layout: an incomplete
     // struct or union has no members to lay out, and an enum's size is its definition's, where the parser's empty one
-    // would take a default.
+    // would take a default. A typedef names a struct or union no one defines as C does, its incomplete type, but not an
+    // array of one, which has no length, nor such an enum, which has no size.
     private static Built placeholderHeld(DataType type, Set<String> undefinedTags) {
-        if (!(type instanceof Composite composite) || undefinedTags.contains(type.getPathName())) {
+        if (type == null || undefinedTags.contains(type.getPathName())) {
+            return null;
+        }
+        if (type instanceof TypeDef alias) {
+            DataType held = alias.getDataType();
+            boolean inArray = false;
+            while (held instanceof TypeDef || held instanceof Array) {
+                inArray |= held instanceof Array;
+                held = held instanceof TypeDef inner ? inner.getDataType() : ((Array) held).getDataType();
+            }
+            if ((inArray || held instanceof Enum) && (held instanceof Composite || held instanceof Enum)
+                    && undefinedTags.contains(held.getPathName())) {
+                return Built.refused("unsized_type", "the typedef " + type.getName() + " names " + (inArray ? "an array of " : "")
+                        + tagOf(held) + " " + held.getName() + ", which neither the source nor the program defines; define it in "
+                        + "the source, or first with define_struct");
+            }
+            return null;
+        }
+        if (!(type instanceof Composite composite)) {
             return null;
         }
         for (DataTypeComponent component : composite.getComponents()) {

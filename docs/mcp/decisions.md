@@ -4238,7 +4238,7 @@ stating the table meant another import with another `program_id`, markup and jou
   unused slots and on an ARM image with a Thumb pointer: the functions equal an import's that states the table, a wiped
   store gets them back by replay, Thumb comes back Thumb, and a read-only program refuses the call.
 
-## D-A2-8 — `define_struct` makes a type, and its journal line is stated again before the edits
+## D-A2-8 — `define_struct` makes a type, and a replay states its journal line again where the journal wrote it
 
 **Accepted.** `set_type` takes a type by name and the engine's type parser refuses a struct written out in its place, so
 a type the program lacked could be made only by a script, which the journal records and never runs again: on a rebuilt
@@ -4251,18 +4251,22 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   is refused as `differs`, with the standing layout in `stood`, unless `replace` is true: data may already be of the
   type, and a replace changes what that data reads as. A call makes every type it names or none.
 - **A line of its own kind, `define_struct`,** holding the definition as stated and `types`, the paths it made. It is an
-  edit in every count, and `old` holds the layout a replace took. `replay_markup` states the type lines first, then the
-  edits: a `set_type` line is then checked against a program that has its type.
-- **A type line goes after the lines that state a type it names.** A replace supersedes the type's first line, so its
-  last can stand after the line of a struct that holds it, and in the journal's order a rebuilt store refused that struct
-  as naming a type it lacks, and the `set_type` of it after, until a second pass. A line names a type when the type's
-  name is a word of its fields' types or its source and the line does not state it itself; otherwise, and among lines
-  that name each other, the journal's order holds. A dry run writes no type, so a line that names one a type line of the
-  same replay makes is counted as `applied` unchecked, and the note says how many were.
-- **Only a type's last definition is stated.** A line whose every type a later line states is superseded. A line of C
-  source with one type stated later stays for its others, and is laid out around the layout that stands for that type
-  (B-A2-4), so that a program holding what the two lines made together reads as `existing` and a second replay writes
-  nothing.
+  edit in every count, and `old` holds the layout a replace took. `replay_markup` states the type lines among the
+  `set_type` lines, after `define_function` and before the other edits: a `set_type` line is then checked against a
+  program that has its type.
+- **The journal's order, and no other.** Each `define_struct` line was taken live in the journal's order, so that order
+  makes every type again as it was made, and a replay never moves one. A `set_type` line keeps its place among them, so
+  a later replace lays its data out again as it did live, data that cannot grow keeping its length; it moves only where
+  it comes before every line that states its type, as after a type a script made, to just after the first that does.
+  Nothing else moves. Each order computed from what lines name met a journal it could not replay: a replace that names
+  its type's holder, through a pointer or in a comment, put the holder first, before anything made the type it holds.
+  A dry run writes no type, so a line that names one a type line of the same replay makes is counted as `applied`
+  unchecked, and the note says how many were.
+- **A type's last line decides it.** A line whose every type a later line states is superseded, and counted there and
+  nowhere else, but stays in its place: it makes a type the program lacks as it made it live, for the lines up to the
+  last to name, and leaves one that stands as it stands. A line of C source with one type stated later stays for its
+  others, and is laid out around the layout that stands for that type (B-A2-4), so that a program holding what the two
+  lines made together reads as `existing` and a second replay writes nothing.
 - **The replay rule is the edits' rule.** Each standing as stated is `existing`; a type that is absent, or stands as an
   earlier line of the journal stated it, is `applied`; a layout no line stated is a `conflict` that `onConflict`
   settles, and the layout a kept journal displaces goes to a line with the `replay` actor.
@@ -4273,7 +4277,9 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   brace in a comment read as a definition. A tag over a program type of another kind is `unknown_type`. A tag the
   program lacks, held by value, is `unsized_type`: a struct or union has no members to lay out, and an enum's size is
   its definition's, where the parser's empty enum took a default and a definition after it was refused as `differs`.
-  Held only through a pointer, such a tag is made as an empty type of that name, C's incomplete type.
+  Held only through a pointer, or named by a typedef as a struct or union, such a tag is made as an empty type of that
+  name, C's incomplete type; a typedef of it as an enum, or of an array of it, is `unsized_type` as a field holding it
+  is, where the empty type made a typedef of a default size and an array of no length.
 - **A replace that changes a holder is refused as `holder_not_stated` unless it states the holder too.** Ghidra lays
   out again by itself each struct or union that holds a replaced type by value: an unpacked one grows the field or
   cuts it at the next one, and grows past a size its line states when the type is its last field; a packed one moves
@@ -4299,9 +4305,13 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
 - **What holds it:** `StructDefinitionIntegrationTests`, on an SH-2 image with a reader of one word of a table of
   six-byte records: the decompiler reads `[1].b` once the table is typed, a wiped store gets the type and the
   `set_type` back, a layout the journal never held is a conflict, an enum tag and a commented tag leave the program's
-  types as they stand, an enum tag the program lacks is refused, a replace that changes a held type's length is refused
-  for four holders, unpacked with the next field in the way, unpacked with a stated size, packed with a zero-length
-  member and packed, while the way round replays each whole, and a replace no holder's layout reads goes on.
+  types as they stand, an enum tag the program lacks is refused and so is a typedef of it or of an array of a missing
+  struct, a replace that changes a held type's length is refused for six holders, unpacked with the next field in the
+  way, unpacked with a stated size, packed with a zero-length member, packed, through an array and through a typedef,
+  while the way round replays each whole, a replace no holder's layout reads goes on, a flexible array of the type
+  among them, and a bitfield is a holder. Five sequences taken live replay whole on a rebuilt store, dry and wet, and
+  then write nothing: a holder made before a replace of its type, a replace naming its holder through a pointer and in
+  a comment, data typed before a replace grows its type, and a `set_type` line before any line stating its type.
   `MarkupFoldTests` holds the fold.
 
 ## D-A2-9 — an import and a decode take context register values, which D128 had rejected

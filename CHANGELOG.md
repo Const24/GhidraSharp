@@ -635,9 +635,10 @@ below says what an older server answers, it is one that reports this client's wi
   the alignment of one a packed one holds, is refused as `holder_not_stated`, naming each holder, unless the same
   `cSource` states the holders too: state the type and its holders together. In `cSource`, a tag with no body, such as
   `enum Mode` as a field's type, names the program's type as it stands, and one the program lacks is refused as
-  `unsized_type` where a field holds it by value. The definition is journaled as a
-  `define_struct` line, a new kind, and `replay_markup` states it again before the `set_type` lines, so a rebuilt store
-  gets the type back before the data that names it; the replay report counts `define_struct` in its buckets.
+  `unsized_type` where a field holds it by value, or a typedef names it as an enum or an array of it. The definition is
+  journaled as a `define_struct` line, a new kind, and `replay_markup` states the type lines among the `set_type` lines
+  in the journal's order, so a rebuilt store makes each type as it was made, before the data that names it; the replay
+  report counts `define_struct` in its buckets.
   ([D-A2-8](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,

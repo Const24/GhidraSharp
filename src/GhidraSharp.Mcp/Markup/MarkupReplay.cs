@@ -130,24 +130,36 @@ internal sealed class MarkupReplay(
     /// </summary>
     public async Task<bool> RunAsync(CancellationToken caller)
     {
-        // Before any edit: a set_type line names a type, and the engine refuses a name the program does not have.
-        foreach (var type in fold.Types)
-        {
-            caller.ThrowIfCancellationRequested();
-            await DefineTypeAsync(type).ConfigureAwait(false);
-            if (Unrecorded is not null)
-            {
-                return false;
-            }
-        }
+        // The type lines go among the set_type lines, all of them in the journal's order: a type is then made as it was
+        // made live, and data placed before a replace is laid out again by it, as it was then. A set_type line naming a type
+        // that no line before it states and a later line does waits for that line; nothing else moves.
+        var typesStated = 0;
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        var waiting = new List<(FoldedEdit Edit, int After)>();
         foreach (var edit in fold.Edits)
         {
             caller.ThrowIfCancellationRequested();
+            var upTo = edit.Kind == MarkupEntry.SetTypeKind
+                ? fold.Types.Count(type => type.Line < edit.Line)
+                : edit.Kind == MarkupEntry.DefineFunctionKind ? 0 : fold.Types.Count;
+            if (!await StateTypesAsync(Math.Max(upTo, typesStated)).ConfigureAwait(false))
+            {
+                return false;
+            }
+            if (edit.Kind == MarkupEntry.SetTypeKind && LineThatMakes(edit) is { } after)
+            {
+                waiting.Add((edit, after));
+                continue;
+            }
             await PlaceAsync(edit).ConfigureAwait(false);
             if (Unrecorded is not null)
             {
                 return false;
             }
+        }
+        if (!await StateTypesAsync(fold.Types.Count).ConfigureAwait(false))
+        {
+            return false;
         }
         foreach (var script in fold.Scripts)
         {
@@ -155,6 +167,49 @@ internal sealed class MarkupReplay(
         }
         Completed = true;
         return true;
+
+        // The type lines before the one at end, each followed by the set_type lines that waited for it.
+        async Task<bool> StateTypesAsync(int end)
+        {
+            for (; typesStated < end; typesStated++)
+            {
+                caller.ThrowIfCancellationRequested();
+                var type = fold.Types[typesStated];
+                await DefineTypeAsync(type).ConfigureAwait(false);
+                if (Unrecorded is not null)
+                {
+                    return false;
+                }
+                named.UnionWith(type.Types.Select(TypeDefinition.NameOf));
+                foreach (var (edit, _) in waiting.Where(waited => waited.After == typesStated))
+                {
+                    await PlaceAsync(edit).ConfigureAwait(false);
+                    if (Unrecorded is not null)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // The first type line still to come that states a type the set_type line names, where no line stated so far does.
+        int? LineThatMakes(FoldedEdit edit)
+        {
+            var words = TypeDefinition.WordsOf(edit.Wanted ?? "");
+            if (words.Overlaps(named))
+            {
+                return null;
+            }
+            for (var index = typesStated; index < fold.Types.Count; index++)
+            {
+                if (fold.Types[index].Types.Any(path => words.Contains(TypeDefinition.NameOf(path))))
+                {
+                    return index;
+                }
+            }
+            return null;
+        }
     }
 
     /// <summary>Whether the pass reached the end of the fold, so that every line of the journal is counted somewhere.</summary>
@@ -299,25 +354,53 @@ internal sealed class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            Count(Failed, Kind, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = ReplayReason.EngineRefused, Wanted = wanted, Detail = e.Message });
+            // A superseded line is counted nowhere: a line after it that needed what it makes fails on its own.
+            if (!type.Superseded)
+            {
+                Count(Failed, Kind, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = ReplayReason.EngineRefused, Wanted = wanted, Detail = e.Message });
+            }
             return;
         }
         if (asked.Refusal is not (null or "differs"))
         {
-            if (dryRun && asked.Refusal is "unknown_type" or "unsized_type" or "parse_failed" && NamesOneMade(type.Definition.Words()))
+            if (dryRun && asked.Refusal is "unknown_type" or "unsized_type" or "parse_failed" && type.Definition.Words().Overlaps(_wouldMake))
             {
                 _wouldMake.UnionWith(type.Types.Select(TypeDefinition.NameOf));
-                Count(Applied, Kind);
+                if (!type.Superseded)
+                {
+                    _uncheckedInDryRun++;
+                    Count(Applied, Kind);
+                }
                 return;
             }
-            Count(Failed, Kind, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = asked.Refusal, Wanted = wanted, Detail = asked.Reason });
+            if (!type.Superseded)
+            {
+                Count(Failed, Kind, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = asked.Refusal, Wanted = wanted, Detail = asked.Reason });
+            }
             return;
         }
-        // A type a later line states again is that line's to judge: here it only has to be there for the others to name.
+        // A type a later line states again is that line's to judge: here it only has to be there for the lines between to
+        // name, made as this line made it where the program lacks it.
         var own = asked.Types.Where(row => !type.StatedLater.Contains(row.Path)).ToList();
+        var makes = asked.Types.Where(row => type.StatedLater.Contains(row.Path) && row.Outcome == "created").ToList();
         if (own.All(row => row.Outcome == "unchanged"))
         {
-            Count(Existing, Kind);
+            if (makes.Count > 0 && dryRun)
+            {
+                _wouldMake.UnionWith(makes.Select(row => row.Name));
+            }
+            else if (makes.Count > 0)
+            {
+                var madeLater = await type.Definition.DefineAsync(_client, replace: false, checkOnly: false, ct, type.StatedLater).ConfigureAwait(false);
+                if (madeLater.Refusal is null)
+                {
+                    NoteWrite();
+                }
+            }
+            if (!type.Superseded)
+            {
+                Count(Existing, Kind);
+            }
             return;
         }
         var unknown = new List<DefinedType>();

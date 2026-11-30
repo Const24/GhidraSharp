@@ -17,6 +17,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Timestamp">When the last line was written.</param>
 /// <param name="InstructionSetBit">On a define_function: the function was decoded under the instruction set its address's low bit named, and is made again by giving the address with the bit.</param>
 /// <param name="SlotContested">On a format 1 comment: a later comment here names a slot and does not say it replaced this text, so nothing says which slot this held or whether it still stands.</param>
+/// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -29,7 +30,8 @@ internal sealed record FoldedEdit(
     string? ImportBase,
     string? Timestamp,
     bool SlotContested = false,
-    bool InstructionSetBit = false);
+    bool InstructionSetBit = false,
+    int Line = 0);
 
 /// <summary>A struct as stated field by field, or the C source that declares one or more types: what a define_struct line holds.</summary>
 /// <param name="Name">The struct's name, where it is stated by fields.</param>
@@ -92,18 +94,27 @@ internal sealed partial record TypeDefinition(string? Name, IReadOnlyList<Struct
     }
 }
 
-/// <summary>A define_struct line a replay states again: the journal's last word on at least one of its types.</summary>
+/// <summary>A define_struct line, which a replay states again where the journal wrote it.</summary>
 /// <param name="Definition">What the line stated.</param>
 /// <param name="Types">The paths of the types it names.</param>
 /// <param name="StatedLater">Those of them a later line states again, which that line and not this one decides.</param>
 /// <param name="HeldEarlier">What earlier lines stated for any of its types. A program holding one of these holds the journal's own past, not a conflict.</param>
 /// <param name="Timestamp">When the line was written.</param>
+/// <param name="Line">Where it stands in the journal, counted from 0.</param>
 internal sealed record FoldedType(
     TypeDefinition Definition,
     IReadOnlyList<string> Types,
     IReadOnlyCollection<string> StatedLater,
     IReadOnlyList<TypeDefinition> HeldEarlier,
-    string? Timestamp);
+    string? Timestamp,
+    int Line = 0)
+{
+    /// <summary>
+    /// Every type it states a later line states again, so it decides none of them. A replay still states it, to make those
+    /// the program lacks as the line made them, for the lines after it that name them, and counts it nowhere else.
+    /// </summary>
+    public bool Superseded => StatedLater.Count == Types.Count;
+}
 
 /// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
 /// <param name="Timestamp">When it ran.</param>
@@ -114,9 +125,9 @@ internal sealed record RecordedScript(string? Timestamp, string? Source, string?
 
 /// <summary>A journal folded into intent, with every line accounted for.</summary>
 /// <param name="Edits">One per place, in the order a replay writes them.</param>
-/// <param name="Types">The type definitions, in the journal's order: a replay states them before the edits, as a set_type names one.</param>
+/// <param name="Types">Every type definition, in the journal's order, which a replay keeps: each was made live in that order, so each meets there what it met then. The superseded ones too.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
-/// <param name="Entries">Lines read: the edits, the type definitions, the scripts, and the three counts below.</param>
+/// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, and the three counts below.</param>
 /// <param name="Records">Lines that are not intent: imports, saves, script results, corrections, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
 /// <param name="Superseded">Edits a later line at the same place replaced, and type definitions whose every type a later line states again.</param>
@@ -143,12 +154,13 @@ internal static partial class MarkupFold
         // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         var scripts = new List<RecordedScript>();
-        var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At)>();
+        var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At, int Line)>();
         int records = 0, damaged = 0, superseded = 0, analyses = 0;
         string? importBase = null;
 
-        foreach (var entry in entries)
+        for (var line = 0; line < entries.Count; line++)
         {
+            var entry = entries[line];
             if (entry.Kind == MarkupEntry.DamagedKind)
             {
                 damaged++;
@@ -175,24 +187,25 @@ internal static partial class MarkupFold
                     damaged++;
                     continue;
                 }
+                // The latest first. A line stays where it stands when a later one states all its types: removed, it took
+                // with it a type that a line between the two holds, which that line then named before anything made it.
                 var held = new List<TypeDefinition>();
                 for (var i = types.Count - 1; i >= 0; i--)
                 {
-                    var (stated, statedPaths, statedLater, heldBefore, _) = types[i];
+                    var (stated, statedPaths, statedLater, _, _, _) = types[i];
                     if (!statedPaths.Any(paths.Contains))
                     {
                         continue;
                     }
                     held.Add(stated);
-                    held.AddRange(heldBefore);
+                    var wasWhole = statedLater.Count == statedPaths.Count;
                     statedLater.UnionWith(statedPaths.Where(paths.Contains));
-                    if (statedLater.Count == statedPaths.Count)
+                    if (!wasWhole && statedLater.Count == statedPaths.Count)
                     {
                         superseded++;
-                        types.RemoveAt(i);
                     }
                 }
-                types.Add((definition, paths, new HashSet<string>(StringComparer.Ordinal), held, entry.Timestamp));
+                types.Add((definition, paths, new HashSet<string>(StringComparer.Ordinal), held, entry.Timestamp, line));
             }
             else if (entry.IsEdit)
             {
@@ -244,7 +257,8 @@ internal static partial class MarkupFold
                     : entry.New;
                 places[key] = new FoldedEdit(
                     entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
-                    InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"));
+                    InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"),
+                    Line: line);
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
             {
@@ -279,32 +293,10 @@ internal static partial class MarkupFold
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ToList();
-        var definitions = InTheOrderTheyNameEachOther([.. types.Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At))]);
+        // Never reordered: each line was taken live in the journal's order, so that order makes every type as it was made.
+        // Every order computed from what lines name has met a journal it could not replay.
+        var definitions = types.Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At, type.Line)).ToList();
         return new JournalFold(edits, definitions, scripts, entries.Count, records, damaged, superseded, analyses);
-
-        // A line goes after the lines that state a type it names and does not state itself: a replace drops the type's
-        // first line, and its last can stand after a line that holds it, which a rebuilt store would refuse as naming a
-        // type it lacks. Otherwise the journal's order holds, and among lines that name each other the earliest goes first.
-        static List<FoldedType> InTheOrderTheyNameEachOther(List<FoldedType> lines)
-        {
-            var states = lines.Select(line => line.Types.Select(TypeDefinition.NameOf).ToHashSet(StringComparer.Ordinal)).ToList();
-            var words = lines.Select(line => line.Definition.Words()).ToList();
-            var after = lines
-                .Select((_, line) => Enumerable.Range(0, lines.Count)
-                    .Where(other => other != line && states[other].Any(name => words[line].Contains(name) && !states[line].Contains(name)))
-                    .ToList())
-                .ToList();
-            var placed = new bool[lines.Count];
-            var ordered = new List<FoldedType>(lines.Count);
-            while (ordered.Count < lines.Count)
-            {
-                var next = Enumerable.Range(0, lines.Count).FirstOrDefault(line => !placed[line] && after[line].All(other => placed[other]), -1);
-                next = next >= 0 ? next : Array.IndexOf(placed, false);
-                placed[next] = true;
-                ordered.Add(lines[next]);
-            }
-            return ordered;
-        }
 
         // The paths a line says its types stand at. A line stating a struct by its fields names it, in the root category.
         static IReadOnlyList<string> PathsOf(MarkupEntry entry, TypeDefinition? definition)

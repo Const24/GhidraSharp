@@ -423,13 +423,15 @@ public sealed partial class AnnotationTools
         "holder_not_stated, naming each holder and field, unless the same cSource states every such holder too: state " +
         "the type and its holders together. A replace that keeps the type's length and alignment goes on, as does one " +
         "of a type nothing holds by value. In cSource, struct, union or enum with a " +
-        "name and no body names the program's type of that name as it stands, and one the program lacks is refused as " +
-        "unsized_type where it is held by value. Every type a call names " +
+        "name and no body names the program's type of that name as it stands. One the program lacks is refused as " +
+        "unsized_type where it is held by value or in an array, or is an enum a typedef names; through a pointer, or as " +
+        "the struct or union a typedef names, it is made empty, as C's incomplete type. Every type a call names " +
         "is made or none is. The reply has defined, types with a row for each, {name, path, kind, size, outcome}, " +
         "outcome being created, unchanged, replaced or differs, and where nothing was written a refusal, one of " +
         "name_refused, unknown_type, unsized_type, bad_size, bad_offset, bad_field, fields_overlap, past_size, empty, " +
-        "parse_failed, nothing_defined, differs, holder_not_stated, with reason in words. Journaled as a line of its own, which replay_markup states again before any " +
-        "set_type line, so a rebuilt store gets the type back before the data that names it. Needs a writable program.")]
+        "parse_failed, nothing_defined, differs, holder_not_stated, with reason in words. Journaled as a line of its own, which replay_markup states again where the " +
+        "journal wrote it among the set_type lines, so a rebuilt store makes each type as this call made it, before the " +
+        "data that names it. Needs a writable program.")]
     public static async Task<object> DefineStruct(
         SessionManager sessions,
         MarkupJournal journal,
@@ -550,7 +552,8 @@ public sealed partial class AnnotationTools
     [McpServerTool(Name = "replay_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
-        "the difference, in the order define_struct, define_function, set_type, rename, comment, bookmark. For a project rebuilt " +
+        "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
+        "rename, comment, bookmark. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
         "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +

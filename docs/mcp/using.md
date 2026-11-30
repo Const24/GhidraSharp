@@ -445,8 +445,8 @@ A few are worth knowing about before you need them:
   bytes between them stay undefined; C source is laid out and padded as the program's compiler would, and makes every
   struct, union, enum and typedef it declares, or none of them. A tag with no body, `struct Rec6` or `enum Mode` as a
   field's type, names the program's type of that name and kind as it stands, and is not declared. One the program lacks
-  is refused as `unsized_type` where a field holds it by value, and made empty, as C's incomplete type, where only a
-  pointer does.
+  is refused as `unsized_type` where a field holds it by value, or a typedef names it as an enum or an array of it, and
+  made empty, as C's incomplete type, where only a pointer, or a typedef of the struct or union itself, does.
   - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
     the call is refused as `differs`, and `stood` gives the layout that stands; `replace: true` gives the type the stated
     layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
@@ -507,7 +507,9 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
 - **A `define_struct` line** is counted by what its types meet: `existing` where each stands as the line states it, `applied` where
   one is made, or where the layout standing is one an earlier line of the journal stated, and `conflict` where it is one no line
   stated, with that layout in `current`. A line of C source one of whose types a later line states again is laid out around the
-  later layout, so a program that holds what the two lines made together is `existing`.
+  later layout, so a program that holds what the two lines made together is `existing`. Type lines replay in the journal's order
+  among the `set_type` lines, as they were taken live, and a superseded one, counted under `journal.superseded`, still makes a type
+  the program lacks for the lines after it. A `set_type` line before every line that states its type waits for the first of them.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
