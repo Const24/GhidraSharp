@@ -189,9 +189,10 @@ public sealed class BatchExtractorIntegrationTests
         foreach (var function in functions)
         {
             var masked = listing.Where(row => row[0] == function[0]).Select(row => row[5]).ToArray();
-            Assert.Equal(masked.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), function[3]);
+            Assert.Equal(masked.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), function[Column("instruction_count")]);
             var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', masked))))[..16];
-            Assert.Equal("v2:" + hash, function[4]);
+            Assert.Equal("v2:" + hash, function[Column("code_hash")]);
+            Assert.StartsWith("b1:", function[Column("instruction_bytes_hash")], StringComparison.Ordinal);
         }
 
         // `use` calls three imports: each call's operand prints an address, a call goes there, and the mask took it.
@@ -200,7 +201,7 @@ public sealed class BatchExtractorIntegrationTests
         Assert.Equal(3, calls.Count);
         Assert.All(calls, row => Assert.Equal("address+target", row[6]));
         Assert.All(calls, row => Assert.NotEqual(row[3] + " " + row[4], row[5]));
-        Assert.Equal("3", use[5]);
+        Assert.Equal("3", use[Column("masked_operands")]);
         // A return has no operand, and so no word for one.
         Assert.Contains(listing, row => row[0] == use[0] && row[3] == "RET" && row[4].Length == 0 && row[6].Length == 0 && row[7].Length == 0);
     }
@@ -432,7 +433,7 @@ public sealed class BatchExtractorIntegrationTests
         foreach (var function in functions)
         {
             var lines = listing.Where(row => row[0] == function[0]).Select(row => row[5]);
-            Assert.Equal("v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))))[..16], function[4]);
+            Assert.Equal("v2:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))))[..16], function[Column("code_hash")]);
         }
     }
 
@@ -448,6 +449,14 @@ public sealed class BatchExtractorIntegrationTests
         var lines = File.ReadAllLines(Path.Combine(outDir, BatchExtractor.IndexFileName));
         Assert.Equal(BatchExtractor.IndexHeader, lines[0]);
         return [.. lines.Skip(1).Select(line => line.Split('\t'))];
+    }
+
+    // A column of <stem>.functions.tsv by its header name, so a column added between two others moves no read.
+    private static int Column(string name)
+    {
+        var index = Array.IndexOf(CodeFingerprint.TsvHeader.Split('\t'), name);
+        Assert.True(index >= 0, $"functions.tsv has no column '{name}'");
+        return index;
     }
 
     private static async Task<List<string[]>> RowsAsync(string directory, string file, string header)
