@@ -82,7 +82,13 @@ public sealed class ClearDataTests
         var atIt = await Assert.ThrowsAsync<McpException>(() => bench.ClearAsync("1011"));
 
         Assert.Contains("at 00001004", inRange.Message, StringComparison.Ordinal);
+        Assert.Contains("end the range before 00001004", inRange.Message, StringComparison.Ordinal);
         Assert.Contains("includeInstructions", inRange.Message, StringComparison.Ordinal);
+        // A range that starts in code has no end before that code to offer.
+        var fromCode = await Assert.ThrowsAsync<McpException>(() => bench.ClearAsync("1004", end: "1100"));
+        Assert.Contains("at 00001004", fromCode.Message, StringComparison.Ordinal);
+        Assert.Contains("start the range past that code", fromCode.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("end the range before", fromCode.Message, StringComparison.Ordinal);
         // 1011 is the second byte of the rts at 1010.
         Assert.Contains("at 00001010", atIt.Message, StringComparison.Ordinal);
         Assert.Equal("short", (await bench.DataAtAsync("1002")).DataType);
@@ -96,6 +102,78 @@ public sealed class ClearDataTests
         Assert.Equal(
             [("1002", "data"), ("1004", "instruction")],
             (await bench.LinesAsync()).Skip(before).Select(l => (l.Address!, l.Detail("displaced")!)));
+    }
+
+    // The rts at 1010 has the nop at 1012 in its delay slot, and Ghidra clears a branch and its slot together, whatever
+    // the range named: the reply counts what went, and a clear that would start in the slot, taking the branch below
+    // it, is refused.
+    [Fact]
+    public async Task A_branch_takes_its_delay_slot_with_it_counted_and_named_and_a_clear_from_the_slot_is_refused()
+    {
+        await using var bench = await Bench.OpenAsync();
+        async Task<string?[]> UnitsAsync() => [await bench.UnitAtAsync("100e"), await bench.UnitAtAsync("1010"), await bench.UnitAtAsync("1012")];
+        static (object?, object?) Counted(object reply) =>
+            (ToolReply.Field(reply, "instructions_cleared"), ToolReply.Field(reply, "delay_slots_cleared") is IEnumerable<string> slots ? string.Join(",", slots) : null);
+        var before = (await bench.LinesAsync()).Count;
+
+        var fromTheSlot = await Assert.ThrowsAsync<McpException>(() => bench.ClearAsync("1012", includeInstructions: true));
+        var rangeFromTheSlot = await Assert.ThrowsAsync<McpException>(() => bench.ClearAsync("1013", end: "1013", includeInstructions: true));
+
+        Assert.Contains("00001012 is in the delay slot of the branch before it", fromTheSlot.Message, StringComparison.Ordinal);
+        Assert.Contains("00001012 is in the delay slot", rangeFromTheSlot.Message, StringComparison.Ordinal);
+        Assert.Equal(["instruction", "instruction", "instruction"], await UnitsAsync());
+        Assert.Equal(before, (await bench.LinesAsync()).Count);
+
+        // The branch alone, by its address: the slot is past what the call named.
+        var branch = await bench.ClearAsync("1010", includeInstructions: true);
+
+        Assert.Equal((2, "00001012"), Counted(branch));
+        Assert.Contains("00001012", (string)ToolReply.Field(branch, "notice")!, StringComparison.Ordinal);
+        Assert.Equal(["instruction", "undefined", "undefined"], await UnitsAsync());
+        Assert.Equal([("1010", "instruction")], (await bench.LinesAsync()).Skip(before).Select(l => (l.Address!, l.Detail("displaced")!)));
+
+        // A range that ends on the branch: the slot is past end.
+        await bench.DecodeAsync("1010");
+        Assert.Equal(["instruction", "instruction", "instruction"], await UnitsAsync());
+        before = (await bench.LinesAsync()).Count;
+        var pastEnd = await bench.ClearAsync("100e", end: "1011", includeInstructions: true);
+
+        Assert.Equal((3, "00001012"), Counted(pastEnd));
+        Assert.Equal(["undefined", "undefined", "undefined"], await UnitsAsync());
+        Assert.Equal(["100e", "1010"], (await bench.LinesAsync()).Skip(before).Select(l => l.Address!));
+
+    }
+
+    // The slot is inside what the call named, so it is no surprise to name: counted once, as an instruction that went, with
+    // no line of its own, since it went with its branch and comes back with it.
+    [Fact]
+    public async Task A_range_that_holds_a_branch_and_its_delay_slot_counts_both_and_writes_the_branchs_line_alone()
+    {
+        await using var bench = await Bench.OpenAsync();
+        var before = (await bench.LinesAsync()).Count;
+
+        var both = await bench.ClearAsync("1010", end: "1013", includeInstructions: true);
+
+        Assert.Equal((2, null), (ToolReply.Field(both, "instructions_cleared"), ToolReply.Field(both, "delay_slots_cleared")));
+        Assert.Null(ToolReply.Field(both, "notice"));
+        string?[] units = [await bench.UnitAtAsync("1010"), await bench.UnitAtAsync("1012")];
+        Assert.Equal(["undefined", "undefined"], units);
+        Assert.Equal([("1010", "instruction")], (await bench.LinesAsync()).Skip(before).Select(l => (l.Address!, l.Detail("displaced")!)));
+    }
+
+    // Refused before any session is touched, so none is given.
+    [Theory]
+    [InlineData("1100", "1100", null, "address alone, or start and end")]
+    [InlineData("1100", null, "1110", "address alone, or start and end")]
+    [InlineData(null, "1100", null, "end is left out")]
+    [InlineData(null, null, "1110", "start is left out")]
+    [InlineData(null, null, null, "give address")]
+    public async Task A_call_names_one_address_or_a_range_by_start_and_end(string? address, string? start, string? end, string says)
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => AnnotationTools.ClearData(null!, null!, "prog_1", address, start, end, ct: Ct));
+
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -164,8 +242,14 @@ public sealed class ClearDataTests
             return bench;
         }
 
+        // One address, or with end a range that starts at it.
         public Task<object> ClearAsync(string address, string? end = null, bool includeInstructions = false) =>
-            AnnotationTools.ClearData(_sessions, _journal, _id, address, end, includeInstructions, Ct);
+            end is null
+                ? AnnotationTools.ClearData(_sessions, _journal, _id, address, includeInstructions: includeInstructions, ct: Ct)
+                : AnnotationTools.ClearData(_sessions, _journal, _id, start: address, end: end, includeInstructions: includeInstructions, ct: Ct);
+
+        // Decodes again what a clear took, for a test that clears one place twice.
+        public Task<DefineFunctionOutcome> DecodeAsync(string address) => WithClientAsync(c => c.DefineFunctionAsync(address, null, Ct));
 
         public Task<string> TypeAsync(string address, string type) => AnnotationTools.SetType(_sessions, _journal, _id, address, type, Ct);
 
