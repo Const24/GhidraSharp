@@ -4309,9 +4309,10 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   struct, a replace that changes a held type's length is refused for six holders, unpacked with the next field in the
   way, unpacked with a stated size, packed with a zero-length member, packed, through an array and through a typedef,
   while the way round replays each whole, a replace no holder's layout reads goes on, a flexible array of the type
-  among them, and a bitfield is a holder. Five sequences taken live replay whole on a rebuilt store, dry and wet, and
+  among them, and a bitfield is a holder. Six sequences taken live replay whole on a rebuilt store, dry and wet, and
   then write nothing: a holder made before a replace of its type, a replace naming its holder through a pointer and in
-  a comment, data typed before a replace grows its type, and a `set_type` line before any line stating its type.
+  a comment, data typed before a replace grows its type and after one shrinks it, and a `set_type` line before any line
+  stating its type.
   `MarkupFoldTests` holds the fold.
 
 ## D-A2-9 — an import and a decode take context register values, which D128 had rejected

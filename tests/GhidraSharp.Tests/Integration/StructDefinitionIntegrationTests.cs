@@ -261,6 +261,12 @@ public sealed class StructDefinitionIntegrationTests
                 await SetTypeAsync(bench, NextToTable, "int");
                 await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
                 return ["Rec"];
+            case "shrunk":
+                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")]));
+                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")], replace: true));
+                await SetTypeAsync(bench, TableAt, "Rec");
+                await SetTypeAsync(bench, NextToTable, "int");
+                return ["Rec"];
             default:
                 // Made with no line, as a script makes a type, so the set_type line naming it comes before any type line.
                 await bench.WithClientAsync(client => client.DefineStructAsync("Rec6", [.. ThreeShorts.Select(f => new StructField(f.Offset, f.Type, f.Name))], ct: Ct));
@@ -293,6 +299,7 @@ public sealed class StructDefinitionIntegrationTests
     [InlineData("pointer")] // a replace naming its holder through a pointer
     [InlineData("comment")] // a replace naming its holder in a comment
     [InlineData("grown")] // data typed before a replace that grows its type, the bytes after the data taken
+    [InlineData("shrunk")] // data typed after a replace that shrinks its type, and the bytes after it typed too
     [InlineData("unjournaled")] // a set_type line before any line that states its type
     public async Task A_sequence_taken_live_replays_whole_on_a_rebuilt_store_dry_and_wet_and_then_writes_nothing(string sequence)
     {
