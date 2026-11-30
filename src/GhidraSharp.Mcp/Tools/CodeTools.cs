@@ -546,7 +546,7 @@ public sealed class CodeTools
                     : "define_function makes one from it."),
             "instruction" =>
                 $"{where}: it is inside the instruction at {start}, in block {at.MemoryBlock}, code no function covers. " + (ownAsEntry
-                    ? "asEntry: true at the address that code starts at reads it as if a function started there, writing nothing; define_function makes one there, on a program opened writable."
+                    ? $"asEntry: true at {start} reads it as if a function started at that instruction, writing nothing; define_function makes one from where that code starts, on a program opened writable."
                     : "define_function makes one from where that code starts."),
             "data" =>
                 $"{where}: defined data is there{(start is null ? "" : $", in the item at {start}")}, in block {at.MemoryBlock}, and not code. data_at says what it is.",

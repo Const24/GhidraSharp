@@ -352,6 +352,8 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
 
         Assert.Equal((3, true, ReferencesImage.Target), (ToolReply.Field(first, "references"), ToolReply.Field(first, "partial"), ToolReply.Field(first, "next_start")));
         Assert.Contains("before 00002050", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
+        // The call the notice sends a reader to is the one refused below, where one address holds more than a call reads.
+        Assert.Contains("unless 00002050 alone has more than 4", (string)ToolReply.Field(first, "notice")!, StringComparison.Ordinal);
         Assert.Equal((5, null, null), (ToolReply.Field(rest, "references"), ToolReply.Field(rest, "partial"), ToolReply.Field(rest, "next_start")));
         Assert.Equal(
             ["FUN_00002000@00002000 references=2 calls=2 tail_calls=0 jumps=0 data=0 other=0", "thunk_FUN_00002050@00002030 references=1 calls=0 tail_calls=0 jumps=0 data=1 other=0"],

@@ -240,6 +240,8 @@ public sealed class CodeToolsTests
         {
             var refused = await Assert.ThrowsAsync<McpException>(reads[i]);
             var decompile = i == 1;
+            // At the address the code unit starts at, which inside an instruction is not the one asked about: asEntry there fails.
+            Assert.Equal(decompile && codeMayBeThere, refused.Message.Contains($"asEntry: true at {start} ", StringComparison.Ordinal));
             Assert.Equal(decompile && codeMayBeThere, refused.Message.Contains("asEntry: true", StringComparison.Ordinal));
             Assert.Equal(codeMayBeThere, refused.Message.Contains("define_function", StringComparison.Ordinal));
         }

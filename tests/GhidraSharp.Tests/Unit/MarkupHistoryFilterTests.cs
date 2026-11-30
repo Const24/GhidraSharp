@@ -89,6 +89,18 @@ public sealed class MarkupHistoryFilterTests : IDisposable
         Assert.Equal(5, (await HistoryAsync(until: At(4))).Total);
     }
 
+    // A day given as until is meant with its rows. Read as its first instant, as since reads one, it kept none of them.
+    [Fact]
+    public async Task A_date_alone_is_its_whole_day_from_its_first_instant_as_since_and_through_its_last_as_until()
+    {
+        Assert.Equal(Lines.Length, (await HistoryAsync(until: "2026-01-31")).Total);
+        Assert.Equal(Lines.Length, (await HistoryAsync(since: "2026-01-31", until: "2026-01-31")).Total);
+        Assert.Equal(0, (await HistoryAsync(until: "2026-01-30")).Total);
+        Assert.Equal(0, (await HistoryAsync(since: "2026-02-01")).Total);
+        // An instant stays an instant: midnight as until keeps nothing written after it.
+        Assert.Equal(0, (await HistoryAsync(until: "2026-01-31T00:00:00Z")).Total);
+    }
+
     [Fact]
     public async Task FromProgram_keeps_the_rows_a_transfer_wrote_from_that_program_by_its_id_or_by_the_key_a_row_gives()
     {

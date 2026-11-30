@@ -475,8 +475,9 @@ public sealed partial class AnnotationTools
         "kinds, since, until and fromProgram each keep only the rows they match, and together only the rows all of them " +
         "match; total then counts the rows kept and unfiltered_total the whole journal. A filtered view is not the " +
         "journal: whether an edit reached the project is said by the import, writable_open, save_attempt and save rows " +
-        "around it, which a filter by kind or source drops, so read those kinds too, or the journal unfiltered, before " +
-        "calling an edit saved or lost. newestFirst pages from the last row back.")]
+        "around it, and any filter can drop them, one by kind or source always and a bound in time where they lie outside " +
+        "it. So read the journal unfiltered, or those kinds too over a span wide enough to hold them, before calling an " +
+        "edit saved or lost. newestFirst pages from the last row back.")]
     public static async Task<object> MarkupHistory(
         SessionManager sessions,
         MarkupJournal journal,
@@ -485,8 +486,8 @@ public sealed partial class AnnotationTools
         [Description("Row offset to start the page at, counted in the rows kept and in the order asked for.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         [Description("Only rows of these kinds, as [\"rename\", \"comment\"]; omitted, every kind."), HistoryFilter.Kinds] string[]? kinds = null,
-        [Description("Only rows written at or after this UTC instant, as a row's ts prints it: 2026-01-31T12:00:00Z. A row with no ts is left out.")] string? since = null,
-        [Description("Only rows written at or before this UTC instant, as a row's ts prints it. A row with no ts is left out.")] string? until = null,
+        [Description("Only rows written at or after this UTC instant, as a row's ts prints it: 2026-01-31T12:00:00Z. A date alone, 2026-01-31, is from that day's first instant. A row with no ts is left out.")] string? since = null,
+        [Description("Only rows written at or before this UTC instant, as a row's ts prints it. A date alone is through that day's last instant, so one date as since and until keeps that day. A row with no ts is left out.")] string? until = null,
         [Description("Only the rows transfer_markup wrote from this program: its program_id, or the source such a row names.")] string? fromProgram = null,
         [Description("The newest row first; false, the default, is oldest first.")] bool newestFirst = false,
         CancellationToken ct = default)

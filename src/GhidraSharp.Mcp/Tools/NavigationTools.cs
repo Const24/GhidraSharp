@@ -430,7 +430,8 @@ public sealed partial class NavigationTools
         "counted apart, and the first 5 sites, each with to_function. outside_functions is that row for the sources no " +
         "function holds. total counts the functions, offset and limit page them, and references counts what was read. One " +
         "call reads at most 50000 references: a range with more answers partial true, counting every address before " +
-        "next_start, and a call with next_start as address counts the rest.")]
+        "next_start, and a call with next_start as address counts the rest. One address with more than 50000 is counted " +
+        "whole or not at all, so it is refused, with the flat call that pages its references.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

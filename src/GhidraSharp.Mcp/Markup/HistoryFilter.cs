@@ -33,8 +33,8 @@ internal sealed partial record HistoryFilter(IReadOnlySet<string>? Kinds, DateTi
             var unknown = kinds.First(kind => !KnownKinds.Contains(kind, StringComparer.Ordinal));
             throw new McpException($"unknown kind '{unknown}' in kinds; a row's kind is one of {string.Join(", ", KnownKinds)}");
         }
-        var from = Instant(since, nameof(since));
-        var to = Instant(until, nameof(until));
+        var from = Instant(since, nameof(since), throughItsDay: false);
+        var to = Instant(until, nameof(until), throughItsDay: true);
         if (from > to)
         {
             throw new McpException($"since {since} is later than until {until}, so no row could lie between them");
@@ -62,17 +62,20 @@ internal sealed partial record HistoryFilter(IReadOnlySet<string>? Kinds, DateTi
             || (row.Detail("from_program") is { Length: >= 16 } key && (key == FromProgram || ProgramSession.IdFor(key) == FromProgram));
     }
 
-    private static DateTimeOffset? Instant(string? value, string option)
+    private static DateTimeOffset? Instant(string? value, string option, bool throughItsDay)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             return null;
         }
-        return IsoShaped().IsMatch(value) && TryInstant(value, out var at)
-            ? at
-            : throw new McpException(
+        if (!IsoShaped().IsMatch(value) || !TryInstant(value, out var at))
+        {
+            throw new McpException(
                 $"{option} '{value}' is not an instant: give it as a row's ts prints it, 2026-01-31T12:00:00Z, read as UTC " +
-                "where it names no offset; a date alone is that day's first instant");
+                "where it names no offset; a date alone is that day, from its first instant as since and through its last as until");
+        }
+        // A day given as until is meant with its rows: read as its first instant, it would keep none of them.
+        return throughItsDay && DateAlone().IsMatch(value) ? at.AddDays(1).AddTicks(-1) : at;
     }
 
     private static bool TryInstant(string? value, out DateTimeOffset at) =>
@@ -80,6 +83,9 @@ internal sealed partial record HistoryFilter(IReadOnlySet<string>? Kinds, DateTi
 
     [GeneratedRegex(@"^\s*\d{4}-\d{2}-\d{2}([Tt ]\S+)?\s*$")]
     private static partial Regex IsoShaped();
+
+    [GeneratedRegex(@"^\s*\d{4}-\d{2}-\d{2}\s*$")]
+    private static partial Regex DateAlone();
 
     // A separate copy shares its parent's store key, so it names the same source.
     [GeneratedRegex(@"_copy\d+$")]

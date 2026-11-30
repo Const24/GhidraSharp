@@ -100,6 +100,9 @@ public sealed class ServerDiagnosticsTests
 
         Assert.DoesNotContain("for the one beside this dll", wire.Remedy, StringComparison.Ordinal);
         Assert.Equal(ServerDiagnostics.Failed, server.Status);
+        // In the order a failed start gives: the folder --server-dir would be pointed at first is the one that went away.
+        var toolsFix = server.Remedy!.IndexOf("Install this version of the tool again", StringComparison.Ordinal);
+        Assert.True(toolsFix >= 0 && toolsFix < server.Remedy.IndexOf("--server-dir", StringComparison.Ordinal), server.Remedy);
         Assert.Equal(ServerDiagnostics.Failed, gone.Status);
         Assert.All((string[])[wire.Remedy!, server.Remedy!, gone.Remedy!, start], text =>
         {

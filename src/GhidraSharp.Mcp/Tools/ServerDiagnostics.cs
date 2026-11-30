@@ -107,9 +107,11 @@ internal static class ServerDiagnostics
             : "no --server-dir, --argfile or GHIDRASHARP_SERVER_DIR names another";
         return $"This tool has no Java server to start: {beside} holds none, and {variable}. The installed tool and a published copy " +
             "keep their server in that folder, and an update or an uninstall of the tool, or a cleaned packages folder, can take it " +
-            "from under a server that is running. Install this version of the tool again, or restart " +
-            $"this MCP server so that the host starts the version installed now. {OwnServer("--server-dir", "Or point")}";
+            $"from under a server that is running. {ToolUsersFix} {OwnServer("--server-dir", "Or point")}";
     }
+
+    private const string ToolUsersFix =
+        "Install this version of the tool again, or restart this MCP server so that the host starts the version installed now.";
 
     // The installed tool and a published copy have a server beside the dll and a build run from its output folder has
     // none, so a remedy may send a user to the folder beside this dll only where one is.
@@ -269,8 +271,10 @@ internal static class ServerDiagnostics
         var server = GhidraServer.Locate(options);
         if (server.Path is null)
         {
+            // In the order a failed start gives (D-B2-8): the folder this would point --server-dir at first is the one that went.
             return new Check(name, Failed, "No server is named and none is beside this dll.",
-                $"{OwnServer("--server-dir")} Or pass --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
+                "The installed tool keeps its server beside its dll, so there the folder went away under a running server: " +
+                $"{ToolUsersFix} {OwnServer("--server-dir", "Or point")} Or pass --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
         }
         var found = server.Source == ServerSource.ArgFileOption ? File.Exists(server.Path) : Directory.Exists(Path.Combine(server.Path, "lib"));
         if (found)

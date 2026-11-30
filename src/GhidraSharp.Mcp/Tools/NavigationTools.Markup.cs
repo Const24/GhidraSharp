@@ -15,8 +15,9 @@ public sealed partial class NavigationTools
         "whole program, in address order. A row is an address that holds a comment, with the text of each slot it has, eol, pre, " +
         "post, plate and repeatable, and the function whose body holds the address. It gives what is in the program now, " +
         "whoever wrote it: comment, transfer_markup, replay_markup, a script, analysis or the importer; markup_history has " +
-        "the edits. decompile's C carries the plate and pre comments and no reply of listing or function carries any, so an " +
-        "eol comment, the slot comment writes by default, reads back here. A comment sits at the very address it was set at. " +
+        "the edits. decompile's C, and function's decompilation with it, carries the pre comments and the one plate comment " +
+        "at a function's entry; no other reply carries any, listing among them, so an eol comment, the slot comment writes by " +
+        "default, reads back here. A comment sits at the very address it was set at. " +
         "Paginated by next_start: pass it as start, and it is null when the range is done.")]
     public static async Task<object> ListComments(
         SessionManager sessions,

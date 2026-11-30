@@ -74,8 +74,9 @@ public sealed partial class NavigationTools
             notice = next is null
                 ? rows.Notice
                 : $"The walk stops at {ceiling} references a call: this reply counts the references of every address of the range " +
-                  $"before {next}, and a call with address {next} counts the rest. A function with references on both sides is " +
-                  "in both replies.",
+                  $"before {next}, and a call with address {next} counts the rest, unless {next} alone has more than {ceiling}: " +
+                  "that call is refused, with the flat call that pages them. A function with references on both sides is in " +
+                  "both replies.",
             absence = read.Count == 0 && next is null ? new { scope = RangeReferencesScope } : null,
         };
     }
