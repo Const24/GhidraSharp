@@ -33,6 +33,9 @@ public sealed class MarkupFoldTests : IDisposable
     private static string SetType(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"none","old":null,"new":"{{name}}"}""";
 
+    private static string SetTypeOver(string address, string name, string displaced, string? old, int? length = null) =>
+        $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"{{displaced}}","old":{{Quoted(old)}},"new":"{{name}}"{{(length is null ? "" : ",\"length\":" + length)}}}""";
+
     private static string Define(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"{{name}}"}""";
 
@@ -185,10 +188,10 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(2, Assert.Single(fold.Edits).Line);
     }
 
-    // A type line can change a length, and data it lays out again grows as far as what stands after it then lets it, so a
-    // set_type place keeps its last line before each type line, and only lines with no type line between them fold.
+    // A type line can change a length, and data it lays out again grows as far as what stands after it then lets it, so in
+    // a journal holding a type line each set_type line is a step of its own, in the journal's order, and none is superseded.
     [Fact]
-    public async Task A_set_type_place_folds_only_between_two_type_lines()
+    public async Task In_a_journal_holding_a_type_line_each_set_type_line_is_a_step_of_its_own()
     {
         var fold = await FoldAsync(
             Struct("Rec", "int"),
@@ -197,26 +200,50 @@ public sealed class MarkupFoldTests : IDisposable
             SetType("28", "short"),
             Struct("Rec", "short"),
             SetType("28", "int"),
-            SetType("28", "char"),
             SetType("30", "int"),
             SetType("30", "short"),
             Rename("20", null, "a"),
             Rename("20", "a", "b"));
 
+        Assert.True(fold.InJournalOrder);
         Assert.Equal(
-            [("set_type", "20", "Rec", 1), ("set_type", "28", "short", 3), ("set_type", "28", "char", 6), ("set_type", "30", "short", 8), ("rename", "20", "b", 10)],
+            [("set_type", "20", "Rec", 1), ("set_type", "28", "int", 2), ("set_type", "28", "short", 3), ("set_type", "28", "int", 5),
+             ("set_type", "30", "int", 6), ("set_type", "30", "short", 7), ("rename", "20", "b", 9)],
             fold.Edits.Select(edit => (edit.Kind, edit.Address, edit.Wanted, edit.Line)));
-        // The lines at 2, 5, 7 and 9, each with a later line at its place and no type line between, and the type line at 0.
-        Assert.Equal(5, fold.Superseded);
+        // The rename at 8, and the type line at 0, whose one type the line at 4 states again.
+        Assert.Equal(2, fold.Superseded);
         Assert.Equal(
             fold.Entries,
             fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
-        var kept = fold.Edits[1];
-        Assert.Equal(["int"], kept.HeldEarlier);
-        Assert.Equal(["/int", "/char"], kept.WantedLater!);
-        var last = fold.Edits[2];
-        Assert.Equal(["int", "short"], last.HeldEarlier);
-        Assert.Null(last.WantedLater);
+        Assert.Equal(["int", "short"], fold.Edits[3].HeldEarlier);
+
+        // With no type line a place folds to its last line, as journals before type lines were read.
+        var untyped = await FoldAsync(SetType("28", "int"), SetType("28", "short"), SetType("30", "int"));
+
+        Assert.False(untyped.InJournalOrder);
+        Assert.Equal([("28", "short"), ("30", "int")], untyped.Edits.Select(edit => (edit.Address, edit.Wanted)));
+        Assert.Equal(1, untyped.Superseded);
+    }
+
+    // What a step's clear took, which a replay compares the store with: the places its old names, the unit straddling the
+    // place among them, and each place the journal types inside the bytes its length gives, past the names the old stops at.
+    [Fact]
+    public async Task A_set_type_step_says_which_places_its_clear_took_and_whether_it_only_laid_its_place_again()
+    {
+        var fold = await FoldAsync(
+            Struct("Rec", "int"),
+            SetTypeOver("40", "int", "none", null, 4),
+            SetTypeOver("1e", "int", "none", null, 4),
+            SetTypeOver("24", "short", "none", null, 2),
+            SetTypeOver("20", "Rec", "data", "int at 1e, short at 24 and 1 more", 0x24),
+            SetTypeOver("40", "int", "data", "int", 4),
+            SetTypeOver("40", "short", "data", "int", 2),
+            // A line from before set_type wrote a length: its old alone says what it took.
+            SetTypeOver("1e", "int", "data", "Rec at 20"));
+
+        Assert.Equal(
+            [("40", "", false), ("1e", "20", false), ("24", "", false), ("20", "1e 24 40", false), ("40", "", true), ("40", "", false), ("1e", "20", false)],
+            fold.Edits.Select(edit => (edit.Address, string.Join(' ', edit.ClearedAt!), edit.Repeated)));
     }
 
     [Fact]

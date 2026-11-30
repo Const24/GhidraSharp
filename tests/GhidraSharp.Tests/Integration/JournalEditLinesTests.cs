@@ -260,6 +260,8 @@ public sealed class JournalEditLinesTests
         Assert.Equal(
             "byte, byte at 1381, byte at 1382, byte at 1383, byte at 1384, byte at 1385, byte at 1386, byte at 1387 and 2 more",
             table.Old);
+        // The bytes the data took reach the two the names stop short of, for a replay to read what the line left there.
+        Assert.Equal(10, table.DetailCount("length"));
 
         // Over bytes that held nothing, it is still nothing.
         var nothing = await Apply("13c0", "int");

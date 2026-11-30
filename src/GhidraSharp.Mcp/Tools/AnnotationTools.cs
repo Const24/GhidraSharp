@@ -394,7 +394,7 @@ public sealed partial class AnnotationTools
         var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
         var unrecorded = await RecordAsync(
-            () => journal.AppendSetTypeAsync(s.StoreKey, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type), EditUnrecorded)
+            () => journal.AppendSetTypeAsync(s.StoreKey, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type, applied.Data.Length), EditUnrecorded)
             .ConfigureAwait(false);
         // Replaced names data only, and the clear that took it can have taken code too.
         return WithNotice(

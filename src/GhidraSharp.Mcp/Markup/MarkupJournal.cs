@@ -212,20 +212,36 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record a type applied, after it landed: <paramref name="resolved"/> is its full path,
-    /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.</summary>
-    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new) =>
-        AppendLineAsync(key, new
-        {
-            v = FormatVersion,
-            ts = Now(),
-            kind = "set_type",
-            actor = MarkupEntry.Agent,
-            address = AddressForm.Normalize(address),
-            resolved,
-            displaced,
-            old,
-            @new,
-        });
+    /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.
+    /// <paramref name="length"/> is the bytes the data took: the clear took every unit that started in them, which
+    /// <paramref name="old"/> names only up to a count, so a replay reads from it what the line left at each place.</summary>
+    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new, int? length = null) =>
+        length is { } bytes
+            ? AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = "set_type",
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(address),
+                resolved,
+                displaced,
+                old,
+                @new,
+                length = bytes,
+            })
+            : AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = "set_type",
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(address),
+                resolved,
+                displaced,
+                old,
+                @new,
+            });
 
     /// <summary>
     /// Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.

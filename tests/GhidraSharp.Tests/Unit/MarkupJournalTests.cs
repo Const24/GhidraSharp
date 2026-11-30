@@ -147,6 +147,18 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal("data", line.GetProperty("displaced").GetString());
     }
 
+    // The old names what the clear took only up to a count, and the bytes the data took cover every place it took.
+    [Fact]
+    public async Task A_type_says_how_many_bytes_its_data_took_where_the_caller_knows()
+    {
+        using var journal = NewJournal();
+        await journal.AppendSetTypeAsync(Sha, "1000", "/MyStructs/Header", "data", "undefined4", "Header", 24);
+
+        var line = OnlyLine();
+        AssertFields(line, "v", "ts", "kind", "actor", "address", "resolved", "displaced", "old", "new", "length");
+        Assert.Equal(24, line.GetProperty("length").GetInt32());
+    }
+
     [Fact]
     public async Task A_save_marks_the_boundary_of_what_reached_the_project()
     {
