@@ -107,7 +107,7 @@ each run from a seed the log names, which `GHIDRASHARP_REPLAY_SWEEP_SEED` sets. 
 names holds sequences to take instead. It runs `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches at once (6, at most 8),
 replays each journal on a rebuilt store, and writes each sequence that breaks one of its five properties to the TSV
 `GHIDRASHARP_REPLAY_SWEEP_TSV` names, and each the model reads otherwise than live took it to a `.model.tsv` beside it;
-either fails it. With 8 benches it takes about 90 minutes; its named rows run in every run. Run it whole at each change
+either fails it. With 6 benches it takes about 105 minutes; its named rows run in every run. Run it whole at each change
 to the fold or the replay, and add each sequence it finds to the regression list:
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-method "*Every_sequence_up_to_a_length*"`.
 
