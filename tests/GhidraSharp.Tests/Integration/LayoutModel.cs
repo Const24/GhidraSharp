@@ -1,0 +1,154 @@
+namespace Const24.GhidraSharp.Tests.Integration;
+
+/// <summary>
+/// What the replay sweep's calls do to the struct bench's data, as Ghidra lays it out: data whose type grows takes its new
+/// length cut at the next defined unit, and set_type refuses where its clear would let data held short reach the place
+/// (D-A2-12). The sweep picks by it the sequences that hold data short, and checks it against every one it takes live.
+/// </summary>
+internal sealed class LayoutModel
+{
+    private sealed class Unit(int at, string type, int length)
+    {
+        public int At { get; } = at;
+
+        public string Type { get; } = type;
+
+        public int Length { get; set; } = length;
+    }
+
+    private readonly List<Unit> _units = [];
+    // A struct's stated length, 0 for C's incomplete type, which data holds one byte of.
+    private readonly Dictionary<string, int> _lengths = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _typedefs = new(StringComparer.Ordinal);
+    // Each struct that holds another by value, with the type it holds: a replace of that type is refused while it stands.
+    private readonly Dictionary<string, string> _holders = new(StringComparer.Ordinal);
+    // The types a call stated by fields, which the sweep's next definition of the same name replaces.
+    private readonly HashSet<string> _made = new(StringComparer.Ordinal);
+
+    /// <summary>Whether some data stood shorter than its type at any point.</summary>
+    public bool HeldShort { get; private set; }
+
+    /// <summary>The model as it stands, to take each next call from without taking the calls before again.</summary>
+    public LayoutModel Clone()
+    {
+        var clone = new LayoutModel { HeldShort = HeldShort };
+        clone._units.AddRange(_units.Select(unit => new Unit(unit.At, unit.Type, unit.Length)));
+        foreach (var (type, length) in _lengths)
+        {
+            clone._lengths[type] = length;
+        }
+        foreach (var (name, tag) in _typedefs)
+        {
+            clone._typedefs[name] = tag;
+        }
+        foreach (var (holder, held) in _holders)
+        {
+            clone._holders[holder] = held;
+        }
+        clone._made.UnionWith(_made);
+        return clone;
+    }
+
+    /// <summary>A struct stated by fields, with replace where a call made it before, as the sweep's calls state one.</summary>
+    public bool Define(string type, int length, string? holds = null, bool byValue = false)
+    {
+        if (holds is not null && !_lengths.ContainsKey(holds))
+        {
+            return false;
+        }
+        if (!_lengths.TryGetValue(type, out var stands))
+        {
+            _lengths[type] = length;
+        }
+        else if (!_made.Contains(type))
+        {
+            // Completing C's incomplete type lays out what holds it: data of it is refused, and so is a holder by value.
+            if (_units.Any(unit => BaseOf(unit.Type) == type) || _holders.ContainsValue(type))
+            {
+                return false;
+            }
+            _lengths[type] = length;
+        }
+        else if (stands != length)
+        {
+            if (_holders.ContainsValue(type))
+            {
+                return false;
+            }
+            _lengths[type] = length;
+            LayOutAgain(type);
+        }
+        if (holds is not null && byValue)
+        {
+            _holders[type] = holds;
+        }
+        _made.Add(type);
+        return true;
+    }
+
+    /// <summary>A typedef of a struct by its tag, which makes the struct C's incomplete type where it is absent.</summary>
+    public bool Typedef(string name, string tag)
+    {
+        if (!_typedefs.ContainsKey(name))
+        {
+            _lengths.TryAdd(tag, 0);
+            _typedefs[name] = tag;
+        }
+        return true;
+    }
+
+    public bool SetType(int at, string type)
+    {
+        if (LengthOf(type) is not { } length)
+        {
+            return false;
+        }
+        // The clear takes what stands from the unit the place is in; the unit just before that is held short.
+        var cleared = Containing(at)?.At ?? at;
+        if (Containing(cleared - 1) is { } before && LengthOf(before.Type) is { } full && full > before.Length && full > at - before.At)
+        {
+            return false;
+        }
+        _units.RemoveAll(unit => unit.At <= at + length - 1 && unit.At + unit.Length - 1 >= at);
+        _units.Add(new Unit(at, type, length));
+        Mark();
+        return true;
+    }
+
+    /// <summary>Each place as data_at gives it: the type that starts there, an empty type inside one, or a byte undefined.</summary>
+    public string Standing(int at) =>
+        Containing(at) is not { } unit ? $"0x{at:x}: undefined of 1"
+        : unit.At != at ? $"0x{at:x}:  of 0"
+        : $"0x{at:x}: {unit.Type} of {unit.Length}";
+
+    private Unit? Containing(int at) => _units.FirstOrDefault(unit => unit.At <= at && at < unit.At + unit.Length);
+
+    private string BaseOf(string type)
+    {
+        var element = type.EndsWith("[2]", StringComparison.Ordinal) ? type[..^3] : type;
+        return _typedefs.GetValueOrDefault(element, element);
+    }
+
+    private int? LengthOf(string type) => type switch
+    {
+        "int" => 4,
+        "short" => 2,
+        _ when type.EndsWith("[2]", StringComparison.Ordinal) => 2 * LengthOf(type[..^3]),
+        _ when _typedefs.TryGetValue(type, out var tag) => LengthOf(tag),
+        _ => _lengths.TryGetValue(type, out var length) ? Math.Max(length, 1) : null,
+    };
+
+    // Data of a type a replace changed takes its new length, cut at the next unit, and shrinks with it.
+    private void LayOutAgain(string type)
+    {
+        var ordered = _units.OrderBy(unit => unit.At).ToList();
+        foreach (var unit in ordered.Where(unit => BaseOf(unit.Type) == type))
+        {
+            var next = ordered.FirstOrDefault(other => other.At > unit.At);
+            unit.Length = Math.Min(LengthOf(unit.Type)!.Value, next is null ? int.MaxValue : next.At - unit.At);
+        }
+        Mark();
+    }
+
+    private void Mark() => HeldShort |= _units.Any(unit => unit.Length < LengthOf(unit.Type));
+}

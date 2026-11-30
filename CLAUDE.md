@@ -97,11 +97,17 @@ the same prerequisites, and runs alone with
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Correctness"`.
 
 `GHIDRASHARP_REPLAY_SWEEP`, on as the strict variable is, runs the replay sweep, the one test a strict run skips without
-it. `ReplaySweepIntegrationTests` takes every sequence of `define_struct` and `set_type` calls over its alphabet up to
-`GHIDRASHARP_REPLAY_SWEEP_LENGTH` (3) live, and `GHIDRASHARP_REPLAY_SWEEP_SAMPLE` (500) seeded longer ones, on
-`GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches at once (6, at most 8), replays each journal on a rebuilt store, and writes
-each sequence that breaks one of its five properties to the TSV `GHIDRASHARP_REPLAY_SWEEP_TSV` names. With 8 benches it
-takes about 45 minutes; its named rows run in every run. Run it whole at each change to the fold or the replay:
+it. `ReplaySweepIntegrationTests` takes live sequences of `define_struct` and `set_type` calls over its letters, in
+tiers: every sequence of the core letters up to `GHIDRASHARP_REPLAY_SWEEP_LENGTH` (3) and of all letters up to one call
+less; every sequence of the core letters up to `GHIDRASHARP_REPLAY_SWEEP_HELD` (5) that holds data short, as its layout
+model reads it, and `GHIDRASHARP_REPLAY_SWEEP_HELD_SAMPLE` (300) of those that do through the other letters; each line
+of `ReplaySweepRegressions.txt`; and `GHIDRASHARP_REPLAY_SWEEP_SAMPLE` (300) longer ones, drawn on each run from a seed
+the log names, which `GHIDRASHARP_REPLAY_SWEEP_SEED` sets. A file `GHIDRASHARP_REPLAY_SWEEP_LIST` names holds sequences
+to take instead. It runs `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches at once (6, at most 8), replays each journal on a
+rebuilt store, and writes each sequence that breaks one of its five properties to the TSV `GHIDRASHARP_REPLAY_SWEEP_TSV`
+names, and each the model reads otherwise than live took it to a `.model.tsv` beside it; either fails it. With 8
+benches it takes about 90 minutes; its named rows run in every run. Run it whole at each change to the fold or the
+replay, and add each sequence it finds to the regression list:
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-method "*Every_sequence_up_to_a_length*"`.
 
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
