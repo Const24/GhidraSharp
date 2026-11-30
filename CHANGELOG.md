@@ -812,6 +812,18 @@ below says what an older server answers, it is one that reports this client's wi
 - On a `snapshot` or `separateCopy`, `prior_markup` sent its reader to `unsaved_changes` on the copy for edits no save
   followed, which a copy never holds. Its `note` says what the copy holds of the counts, and the unsaved line names the
   program whose `list_programs` row shows them. ([D-B1-2](docs/mcp/decisions.md))
+- A server killed while it saved could leave a program no open could read. Ghidra writes a database file's header last and
+  opens the newest file, so the killed save's file, with no header, stood in front of the save before it, and every open
+  failed with `Unrecognized file format`. The next open drops that file and opens the program as the save before left it:
+  `prior_markup.save_unknown` counts the killed save's edits, and `replay_markup` puts back those the project lacks.
+  `AnalysisStore.Heal` does the same for the client library. ([D-B1-7](docs/mcp/decisions.md),
+  [B-B1-1](docs/bridge/decisions.md))
+- A server killed as it finished an import could leave an entry with no program name and no placement, and the same
+  `open_program`, sent again, imported the binary a second time beside it. An import's markers are written whole, its
+  record before its name, and an entry such a kill left earlier is set aside and imported again.
+  ([D-B1-7](docs/mcp/decisions.md), [B-B1-1](docs/bridge/decisions.md))
+- A `snapshot` or a `separateCopy` of a project that is open copied Ghidra's buffer of its holder's unsaved changes, a
+  file as large as the program's database that no copy reads. It is left out. ([D-B1-7](docs/mcp/decisions.md))
 - A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
   items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.

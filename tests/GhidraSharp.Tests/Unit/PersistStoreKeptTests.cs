@@ -14,8 +14,26 @@ public sealed class PersistStoreKeptTests
 
     private static PersistStore NewStore() => new(Directory.CreateTempSubdirectory("ghs_store_kept_").FullName);
 
+    private static readonly DateTime At = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private static readonly PersistStore.ImportSpec Placed = new("x86:LE:32:default", "0x1000", null);
+
+    private static AnalysisStore.ImportProvenance By(DateTime at) => new(at, "test", 1, at, "machine");
+
     // A project as an import leaves it: the marker file, one database file, and the import's record.
     private static string Import(PersistStore store, string key, DateTime at)
+    {
+        var database = Project(store, key);
+        store.SaveProgramName(key, "image.bin");
+        store.SaveImport(key, new PersistStore.ImportSpec(null, null, null), importedBy: By(at));
+        return database;
+    }
+
+    // The record of what an import left, which the store writes as it finishes one.
+    private static void NoteAsImported(PersistStore store, string key) => store.NoteImported(key, store.ReadImportedBy(key)?.At);
+
+    // What an import's JVM wrote, before the store marks the import finished.
+    private static string Project(PersistStore store, string key)
     {
         var database = Path.Combine(store.DirectoryFor(key), "prog.rep", "idata", "00", "~00000000.db");
         Directory.CreateDirectory(database);
@@ -26,11 +44,6 @@ public sealed class PersistStoreKeptTests
         }
         File.WriteAllText(Path.Combine(database, "db.1.gbf"), "as imported");
         File.WriteAllText(Path.Combine(store.DirectoryFor(key), "prog.rep", "project.prp"), "");
-        store.SaveProgramName(key, "image.bin");
-        store.SaveImport(
-            key,
-            new PersistStore.ImportSpec(null, null, null),
-            importedBy: new AnalysisStore.ImportProvenance(at, "test", 1, at, "machine"));
         return database;
     }
 
@@ -46,7 +59,7 @@ public sealed class PersistStoreKeptTests
     {
         var store = NewStore();
         var database = Import(store, Sha, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        store.NoteImported(Sha);
+        NoteAsImported(store, Sha);
         Assert.Equal(PersistStore.AsImportedSource.UnsavedProject, store.AsImported(Sha));
 
         Assert.Null(store.KeepAsImportedBeforeSave(Sha, Ct));
@@ -73,7 +86,7 @@ public sealed class PersistStoreKeptTests
         Assert.False(Directory.Exists(store.AsImportedCopyDirectoryFor(Sha)));
 
         // A save by a server that keeps no copy, an older one sharing the store: the files are not the import's any more.
-        store.NoteImported(Sha);
+        NoteAsImported(store, Sha);
         Save(database, 2, "saved by another server");
         Assert.Equal(PersistStore.AsImportedSource.None, store.AsImported(Sha));
     }
@@ -83,7 +96,7 @@ public sealed class PersistStoreKeptTests
     {
         var store = NewStore();
         var database = Import(store, Sha, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        store.NoteImported(Sha);
+        NoteAsImported(store, Sha);
         Assert.Null(store.KeepAsImportedBeforeSave(Sha, Ct));
         Save(database, 2, "first save");
 
@@ -91,7 +104,7 @@ public sealed class PersistStoreKeptTests
         Import(store, Sha, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
         Assert.Equal(PersistStore.AsImportedSource.None, store.AsImported(Sha));
 
-        store.NoteImported(Sha);
+        NoteAsImported(store, Sha);
         Assert.Equal(PersistStore.AsImportedSource.UnsavedProject, store.AsImported(Sha));
         Assert.False(Directory.Exists(store.AsImportedCopyDirectoryFor(Sha)));
     }
@@ -110,7 +123,7 @@ public sealed class PersistStoreKeptTests
 
         Import(store, Sha, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         Import(store, key, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        store.NoteImported(Sha);
+        NoteAsImported(store, Sha);
         Assert.Null(store.KeepAsImportedBeforeSave(Sha, Ct));
         var binary = Path.Combine(store.BaseDirectory, "source.bin");
         File.WriteAllText(binary, "the binary");
@@ -121,6 +134,75 @@ public sealed class PersistStoreKeptTests
     }
 
     private const string TagBeforeTheStoreKeptAnything = "94ebd35e";
+
+    // The two states a server killed while it finished an import can leave, each made by a folder where the next file goes.
+    [Fact]
+    public void An_import_stopped_before_its_record_is_not_finished()
+    {
+        var store = NewStore();
+        Project(store, Sha);
+        Directory.CreateDirectory(Path.Combine(store.DirectoryFor(Sha), ".import"));
+
+        var stopped = Record.Exception(() => store.FinishImport(Sha, "image.bin", Placed, importedBy: By(At)));
+
+        Assert.True(stopped is IOException or UnauthorizedAccessException, $"{stopped}");
+        // With the name there and no record, the entry read as one that stated no placement, and the open_program that
+        // was killed made a second import beside it when it was sent again.
+        Assert.False(store.IsImportFinished(Sha));
+        Assert.Null(store.ReadProgramName(Sha));
+    }
+
+    [Fact]
+    public void An_import_stopped_before_its_name_is_finished_with_its_placement_and_what_it_left_on_record()
+    {
+        var store = NewStore();
+        Project(store, Sha);
+        Directory.CreateDirectory(Path.Combine(store.DirectoryFor(Sha), ".program"));
+
+        var stopped = Record.Exception(() => store.FinishImport(Sha, "image.bin", Placed, importedBy: By(At)));
+
+        Assert.True(stopped is IOException or UnauthorizedAccessException, $"{stopped}");
+        Assert.True(store.IsImportFinished(Sha));
+        Assert.Equal(Placed.LanguageId, store.ReadImport(Sha).LanguageId);
+        // Written after the markers, the record of what the import left was missing for good, and with it the copy as imported.
+        Assert.Equal(PersistStore.AsImportedSource.UnsavedProject, store.AsImported(Sha));
+    }
+
+    [Fact]
+    public void A_copy_a_killed_server_left_half_made_goes_at_a_later_save_though_a_copy_is_kept_by_then()
+    {
+        var store = NewStore();
+        var database = Import(store, Sha, At);
+        NoteAsImported(store, Sha);
+        Assert.Null(store.KeepAsImportedBeforeSave(Sha, Ct));
+        Save(database, 2, "first save");
+        var beside = Path.GetDirectoryName(store.AsImportedCopyDirectoryFor(Sha))!;
+        var abandoned = Directory.CreateDirectory(Path.Combine(beside, ".copying.4242.0123")).FullName;
+        Directory.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddHours(-2));
+        // Another server's copy under way now is not abandoned.
+        var underWay = Directory.CreateDirectory(Path.Combine(beside, ".copying.4343.4567")).FullName;
+
+        Assert.Null(store.KeepAsImportedBeforeSave(Sha, Ct));
+
+        Assert.False(Directory.Exists(abandoned));
+        Assert.True(Directory.Exists(underWay));
+        Assert.Equal(PersistStore.AsImportedSource.KeptCopy, store.AsImported(Sha));
+    }
+
+    [Fact]
+    public void The_copy_kept_leaves_out_what_the_holder_has_not_saved()
+    {
+        var store = NewStore();
+        var database = Import(store, Sha, At);
+        NoteAsImported(store, Sha);
+        // Ghidra's buffer of an open program's unsaved changes, as large as the database file beside it.
+        File.WriteAllText(Path.Combine(database, "tmp1234567890.ps"), "edits not saved");
+
+        Assert.Null(store.KeepAsImportedBeforeSave(Sha, Ct));
+
+        var kept = Path.Combine(store.AsImportedCopyDirectoryFor(Sha), "prog.rep", "idata", "00", "~00000000.db");
+        Assert.Equal(["db.1.gbf"], Directory.EnumerateFiles(kept).Select(Path.GetFileName));
+    }
 
     [Fact]
     public void A_binary_is_kept_once_under_its_name_and_one_that_no_longer_hashes_to_its_sha_is_not()

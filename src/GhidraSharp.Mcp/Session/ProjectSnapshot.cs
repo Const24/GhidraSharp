@@ -67,7 +67,7 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
         {
             var before = Inventory(gpr, rep);
             CopyFile(gpr, Path.Combine(folder, Path.GetFileName(gpr)), ct);
-            foreach (var file in Directory.EnumerateFiles(rep, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(rep, "*", SearchOption.AllDirectories).Where(file => !IsHolderScratch(file)))
             {
                 CopyFile(file, Path.Combine(folder, Path.GetRelativePath(projectDir, file)), ct);
             }
@@ -129,9 +129,17 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
         source.CopyTo(target);
     }
 
+    // Ghidra's buffer of what an open program has not saved, tmp<n>.ps beside the database file, as large as that file:
+    // no part of the project as saved, and every edit of the holder's writes to it.
+    private static bool IsHolderScratch(string file) =>
+        Path.GetFileName(file) is var name
+        && name.StartsWith("tmp", StringComparison.Ordinal)
+        && name.EndsWith(".ps", StringComparison.Ordinal);
+
     private static List<(string Path, long Length, DateTime Written)> Inventory(string gpr, string rep) =>
     [
         .. new DirectoryInfo(rep).EnumerateFiles("*", SearchOption.AllDirectories)
+            .Where(f => !IsHolderScratch(f.FullName))
             .Append(new FileInfo(gpr))
             .Select(f => (f.FullName, f.Length, f.LastWriteTimeUtc))
             .Order(),

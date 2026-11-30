@@ -65,6 +65,29 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
             && SeedFile is null && SeedsSha256 is null;
     }
 
+    /// <summary>
+    /// Mark the import of <paramref name="key"/> finished, each file before the one that makes it count: a process
+    /// killed at any point leaves an entry that is not finished, which the next open imports again, or one that is, with
+    /// its placement on record (D-B1-7).
+    /// </summary>
+    /// <param name="key">The program's store key.</param>
+    /// <param name="programName">The name Ghidra gave the program in its project.</param>
+    /// <param name="spec">How it was placed.</param>
+    /// <param name="analyzedByServer">The server version doing the import; <c>null</c> or empty if it does not know its own.</param>
+    /// <param name="importedAs">What the import came to, or <c>null</c> if that is not known.</param>
+    /// <param name="importedBy">Who made the import, or <c>null</c> if that is not known.</param>
+    public void FinishImport(
+        string key, string programName, ImportSpec spec, string? analyzedByServer = null, ImportedPlacement? importedAs = null, ImportProvenance? importedBy = null)
+    {
+        // What a later look compares the project with, to tell one nothing has saved since (D-B1-2).
+        NoteImported(key, importedBy?.At);
+        // The record makes the entry count. With the name first, a kill between the two left an entry that stated no
+        // placement, and the same open_program then made a second import beside it.
+        SaveImport(key, spec, analyzedByServer, importedAs, importedBy);
+        // An entry with its record and no name has the name read back from its project (D114).
+        SaveProgramName(key, programName);
+    }
+
     /// <summary>Record how this key was imported, next to the project it produced.</summary>
     /// <param name="key">The program's store key.</param>
     /// <param name="spec">How it was placed.</param>

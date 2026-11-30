@@ -91,15 +91,13 @@ public sealed partial class SessionManager
                 // write nothing, so a project with no line would read as if old edits could be in it. A
                 // kill in between leaves a spare line, beside the re-import Heal then forces.
                 await journal.AppendImportAsync(key, imported).ConfigureAwait(false);
-                store.SaveProgramName(key, created.Name);
-                store.SaveImport(
+                store.FinishImport(
                     key,
+                    created.Name,
                     spec with { CompilerSpec = created.CompilerSpec },
                     server.Info.ServerVersion,
                     new PersistStore.ImportedPlacement(created.LanguageId, created.ImageBase, created.Entry?.Address),
                     importedBy);
-                // What a later look compares the project with, to tell one nothing has saved since (D-B1-2).
-                store.NoteImported(key);
                 importUnfinished = false;
             }
 

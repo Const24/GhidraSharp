@@ -521,6 +521,13 @@ An entry that lost only the file naming its program is whole: `list_store` shows
 open finds the program in its project by the binary's SHA-256 and writes the file again. While another server holds the
 project, that open is refused as below and writes nothing into the entry.
 
+A server killed while it saved leaves one database Ghidra cannot read that the next open mends by itself. Ghidra writes
+the header of a database file last, so the killed save's file has none, and the save before it is whole beside it. The
+open drops the unfinished file, and the program opens as the save before left it. The killed save's edits are in the
+journal: `prior_markup.save_unknown` counts them, a dry `replay_markup` says which of them the project lacks, and a run of
+it puts those back. A server killed while it imported leaves either an import that never finished, which the next open
+sets aside and makes again, or a finished one.
+
 ## A program another server holds
 
 Ghidra lets one process at a time hold a project. Two servers on one store, such as two agents' on one machine, cannot

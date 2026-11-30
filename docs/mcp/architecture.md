@@ -69,7 +69,10 @@ opens what the other imported (D154). It is regenerable in that the next open re
 project holds what was saved in it. Beside each project sit three markers — `.program` for the domain-file name,
 `.import` for how the image was placed (what the caller stated, the compiler spec read back, and the language, base and
 entry point the import came to, with when, by which client, server process and machine: D124), and `.holder` for the
-server and JVM that last opened it, with their start times. Either of the first two says the import finished. The name is
+server and JVM that last opened it, with their start times. Either of the first two says the import finished. An import
+writes `.import` and then `.program`, each beside itself as `<marker>.new` and then renamed, so a server killed meanwhile
+leaves an import that is not finished or one with its placement on record, and a `.program` with nothing in it, which a
+kill once left, says nothing (D-B1-7). The name is
 a copy of what the project holds, so an entry that lost `.program` is whole: the next open takes the project's lock,
 opens the program that records the binary's hash and only then writes the marker again, and a snapshot opens its copy
 that way (D115). It is still written, because an older server takes an entry without it for
@@ -96,7 +99,8 @@ open by content never finds, and leaves that session as it is (D139).
 
 Two more folders at the store's root hold what no project keeps, and neither is an entry: no key is under them, and
 `list_store` reads the two-letter folders alone. `as-imported/<aa>/<key>/` holds a `record` of the database files
-an import left, by name and length, and of the import it was. While the project's files are those, the project is the
+an import left, by name and length, and of the import it was, written before the import's markers so that a finished
+import always has one (D-B1-7). While the project's files are those, the project is the
 program as imported; `save_program` copies it to `project/` there before the first save replaces them, and `asImported`
 opens a copy of whichever of the two holds it, as `separateCopy` opens one of the project. A record of an import the entry
 no longer is of counts for nothing, and the next import of that key deletes it with its copy (D-B1-2).

@@ -133,20 +133,22 @@ public sealed partial class PersistStore
 
     /// <summary>
     /// Record what the import of <paramref name="key"/> left on disk, so that a later look can tell a project nothing has
-    /// saved since. Call once the import's markers are written, under its import lock. A copy of an earlier import goes.
+    /// saved since. Call before the import's markers, under its import lock: the record names its import by
+    /// <paramref name="importedAt"/>, so it reads as no record until the entry's own says that time, and an entry whose
+    /// import finished is never without it. A copy of an earlier import goes.
     /// </summary>
-    internal void NoteImported(string key)
+    internal void NoteImported(string key, DateTime? importedAt)
     {
         var dir = AsImportedDirectoryFor(key);
         ProjectSnapshot.DeleteNow(dir);
-        if (ImportedAtText(key) is not { } importedAt)
+        if (AsRead(importedAt) is not { } importedAtText)
         {
             return;
         }
         try
         {
             Directory.CreateDirectory(dir);
-            File.WriteAllLines(Path.Combine(dir, AsImportedRecord), [$"{ImportedAtField}={importedAt}", $"{SavedFilesField}={SavedFiles(key)}"]);
+            File.WriteAllLines(Path.Combine(dir, AsImportedRecord), [$"{ImportedAtField}={importedAtText}", $"{SavedFilesField}={SavedFiles(key)}"]);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -186,18 +188,22 @@ public sealed partial class PersistStore
     /// </summary>
     internal string? KeepAsImportedBeforeSave(string key, CancellationToken ct)
     {
+        var dir = AsImportedDirectoryFor(key);
+        // What a server killed while it copied left: its save never began, so the project is still what the import wrote.
+        // Before the look below, since the save that comes after such a kill keeps the copy, and no later one would sweep.
+        if (Directory.Exists(dir))
+        {
+            foreach (var abandoned in Directory.EnumerateDirectories(dir, CopyingPrefix + "*"))
+            {
+                if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(abandoned) > AbandonedCopyAge)
+                {
+                    ProjectSnapshot.DeleteNow(abandoned);
+                }
+            }
+        }
         if (AsImported(key) != AsImportedSource.UnsavedProject)
         {
             return null;
-        }
-        var dir = AsImportedDirectoryFor(key);
-        // What a server killed while it copied left: its save never began, so the project is still what the import wrote.
-        foreach (var abandoned in Directory.EnumerateDirectories(dir, CopyingPrefix + "*"))
-        {
-            if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(abandoned) > AbandonedCopyAge)
-            {
-                ProjectSnapshot.DeleteNow(abandoned);
-            }
         }
         string? failure = null;
         for (var attempt = 1; attempt <= KeepAttempts; attempt++)
@@ -223,6 +229,17 @@ public sealed partial class PersistStore
     }
 
     private string? ImportedAtText(string key) => ReadImportedBy(key)?.At?.ToString("o", CultureInfo.InvariantCulture);
+
+    // A time as the entry's record gives it back, which is what the two are compared by.
+    private static string? AsRead(DateTime? at) =>
+        at is { } stated
+        && DateTime.TryParse(
+            stated.ToString("o", CultureInfo.InvariantCulture),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+            out var read)
+            ? read.ToString("o", CultureInfo.InvariantCulture)
+            : null;
 
     // The database files a project's saves write, by name and length: a save adds one, so the set an import left is the
     // project's until its first save, whatever opened and closed it meanwhile.

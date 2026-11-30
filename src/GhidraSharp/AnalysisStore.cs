@@ -76,10 +76,10 @@ public partial class AnalysisStore(string baseDirectory)
 
     /// <summary>
     /// Make a cache entry openable again after a previous run died mid-flight: drop a project lock whose
-    /// owner is gone, and clear an entry too damaged to open so the caller re-imports it. An entry that
-    /// holds a program is moved aside and returned, because saved markup may be in it and a re-import
-    /// cannot give that back. One that holds none, such as a failed import's, is deleted. Call before
-    /// deciding whether the key is analyzed.
+    /// owner is gone, drop the file of a save that never finished, and clear an entry too damaged to open
+    /// so the caller re-imports it. An entry that holds a program is moved aside and returned, because
+    /// saved markup may be in it and a re-import cannot give that back. One that holds none, such as a
+    /// failed import's, is deleted. Call before deciding whether the key is analyzed.
     /// </summary>
     /// <exception cref="IOException">A damaged project could not be moved aside; nothing was deleted.</exception>
     /// <exception cref="PartlySetAsideException">The project was moved aside and the rest of its entry was not; nothing was deleted.</exception>
@@ -96,6 +96,7 @@ public partial class AnalysisStore(string baseDirectory)
             : Directory.Exists(Path.Combine(dir, ProjectName + ".rep")) ? "its .gpr file is gone, so nothing can open the project folder" : null;
         if (reason is null)
         {
+            DropSavesNeverFinished(dir);
             return null;
         }
         if (!HoldsAProgram(dir))
@@ -104,6 +105,52 @@ public partial class AnalysisStore(string baseDirectory)
             return null;
         }
         return MoveAside(key, dir, reason);
+    }
+
+    // Ghidra writes a database file's header last and opens the highest version in the folder. A save killed while it
+    // wrote leaves its new version at full length with no header, and every later open fails on it as an unrecognized
+    // file, with the save before it whole beside it. That file goes: no reader takes it, and what it was to hold is in the
+    // caller's own record of its edits, if it keeps one. Called only with no live owner, whose save in progress looks the same.
+    private static void DropSavesNeverFinished(string dir)
+    {
+        var rep = Path.Combine(dir, ProjectName + ".rep");
+        if (!Directory.Exists(rep))
+        {
+            return;
+        }
+        var databases = Directory.EnumerateFiles(rep, "db.*.gbf", SearchOption.AllDirectories)
+            .Select(file => (File: file, Version: DatabaseVersion(file)))
+            .Where(v => v.Version is not null)
+            .GroupBy(v => Path.GetDirectoryName(v.File), StringComparer.Ordinal);
+        foreach (var database in databases)
+        {
+            var newestFirst = database.OrderByDescending(v => v.Version).Select(v => v.File).ToList();
+            if (newestFirst.Count > 1 && !HasDatabaseHeader(newestFirst[0]) && HasDatabaseHeader(newestFirst[1]))
+            {
+                TryDelete(() => File.Delete(newestFirst[0]));
+            }
+        }
+    }
+
+    private static int? DatabaseVersion(string file) =>
+        Path.GetFileName(file).Split('.') is ["db", var version, "gbf"]
+            && int.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : null;
+
+    // A file that cannot be read is not shown to have no header.
+    private static bool HasDatabaseHeader(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> head = stackalloc byte[DatabaseMagic.Length];
+            return stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) == head.Length && head.SequenceEqual(DatabaseMagic);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     // A Ghidra project's real lock is an OS byte-range lock on "<name>.lock~", which the kernel
@@ -174,9 +221,9 @@ public partial class AnalysisStore(string baseDirectory)
         // The markers are written after the project itself; a crash before them leaves a structurally complete
         // project that nothing says was finished. Either marker says it, and the program's name, should its marker go,
         // is read back from the project (D114).
-        if (!File.Exists(Path.Combine(dir, ImportMarker)) && !File.Exists(Path.Combine(dir, ProgramMarker)))
+        if (!IsMarkedFinished(dir))
         {
-            return "nothing records that its import finished: neither its .import nor its .program file is there";
+            return "nothing records that its import finished: neither its .import nor its .program file is there, or the .program file is empty";
         }
         var rep = Path.Combine(dir, ProjectName + ".rep");
         if (!Directory.Exists(rep) || !File.Exists(Path.Combine(rep, "project.prp")))
@@ -346,23 +393,33 @@ public partial class AnalysisStore(string baseDirectory)
     /// <summary>Record the domain-file name Ghidra gave the imported program, so a later cold
     /// session can reopen it without having imported it this run.</summary>
     public void SaveProgramName(string key, string name) =>
-        File.WriteAllText(Path.Combine(DirectoryFor(key), ProgramMarker), name);
+        WriteMarker(Path.Combine(DirectoryFor(key), ProgramMarker), name);
 
     /// <summary>The recorded program name for a cached key, or <c>null</c> if not recorded.</summary>
     public string? ReadProgramName(string key)
     {
         var path = Path.Combine(DirectoryFor(key), ProgramMarker);
-        return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+        return File.Exists(path) && File.ReadAllText(path).Trim() is { Length: > 0 } name ? name : null;
     }
 
     /// <summary>
-    /// Whether this key's import finished, which either marker says. The import writes the program's name and then
-    /// its record; an entry from before the record has the name alone, and one whose name went has the record.
+    /// Whether this key's import finished, which either marker says. The import writes its record and then the
+    /// program's name; an entry from before the record has the name alone, and one whose name went has the record.
     /// </summary>
-    public bool IsImportFinished(string key)
+    public bool IsImportFinished(string key) => IsMarkedFinished(DirectoryFor(key));
+
+    // A name file with nothing in it is what a process killed while it wrote the name left, before a marker appeared
+    // whole: it names no program, so it says nothing finished.
+    private static bool IsMarkedFinished(string dir) =>
+        File.Exists(Path.Combine(dir, ImportMarker)) || new FileInfo(Path.Combine(dir, ProgramMarker)) is { Exists: true, Length: > 0 };
+
+    // A marker says an import finished, so it appears whole or not at all: written in place, a process killed
+    // meanwhile leaves an empty or cut file, which says so of an import with no name or half a placement.
+    private static void WriteMarker(string path, string text)
     {
-        var dir = DirectoryFor(key);
-        return File.Exists(Path.Combine(dir, ImportMarker)) || File.Exists(Path.Combine(dir, ProgramMarker));
+        var whole = path + MarkerBeingWritten;
+        File.WriteAllText(whole, text);
+        File.Move(whole, path, overwrite: true);
     }
 
     /// <summary>
@@ -399,7 +456,7 @@ public partial class AnalysisStore(string baseDirectory)
         Append(ImportedByProcessKey, importedBy?.Process?.ToString(CultureInfo.InvariantCulture));
         Append(ImportedByProcessStartedKey, importedBy?.ProcessStarted?.ToString("o", CultureInfo.InvariantCulture));
         Append(ImportedByMachineKey, importedBy?.Machine);
-        File.WriteAllLines(Path.Combine(DirectoryFor(key), ImportMarker), lines);
+        WriteMarker(Path.Combine(DirectoryFor(key), ImportMarker), string.Concat(lines.Select(line => line + Environment.NewLine)));
 
         void Append(string name, string? value)
         {
@@ -530,6 +587,7 @@ public partial class AnalysisStore(string baseDirectory)
 
     private const string ImportMarker = ".import";
     private const string ProgramMarker = ".program";
+    private const string MarkerBeingWritten = ".new";
     // Beside the placement, which the caller's own fields state: a reopen's agreement reads only the imported_* three, for
     // a field the caller left to the loader.
     private const string AnalyzedByServerKey = "analyzed_server";
@@ -568,7 +626,13 @@ public partial class AnalysisStore(string baseDirectory)
 
     // All of an entry but its project folder, and not its import lock, which belongs to whoever is healing it.
     private static readonly string[] EntryFiles =
-        [ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ProgramMarker, ".language", ImportMarker, HolderFileName];
+        [
+            ProjectName + ".gpr", ProjectName + ".lock", ProjectName + ".lock~", ProgramMarker, ".language", ImportMarker, HolderFileName,
+            ProgramMarker + MarkerBeingWritten, ImportMarker + MarkerBeingWritten,
+        ];
+
+    // The first eight bytes of a Ghidra database file that was written to its end.
+    private static ReadOnlySpan<byte> DatabaseMagic => [0x2f, 0x30, 0x31, 0x2c, 0x34, 0x29, 0x2c, 0x2a];
 
     /// <summary>
     /// Acquire an exclusive, cross-process lock over the import+analyze+save of one key, so two

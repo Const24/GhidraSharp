@@ -4275,3 +4275,65 @@ that a plan of the hardware had to be stated again, in full, for every image of 
   plan in its reply, and the blocks with their sizes and permissions, then opens it again with the values by hand and gets
   the same id; states a language and an empty plan over a placement taken and gets those; is refused for an id that names
   nothing and for a container's; and is refused, with the range named, for a plan that does not fit a shorter image.
+
+## D-B1-7 — a server killed while it wrote leaves a store the next open reads whole: measured, and five places fixed
+
+**Accepted (adds to D49, D114 and D-B1-2; B-B1-1 in the bridge's log holds the store's half).** A client ends this server
+by ending its process tree: Claude Code does it about 300 ms after it closes the server's stdin, whatever call is on its
+way. What that leaves on disk had not been measured.
+
+**The measurement.** A hand-built SH-2 image of 4,096 functions, opened writable, 40 renames before each save. The tree was
+ended three ways: `taskkill /T /F` on the server, the server process alone first, and the JVM first. The kill fell
+at a delay after the call was sent, or at the moment a file appeared: the folder of the copy as imported, the journal's
+`save_attempt` line, the save's new database file, the import's journal line, its record, its marker, the kept binary. It
+fell during the first save, a later save, and an import. After each kill a new server opened the program, read
+`prior_markup`, ran `replay_markup`, saved, and opened the program `asImported`. 52 kills, by where they fell:
+
+| The kill fell                                            | Kills | What the next server found                              |
+|----------------------------------------------------------|-------|---------------------------------------------------------|
+| in a save, before its `save_attempt` line                | 6     | the last save; `lost: 40`; replay put the 40 back       |
+| in a save, after that line, before its `save` line       | 7     | `save_unknown: 40`; 5 projects held the save, 2 did not |
+| the same, with the new database file half written        | 2     | **every open failed:** `Unrecognized file format`       |
+| in a save, after its `save` line                         | 19    | the save                                                |
+| in an import, before its database file                   | 11    | nothing; the open imported                              |
+| in an import, after that file, before the journal's line | 1     | a project set aside, said in `prior_markup`; imported   |
+| in an import, at the journal's line                      | 1     | **an entry with no name and no placement**              |
+| in an import, at its `.import` marker                    | 1     | **no copy as imported, for good**                       |
+| in an import, at the record of what it left, or later    | 4     | the import                                              |
+
+What a kill damaged, and what was wrong beside it:
+
+- **A save killed while the JVM wrote its file left a program no open could read.** Ghidra writes a database file's
+  header last and opens the highest version in the folder, so the new file, at full length with zeros for a header, stood
+  in front of the save before it, which was whole. `Heal` now drops such a file before the open (B-B1-1), and the program
+  opens as the save before left it. The edits of the killed save are in the journal above a `save_attempt` line with no
+  `save` line, so they are counted as `save_unknown` as before, and `replay_markup` puts back those the project lacks.
+- **An import killed between its two markers left an entry that counted as finished with no name and no placement.**
+  The same `open_program`, sent again, made a second import beside it under a tag, and the first stayed in `list_store`.
+  `PersistStore.FinishImport` writes the record, `.import`, before the name, and each marker appears whole (B-B1-1). A kill
+  before `.import` leaves an import that never finished, which the next open sets aside and makes again. A kill after it
+  leaves one with its placement, whose name the next open reads back from the project (D114).
+- **An import killed after its markers and before the record of what it left had no copy as imported, ever:** the
+  entry read as one a save had reached before the store kept anything. The record is now written before the markers. It
+  names its import by the import's time, so until the entry's own `.import` says that time it counts for nothing.
+- **The folder of a copy as imported that a kill left half made was never deleted** once a later save had kept the copy:
+  the sweep ran only while there was a copy still to take. It runs at every save.
+- **The copy as imported was twice the size it needed to be.** A project that is open holds Ghidra's buffer of unsaved
+  changes, `tmp<n>.ps`, as large as the database file beside it, and the copy took it. No copy takes it now, nor does a
+  `snapshot` or a `separateCopy`, and a write to it during a copy is no longer read as a save that changed the project.
+
+Decided beside them:
+
+- **No reply gains a field.** After a killed save the open's `prior_markup` already says which edits may not have reached
+  the project, and a dry `replay_markup` says which did not.
+- **Not measured: a machine that loses power, and a system other than Windows.** A killed process keeps what the system
+  had taken from it. Nothing here asks the disk to have it, and a file cut by a power loss can have any shape.
+- **Rejected: setting aside a project whose newest file never finished.** That is what the open's error told the caller
+  to do by hand, and it costs an import and a replay of every edit, where the save before is whole in the same folder.
+- **What holds it:** `KilledSaveTests` leaves the file as the kills left it, opens the program with the name the save
+  before held, saves again and reads both names back; `PersistStoreKeptTests` stops an import before its record and
+  before its name and reads what each leaves, ages a half-made copy past a kept one, and reads a kept copy with no
+  `tmp<n>.ps`; `PersistStoreHealTests` holds the store's half. Nine kills on the fixed build, at the same moments: the two
+  that left the half-written file opened as the save before, with 40 names where the killed save would have made 80, and
+  replay made 80; one fell between `.import` and the name and opened whole, `asImported` too; two fell before `.import`
+  and were imported again; none left a second import.
