@@ -222,17 +222,23 @@ call sites. Such a call is on record and is no edge until `define_function` make
 believing an empty walk or an empty callers list. They count what is known to be missing, and zero does not mean complete.
 `survey_program` answers `calls_into_no_function` for the whole program and `unresolved_computed_jumps`: each jump may hide code
 behind it, and on a raw image a writable block is the first suspect. Each count comes with its lowest ten addresses, and
-`flow_gaps` lists every instruction behind a count, by kind and over a range, with the function holding it.
+`flow_gaps` lists the instructions behind six of the counts, by kind and over a range, each with the function holding it;
+`unattributed_call_refs` has no kind there. A call to an address where no function starts can still land in a function, in its
+middle: the row then names it as `target_function`, and `define_function` at the target splits it. A page of `flow_gaps` ends
+between two instructions where its size would pass what a host shows whole, and `next_start` is the first instruction left out.
 
 The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
 jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
 decode. Above zero, `undecodable` gives the lowest ten and says what decodes them. `constant_fill` counts the places whose 16 bytes
 are one value repeated: fill decodes under a wider language as readily as code does, so those are credited to nothing.
 `decoded_under_context` counts the places the program's own language decodes once one field of its context register holds another
-value, as `TMode=1` does for Thumb code imported as ARM: there the context the import decoded under is wrong, and no other language
-is needed. `decoded_by_variants` counts the places each other language of the processor decodes, and each language you name in
-`survey_program`'s `languageIds`, of any processor, which has its row even at 0. A language there that decodes most of them is the
-first suspect for a wrong variant; bytes that are data decode under some language too, so a count is a lead and not a verdict.
+value, as `TMode=1` does for Thumb code imported as ARM: when one setting decodes most of them, the context the import decoded
+under is likely wrong, and no other language is needed. That is a lead too, since data decodes under another mode, a dense one such
+as Thumb most of all. The settings are tried at the lowest 1024 places that are not fill, and where there are more,
+`context_tried_targets` says at how many: the counts are among those. `decoded_by_variants` counts the places each other language
+of the processor decodes, and each language you name in `survey_program`'s `languageIds`, of any processor, which has its row
+even at 0. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data decode under
+some language too, so a count is a lead and not a verdict.
 
 `survey_program` answers two more counts of code that was read wrong. `flows_into_instructions` counts the places a flow lands
 inside an instruction: one of the two readings is wrong. `misaligned_instructions` counts the instructions that start off the
@@ -243,8 +249,16 @@ odd address counts on a processor whose every instruction is two bytes even wher
 blocks that hold no instruction and no defined data, and decode from their start for at least three instructions to a return, a
 jump or a call that does not return. `find_undefined_code` lists them a page at a time, over a range and with the floor you give in
 `minInstructions`. It is a lead: a routine reached only through a table looks like this, and so does data on a processor whose
-every word is an instruction, so raise the floor there. Fill is never a run. One call reads two million instructions at most;
-`complete` false says the sweep stopped at `next_start`, and `total` counts up to there.
+every word is an instruction, so raise the floor there. Fill is never a run. A program with no instruction at all is read at the
+width its language's instructions decode to, two bytes on SuperH and four on ARM, and not at the alignment the language declares.
+
+A full page ends the sweep: `next_start` is the first run past the page, and `total`, the runs from `start` to the end of the
+range, comes only with `complete` true, when the sweep reached that end. A page also ends where its size would pass what a host
+shows whole. `countAll` sweeps on past the page to count the runs, two million instructions at most in one call, which takes
+seconds: `complete` false then comes with `stopped_at`, where the sweep stopped, and `total` counts the runs from `start` up to
+there. `stopped_at` lies past `next_start`, so take the next page from `next_start` and go on counting from `stopped_at`.
+`survey_program` counts this way once in every call, and its `undefined_code` says `complete` false and `stopped_at` when the count
+is of a part of the program, a count of 0 included.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
@@ -301,8 +315,11 @@ A few are worth knowing about before you need them:
   `languageId` that is not the program's, `variant_only` gives the instructions that language reads where the program's reads
   none, by mnemonic with the lowest addresses. `walked` says what was counted: `listing`, the instructions the listing holds,
   with those off the alignment counted apart, or `bytes`, every initialized executable byte the listing does not hold as data,
-  where data in code reads as instructions too, so the counts are a lead. `next_start` says one call read as much as it reads:
-  pass it as `start` and add the counts.
+  where data in code reads as instructions too, so the counts are a lead. Under another language the bytes are read at the
+  alignment that language's own instructions keep, which `alignment` gives. `next_start` says one call read as much as it reads:
+  pass it as `start` and add the counts. `limit` bounds each of the three lists, at 100 rows at most, and `left_out_for_size`
+  says how many of those rows the size of the reply kept out, the ones that count least: a narrower range, a lower `limit` or a
+  higher `valueBits` brings a list whole.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
   import's call sites are not reachable from its IAT slot, which is the usual dead end. `targets` accounts for each name
   it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
@@ -390,8 +407,8 @@ A few are worth knowing about before you need them:
   again, so an instruction that only sets a status or control register, as one that masks interrupts does, can be absent from
   the C with nothing marking the place. The reply does not flag such instructions: measured on compiled code, the instructions
   the C keeps no operation for are mostly compares folded into a branch (D-A1-5). Where one matters, `instruction_census`
-  counts the mnemonic over the range, `find_bytes` with the encoding, `?` for a byte that varies, finds the sites, and
-  `listing` shows each in its function.
+  counts the mnemonic over the range, `find_bytes` with the encoding, `??` for a byte that varies and `?` for a nibble, as
+  `4? 0E` for SuperH's `ldc rN,sr`, finds the sites, and `listing` shows each in its function.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is.

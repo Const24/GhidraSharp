@@ -1272,21 +1272,27 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
 
 **Accepted (adds fields and three RPCs under wire revision 2, and changes no meaning an older peer reads).** The wire behind
 D-A1-1 to D-A1-4 of `docs/mcp/decisions.md`. Each of these was a script over the listing before; each is now a walk the server
-makes under the engine's lock, bounded by a range and a limit, that says where it stopped.
+makes under the engine's lock. The three new walks are bounded by a range and a limit and say where they stopped; the flow
+walk reads what it read before, and what it gained is bounded where it is not that read.
 
 - **`FlowGapsRequest` gains `language_ids`,** the languages to decode the undecodable places under beside the processor's
   other variants. `GetFlowGapsAsync(addresses, ct)` keeps its meaning and names none; the overload with `languageIds` asks.
   An id no language has fails the call, in words.
 - **`FlowGapsReply` gains `undecodable_fill_targets`, `decoded_under_context`,** a `ContextDecodes` per setting,
-  `{field, value, flow_targets}`, **`flows_into_instructions`, `misaligned_instructions` with `instruction_alignment`, and
-  `calls_into_no_function`,** each count with a `..._samples` list of its lowest ten addresses, and
-  `unresolved_computed_jump_samples` and `unresolved_call_site_samples` for the two counts that had none.
+  `{field, value, flow_targets}`, **`context_tried_targets`, `flows_into_instructions`, `misaligned_instructions` with
+  `instruction_alignment`, and `calls_into_no_function`,** each count with a `..._samples` list of its lowest ten addresses,
+  and `unresolved_computed_jump_samples` and `unresolved_call_site_samples` for the two counts that had none.
   `decoded_by_variants` keeps its shape and now leaves fill out and holds a row for each language named, 0 included.
+  `context_tried_targets` is how many places the context settings were tried at, the lowest 1024 at most, and 0 where the
+  language has no context register: the rows of `decoded_under_context` count among those.
 - **`ListFlowGapSites`:** `{kinds, start, end, limit}` in, `{sites, next_start}` out, a `FlowGapSite` per row,
-  `{kind, address, function_entry, function_name, target}`. A kind is a string the server names, so that a kind added later
-  is a row an older client can still print, and an unknown one in a request is refused with the list.
-- **`FindUndefinedCode`:** `{start, end, min_instructions, limit}` in, `{runs, next_start, total, complete}` out, an
-  `UndefinedCodeRun` per row, `{address, length, instructions, ends_with}`.
+  `{kind, address, function_entry, function_name, target, target_function_entry, target_function_name}`, the last two the
+  function whose body holds the target of a call to where no function starts, and empty where none does. A kind is a string
+  the server names, so that a kind added later is a row an older client can still print, and an unknown one in a request is
+  refused with the list.
+- **`FindUndefinedCode`:** `{start, end, min_instructions, limit, count_all}` in,
+  `{runs, next_start, total, complete, stopped_at}` out, an `UndefinedCodeRun` per row,
+  `{address, length, instructions, ends_with}`. Without `count_all` the sweep stops at the first run past a full page.
 - **`GetInstructionCensus`:** `{start, end, language_id, walk, value_bits, limit}` in; out, the language and walk it read
   under, the counts, `mnemonics` and `variant_only` as `CensusMnemonic` rows, `{mnemonic, count, samples}`, and
   `value_ranges` as `CensusValueRange` rows, `{start, end, loads, samples}`, each sample a `CensusLoad`,
@@ -1297,9 +1303,13 @@ makes under the engine's lock, bounded by a range and a limit, that says where i
   number below one.
 - **Where a walk stopped is on the wire, never inferred.** `next_start` is empty at the end of the range, and the client
   gives null for it. `FindUndefinedCode` has `complete` beside it, because its `next_start` also pages rows of a sweep that
-  did reach the end; the census has only its budget to stop it, and the site list only its page.
-- **The limits are the server's.** A page is at most 1000 rows and a sweep or a census reads two million instructions in one
-  call, so that the engine's lock is held for a bounded read; the measured cost is in D-A1-3 and D-A1-4.
+  did reach the end, and `stopped_at`, because a sweep that counts on past its page stops far from where the next page
+  starts: `total` counts the runs from `start` up to `stopped_at`, which is empty when the sweep reached the end. The census
+  has only its budget to stop it, and the site list only its page.
+- **The limits are the server's.** A page is at most 1000 rows, a sweep or a census reads two million instructions in one
+  call, and the context settings of `GetFlowGaps` are tried at 1024 places at most, so that the engine's lock is held for a
+  bounded read; the measured cost is in D-A1-1, D-A1-3 and D-A1-4. The rest of `GetFlowGaps` walks the instructions of what
+  it was asked about, the functions named or the whole program, with no page, as it did before.
 - **An older server.** The three RPCs and the new fields ride wire revision 2, which the client asks for before its first
   call (B52), so a server without them is refused at the start and not asked. A build from between commits of revision 2
   answers a new RPC with gRPC's unimplemented status and leaves a new field zero.

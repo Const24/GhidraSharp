@@ -188,12 +188,13 @@ when the program closes. `RenameSymbol`, `SetComment` and `SetBookmark` return t
 ### The escape hatch
 
 - `RunScript` — run any GhidraScript, capture its output and what the program's change events said it did
-- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites, calls from code in no function, calls into code no
-  function holds, flows into the middle of an instruction, misaligned instructions and places a flow goes on to that do not
-  decode, with the languages and the context settings that decode them, over functions or the whole program
-- `ListFlowGapSites` — the instructions behind those counts by kind, each with its function, a page at a time over a range
+- `GetFlowGaps` — count unresolved computed jumps, unresolved call sites, calls from code in no function, calls to an address
+  where no function starts, flows into the middle of an instruction, misaligned instructions and places a flow goes on to
+  that do not decode, with the languages and the context settings that decode them, over functions or the whole program
+- `ListFlowGapSites` — the instructions behind six of those counts by kind, each with its function and, where a call lands
+  in the middle of one, that function, a page at a time over a range
 - `FindUndefinedCode` — runs of undefined bytes in executable blocks that decode as code no flow reached, a lead, a page at
-  a time over a range
+  a time over a range, or counted on to where the sweep says it stopped
 - `GetInstructionCensus` — the instructions of a range by mnemonic, the ones only another language reads, and the values
   loaded from fixed addresses, counted on the server
 
