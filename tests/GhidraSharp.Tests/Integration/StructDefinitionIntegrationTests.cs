@@ -1,9 +1,8 @@
-using System.Buffers.Binary;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
-using Const24.GhidraSharp.Tests.Correctness;
 using ModelContextProtocol;
+using static Const24.GhidraSharp.Tests.Integration.StructBench;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -19,52 +18,13 @@ public sealed class StructDefinitionIntegrationTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private const string Reader = "0x2070";
-    private const string TableAt = "0x20a0";
-
-    private static readonly StructFieldEntry[] ThreeShorts = [new(0, "short", "a"), new(2, "short", "b"), new(4, "short", "c")];
-    private static readonly StructFieldEntry[] AnIntAndAShort = [new(0, "int", "id"), new(4, "short", "c")];
-
-    // The SH-2 image with a reader of the second record's middle word, and sixteen records of three words at 0x20a0.
-    private static PlacedBench Bench()
-    {
-        var image = Sh2Image.Build();
-        // The table's address is built from immediates: one read from a pool in writable memory is no constant to the decompiler.
-        foreach (var (at, word) in new[] { (0x70, 0xE121), (0x72, 0x4118), (0x74, 0x71A0), (0x76, 0x8514), (0x78, 0x000B), (0x7A, 0x0009) })
-        {
-            // mov #0x21,r1; shll8 r1; add #-0x60,r1; mov.w @(8,r1),r0; rts; nop
-            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(at), (ushort)word);
-        }
-        for (var record = 0; record < 16; record++)
-        {
-            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(0xA0 + (6 * record)), (ushort)record);
-            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(0xA2 + (6 * record)), (ushort)(0x100 + record));
-            BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(0xA4 + (6 * record)), (ushort)(0x200 + record));
-        }
-        return new PlacedBench(image, Sh2Image.Language, Sh2Image.Base);
-    }
-
-    private static Task<object> DefineAsync(
-        PlacedBench bench, string? name = null, StructFieldEntry[]? fields = null, int size = 0, string? cSource = null, bool replace = false) =>
-        AnnotationTools.DefineStruct(bench.Sessions, bench.Journal, bench.ProgramId, name, fields, size, cSource, replace, Ct);
-
-    private static Task<string> SetTypeAsync(PlacedBench bench, string address, string type) =>
-        AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, address, type, Ct);
 
     private static List<(object? Name, object? Kind, object? Size, object? Outcome)> Types(object reply) =>
         [.. ((IEnumerable<object>)ToolReply.Field(reply, "types")!).Select(row =>
             (ToolReply.Field(row, "name"), ToolReply.Field(row, "kind"), ToolReply.Field(row, "size"), ToolReply.Field(row, "outcome")))];
 
-    private static (object? Defined, object? Refusal) Said(object reply) => (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "refusal"));
-
-    private static Task<List<(int Offset, string Type, string Name)>> MembersAsync(PlacedBench bench, string type) =>
-        bench.WithClientAsync(async client =>
-            (await client.GetDataTypeAsync(type, Ct)).Members.Select(member => (member.Offset, member.DataType, member.FieldName)).ToList());
-
     private static async Task<List<MarkupEntry>> TypeLinesAsync(PlacedBench bench) =>
         [.. (await bench.Journal.ReadAsync(bench.Sha, Ct)).Where(line => line.Kind == "define_struct")];
-
-    private static Dictionary<string, int> Bucket(object report, string bucket) =>
-        new((IDictionary<string, int>)ToolReply.Field(report, bucket)!);
 
     [Fact]
     public async Task A_struct_stated_by_its_fields_is_a_type_set_type_names_and_the_decompiler_reads_by_field()
@@ -226,82 +186,6 @@ public sealed class StructDefinitionIntegrationTests
 
         Assert.Equal(2, Bucket(report, "applied")["define_struct"]);
         Assert.Equal([(0, "Rec6", "first"), (8, "Pair", "second"), (16, "Mode", "mode")], await MembersAsync(bench, "Holder"));
-    }
-
-    private const string NextToTable = "0x20a8";
-    private const string PastTable = "0x20b0";
-
-    // The calls of a sequence, each taken live, and the types it leaves. Each round that ordered type lines by the types
-    // they name met a sequence like one of these that it could not replay.
-    private static async Task<string[]> TakeLiveAsync(PlacedBench bench, string sequence)
-    {
-        static async Task AcceptedAsync(Task<object> call) => Assert.Equal((true, null), Said(await call));
-        switch (sequence)
-        {
-            case "held":
-                await AcceptedAsync(DefineAsync(bench, "Inner", [new(0, "int", "x")]));
-                await AcceptedAsync(DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(8, "int", "y")]));
-                await SetTypeAsync(bench, TableAt, "Outer");
-                await AcceptedAsync(DefineAsync(bench, "Inner", [new(0, "short", "lo"), new(2, "short", "hi")], replace: true));
-                return ["Inner", "Outer"];
-            case "pointer":
-            case "comment":
-                await AcceptedAsync(DefineAsync(bench, "Inner", [new(0, "int", "x"), new(4, "int", "y")]));
-                await AcceptedAsync(DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(8, "int", "n")]));
-                await SetTypeAsync(bench, TableAt, "Outer");
-                // The same length, and Outer unpacked, so the alignment C gives Inner reaches no holder.
-                await AcceptedAsync(DefineAsync(
-                    bench,
-                    cSource: sequence == "pointer"
-                        ? "struct Inner { int x; struct Outer *o; };"
-                        : "struct Inner { int x; unsigned int y; }; /* held by Outer */",
-                    replace: true));
-                return ["Inner", "Outer"];
-            case "grown":
-                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]));
-                await SetTypeAsync(bench, TableAt, "Rec");
-                await SetTypeAsync(bench, NextToTable, "int");
-                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
-                return ["Rec"];
-            case "retyped":
-                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]));
-                await SetTypeAsync(bench, PastTable, "int");
-                await SetTypeAsync(bench, TableAt, "Rec");
-                await SetTypeAsync(bench, NextToTable, "int");
-                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
-                await SetTypeAsync(bench, PastTable, "Rec");
-                return ["Rec"];
-            case "named":
-                await AcceptedAsync(DefineAsync(bench, "A", [new(0, "int", "a"), new(4, "int", "b")]));
-                await AcceptedAsync(DefineAsync(bench, "B", [new(0, "A *", "p")]));
-                await SetTypeAsync(bench, TableAt, "A");
-                await SetTypeAsync(bench, NextToTable, "int");
-                await AcceptedAsync(DefineAsync(bench, "A", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
-                return ["A", "B"];
-            case "completed":
-                await AcceptedAsync(DefineAsync(bench, cSource: "struct H8 { struct Gone *g; int n; };"));
-                await SetTypeAsync(bench, TableAt, "H8");
-                await AcceptedAsync(DefineAsync(bench, cSource: "struct Gone { int a; short b; };"));
-                await SetTypeAsync(bench, NextToTable, "Gone");
-                return ["Gone", "H8"];
-            case "completed_over_data":
-                await AcceptedAsync(DefineAsync(bench, cSource: "typedef struct Opaque Handle;"));
-                await SetTypeAsync(bench, TableAt, "Handle");
-                await AcceptedAsync(DefineAsync(bench, cSource: "struct Opaque { int a; short b; };", replace: true));
-                return ["Opaque"];
-            case "shrunk":
-                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")]));
-                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")], replace: true));
-                await SetTypeAsync(bench, TableAt, "Rec");
-                await SetTypeAsync(bench, NextToTable, "int");
-                return ["Rec"];
-            default:
-                // Made with no line, as a script makes a type, so the set_type line naming it comes before any type line.
-                await bench.WithClientAsync(client => client.DefineStructAsync("Rec6", [.. ThreeShorts.Select(f => new StructField(f.Offset, f.Type, f.Name))], ct: Ct));
-                await SetTypeAsync(bench, TableAt, "Rec6");
-                await AcceptedAsync(DefineAsync(bench, "Rec6", AnIntAndAShort, replace: true));
-                return ["Rec6"];
-        }
     }
 
     // Each type's members, and the data at the table and after it.

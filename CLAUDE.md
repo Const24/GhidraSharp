@@ -96,6 +96,14 @@ on images whose every instruction is written in the test, with controls that mus
 the same prerequisites, and runs alone with
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Correctness"`.
 
+`GHIDRASHARP_REPLAY_SWEEP`, on as the strict variable is, runs the replay sweep, the one test a strict run skips without
+it. `ReplaySweepIntegrationTests` takes every sequence of `define_struct` and `set_type` calls over its alphabet up to
+`GHIDRASHARP_REPLAY_SWEEP_LENGTH` (3) live, and `GHIDRASHARP_REPLAY_SWEEP_SAMPLE` (500) seeded longer ones, on
+`GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches at once (6, at most 8), replays each journal on a rebuilt store, and writes
+each sequence that breaks one of its five properties to the TSV `GHIDRASHARP_REPLAY_SWEEP_TSV` names. With 8 benches it
+takes about 45 minutes; its named rows run in every run. Run it whole at each change to the fold or the replay:
+`dotnet test --project tests/GhidraSharp.Tests --no-build --filter-method "*Every_sequence_up_to_a_length*"`.
+
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
   "warning" in its output.
 - **A running consumer locks the build output.** An MCP server, or any process holding
