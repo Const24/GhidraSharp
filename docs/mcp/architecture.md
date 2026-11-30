@@ -121,6 +121,8 @@ commit the server that wrote it was built from (D164):
 
 The table gives the names in the file. `markup_history` replies with every field in snake_case, as every reply is (D55):
 `engineVersion` reaches a caller as `engine_version`, and a range's `fileOffset` in `placement.memory_plan` as `file_offset`.
+`placement.context` holds the context register values an import stated, each `register`, `value` and, for a range, `start`
+and `end`; a line written before the field has none, and states none.
 
 What the lines say beyond their fields:
 

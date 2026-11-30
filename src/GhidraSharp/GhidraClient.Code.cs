@@ -486,15 +486,24 @@ public sealed partial class GhidraClient
     /// Another language to decode under, which reads the bytes at the same offsets with its default context; <c>null</c>
     /// decodes under the program's language with the context the program records.
     /// </param>
+    /// <param name="context">
+    /// Values for fields of the context register that stand over the recorded or default ones where they hold, for
+    /// this call alone: what the bytes read as in another instruction set, with nothing written.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">No program is open, the address is invalid, the count is out of range, or no language has the id.</exception>
+    /// <exception cref="GhidraException">
+    /// No program is open, the address is invalid, the count is out of range, no language has the id, or the language
+    /// does not take an entry of the context.
+    /// </exception>
     public async Task<InstructionDecoding> DecodeInstructionsAsync(
-        string address, int count = 0, string? languageId = null, CancellationToken ct = default)
+        string address, int count = 0, string? languageId = null, IReadOnlyList<ContextValue>? context = null,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        var reply = await _client.DecodeInstructionsAsync(
-            new DecodeInstructionsRequest { Address = address, Count = (uint)count, LanguageId = languageId ?? "" }, cancellationToken: ct);
+        var request = new DecodeInstructionsRequest { Address = address, Count = (uint)count, LanguageId = languageId ?? "" };
+        request.Context.AddRange((context ?? []).Select(ToWire));
+        var reply = await _client.DecodeInstructionsAsync(request, cancellationToken: ct);
         if (!reply.Success)
         {
             throw new GhidraException($"DecodeInstructions failed: {reply.Error}");

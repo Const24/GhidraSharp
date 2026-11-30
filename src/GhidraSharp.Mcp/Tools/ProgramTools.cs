@@ -15,7 +15,7 @@ public sealed class ProgramTools
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
         "valid until you close it — keep it. Opening the same binary again returns the same id. A placement " +
-        "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile) that the binary's first " +
+        "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile, context) that the binary's first " +
         "import was not made with opens another import beside it, a program of its own with its own id, markup and " +
         "journal, and import_tag says its tag; stating it again reopens it, and stating nothing opens the first import. A " +
         "language, base or entry an import left to the container or the loader counts as what it came to, the value " +
@@ -87,6 +87,16 @@ public sealed class ProgramTools
             "import after the first.")]
         string? seedFile = null,
         [Description(
+            "Values for fields of the language's context register, set before anything is decoded: each entry is a register, " +
+            "a value, and start and end (end included) or neither for everywhere the program has memory. For code in an " +
+            "instruction set that a bit of the context names and no language variant starts in: PowerPC VLE is vle 1 under " +
+            "a VLE language, which otherwise decodes as plain PowerPC and finds almost no code. Where a language variant " +
+            "says it, as ARM:LE:32:Cortex says Thumb, name the variant instead. A register the language's context " +
+            "register has no field of, in the language's own spelling and case, or a value past the field's width, refuses the " +
+            "import, and the refusal lists the fields. An entry for a range stands over one for everywhere, and two for one " +
+            "register may not overlap.")]
+        IReadOnlyList<ContextEntry>? context = null,
+        [Description(
             "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
             "open: what that process last saved, without waiting for it to let go. Changes it has not saved are not in the " +
             "copy, nothing done on the copy reaches the project or the journal, and close_program deletes it. Needs the " +
@@ -118,6 +128,7 @@ public sealed class ProgramTools
             MemoryPlan = memoryPlan,
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
+            Context = context is null or { Count: 0 } ? null : context,
         };
         var s = separateCopy
             ? await sessions.OpenSeparateCopyAsync(program, spec, ct).ConfigureAwait(false)
@@ -156,6 +167,7 @@ public sealed class ProgramTools
             memory_plan = MemoryPlanEntry.Reply(s.Import?.MemoryPlan),
             analyzer_options = s.Import?.AnalyzerOptions,
             seeds_sha256 = s.Import?.SeedsSha256,
+            context = ContextEntry.Reply(s.Import?.Context),
             functions = functions?.Count,
             external_functions = imports?.Count(i => i.IsFunction),
             not_counted = counted ? null : NotCountedUnderAScript,
@@ -350,6 +362,7 @@ public sealed class ProgramTools
             language = s.Language,
             base_address = s.ImageBase,
             entry_point = s.Import?.EntryPoint,
+            context = ContextEntry.Reply(s.Import?.Context),
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
             // Suspended is not closed: the id still works, the next call through it just pays a few
@@ -390,6 +403,7 @@ public sealed class ProgramTools
                 memory_plan = MemoryPlanEntry.Reply(e.Import.MemoryPlan),
                 analyzer_options = e.Import.AnalyzerOptions,
                 seeds_sha256 = e.Import.SeedsSha256,
+                context = ContextEntry.Reply(e.Import.Context),
                 imported_at = e.ImportedBy?.At,
                 imported_by = e.ImportedBy is not { } by ? null : new
                 {

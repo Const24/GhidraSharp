@@ -164,7 +164,7 @@ public sealed class WireRevisionTests
     {
         var now = (GhidraClient.WireRevision, WireHash(GhidrasharpReflection.Descriptor));
 
-        Assert.True(now == (2, "f1ec1fd10ee95fee06fceb38cd74aa98a1abb73a087356f6158ab16ea708379b"), $"What is sent changed, or the revision did, and the pair is now {now}.");
+        Assert.True(now == (2, "87d502951186839c254a46f7835815ae29229d740d48c7d96c6cb1785ce7400a"), $"What is sent changed, or the revision did, and the pair is now {now}.");
     }
 
     [Fact]

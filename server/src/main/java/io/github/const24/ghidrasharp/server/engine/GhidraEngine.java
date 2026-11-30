@@ -121,7 +121,7 @@ public interface GhidraEngine {
      * Decode up to {@code count} instructions in address order from {@code address}, writing nothing. An empty
      * {@code languageId} is the program's language with its context; another reads the bytes at the same offsets.
      */
-    DecodeResult decodeInstructions(String address, int count, String languageId);
+    DecodeResult decodeInstructions(String address, int count, String languageId, List<ContextValue> context);
 
     /**
      * Reads {@code count} code pointers at {@code address} and makes a function where each leads, by the rule an
@@ -342,7 +342,15 @@ public interface GhidraEngine {
             Map<String, Boolean> analyzerOptions,
             List<String> codeSeeds,
             List<FunctionSeed> functionSeeds,
-            List<PointerTable> pointerTables) {
+            List<PointerTable> pointerTables,
+            List<ContextValue> context) {
+    }
+
+    /**
+     * A value for one field of the context register, over start to end, end included, or everywhere the program has
+     * memory when both are blank. The value is unsigned.
+     */
+    record ContextValue(String register, long value, String start, String end) {
     }
 
     /** Consecutive code pointers of the program's pointer size and byte order, from address on. */

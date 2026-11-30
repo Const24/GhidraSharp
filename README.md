@@ -140,7 +140,8 @@ unless its line names the client's methods in parentheses after the RPC.
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `DecodeInstructions` — the bytes at an address decoded into instructions in address order, under the program's language
-  or another, writing nothing, each row saying what the listing holds there
+  or another, and under context register values the call states, writing nothing, each row saying what the listing holds
+  there
 - `GetFlowBody` — the code a function starting at an address no function holds would have: its ranges, its instructions, the
   functions it calls and where decoding stopped, followed from the address by the rule a function's body is made by, writing
   nothing

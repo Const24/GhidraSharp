@@ -1900,7 +1900,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+    public DecodeResult decodeInstructions(String address, int count, String languageId, List<ContextValue> context) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -1910,7 +1910,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (at == null) {
                     return DecodeResult.failure("bad address: " + address);
                 }
-                return InstructionDecoder.decode(program, at, count, languageId);
+                return InstructionDecoder.decode(program, at, count, languageId, context);
             }
         } catch (Exception e) {
             return DecodeResult.failure(describe(e));
@@ -2661,7 +2661,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         String entryPoint = plan.entryPoint();
         String base = baseAddress == null ? "" : baseAddress.trim();
         String entry = entryPoint == null ? "" : entryPoint.trim();
-        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty() && plan.pointerTables().isEmpty()) {
+        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty() && plan.pointerTables().isEmpty()
+                && plan.context().isEmpty()) {
             return null;
         }
 
@@ -2692,6 +2693,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             // After the execute bit, so that a range can take it back, and before the entry, which decodes under it.
             ImportPlanSteps.applyMemoryPlan(p, plan.memoryPlan(), warnings);
+            // Over the memory the plan left, and before the first instruction: Ghidra refuses a context change where one
+            // stands, and the entry, the seeds and analysis all decode under what is set here.
+            StatedContext.of(p.getLanguage(), plan.context(), text -> parseAddressIn(p, text)).applyTo(p);
             // Read through the plan's ranges, and before the entry, which may be one of the places they lead to.
             pointed.addAll(PointerTables.read(p, plan.pointerTables()));
             // For a raw import the base IS the natural start; a caller whose image opens with a vector

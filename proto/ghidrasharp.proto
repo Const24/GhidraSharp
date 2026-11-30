@@ -618,6 +618,9 @@ message DecodeInstructionsRequest {
   // Empty: the program's language, with the context the program records at each address. A language id: that
   // language reads the bytes at the same offsets of its default space, with its default context.
   string language_id = 3;
+  // Values that stand in for the context's own where they apply, for this call alone. An entry the language does
+  // not take fails the call, as it refuses an import.
+  repeated ContextValue context = 4;
 }
 
 message DecodedInstruction {
@@ -861,6 +864,22 @@ message CreateProjectRequest {
   // before analysis and made a function after it, as a code seed and a function seed would be. Where the language
   // marks an instruction set by the low bit of a code address, a pointer with that bit set is decoded in that set.
   repeated PointerTable pointer_tables = 12;
+
+  // Set after the memory plan and before anything is decoded, since Ghidra refuses a context change where an
+  // instruction stands. An entry the language does not take refuses the import.
+  repeated ContextValue context = 13;
+}
+
+// A value for one field of the language's context register, which decides how bytes decode: the instruction set, an
+// operand size. The field is named exactly as the language spells it, and a name the context register has no field
+// of, or a value past the field's width, is refused.
+message ContextValue {
+  string register = 1;
+  uint64 value = 2;
+  // The range the value holds over, hex, "0x" optional, end included. Both empty: everywhere the program has memory.
+  // Two entries for one field may not overlap, and one stated for a range stands over one stated everywhere.
+  string start = 3;
+  string end = 4;
 }
 
 // Consecutive code pointers of the program's pointer size and byte order, such as a vector table.

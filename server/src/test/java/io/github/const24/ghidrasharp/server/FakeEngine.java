@@ -115,8 +115,11 @@ class FakeEngine implements GhidraEngine {
         return new DecompileResult(true, "int f(void) { return 1; }", "int f(void)", address, "").withoutFunction();
     }
 
+    List<ContextValue> decodeContext = List.of();
+
     @Override
-    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+    public DecodeResult decodeInstructions(String address, int count, String languageId, List<ContextValue> context) {
+        decodeContext = context;
         return new DecodeResult(true, "", languageId.isBlank() ? "SuperH:BE:32:SH-2" : languageId,
                 List.of(new DecodedInstruction(address, "mov", "mov #0x1,r0", new byte[] {(byte) 0xE0, 0x01}, "FALL_THROUGH", "undefined")),
                 "00001002", count == 1 ? "count" : "undecodable");

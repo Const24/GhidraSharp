@@ -29,6 +29,49 @@ public sealed class ImportTagTests
         Assert.NotEqual(unset, PersistStore.ImportTagFor(Placed(Code, Mirror with { Volatile = true }), statedSeeds: null));
     }
 
+    private static string TagWith(params ContextEntry[] context) =>
+        PersistStore.ImportTagFor(Placed(Code, Mirror) with { Context = context }, statedSeeds: null);
+
+    [Fact]
+    public void A_context_is_part_of_the_tag_in_one_spelling_and_no_part_of_it_when_none_is_stated()
+    {
+        Assert.Equal(TagBeforeTheNewFields, TagWith());
+        var everywhere = TagWith(new ContextEntry("vle", 1));
+        Assert.NotEqual(TagBeforeTheNewFields, everywhere);
+        Assert.NotEqual(everywhere, TagWith(new ContextEntry("vle", 0)));
+        Assert.NotEqual(everywhere, TagWith(new ContextEntry("vle", 1, "0x0", "0xFF")));
+        // The register keeps its case, which is how a language tells two fields apart.
+        Assert.NotEqual(everywhere, TagWith(new ContextEntry("VLE", 1)));
+        Assert.Equal(
+            TagWith(new ContextEntry("vle", 1, "0x0", "0xFF"), new ContextEntry("TMode", 0)),
+            TagWith(new ContextEntry(" TMode ", 0), new ContextEntry("vle", 1, "0000", "ff")));
+    }
+
+    [Fact]
+    public void A_context_survives_the_store_record_and_a_record_written_before_the_field_reads_as_none()
+    {
+        var root = Directory.CreateTempSubdirectory("ghs_import_tag_").FullName;
+        try
+        {
+            var store = new PersistStore(root);
+            var key = new string('a', 64);
+            Directory.CreateDirectory(store.DirectoryFor(key));
+            store.SaveImport(key, Placed(Code) with { Context = [new ContextEntry("vle", 1, "0x0", "0xFF"), new ContextEntry("vle", 0)] });
+
+            Assert.Equal([new ContextEntry("vle", 0), new ContextEntry("vle", 1, "0", "ff")], store.ReadImport(key).Context);
+
+            // The record as 0.7.x wrote it for this placement.
+            File.WriteAllLines(Path.Combine(store.DirectoryFor(key), ".import"), ["language=SuperH:BE:32:SH-2", "base=0x2000", "entry=0x2000"]);
+            var before = store.ReadImport(key);
+            Assert.Null(before.Context);
+            Assert.Equal(("SuperH:BE:32:SH-2", "0x2000", "0x2000"), (before.LanguageId, before.BaseAddress, before.EntryPoint));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void A_volatile_range_survives_the_store_record_and_one_without_it_reads_as_unset()
     {

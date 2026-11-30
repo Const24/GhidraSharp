@@ -74,6 +74,7 @@ import io.github.const24.ghidrasharp.proto.BookmarksReply;
 import io.github.const24.ghidrasharp.proto.BookmarksRequest;
 import io.github.const24.ghidrasharp.proto.CommentsReply;
 import io.github.const24.ghidrasharp.proto.CommentsRequest;
+import io.github.const24.ghidrasharp.proto.ContextValue;
 import io.github.const24.ghidrasharp.proto.CreateProjectRequest;
 import io.github.const24.ghidrasharp.proto.InstructionDetail;
 import io.github.const24.ghidrasharp.proto.InstructionDetailReply;
@@ -711,7 +712,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void decodeInstructions(DecodeInstructionsRequest request, StreamObserver<DecodeInstructionsReply> responseObserver) {
-        GhidraEngine.DecodeResult r = engine.decodeInstructions(request.getAddress(), request.getCount(), request.getLanguageId());
+        GhidraEngine.DecodeResult r = engine.decodeInstructions(
+                request.getAddress(), request.getCount(), request.getLanguageId(), toContext(request.getContextList()));
 
         DecodeInstructionsReply.Builder reply = DecodeInstructionsReply.newBuilder()
                 .setSuccess(r.success())
@@ -1244,7 +1246,14 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                         .toList(),
                 request.getPointerTablesList().stream()
                         .map(table -> new GhidraEngine.PointerTable(table.getAddress(), table.getCount()))
-                        .toList());
+                        .toList(),
+                toContext(request.getContextList()));
+    }
+
+    private static java.util.List<GhidraEngine.ContextValue> toContext(java.util.List<ContextValue> stated) {
+        return stated.stream()
+                .map(value -> new GhidraEngine.ContextValue(value.getRegister(), value.getValue(), value.getStart(), value.getEnd()))
+                .toList();
     }
 
     private static OpenProgramReply toReply(GhidraEngine.OpenResult r) {

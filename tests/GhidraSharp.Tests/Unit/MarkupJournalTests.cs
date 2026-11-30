@@ -213,6 +213,28 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task A_placement_line_keeps_the_context_and_one_written_before_the_field_states_none()
+    {
+        using var journal = NewJournal();
+        const string Before = """{"v":2,"ts":"2026-01-01T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"PowerPC:BE:64:VLE-32addr","base":"0"}}""";
+        await File.WriteAllLinesAsync(journal.PathFor(Sha), [Before], TestContext.Current.CancellationToken);
+
+        var before = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken))!.ToSpec();
+
+        Assert.Null(before.Context);
+        Assert.Equal(PersistStore.ImportTagFor(new PersistStore.ImportSpec("PowerPC:BE:64:VLE-32addr", "0", null), null), PersistStore.ImportTagFor(before, null));
+
+        const string With = """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"PowerPC:BE:64:VLE-32addr","base":"0","context":[{"register":"vle","value":1,"start":"0","end":"ff"},{"register":"vle","value":0}]}}""";
+        await File.AppendAllLinesAsync(journal.PathFor(Sha), [With], TestContext.Current.CancellationToken);
+
+        var stated = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken))!;
+
+        Assert.Equal([new ContextEntry("vle", 1, "0", "ff"), new ContextEntry("vle", 0)], stated.ToSpec().Context);
+        // What a line written from that placement holds, so that the next reader gets the same.
+        Assert.Equal(stated.Context, ImportPlacement.Of(stated.ToSpec())!.Context);
+    }
+
+    [Fact]
     public async Task A_script_line_points_at_its_source_and_says_what_it_was_given()
     {
         using var journal = NewJournal();

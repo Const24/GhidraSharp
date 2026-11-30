@@ -4258,3 +4258,40 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
 - **What holds it:** `StructDefinitionIntegrationTests`, on an SH-2 image with a reader of one word of a table of
   six-byte records: the decompiler reads `[1].b` once the table is typed, a wiped store gets the type and the
   `set_type` back, and a layout the journal never held is a conflict. `MarkupFoldTests` holds the fold.
+
+## D-A2-9 — an import and a decode take context register values, which D128 had rejected
+
+**Accepted (reverses D128's rejection of the register-context seed; the rest of D128 stands).** D128 measured one case
+where context decided, ARM's Thumb, found the language variant and a pointer's low bit enough, and concluded "Elsewhere
+the language variant is the lever". PowerPC VLE is the counterexample. In Ghidra 12.2 `vle` is a bit of the context
+register, both VLE languages share a processor specification that sets no context, and so no variant starts with it
+set: eight bytes of VLE code imported raw under `PowerPC:BE:64:VLE-32addr` gave one instruction, a plain branch, and
+`decode` under either VLE language read the same. With the bit set by a script before disassembly the listing read
+the three VLE instructions. No typed verb could say so.
+
+- **`context` on `open_program`,** a list of `{register, value, start, end}`: a field of the language's context
+  register, its value, and a range with `end` included, or neither bound for everywhere the program has memory. It is
+  set after the memory plan and before the entry, the seeds and analysis decode anything, which D128 measured as the one
+  moment: Ghidra refuses a context change where an instruction stands.
+- **It is part of the import's identity,** as the memory plan is: the tag hashes its canonical text, registers in
+  order and addresses in one spelling, and that text is absent when none is stated, so an import made before the option
+  keeps its tag, its folder and its id. The store's record and the journal's `placement` keep it, `open_program`,
+  `list_programs` and `list_store` give it back, and a wiped store is imported again under it.
+- **Refused, not guessed.** A register that is no field of the context register, a name in another case, a value past
+  the field's width, a range holding none of the program's memory and two entries for one register that overlap each
+  refuse the import, and an unknown name lists the fields the language has. An entry for a range stands over one for
+  everywhere, in any order of stating. One spelling for a field keeps one placement from being two imports.
+- **`context` on `decode`** reads the bytes under the stated values for that call, over what the program records or,
+  under a `languageId`, over what that language starts with, and writes nothing. It is how a bit is checked against the
+  bytes before an import is made with it, and what `decoded_by_variants` cannot say: a set that a context bit names
+  decodes under no variant.
+- **Not in the seed file.** A seed file is a list of addresses that grows after the first look; context decides how
+  every one of them decodes, and belongs with the language and the base.
+- **Not built: values for registers outside the context,** such as a global pointer assumed at a function's entry.
+  They change what analysis propagates and not how bytes decode, can be set after import, and nothing measured asks
+  for them here.
+- **Rejected: more language variants.** The languages are Ghidra's, and a variant per context bit is not ours to add.
+- **What holds it:** `ContextRegisterIntegrationTests`, on an image written by hand: the import without the bit reads
+  one branch and with it three VLE instructions, as another import beside the first; a range holds where stated alone;
+  each refusal leaves nothing in the store; an ELF takes the bit as a raw image does; a wiped store comes back under the
+  journal's context. `ImportTagTests` holds a tag written before the field.

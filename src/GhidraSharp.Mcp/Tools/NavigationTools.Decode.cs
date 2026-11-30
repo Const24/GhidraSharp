@@ -23,13 +23,19 @@ public sealed partial class NavigationTools
         "on its branch. Where the low bit of an address names " +
         "the instruction set (ARM Thumb), rows carry the even address and stopped_at keeps the bit, under languageId too. languageId " +
         "decodes under another language, with the bytes at the same offsets and the context a program imported under that language starts with; survey_program's " +
-        "decoded_by_variants names the ones to try.")]
+        "decoded_by_variants names the ones to try. context states values for fields of the context register that stand, for " +
+        "this call, over the ones the program records or the language starts with: what the bytes read as in an instruction " +
+        "set a context bit names, such as vle 1 under a PowerPC VLE language, before an import is made with that context.")]
     public static async Task<object> Decode(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         [Description("Where the first instruction starts (hex).")] string address,
         [Description("How many instructions at most, 1 to 256.")] int count = 16,
         [Description("A language id from list_languages to decode under instead of the program's own.")] string? languageId = null,
+        [Description(
+            "Context register values to decode under, as open_program's context states them: each a register, a value, and " +
+            "start and end or neither for every address. One the language does not take fails the call and lists the fields.")]
+        IReadOnlyList<ContextEntry>? context = null,
         CancellationToken ct = default)
     {
         if (count is < 1 or > MostDecoded)
@@ -38,7 +44,7 @@ public sealed partial class NavigationTools
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var decoded = await lease.Session.Client.DecodeInstructionsAsync(
-            address, count, string.IsNullOrWhiteSpace(languageId) ? null : languageId, ct).ConfigureAwait(false);
+            address, count, string.IsNullOrWhiteSpace(languageId) ? null : languageId, ContextEntry.ToValues(context), ct).ConfigureAwait(false);
         return new
         {
             language = decoded.LanguageId,

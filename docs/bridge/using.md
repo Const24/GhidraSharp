@@ -79,6 +79,13 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   bit (ARM's Thumb) a pointer with the bit set leads to code decoded under that set, and `DefineFunctionAsync` takes
   such an odd address too; `InstructionSetBit` on the outcome says the function's code stands under that set, which its
   even entry does not.
+- **A context register value** is stated as `ImportPlan.Context`, each a `ContextValue` with the field's `Register` name
+  and `Value`, and `Start` and `End` for a range or neither for everywhere the program has memory. It is set after the
+  memory plan and before the first instruction is decoded, which is the one moment Ghidra takes it: a change where an
+  instruction stands is refused. It is for an instruction set that a bit of the context names and no language starts
+  in, as PowerPC's `vle` under a VLE language. `DecodeInstructionsAsync(address, context: ...)` reads the bytes under
+  the same values and writes nothing, on the program's language or another. A name the language's context register has
+  no field of, or a value past the field's width, fails either call, and the message lists the fields.
 - **A struct the program does not have** is made with `DefineStructAsync(name, fields)`, each field a
   `StructField(offset, type, name)`, or with `DefineTypesFromSourceAsync(cSource)`, which makes every type C declarations
   declare; `ApplyDataTypeAsync` then takes the name, and `Name[16]` for an array of it. A definition that cannot be made

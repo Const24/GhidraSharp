@@ -37,7 +37,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+    public DecodeResult decodeInstructions(String address, int count, String languageId, java.util.List<ContextValue> context) {
         return DecodeResult.failure("DecodeInstructions not implemented yet (StubEngine)");
     }
 

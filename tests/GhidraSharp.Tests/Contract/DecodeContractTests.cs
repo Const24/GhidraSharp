@@ -8,7 +8,7 @@ public sealed class DecodeContractTests
         var fake = new HappyFake();
         await using var server = await FakeServer.StartAsync(fake);
 
-        var decoded = await server.Client.DecodeInstructionsAsync("00001000", 2, "SuperH:BE:32:SH-2A", TestContext.Current.CancellationToken);
+        var decoded = await server.Client.DecodeInstructionsAsync("00001000", 2, "SuperH:BE:32:SH-2A", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal((2u, "SuperH:BE:32:SH-2A"), (fake.Decoded!.Count, fake.Decoded.LanguageId));
         Assert.Equal("SuperH:BE:32:SH-2A", decoded.LanguageId);
@@ -33,7 +33,24 @@ public sealed class DecodeContractTests
         var decoded = await server.Client.DecodeInstructionsAsync("00001000", ct: TestContext.Current.CancellationToken);
 
         Assert.Equal((0u, ""), (fake.Decoded!.Count, fake.Decoded.LanguageId));
+        Assert.Empty(fake.Decoded.Context);
         Assert.Equal("SuperH:BE:32:SH-2", decoded.LanguageId);
+    }
+
+    [Fact]
+    public async Task A_decode_sends_each_context_value_with_its_range_or_with_none()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        await server.Client.DecodeInstructionsAsync(
+            "00001000",
+            context: [new ContextValue { Register = "vle", Value = 1 }, new ContextValue { Register = "mode", Value = ulong.MaxValue, Start = "1000", End = "1fff" }],
+            ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [("vle", 1UL, "", ""), ("mode", ulong.MaxValue, "1000", "1fff")],
+            fake.Decoded!.Context.Select(value => (value.Register, value.Value, value.Start, value.End)));
     }
 
     [Fact]

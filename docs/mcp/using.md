@@ -184,7 +184,7 @@ to that it has none of. `SuperH:BE:32:SH-2` lacks the FPU instructions `SuperH:B
 row. The first call with a filter decodes those encodings under every language involved, about half a second for each SuperH
 language and seconds for ARM's.
 
-Three more things only you can know, all part of the import's identity, so one that differs opens another import:
+Four more things only you can know, all part of the import's identity, so one that differs opens another import:
 
 - **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset, volatile}`. A raw import's one block
   is otherwise
@@ -223,6 +223,22 @@ Three more things only you can know, all part of the import's identity, so one t
     its own. Its address is usually learned from the open program, and a seed file is part of the import's identity:
     stating the table there is another import. `define_pointed_functions` reads the same table on the program that is
     open, by the same rule, and journals each function it makes.
+- **`context`** gives fields of the language's context register a value before anything is decoded, each entry
+  `{register, value, start, end}`, `end` included, or `{register, value}` for everywhere the program has memory. The context
+  register decides how bytes decode, and some instruction sets are a bit of it that no language variant starts with set:
+  a PowerPC VLE image under `PowerPC:BE:64:VLE-32addr` imports as plain PowerPC and finds almost no code, until
+  `context: [{register: "vle", value: 1}]` says it is VLE.
+  - **Try it with `decode` first.** `decode` takes the same `context` and writes nothing, so a bit is checked against the
+    bytes before an import is made with it. A stated value stands over what the program records, for that call.
+  - **Where a language variant says it, name the variant.** ARM's Thumb is `ARM:LE:32:Cortex`, and a pointer's low bit says
+    it for a table; `survey_program`'s `decoded_by_variants` names variants to try. State `context` where none does.
+  - **A register is a field of the context register in the language's own spelling,** `vle` and not `VLE`. Any other name,
+    a register that is no part of the context among them, refuses the import, and the refusal lists the fields the language
+    has. So does a value past the field's width, a range with no memory in it, and two entries for one register that
+    overlap. An entry for a range stands over one for everywhere.
+  - **It works on a container too:** an ELF the loader left in one set imports in the other with the bit stated.
+  - `open_program`, `list_programs` and `list_store` give the `context` an import was made with, and a wiped store is
+    imported again under the one on the journal's import line.
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
   `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
@@ -242,7 +258,8 @@ The import and `survey_program` answer `undecodable_flow_targets`: places a deco
 jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
 decode. Above zero, `undecodable` gives the lowest ten and `decoded_by_variants`, how many of them each other language of the
 processor decodes. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data
-decode under some language too, so a count is a lead and not a verdict.
+decode under some language too, so a count is a lead and not a verdict. An instruction set that a context bit names decodes
+under no variant as it comes, so an empty `decoded_by_variants` does not clear the language: `decode` with a `context` asks.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an
@@ -269,7 +286,7 @@ holds until it ends.
 
 All three placement values are fixed by the import. They are recorded against the cached project and
 reported by `list_programs`. A later open naming a different one, or another `memoryPlan`,
-`analyzerOptions` or `seedFile`, opens another import beside the first: a program of its own, with its
+`analyzerOptions`, `seedFile` or `context`, opens another import beside the first: a program of its own, with its
 own `program_id` (the first import's, a dash and the `import_tag`), markup and journal. Stating the same
 placement again reopens it, and stating nothing opens the first import. A language, base or entry the import
 left to the container or the loader counts as what it came to, the value `list_store` gives, so stating that

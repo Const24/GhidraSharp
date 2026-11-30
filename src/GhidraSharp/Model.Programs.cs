@@ -123,6 +123,33 @@ public sealed record ImportPlan
     /// pointer with that bit set is decoded in that set, which a code seed cannot say.
     /// </summary>
     public IReadOnlyList<PointerTable> PointerTables { get; init; } = [];
+
+    /// <summary>
+    /// Values for fields of the language's context register, set after the memory plan and before anything is decoded:
+    /// where a bit of the context names the instruction set and no language variant starts with it set, as PowerPC's
+    /// <c>vle</c>, this is what makes the import decode in that set. An entry the language does not take refuses the import.
+    /// </summary>
+    public IReadOnlyList<ContextValue> Context { get; init; } = [];
+}
+
+/// <summary>
+/// A value for one field of a language's context register, which decides how bytes decode. It holds from
+/// <see cref="Start"/> to <see cref="End"/>, or everywhere the program has memory when both are <c>null</c>; one stated
+/// for a range stands over one stated everywhere, and two for one field may not overlap.
+/// </summary>
+public sealed record ContextValue
+{
+    /// <summary>The field's name, exactly as the language spells it.</summary>
+    public required string Register { get; init; }
+
+    /// <summary>The field's value. One past the field's width is refused.</summary>
+    public required ulong Value { get; init; }
+
+    /// <summary>Where the value starts to hold, as hex; <c>null</c> with <see cref="End"/> for everywhere.</summary>
+    public string? Start { get; init; }
+
+    /// <summary>The last address the value holds at, as hex.</summary>
+    public string? End { get; init; }
 }
 
 /// <summary>One range of an <see cref="ImportPlan"/>.</summary>

@@ -309,7 +309,7 @@ public sealed class BatchExtractorIntegrationTests
         ]);
 
     // An A32 function: push {r4,lr}; bl helper; ldr r0,[pc,#8]; add r1,pc,#4; pop {r4,pc}, the helper and the literal.
-    private static byte[] ArmElf() => Elf32Arm(0x10060,
+    internal static byte[] ArmElf() => Elf32Arm(0x10060,
         [
             0x10, 0x40, 0x2D, 0xE9, // 10060 push {r4,lr}
             0x02, 0x00, 0x00, 0xEB, // 10064 bl 0x10074

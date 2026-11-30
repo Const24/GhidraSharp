@@ -176,6 +176,7 @@ public sealed partial class SessionManager
                         CodeSeeds = seeds?.Code ?? [],
                         FunctionSeeds = seeds?.Functions ?? [],
                         PointerTables = seeds?.Pointers ?? [],
+                        Context = ContextEntry.ToValues(spec.Context),
                     },
                     ct: ct)
                 .ConfigureAwait(false);
@@ -272,7 +273,7 @@ public sealed partial class SessionManager
         throw new McpException(
             $"{ProgramSession.IdFor(key)} is already imported {differs}, and it is where this placement's import goes, as the " +
             $"two placements' tags are the same. The processor, the base address, the entry point, the memory plan, the " +
-            $"analyzer options and the seeds are all fixed by the import, so reopening cannot change any of them. Whether the " +
+            $"analyzer options, the seeds and the context are all fixed by the import, so reopening cannot change any of them. Whether the " +
             $"program in {store.DirectoryFor(key)} may leave the store is for whoever owns it to decide: it may hold saved markup.");
     }
 
@@ -285,7 +286,8 @@ public sealed partial class SessionManager
             ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", SameAddress)
             ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
             ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
-            ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral);
+            ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral)
+            ?? Conflict("context", ContextEntry.Canonical(wanted.Context), ContextEntry.Canonical(imported.Context), "absent", SameLiteral);
     }
 
     // Where the import at key stands: as its caller stated, and where it left the language, base or entry to the container
@@ -315,6 +317,7 @@ public sealed partial class SessionManager
             ("memoryPlan", MemoryPlanEntry.Canonical(imported.MemoryPlan)),
             ("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions)),
             ("seeds", imported.SeedsSha256),
+            ("context", ContextEntry.Canonical(imported.Context)),
         };
         return string.Join(", ", fields.Where(f => f.Value is not null).Select(f => $"{f.Name} '{f.Value}'"));
     }

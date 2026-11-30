@@ -392,6 +392,14 @@ below says what an older server answers, it is one that reports this client's wi
   low bit: the function is made at the even address, decoded under the set the bit names, and refused with
   `other_instruction_set` where code decoded under the other set already stands there. `DefineFunctionOutcome` and a
   pointer's `SeedOutcome` carry `InstructionSetBit`, which says the code stands under that set. ([B-A2-3](docs/bridge/decisions.md))
+- **`ImportPlan.Context` states context register values for an import, and `DecodeInstructionsAsync` takes `context`.**
+  A `ContextValue` names a field of the language's context register, its value, and a range or none for everywhere the
+  program has memory. An import sets them after the memory plan and before the first instruction is decoded; a decode
+  reads the bytes under them, over what the program records or the named language starts with, and writes nothing. No
+  language Ghidra ships starts with PowerPC's `vle` bit set, so a VLE image decoded as plain PowerPC under every one of
+  them, and only a script could set the bit. A name the context register has no field of, or a value past the field's
+  width, fails the call and lists the fields. `DecodeInstructionsAsync` gained the parameter before `ct`, so a call
+  that passes the token by position names it now. ([B-A2-5](docs/bridge/decisions.md))
 - **`DefineStructAsync` and `DefineTypesFromSourceAsync`** make data types on the open program: a struct from fields at
   stated offsets, or every struct, union, enum and typedef that C declarations declare, read by Ghidra's C parser.
   `ApplyDataTypeAsync` took a type by name only, so a struct the program lacked could be made only by a script. A
@@ -594,6 +602,15 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
   Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
   entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D-A2-7](docs/mcp/decisions.md))
+- **`open_program` and `decode` take `context`,** values for fields of the language's context register: each entry a
+  `register`, a `value`, and `start` and `end` or neither for everywhere the program has memory. An image in an
+  instruction set that a context bit names, and no language variant starts in, can now be imported and read: PowerPC VLE
+  under a VLE language is `[{register: "vle", value: 1}]`, where the import decoded one plain branch and stopped. At an
+  import it is set before anything is decoded and is part of the import's identity, so stating it opens another import
+  beside the first, and an import made without it keeps its id and its folder. `open_program`, `list_programs` and
+  `list_store` give it back, the journal's import line keeps it, and a wiped store is imported again under it. On
+  `decode` it holds for that call and writes nothing. A register the context has no field of, or a value past the
+  field's width, is refused, and the refusal lists the fields. ([D-A2-9](docs/mcp/decisions.md))
 - **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
   offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
   and a table of records could be typed only one field at a time. A name that stands with another layout is refused as

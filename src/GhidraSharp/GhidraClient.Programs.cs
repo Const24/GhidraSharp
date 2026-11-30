@@ -217,7 +217,11 @@ public sealed partial class GhidraClient
                 ? (uint)t.Count
                 : throw new ArgumentOutOfRangeException(nameof(plan), $"the pointer table at {t.Address} has count {t.Count}"),
         }));
+        request.Context.AddRange(plan.Context.Select(ToWire));
     }
+
+    private static Protocol.ContextValue ToWire(ContextValue value) =>
+        new() { Register = value.Register, Value = value.Value, Start = value.Start ?? "", End = value.End ?? "" };
 
     private static string? NullIfEmpty(string text) => text.Length == 0 ? null : text;
 

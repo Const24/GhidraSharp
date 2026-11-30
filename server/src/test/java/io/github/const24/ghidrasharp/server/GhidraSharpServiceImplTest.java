@@ -341,6 +341,11 @@ class GhidraSharpServiceImplTest {
         assertTrue(named.getError().contains("as_entry"), named.getError());
     }
 
+    private static io.github.const24.ghidrasharp.server.engine.GhidraEngine.ContextValue stated(
+            String register, long value, String start, String end) {
+        return new io.github.const24.ghidrasharp.server.engine.GhidraEngine.ContextValue(register, value, start, end);
+    }
+
     @Test
     void decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop() {
         DecodeInstructionsReply r = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder()
@@ -357,9 +362,19 @@ class GhidraSharpServiceImplTest {
         assertEquals("FALL_THROUGH", row.getFlow());
         assertEquals("undefined", row.getInListing());
 
-        DecodeInstructionsReply own = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder().setAddress("00001000").build());
+        assertEquals(List.of(), engine.decodeContext);
+
+        DecodeInstructionsReply own = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder()
+                .setAddress("00001000")
+                .addContext(ContextValue.newBuilder().setRegister("vle").setValue(1))
+                .addContext(ContextValue.newBuilder().setRegister("mode").setValue(-1L).setStart("1000").setEnd("1fff"))
+                .build());
         assertEquals("SuperH:BE:32:SH-2", own.getLanguageId());
         assertEquals("undecodable", own.getStopReason());
+        // The value is unsigned on the wire and the engine reads the same 64 bits as unsigned.
+        assertEquals(
+                List.of(stated("vle", 1, "", ""), stated("mode", -1L, "1000", "1fff")),
+                engine.decodeContext);
     }
 
     @Test
@@ -785,6 +800,8 @@ class GhidraSharpServiceImplTest {
                 .addCodeSeeds("1040")
                 .addFunctionSeeds(FunctionSeed.newBuilder().setAddress("1020").setName("named"))
                 .addPointerTables(PointerTable.newBuilder().setAddress("0").setCount(9))
+                .addContext(ContextValue.newBuilder().setRegister("vle").setValue(1))
+                .addContext(ContextValue.newBuilder().setRegister("TMode").setValue(0).setStart("1000").setEnd("100f"))
                 .build());
 
         var plan = engine.createProjectPlan;
@@ -798,6 +815,9 @@ class GhidraSharpServiceImplTest {
         assertEquals("1040", plan.codeSeeds().get(0));
         assertEquals("named", plan.functionSeeds().get(0).name());
         assertEquals(List.of("0", 9), List.of(plan.pointerTables().get(0).address(), plan.pointerTables().get(0).count()));
+        assertEquals(
+                List.of(stated("vle", 1, "", ""), stated("TMode", 0, "1000", "100f")),
+                plan.context());
 
         assertEquals(40L, reply.getInstructionCount());
         assertEquals("a warning", reply.getImportReport().getWarnings(0));

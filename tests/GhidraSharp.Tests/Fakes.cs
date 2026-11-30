@@ -55,8 +55,13 @@ internal sealed class HappyFake : CurrentWireFake
         return Task.FromResult(reply);
     }
 
-    public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context) =>
-        Task.FromResult(new OpenProgramReply
+    /// <summary>The last import as it was sent.</summary>
+    public CreateProjectRequest? Created { get; private set; }
+
+    public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
+    {
+        Created = request;
+        return Task.FromResult(new OpenProgramReply
         {
             Success = true,
             ProgramName = "created.bin",
@@ -67,6 +72,7 @@ internal sealed class HappyFake : CurrentWireFake
             Analyzed = true,
             FunctionsBeforeAnalysis = 1,
         });
+    }
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
         Task.FromResult(request.AsEntry

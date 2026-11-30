@@ -72,6 +72,25 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task CreateProject_sends_the_plans_context_each_value_with_its_range_or_with_none()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var plan = new ImportPlan
+        {
+            Context = [new ContextValue { Register = "vle", Value = 1 }, new ContextValue { Register = "TMode", Value = 0, Start = "1000", End = "100f" }],
+        };
+
+        await server.Client.CreateProjectAsync("b", "loc", "name", plan: plan, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [("vle", 1UL, "", ""), ("TMode", 0UL, "1000", "100f")],
+            fake.Created!.Context.Select(value => (value.Register, value.Value, value.Start, value.End)));
+        await server.Client.CreateProjectAsync("b", "loc", "name", ct: TestContext.Current.CancellationToken);
+        Assert.Empty(fake.Created.Context);
+    }
+
+    [Fact]
     public async Task CreateProject_maps_program_info()
     {
         var p = await Client.CreateProjectAsync("b", "loc", "name", ct: TestContext.Current.CancellationToken);

@@ -1377,3 +1377,31 @@ stood yet.
 - **What holds it:** `StructDefinitionIntegrationTests`, the service test
   `defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type`, and `RefusalCodesTests` for the lists
   of codes.
+
+## B-A2-5 — `CreateProject` and `DecodeInstructions` take context register values
+
+**Accepted.** The wire had no way to say a context register value, and an instruction set that only a context bit
+names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-9 in `docs/mcp/decisions.md`).
+
+- **One message, `ContextValue`,** on both requests: `register`, `value`, and `start` and `end`, both empty for
+  everywhere the program has memory. The value is `uint64` and is read as unsigned, so a field wider than 64 bits
+  takes only the values that fit in them.
+- **Checked against the language before any is used.** The register must be a field of the context register under its
+  own name, and not the context register itself, which would set every field at once. A value
+  past the field's width, a range stated by one bound, an end before its start, and two entries for one field that
+  overlap are refused with the entry named. An unknown name lists the fields.
+- **At an import the values are set with `ProgramContext.setValue`,** inside the placement transaction, after the
+  memory plan and before the entry is decoded. One stated everywhere is set over each range of the program's memory, and
+  the ranged ones after it. A ranged entry with no memory in its range is refused as a wrong fact. A container's import
+  takes them as a raw one does: the loader has decoded nothing yet.
+- **At a decode they stand over the context for that call.** Under another language they are set on the context that
+  language starts with. Under the program's own they are set as future values at the instruction's address, the way the
+  low bit of a code address is, and the instruction is parsed there: `PseudoDisassembler.disassemble` hands its context
+  on as a seed, and a value the program records at the address wins over a seed, so a stated 0 over a recorded 1 was
+  lost through it.
+- **A refusal fails the call,** as a memory plan entry the import cannot take does: `success` false and the reason in
+  `error`. A decode is not a write, and has no half-done state to report apart.
+- **What holds it:** `ContextRegisterIntegrationTests`, the service tests
+  `createProject_passes_the_plan_to_the_engine_and_the_report_back` and
+  `decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop`, and
+  `WireRevisionTests` for the pinned proto.
