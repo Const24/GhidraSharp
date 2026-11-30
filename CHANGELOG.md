@@ -695,7 +695,7 @@ below says what an older server answers, it is one that reports this client's wi
 - **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
   in Gradle, which was handed the folder on its command line. ([B55](docs/bridge/decisions.md))
 - **`tools/list` lists 50 tools, 49 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
-  from about 20 KB of JSON to about 89 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+  from about 20 KB of JSON to about 97 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
   `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
