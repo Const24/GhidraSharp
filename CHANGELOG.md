@@ -928,7 +928,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **The store keeps the binary of each import,** under `binaries/` at its root, so `open_program` by sha makes another
   placement of a binary the store holds with no path and no `--source-dir`. `list_store` says `binary_kept`. An entry a
   0.7.x server imported has no binary until its first open by path, which keeps it. A store grows by the size of each
-  binary. ([D168, D176](docs/mcp/decisions.md))
+  binary. The part of a binary that a server killed while copying it left goes at the next import or open by path of
+  that sha, once it is an hour old. ([D168, D176, D198](docs/mcp/decisions.md))
 - **`open_program` takes `placementFrom`,** the `program_id` of another import, open or in the store: the open takes that
   import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none, so a second image of the same hardware gets
   the same blocks without the plan stated again. What the call states wins, and the import is the one those values stated by

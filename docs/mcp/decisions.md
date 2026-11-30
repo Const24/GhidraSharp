@@ -5081,3 +5081,23 @@ there, for edits that are gone.
   told; `ProjectHolderTests` reads a lock file nobody locks as no holder and finds it kept, and, on Windows, a lock
   another handle holds as one and none once it is let go; `HeldProjectTests` snapshots a project a server holds with
   an unsaved rename, and one whose holder closed it with `force: true` after a rename, and reads that its edit is gone.
+
+## D198 — a binary a killed server left half copied goes at a later keep, though a whole one is kept by then
+
+**Accepted (adds to D168's bullet "The binary is kept once per sha", whose temporary file it ages, and to D172, whose
+bullet on the half-made folder of a copy as imported it matches for the kept binary; D173's moment of the keep
+stands).** D168 keeps a sha's binary by a temporary file, `.copying.<pid>.<guid>` in `binaries/<aa>/<sha>/`, renamed
+into place once its hash is read. A server killed during the copy leaves that file. A later keep deleted such files
+older than an hour, but only on its way to a copy of its own: once a whole binary was kept, every later keep ended at
+its look for one, and the part stayed for good, as large as the binary at most. D172 found the same order in the sweep
+of a copy as imported, and fixed it there alone.
+
+- **Every keep sweeps first.** Before it looks for a kept binary, a keep deletes the `.copying.` files in the sha's
+  folder that are more than an hour old. So the next import of the sha, or open of it by path, takes the part a killed
+  server left, even where it keeps nothing. A file written within the hour is another server's copy under way, and
+  stays.
+- **A folder the sweep cannot list holds no keep back:** the sweep gives up on it, and a later keep sweeps again.
+- **Rejected: a sweep of all of `binaries/` at a server's start.** It lists a folder for each sha the store holds at
+  every start, where a keep of one sha is the moment that sha's folder is written.
+- **What holds it:** `PersistStoreKeptTests` keeps a binary, puts beside it a part two hours old and one just written,
+  keeps again, and finds the old part gone, the new one kept and the binary under its name.
