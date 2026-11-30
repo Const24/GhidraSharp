@@ -331,8 +331,19 @@ internal sealed class MarkupReplay(
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
             return;
         }
+        // The type that defines nothing is a clear (D-B2-4), and bytes that hold nothing already are what it wants: without
+        // this every pass would count the line applied and write it again.
+        var clears = wanted == Undefined;
+        if (clears && taking.Displaced == "none")
+        {
+            Count(Existing, edit);
+            return;
+        }
         // A type's bytes run past the place it starts, and what they take there was never compared with anything.
-        var onCode = taking.FirstInstruction is not null;
+        // Unless the line is a clear that took an instruction starting here: analysis decodes that code again at every
+        // import, so finding it is the journal's own past, as finding the type a clear took is.
+        var ownCode = clears && edit.TookCode && AddressForm.Normalize(taking.FirstInstruction) == edit.Address;
+        var onCode = taking.FirstInstruction is not null && !ownCode;
         // Unless it is the journal's own other line, as of two types that overlap the later line is the one that stood.
         var turnOfTaken = taking.Replaced is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
         if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])
@@ -661,6 +672,8 @@ internal sealed class MarkupReplay(
 
     // A line keeps a type's full path or its name as the caller spelled it, and the listing prints the bare name.
     private static string TypeName(string type) => type[(type.LastIndexOf('/') + 1)..];
+
+    private const string Undefined = "undefined";
 
     private static string TypeAt(FoldedEdit edit) => $"{TypeName(edit.ResolvedType ?? edit.Wanted!)} at {edit.Address}";
 
