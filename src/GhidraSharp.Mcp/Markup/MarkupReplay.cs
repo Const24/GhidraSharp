@@ -119,6 +119,10 @@ internal sealed class MarkupReplay(
         .Select((edit, turn) => (Place: TypeAt(edit), Turn: turn))
         .ToDictionary(type => type.Place, type => type.Turn);
     private int _scriptsMentioningChange;
+    // The types a dry run's define_struct lines would make, by name. Nothing is written, so a line that names one finds
+    // no such type to be checked against, and is counted by what writing would do, unchecked.
+    private readonly HashSet<string> _wouldMake = new(StringComparer.Ordinal);
+    private int _uncheckedInDryRun;
 
     /// <summary>
     /// Walk every type definition, every edit and then every script, stopping between them if <paramref name="caller"/> leaves. <c>false</c>
@@ -220,6 +224,11 @@ internal sealed class MarkupReplay(
         var note = new StringBuilder(dryRun
             ? "Nothing was written: the buckets say what writing would do, except that a define_function may still be refused when tried."
             : "Written to this JVM: save_program keeps it.");
+        if (_uncheckedInDryRun > 0)
+        {
+            note.Append(FormattableString.Invariant(
+                $" Counted as applied unchecked: {_uncheckedInDryRun}, the lines that name a type a define_struct line of this replay makes, which a dry run does not write."));
+        }
         if (fold.Scripts.Count > 0)
         {
             note.Append(FormattableString.Invariant(
@@ -295,6 +304,12 @@ internal sealed class MarkupReplay(
         }
         if (asked.Refusal is not (null or "differs"))
         {
+            if (dryRun && asked.Refusal is "unknown_type" or "unsized_type" or "parse_failed" && NamesOneMade(type.Definition.Words()))
+            {
+                _wouldMake.UnionWith(type.Types.Select(TypeDefinition.NameOf));
+                Count(Applied, Kind);
+                return;
+            }
             Count(Failed, Kind, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = asked.Refusal, Wanted = wanted, Detail = asked.Reason });
             return;
         }
@@ -326,6 +341,10 @@ internal sealed class MarkupReplay(
             };
         if (dryRun || (conflict is not null && !keepJournal))
         {
+            if (dryRun && (conflict is null || keepJournal))
+            {
+                _wouldMake.UnionWith(type.Types.Select(TypeDefinition.NameOf));
+            }
             Count(conflict is null ? Applied : Conflict, Kind, conflict);
             return;
         }
@@ -421,6 +440,13 @@ internal sealed class MarkupReplay(
         Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
     }
 
+    private bool NamesOneMade(IReadOnlySet<string> words)
+    {
+        var named = words.Overlaps(_wouldMake);
+        _uncheckedInDryRun += named ? 1 : 0;
+        return named;
+    }
+
     private async Task SetTypeAsync(FoldedEdit edit, string place)
     {
         // The caller's spelling is what the engine parses; it refuses a resolved path. The path is what compares.
@@ -442,6 +468,11 @@ internal sealed class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
+            if (dryRun && NamesOneMade(TypeDefinition.WordsOf(spelled)))
+            {
+                Count(Applied, edit);
+                return;
+            }
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
             return;
         }

@@ -6,6 +6,7 @@ import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.data.DataTypeConflictHandler;
+import ghidra.program.model.data.DataTypeDependencyException;
 import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.StandAloneDataTypeManager;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * A struct stated field by field, or the types C source declares, made in a program's data types. Every type is built
@@ -101,7 +103,7 @@ final class StructDefiner {
             DataType type = field.type() == null || field.type().isBlank() ? null : typeNamed.apply(field.type().trim());
             if (type == null) {
                 return Built.refused("unknown_type", "the field at " + field.offset() + " names the type '" + field.type()
-                        + "', which the program does not have");
+                        + "', which the program does not have; define it first with define_struct, or name one data_type finds");
             }
             if (type.getLength() <= 0) {
                 return Built.refused("unsized_type", "the field at " + field.offset() + " is a " + type.getDisplayName()
@@ -153,14 +155,25 @@ final class StructDefiner {
         if (!parser.didParseSucceed()) {
             return Built.refused("parse_failed", String.valueOf(parser.getParseMessages()).trim());
         }
+        Set<String> undefinedTags = new TreeSet<>();
+        Built unresolved = programsOwnTags(scratch, types, cSource, undefinedTags);
+        if (unresolved != null) {
+            return unresolved;
+        }
         // What the source declared, by the path each stands at: a struct and the typedef of it are two types.
         Set<String> declared = new TreeSet<>();
         for (Map<String, DataType> group : List.of(parser.getComposites(), parser.getEnums(), parser.getTypes())) {
             for (DataType type : group.values()) {
                 // A type the source only names is the program's own, and is not this definition's to compare or replace.
-                if (type != null && type.getDataTypeManager() == scratch) {
+                if (type != null && !type.isDeleted() && type.getDataTypeManager() == scratch) {
                     declared.add(type.getPathName());
                 }
+            }
+        }
+        for (String path : declared) {
+            Built unsized = placeholderHeld(scratch.getDataType(path), undefinedTags);
+            if (unsized != null) {
+                return unsized;
             }
         }
         if (declared.isEmpty()) {
@@ -182,6 +195,68 @@ final class StructDefiner {
             }
         }
         return new Built(built, "", "");
+    }
+
+    // The parser reads a struct or union the source names by its tag (struct A, struct A *) and never defines as an
+    // empty packed composite of its own, which would be compared with the program's A, refused as differing, and on a
+    // replace would empty it. Where the program has a type of that kind and name, the placeholder becomes the program's
+    // type, and what the source declared holds that instead; where it has none, the placeholder stands as C's incomplete
+    // type, and its path goes to undefinedTags. The parser marks no placeholder as such, so the source's text says which
+    // empty composite is one: a tag the source never writes with a body.
+    private static Built programsOwnTags(DataTypeManager scratch, DataTypeManager types, String cSource, Set<String> undefinedTags) {
+        List<Composite> placeholders = new ArrayList<>();
+        scratch.getAllComposites().forEachRemaining(composite -> {
+            if (composite.getNumComponents() == 0 && !definedWithABody(cSource, composite)) {
+                placeholders.add(composite);
+            }
+        });
+        for (Composite placeholder : placeholders) {
+            DataType standing = types.getDataType(placeholder.getCategoryPath(), placeholder.getName());
+            if (standing == null) {
+                undefinedTags.add(placeholder.getPathName());
+                continue;
+            }
+            if (!(standing instanceof Composite) || (standing instanceof Structure) != (placeholder instanceof Structure)) {
+                return Built.refused("unknown_type", "the source names " + tagOf(placeholder) + " " + placeholder.getName()
+                        + ", and the program's " + placeholder.getName() + " is a " + GhidraLibraryEngine.kindOf(standing)
+                        + "; name it without the tag, or define it in the source");
+            }
+            try {
+                scratch.replaceDataType(placeholder, standing, true);
+            } catch (DataTypeDependencyException e) {
+                return Built.refused("parse_failed", "the program's " + placeholder.getName() + " cannot stand in for "
+                        + tagOf(placeholder) + " " + placeholder.getName() + ": " + e.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private static boolean definedWithABody(String cSource, Composite composite) {
+        return Pattern.compile("\\b" + tagOf(composite) + "\\s+" + Pattern.quote(composite.getName()) + "\\s*\\{").matcher(cSource).find();
+    }
+
+    // A declared type holding, by value and not through a pointer, a struct or union no one defines has no layout.
+    private static Built placeholderHeld(DataType type, Set<String> undefinedTags) {
+        if (!(type instanceof Composite composite) || undefinedTags.contains(type.getPathName())) {
+            return null;
+        }
+        for (DataTypeComponent component : composite.getComponents()) {
+            DataType held = component.getDataType();
+            while (held instanceof TypeDef alias) {
+                held = alias.getDataType();
+            }
+            if (held instanceof Composite inner && undefinedTags.contains(inner.getPathName())) {
+                String field = component.getFieldName() == null ? component.getDefaultFieldName() : component.getFieldName();
+                return Built.refused("unsized_type", "the field " + field + " of " + type.getName() + " is " + tagOf(inner) + " "
+                        + inner.getName() + ", which neither the source nor the program defines; define it in the source, or "
+                        + "first with define_struct");
+            }
+        }
+        return null;
+    }
+
+    private static String tagOf(Composite composite) {
+        return composite instanceof Structure ? "struct" : "union";
     }
 
     private static final int MOST_PARTS = 64;

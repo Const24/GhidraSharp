@@ -134,8 +134,11 @@ public sealed class StructDefinitionIntegrationTests
         await bench.RebuildAsync();
         await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Rec6"));
 
+        // The dry run makes no type, and the set_type naming it is still what writing would apply.
         var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
-        Assert.Equal(1, Bucket(dry, "applied")["define_struct"]);
+        Assert.Equal((1, 1), (Bucket(dry, "applied")["define_struct"], Bucket(dry, "applied")["set_type"]));
+        Assert.Empty(Bucket(dry, "failed"));
+        Assert.Contains("Counted as applied unchecked: 1,", (string)ToolReply.Field(dry, "note")!, StringComparison.Ordinal);
         await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Rec6"));
 
         var report = await bench.ReplayAsync();
@@ -222,6 +225,55 @@ public sealed class StructDefinitionIntegrationTests
 
         Assert.Equal(2, Bucket(report, "applied")["define_struct"]);
         Assert.Equal([(0, "Rec6", "first"), (8, "Pair", "second"), (16, "Mode", "mode")], await MembersAsync(bench, "Holder"));
+    }
+
+    [Fact]
+    public async Task A_struct_holding_a_type_replaced_after_it_gets_both_back_in_one_replay_of_a_rebuilt_store()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Inner", [new(0, "int", "x")]);
+        await DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(8, "int", "y")]);
+        await SetTypeAsync(bench, TableAt, "Outer");
+        // The replace drops Inner's first line, and its last stands after the line of Outer, which holds it.
+        await DefineAsync(bench, "Inner", [new(0, "int", "x"), new(4, "int", "z")], replace: true);
+        var outer = await MembersAsync(bench, "Outer");
+
+        await bench.RebuildAsync();
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+
+        Assert.Equal((2, 1), (Bucket(dry, "applied")["define_struct"], Bucket(dry, "applied")["set_type"]));
+        Assert.Empty(Bucket(dry, "failed"));
+
+        var report = await bench.ReplayAsync();
+
+        Assert.Equal((2, 1), (Bucket(report, "applied")["define_struct"], Bucket(report, "applied")["set_type"]));
+        Assert.Empty(Bucket(report, "failed"));
+        Assert.Equal([(0, "int", "x"), (4, "int", "z")], await MembersAsync(bench, "Inner"));
+        Assert.Equal(outer, await MembersAsync(bench, "Outer"));
+        Assert.Equal("Outer", await bench.WithClientAsync(async client => (await client.GetDataAtAsync(TableAt, Ct)).DataType));
+    }
+
+    [Fact]
+    public async Task C_source_that_names_a_program_type_by_its_tag_holds_that_type_as_it_stands()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec6", ThreeShorts);
+
+        // By value and through a pointer, struct Rec6 is the program's Rec6, not an empty struct of that name.
+        var made = await DefineAsync(bench, cSource: "struct Holder { struct Rec6 first; int tail; struct Rec6 *next; };");
+
+        Assert.Equal((true, null), Said(made));
+        Assert.Equal([("Holder", "Structure", 16, "created")], Types(made));
+        Assert.Equal([(0, "Rec6", "first"), (8, "int", "tail"), (12, "Rec6 *", "next")], await MembersAsync(bench, "Holder"));
+        Assert.Equal([(0, "short", "a"), (2, "short", "b"), (4, "short", "c")], await MembersAsync(bench, "Rec6"));
+
+        // A tag of another kind than the program's type, and a struct held by value that no one defines, make nothing.
+        Assert.Equal((false, "unknown_type"), Said(await DefineAsync(bench, cSource: "struct Other { union Rec6 u; };")));
+        Assert.Equal((false, "unsized_type"), Said(await DefineAsync(bench, cSource: "struct Other { struct Missing m; int x; };")));
+        await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Other"));
+        Assert.Equal(2, (await TypeLinesAsync(bench)).Count);
     }
 
     [Fact]

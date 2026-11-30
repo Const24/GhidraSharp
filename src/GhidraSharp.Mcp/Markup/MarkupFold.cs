@@ -36,7 +36,7 @@ internal sealed record FoldedEdit(
 /// <param name="Fields">Its fields; empty where <paramref name="Source"/> states the types.</param>
 /// <param name="Size">Its length in bytes, 0 for where the last field ends.</param>
 /// <param name="Source">C declarations, where the types are stated so.</param>
-internal sealed record TypeDefinition(string? Name, IReadOnlyList<StructField> Fields, int Size, string? Source)
+internal sealed partial record TypeDefinition(string? Name, IReadOnlyList<StructField> Fields, int Size, string? Source)
 {
     /// <summary>
     /// States the definition to the engine, as the tool that journaled it did. <paramref name="keepStanding"/> names the
@@ -50,6 +50,16 @@ internal sealed record TypeDefinition(string? Name, IReadOnlyList<StructField> F
 
     /// <summary>A type's name, from its path.</summary>
     public static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    /// <summary>The words its source or its fields' types are written in: every type it names is among them.</summary>
+    public IReadOnlySet<string> Words() => WordsOf(Source ?? string.Join(' ', Fields.Select(field => field.Type)));
+
+    /// <summary>The words of a type's spelling or of C declarations, a name being one word.</summary>
+    public static IReadOnlySet<string> WordsOf(string text) =>
+        Word().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
+
+    [GeneratedRegex("[A-Za-z_][A-Za-z0-9_]*")]
+    private static partial Regex Word();
 
     /// <summary>What a line states, or <c>null</c> where it states neither form whole.</summary>
     public static TypeDefinition? Of(MarkupEntry entry)
@@ -269,10 +279,32 @@ internal static partial class MarkupFold
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ToList();
-        var definitions = types
-            .Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At))
-            .ToList();
+        var definitions = InTheOrderTheyNameEachOther([.. types.Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At))]);
         return new JournalFold(edits, definitions, scripts, entries.Count, records, damaged, superseded, analyses);
+
+        // A line goes after the lines that state a type it names and does not state itself: a replace drops the type's
+        // first line, and its last can stand after a line that holds it, which a rebuilt store would refuse as naming a
+        // type it lacks. Otherwise the journal's order holds, and among lines that name each other the earliest goes first.
+        static List<FoldedType> InTheOrderTheyNameEachOther(List<FoldedType> lines)
+        {
+            var states = lines.Select(line => line.Types.Select(TypeDefinition.NameOf).ToHashSet(StringComparer.Ordinal)).ToList();
+            var words = lines.Select(line => line.Definition.Words()).ToList();
+            var after = lines
+                .Select((_, line) => Enumerable.Range(0, lines.Count)
+                    .Where(other => other != line && states[other].Any(name => words[line].Contains(name) && !states[line].Contains(name)))
+                    .ToList())
+                .ToList();
+            var placed = new bool[lines.Count];
+            var ordered = new List<FoldedType>(lines.Count);
+            while (ordered.Count < lines.Count)
+            {
+                var next = Enumerable.Range(0, lines.Count).FirstOrDefault(line => !placed[line] && after[line].All(other => placed[other]), -1);
+                next = next >= 0 ? next : Array.IndexOf(placed, false);
+                placed[next] = true;
+                ordered.Add(lines[next]);
+            }
+            return ordered;
+        }
 
         // The paths a line says its types stand at. A line stating a struct by its fields names it, in the root category.
         static IReadOnlyList<string> PathsOf(MarkupEntry entry, TypeDefinition? definition)
