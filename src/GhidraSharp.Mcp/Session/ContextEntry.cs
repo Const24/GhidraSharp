@@ -9,13 +9,15 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// <param name="Register">The field of the language's context register, spelled as the language spells it.</param>
 /// <param name="Value">
 /// The field's value. Wider than the wire's unsigned 64 bits, so that a value below zero or past them reaches the refusal
-/// that names the entry, where a narrower type fails in the deserializer before any code here runs.
+/// that names the entry, where a narrower type fails in the deserializer before any code here runs. The deserializer
+/// still refuses, naming the JSON path and no entry, a number written with a fraction or an exponent, <c>1.0</c> or
+/// <c>1e3</c>, and one past 128 bits.
 /// </param>
 /// <param name="Start">Where the value starts to hold, hex, or <c>null</c> with <paramref name="End"/> for everywhere.</param>
 /// <param name="End">The last address it holds at, hex.</param>
 public sealed record ContextEntry(
     [property: JsonPropertyName("register"), Description("A field of the language's context register, in the language's own spelling and case, such as vle or TMode.")] string Register,
-    [property: JsonPropertyName("value"), Description("The field's value, a whole number from 0 that fits the field's width.")] Int128 Value,
+    [property: JsonPropertyName("value"), Description("The field's value, a whole number from 0 that fits the field's width, written in digits: 1000, not 1e3 or 1000.0.")] Int128 Value,
     [property: JsonPropertyName("start"), Description("Where the value starts to hold, hex; omit with end for everywhere the program has memory.")] string? Start = null,
     [property: JsonPropertyName("end"), Description("The last address the value holds at, hex.")] string? End = null)
 {

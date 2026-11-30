@@ -432,8 +432,9 @@ public sealed class ToolsListTests
     }
 
     // A context value past 2^63-1 failed in the deserializer, naming a type and a JSON path, before any refusal of ours ran.
+    // Written with a fraction or an exponent, or past 128 bits, a number still fails there, as the value's description says.
     [Fact]
-    public async Task A_context_value_binds_as_any_whole_number_and_one_the_wire_cannot_carry_is_refused_by_its_entry()
+    public async Task A_context_value_in_digits_binds_up_to_128_bits_and_one_the_wire_cannot_carry_is_refused_by_its_entry()
     {
         await using var client = await StartAsync();
         var decode = (await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == "decode");
