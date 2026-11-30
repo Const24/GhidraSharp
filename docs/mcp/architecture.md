@@ -262,8 +262,8 @@ Flags only, parsed in `McpOptions` — no config file, no environment-variable l
 the root, and the store, the journal and the export folder default under it; `--store-dir`, `--journal-dir`, `--export-dir`,
 `--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
 `--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override individually. The export folder
-holds what `decompile_all` and `function_fingerprints` write, a folder per program, and like the store it is rebuilt by
-asking again (D136).
+holds what `decompile_all`, `function_fingerprints` and `read_bytes` with `toFile` write, a folder per program, and like the
+store it is rebuilt by asking again (D136, D-B2-3).
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
 in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the

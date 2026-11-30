@@ -4267,3 +4267,130 @@ that is not theirs before the one that is.
   did, and the host's lines after it.
 - **What holds it:** `ServerDiagnosticsTests` starts a session with no server beside the test's dll and none named,
   and reads the order of the four parts; a second test reads the variable's case.
+
+## D-B2-9 — the journal's fold drops a type that another type's line took
+
+**Accepted (extends D87).** A `set_type` line names what its type took: the type at its own address, and each type
+that started elsewhere in its range, as `word at 00002054`. The fold kept one entry per address and read nothing of
+that, so the line that typed 2054 stayed the journal's word on 2054 after an array from 2050 took it. While the array
+stood D87 hid that, since of two journal types that overlap the later one stands. Once a later line at 2050 replaced
+the array with a type that does not reach 2054, as a clear does, a replay on a project built again put the word back,
+on bytes that hold nothing in the program the journal was written on.
+
+- **The taker's line supersedes the place it took.** Each place a `set_type` line's `old` names, other than the line's
+  own address, loses its `set_type` entry in the fold, and `superseded` counts it. A later line at that place is a new
+  entry and stands, and takes the taker's in turn where it says so.
+- **Read from the line.** The fold has no program to ask. `old` is the server's own text of what the write took, each
+  part `<type> at <address>` with the address as the server prints it, read in the line's own address space.
+- **Past what a line names, nothing is dropped.** The server names the first 8 types a write took and counts the rest,
+  `and 3 more`. The places of the rest keep their entries, as every place did before this. A line that lists every
+  place it took needs a field of its own, which is a wire change for the wave's second phase.
+- **What holds it:** `MarkupFoldTests` folds a word, an array that took it and a clear of the array, with a line in
+  another address space that must stay; `ReplayIntegrationTests` writes the three through the tools, builds the
+  project again, and reads both places undefined after the replay.
+
+## D-B2-10 — a replayed clear: bytes that hold nothing are `existing`, and the code a clear took is its own past
+
+**Accepted (changes D-B2-4's line on replay, extends D87).** D-B2-4 has `replay_markup` clear again what `clear_data`
+cleared. Two cases did not hold.
+
+- **Bytes that already hold nothing are what a clear's line wants.** The replay compared a line's type with the data at
+  its address, found none, and applied `undefined` again: counted `applied`, written, and left as an unsaved edit at
+  every pass, on the project the line was written on too. A second replay did not write nothing. The line is now
+  `existing` where the preview says the write would displace nothing.
+- **The instruction a clear took is the journal's own past.** A clear made with `includeInstructions` writes a line whose
+  `displaced` is `instruction`. Analysis decodes that code again at every import, so on a project built again the
+  replay met an instruction and reported `instruction_in_range`, under `keep_program` for good: the clear never came
+  back. Where the line says it took an instruction, and the instruction found starts at the line's own address, that
+  is no conflict under either answer, as finding the type a clear took is none (D-B2-4).
+- **Only that.** A line that took data and finds code, or code that starts somewhere else, is a program that differs
+  from the journal's, and stays a conflict.
+- **What holds it:** `ReplayIntegrationTests` clears data, replays on the same project, builds it again and replays
+  twice, reading `existing` and no unsaved edit after the second; and clears a function's first instruction, builds
+  the project again and replays under each `onConflict`, with no conflict row and the code gone. `MarkupFoldTests`
+  holds the fold to the line's `displaced`.
+
+## D-B2-11 — `clear_data` names a range by `start` and `end`, and says what a delay slot took
+
+**Accepted (changes D-B2-4's `address` and `end`).** D-B2-4 gave `clear_data` an `address` and an optional `end`, with
+`address` meaning an item in one call and a range's first address in the next.
+
+- **`address` alone, or `start` and `end`.** A new verb takes the surface's naming rule: a place is `address`, a range
+  is `start` and `end` with `end` included, as `list_comments` has it. `address` with either of the others is refused,
+  and so is one of `start` and `end` without the other, before a session is touched.
+- **A branch and its delay slot go together, and the reply says so.** Ghidra clears a branch and the instruction in
+  its delay slot as one, whichever of them the call named. A slot past what the call named therefore went uncounted
+  and unnamed. Now `instructions_cleared` counts it, `delay_slots_cleared` names it, and `notice` says why. A slot
+  inside the range is counted once and gets no line: nothing was written at it, and the branch's line replays both.
+- **A clear that would start in a slot is refused.** It would take the branch before it, which is below what the call
+  named, and every refusal still comes before the first write. The refusal says to start at the branch. A slot is
+  told by the underscore the listing puts before its mnemonic, the one sign of it a reply carries.
+- **The refusal over code names a way that works.** A range that starts in code cannot be ended before that code, so
+  there the refusal says to start past it; the advice to end the range earlier stays for code further on.
+- **What holds it:** `ClearDataTests` clears a return alone, a range that ends on it and a range that holds its slot,
+  on an image written in the test, refuses a clear from the slot with nothing written, and refuses each call that
+  names its scope twice or by half.
+
+## D-B2-12 — `markup_history`: a date alone as `until` is that day through its end, and any filter can drop a save
+
+**Accepted (changes two lines of D-B2-2).**
+
+- **A date alone is its whole day.** D-B2-2 read a date alone as that day's first instant, for `since` and `until`
+  alike, so `until` a day kept none of that day's lines, and one date as both kept nothing. As `since` a date is still
+  its first instant; as `until` it is its last. An instant stays an instant.
+- **Any filter can leave out the lines that say whether an edit was saved.** D-B2-2's description named a filter by
+  kind or source. A bound in time drops the `import`, `writable_open`, `save_attempt` and `save` lines too, where they
+  lie outside it, and an edit read alone inside a span says nothing of the save after it. The description now says so,
+  and sends a caller to the journal unfiltered, or to those kinds over a span wide enough to hold them.
+- **What holds it:** `MarkupHistoryFilterTests` reads a day's lines with that day as `until`, as both bounds, and with
+  the day before and the day after.
+
+## D-B2-13 — `compare_bytes` names the range that ended by its role and refuses what it cannot answer
+
+**Accepted (extends D-B2-3, and adds to its line on what `read_bytes` hashes).**
+
+- **`ended_in`: `first`, `other` or `both`.** The notice named the range that ended by its address, and two programs
+  compared at one address have two ranges at that address. The reply now has the field, and the notice names the
+  range by the option that gave it.
+- **One place spelled two ways is a range compared with itself.** `1000` and `0x1000` in one program passed the check
+  D-B2-3 describes, which compared the options' text. The check now also runs on the addresses as the server spells
+  them.
+- **Two programs need two program slots.** Each side holds its program while the compare reads. With `--max-open` 1
+  the second program never comes beside the first, and the refusal a full pool gives, to save or close a program,
+  names the other side of the compare. The call is refused first, with the option to raise, as `transfer_markup`
+  refuses.
+- **A range that starts where no bytes are is a refusal that says which.** The server's failure came through alone,
+  with an address and no word of which range it was or where to look. The first read of each range now refuses with
+  the range's role, `memory_map`, and the server's words after them. `read_bytes` with `toFile` does the same.
+  Reads past the first still end the range, as D-B2-3 has it.
+- **`read_bytes` answers `range_sha256` and `range_length`** where it was asked for more than a reply holds: the hash
+  of the whole range asked for, read on in the host, and the bytes it covers, fewer where memory ends first.
+  D-B2-3's `sha256` stays the hash of the bytes in the reply. A range longer than a reply then compares by its hash
+  with no file written and no second program.
+- **A file's name is the same on every platform.** D-B2-3 turns a character a file name cannot hold into `_`, which
+  off Windows left the colon of an address in a named space and a backslash as they were. Both, and a slash, are
+  now replaced by name.
+- **What holds it:** `ByteRangesTests` compares ranges that end on each side and on both, one place in two spellings,
+  two programs on a server with one slot, and a range from an address with no memory; reads a range of several
+  replies and of more than memory holds for its hash; and names a file from text with a colon and both separators,
+  which on Windows a revert does not turn red, a colon being no character of a file name there.
+
+## D-B2-14 — four lines of D-B2-1, D-B2-6, D-B2-7 and D-B2-8 put right
+
+**Accepted.** Each is a sentence of a reply or a description that was false, or that left a caller to work out what
+it meant.
+
+- **D-B2-1: `asEntry` is named at the address that takes it.** For an address inside an instruction, `decompile`'s
+  refusal named `asEntry` at "the address that code starts at", and the call it sends a caller to needs the address
+  itself. The refusal now gives the instruction's start.
+- **D-B2-6: the call from `next_start` can be the one that is refused.** A partial reply said a call from `next_start`
+  counts the rest. Where that address alone has more references than a call reads, that call is refused, as D-B2-6
+  decided; the notice and the description now say it.
+- **D-B2-7: which comments the decompiled C carries.** The description of `list_comments` said `decompile`'s C carries
+  the plate and pre comments. It carries the pre comments and one plate comment, the one at the function's entry,
+  and `function`'s decompilation is the same C. A plate comment elsewhere reads back through `list_comments` alone.
+- **D-B2-8: the `server` check gives its remedy in the same order.** `server_info`'s check for a server that is
+  nowhere led with `--server-dir`, after D-B2-8 put the tool user's fix first in a failed start. Both now share the
+  sentence and the order.
+- **What holds it:** `CodeToolsTests` reads the address in the refusal, `ReferencesImageTests` the notice of a partial
+  reply beside the refusal it warns of, and `ServerDiagnosticsTests` the order of the check's remedy.

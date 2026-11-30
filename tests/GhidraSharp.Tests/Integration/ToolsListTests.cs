@@ -298,6 +298,29 @@ public sealed class ToolsListTests
         Assert.Equal(Listed.Append("run_script").Order(StringComparer.Ordinal), named);
     }
 
+    // The changelog told a user of 0.7 that a server lists 46 tools in about 75 KB, beside 49 in 85: three docs were held
+    // to the list, and not the one a user reads before an update.
+    [Fact]
+    public async Task The_changelog_says_how_many_tools_a_server_lists_and_how_large_the_list_is()
+    {
+        var root = RepoLayout.Root;
+        Prerequisite.Require(root is not null, "needs this checkout's docs, beside the source this test was built from");
+        var said = Regex.Match(
+            File.ReadAllText(Path.Combine(root!, "CHANGELOG.md")),
+            @"`tools/list` lists (\d+) tools, (\d+) without `--dangerously-allow-scripts`,\*\* where 0\.7\.0 listed 31 and 30, and its result grows\s+from about 20 KB of JSON to about (\d+) KB");
+        Assert.True(said.Success, "CHANGELOG.md has no line on what tools/list lists");
+        static int Number(Group group) => int.Parse(group.Value, System.Globalization.CultureInfo.InvariantCulture);
+
+        var tools = await ToolsAsync("--dangerously-allow-scripts");
+        // The result as the wire carries it: each tool, a comma between two, inside {"tools":[ and ]}.
+        var bytes = tools.Sum(t => JsonSerializer.SerializeToUtf8Bytes(t.ProtocolTool, ModelContextProtocol.McpJsonUtilities.DefaultOptions).Length)
+            + tools.Count - 1 + """{"tools":[]}""".Length;
+
+        Assert.Equal((Listed.Length + 1, Listed.Length), (Number(said.Groups[1]), Number(said.Groups[2])));
+        // About: a description reworded moves the size by less than this, and a tool added by more.
+        Assert.InRange(bytes / 1000.0, Number(said.Groups[3]) - 2.5, Number(said.Groups[3]) + 2.5);
+    }
+
     // architecture.md kept its count right through four new tools and named none of them: a count holds no list.
     [Fact]
     public void The_architecture_names_every_tool_in_a_group_and_every_flag()

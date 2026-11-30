@@ -52,7 +52,7 @@ it is started again.
 | `--data-dir`                  | root for everything below; each can be set individually                                              |
 | `--store-dir`                 | the cache of analyzed projects                                                                       |
 | `--journal-dir`               | the markup journal. **Not** regenerable — keep it                                                    |
-| `--export-dir`                | where `decompile_all` and `function_fingerprints` write their files, a folder per program            |
+| `--export-dir`                | where `decompile_all`, `function_fingerprints` and `read_bytes` `toFile` write, a folder per program |
 | `--source-dir`                | a content-addressed tree of source binaries, so `open_program(sha)` can find one                     |
 | `--max-open`                  | how many programs hold a JVM at once (default 4)                                                     |
 | `--call-limit-seconds`        | how long a program's JVM may answer nothing to a call before it is killed, default 1800, 0 for never |
@@ -303,11 +303,15 @@ A few are worth knowing about before you need them:
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
 - **`read_bytes` and `compare_bytes`** — a reply holds at most 8192 bytes, and a range larger than that never needs to
-  pass through one. `read_bytes` gives the `sha256` of the bytes it returns. `compare_bytes` compares two ranges of one
-  length, at two places of one program or in two programs, and answers `equal`, the SHA-256 of each side,
+  pass through one. `read_bytes` gives the `sha256` of the bytes it returns and, asked for more than a reply holds,
+  `range_sha256`, the hash of the whole range asked for, with `range_length`, the bytes that hash covers, fewer where
+  memory ends first: a range of any length compares by its hash with nothing written. `compare_bytes` compares two
+  ranges of one length, at two places of one program or in two programs, and answers `equal`, the SHA-256 of each side,
   `differing_bytes` and the first 64 runs that differ, each with its address on both sides: two builds of an image
-  compare in one call. A range ends at its block's end; the compare then stops with `stopped_by` `end_of_memory`, and
-  `equal` is left out unless a difference was already found. `read_bytes` with `toFile` writes the raw bytes, as many
+  compare in one call. Two programs each hold a program slot while it reads, so that takes `--max-open` 2 or more. A
+  range ends at its block's end; the compare then stops with `stopped_by` `end_of_memory`, `ended_in` says whose range
+  ended, `first`, `other` or `both`, and `equal` is left out unless a difference was already found. A range that starts
+  where no bytes are is refused, and the refusal names which. `read_bytes` with `toFile` writes the raw bytes, as many
   as asked for, to `bytes_<address>_<length>.bin` in the program's export folder and replies with the path and hash
   instead of a dump, for a tool outside this server; the length in the name is decimal, and a colon in an address is
   written `_`. A range read again is the same file: where another tool holds it open, the reply names the file that is
@@ -395,13 +399,14 @@ A few are worth knowing about before you need them:
   afterwards, and a processor's status register is the usual one. Code that raises the interrupt mask, does its work and
   puts the mask back decompiles to the work alone, and the saved mask can read as a return value, so a critical section
   cannot be read from the C. The instructions are in the listing all the same: `listing` prints them,
-  `instruction_detail` shows the write in `pcode`, and `find_bytes` with a pattern of nibbles finds every one, as
-  `4? 0E` with `alignment` 2 finds SuperH's `ldc rN,sr`.
+  `instruction_detail` shows the write in `pcode`, and `find_bytes` with a pattern of nibbles finds the instructions
+  of one encoding, as `4? 0E` with `alignment` 2 finds SuperH's `ldc rN,sr`, data that looks like them included:
+  `in_function` tells the two apart.
 - **`decompile`, and the base of a table** — the base the C prints is the constant the code holds, which can be the
   table less a folded offset: a reader that indexes from 1 names an address one element before the table, and still
   does once the table is typed. A high address with no data defined prints as a negative constant, `param_1 + -0x7f00`
   for a table at `ffff8100`, which reads as an offset and is the base; `set_type` on the table turns a reader that
-  indexes it plainly into the array's name with a field.
+  indexes it plainly into the array's name, with a field where the type is a structure.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
   `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes
@@ -422,19 +427,25 @@ A few are worth knowing about before you need them:
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
   line it writes is not replayed: after `replay_markup` put code back, call `analyze` (D138).
 - **`clear_data`** — takes a type off bytes: the defined data at or around `address` goes back to undefined bytes, whole,
-  an array or a structure from inside it too. With `end` it clears every item that starts from `address` through `end`
-  and the one that holds `address`, and an item that starts in the range goes whole, past `end` too. It clears data
-  only: an instruction there refuses the call with nothing cleared, unless `includeInstructions` is true. `set_type`
-  with the type `undefined` clears one item the same way and does not refuse an instruction, which then leaves its
-  function's listing. A call clears at most 1000 items, and a range that holds more is refused with where to split it.
-  Each item cleared is a `set_type` line to `undefined` in the journal, at the item's start, so `replay_markup` clears
-  it again on a program imported anew (D-B2-4).
+  an array or a structure from inside it too. With `start` and `end`, in place of `address`, it clears every item that
+  starts from `start` through `end` and the one that holds `start`, and an item that starts in the range goes whole,
+  past `end` too. It clears data only: an instruction there refuses the call with nothing cleared, unless
+  `includeInstructions` is true. `set_type` with the type `undefined` clears one item the same way and does not refuse
+  an instruction, which then leaves its function's listing. A call clears at most 1000 items and 1000 instructions,
+  and a range that holds more is refused with where to split it. Each item or instruction cleared is a `set_type` line
+  to `undefined` in the journal, at its start, so `replay_markup` clears it again on a program imported anew, the
+  instruction analysis decoded there again too, with no conflict (D-B2-4, D-B2-10, D-B2-11).
+- **`clear_data` on a processor with delay slots** — Ghidra clears a branch and the instruction in its delay slot
+  together. The slot goes with its branch where the call named the branch alone, or a range that ends on it:
+  `instructions_cleared` counts it and `delay_slots_cleared` names it. A clear that would start in a slot would take
+  the branch before it, which the call did not name, so it is refused: start at the branch.
 - **`list_comments` and `list_bookmarks`** — what the program holds now, read back. `list_comments` gives the commented
   addresses of the whole program, of `start` through `end`, or the one `address`, each with the text of every slot it
-  has and the function that holds it; `decompile`'s C carries the plate and pre comments only, and no other reply
-  carries any, so the eol comment `comment` writes by default reads back here. `list_bookmarks` gives the bookmarks at
+  has and the function that holds it; `decompile`'s C, and `function`'s decompilation with it, carries the pre
+  comments and the one plate comment at a function's entry, and no other reply carries any, so the eol comment
+  `comment` writes by default reads back here. `list_bookmarks` gives the bookmarks at
   one address, of every type: the note `bookmark` wrote, and the Error bookmark Ghidra left where `define_function`'s
-  `decoding_stopped` points, or on the instruction before where that place is outside memory. It lists no range, so
+  `decoding_stopped` points, or on the instruction that flowed there where that place is outside memory. It lists no range, so
   the address comes from another reply. Both read what is in the program whoever wrote it; `markup_history` has the
   edits made through this server (D-B2-7).
 - **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
@@ -455,10 +466,12 @@ reverting is a human operation on the file.
 `markup_history` pages the journal oldest first, and `newestFirst` pages it from the last line back, which is where a caller
 resuming work starts. `kinds` keeps the lines of those kinds, `since` and `until` those written between two UTC instants, both
 included and given as a line's `ts` prints one, and `fromProgram` those `transfer_markup` wrote from one source, named by its
-`program_id` or by the `from_program` such a line gives. `total` then counts the lines kept, and `unfiltered_total` the
+`program_id` or by the `from_program` such a line gives. A date alone is its whole day, from its first instant as `since` and
+through its last as `until`, so one date as both keeps that day. `total` then counts the lines kept, and `unfiltered_total` the
 journal. A filtered page is not the journal: the `import`, `writable_open`, `save_attempt` and `save` lines around an edit are
-what say whether it reached the project, and a filter by kind or source leaves them out, so read those kinds too before
-calling an edit saved or lost (D-B2-2).
+what say whether it reached the project, and any filter can leave them out, one by kind or source always and a bound in time
+where they lie outside it, so read the journal unfiltered, or those kinds too over a span wide enough to hold them, before
+calling an edit saved or lost (D-B2-2, D-B2-12).
 
 An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
