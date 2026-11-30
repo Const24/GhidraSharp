@@ -11,7 +11,7 @@ public sealed partial class SessionManager
     /// <summary>
     /// Open <paramref name="shaOrPath"/> (a content sha or a binary path) and return its session.
     /// A program already open is returned as-is, writable if it is, whatever <paramref name="writable"/> says: only an
-    /// open asking for a writable program changes one open read-only (D-B1-1). One open as a copy from
+    /// open asking for a writable program changes one open read-only (D166). One open as a copy from
     /// <see cref="OpenSnapshotAsync"/> is refused. A fresh binary is
     /// imported+analyzed into the persist store (blocking, minutes); a cached one reopens in seconds.
     /// </summary>
@@ -65,7 +65,7 @@ public sealed partial class SessionManager
                     open.LastUsedUtc = DateTime.UtcNow;
                     // One session of a program serves every caller of this server, so only an open that asks for a writable
                     // program changes it. A default open of a writable one took it read-only under whoever was editing,
-                    // or told a reader to save other callers' work first (D-B1-1).
+                    // or told a reader to save other callers' work first (D166).
                     if (writable && !open.Writable)
                     {
                         // Raising it means a new JVM, so the old one goes, but never while a call is still running
@@ -303,8 +303,8 @@ public sealed partial class SessionManager
     }
 
     // An entry stored before the store kept binaries gets its own at the first open with the file in hand, so a later
-    // placement of the sha needs no path (D-B1-3). Once the open has its program, a program open already too, and not
-    // before: an open that is refused leaves the store as it was (D-B1-8).
+    // placement of the sha needs no path (D168). Once the open has its program, a program open already too, and not
+    // before: an open that is refused leaves the store as it was (D173).
     private void KeepBinaryInHand(string sha, string shaOrPath)
     {
         if (File.Exists(shaOrPath))

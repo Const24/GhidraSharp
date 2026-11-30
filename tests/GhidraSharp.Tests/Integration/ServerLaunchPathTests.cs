@@ -5,7 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// A start whose server, Ghidra and files are where java's command line could not name them: under a folder no ANSI
 /// code page writes, under a root too long for the line Windows takes, and by paths relative to this process's folder,
-/// which java no longer runs in (B-D-1). Each runs the real engine on a hand-built image.
+/// which java no longer runs in (B55). Each runs the real engine on a hand-built image.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]

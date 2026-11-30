@@ -31,7 +31,7 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     private readonly WireRevisionGate _wire;
 
     // A server this library started runs in a folder of the launch's own, so a relative path sent as given would name
-    // another file there than it names here. A server someone else started keeps its own folder, and its own reading (B-D-1).
+    // another file there than it names here. A server someone else started keeps its own folder, and its own reading (B55).
     private bool _sendsFullPaths;
 
     /// <summary>

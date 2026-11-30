@@ -123,7 +123,7 @@ public sealed partial class SessionManager
     /// <summary>
     /// Open a read-only copy of the program of <paramref name="shaOrPath"/> as its import left it, under a program_id of its
     /// own: the analysis alone, with none of the edits, script runs or analyses saved into the project since. The store
-    /// keeps that state before a program's first save (D-B1-2); an entry saved before it did is refused. Each call takes
+    /// keeps that state before a program's first save (D167); an entry saved before it did is refused. Each call takes
     /// another copy, on a JVM of its own, and closing it deletes it.
     /// </summary>
     /// <param name="shaOrPath">A content sha256 already in the store, or a path to a binary that is.</param>
@@ -330,7 +330,7 @@ public sealed partial class SessionManager
 
     /// <summary>
     /// Before a save of <paramref name="session"/> is sent: keep its program as imported, if the project is still that
-    /// (D-B1-2). Returns <c>null</c> when it is kept or there was nothing to keep, and otherwise why it could not be; the
+    /// (D167). Returns <c>null</c> when it is kept or there was nothing to keep, and otherwise why it could not be; the
     /// save goes on either way, as the caller's work is worth more than the copy.
     /// </summary>
     internal string? KeepAsImportedBeforeSave(ProgramSession session, CancellationToken ct) =>

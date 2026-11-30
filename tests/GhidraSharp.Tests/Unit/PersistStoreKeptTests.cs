@@ -3,8 +3,8 @@ using Const24.GhidraSharp.Mcp.Session;
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
-/// What the store keeps beside its projects: a program as its import left it, and the binary an import read (D-B1-2,
-/// D-B1-3). Neither is an entry, and neither moves a key.
+/// What the store keeps beside its projects: a program as its import left it, and the binary an import read (D167,
+/// D168). Neither is an entry, and neither moves a key.
 /// </summary>
 public sealed class PersistStoreKeptTests
 {
@@ -117,7 +117,7 @@ public sealed class PersistStoreKeptTests
         {
             MemoryPlan = [new MemoryPlanEntry("io", "0xFFFF8000", "0x1000", "rw")],
         };
-        // The tag 0.8.0 before D-B1-2 gave this placement: a store written then holds its import under this key.
+        // The tag 0.8.0 before D167 gave this placement: a store written then holds its import under this key.
         var key = PersistStore.KeyFor(Sha, PersistStore.ImportTagFor(placed, null));
         Assert.Equal(Sha + "-" + TagBeforeTheStoreKeptAnything, key);
 

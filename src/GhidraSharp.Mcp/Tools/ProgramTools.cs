@@ -162,8 +162,8 @@ public sealed class ProgramTools
         if (placementFrom is not null)
         {
             // Taken as plain values before anything reads them, so the import is the one these values name: stating them
-            // by hand opens it again, and nothing downstream knows where they came from (D-B1-6). Only the reply says
-            // which were taken, since a base taken from another image is the one value this call may not have meant (D-B1-12).
+            // by hand opens it again, and nothing downstream knows where they came from (D171). Only the reply says
+            // which were taken, since a base taken from another image is the one value this call may not have meant (D177).
             var (fromKey, taken) = sessions.PlacementOf(placementFrom);
             tookFromSha = PersistStore.Sha256OfKey(fromKey);
             took = [];
@@ -225,7 +225,7 @@ public sealed class ProgramTools
         var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
         // On the open that imported, where the language was just chosen and a wrong one shows as code that stops (D126).
         var gaps = imported is not null && counted ? await lease.Session.Client.GetFlowGapsAsync(null, ct).ConfigureAwait(false) : null;
-        // Two places where the import's own numbers read two ways: an entry left to the base, and no code at all (D-B1-5).
+        // Two places where the import's own numbers read two ways: an entry left to the base, and no code at all (D170).
         var head = counted && imported?.Placed is { Stated: false } defaulted
             ? await ImportLeads.HeadPointersAsync(lease.Session.Client, s.Language, defaulted.Address, ct).ConfigureAwait(false)
             : null;

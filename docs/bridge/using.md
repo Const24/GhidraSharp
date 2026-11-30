@@ -39,7 +39,7 @@ distribution too: `cd server && ./gradlew writeServerArgs`, then `java @build/gh
 Run this way, every jar is named on java's command line. On Windows java reads that line through the machine's ANSI code page
 and Windows cuts it at 32,767 characters, so the launcher and `java @file` fail with `Could not find or load main class` where
 the server or the Ghidra install is under a folder that code page cannot write, and on a Ghidra path of about a hundred
-characters. `GhidraServer.StartAsync` starts both ([B-D-1](decisions.md)): from such a folder, start the server through it.
+characters. `GhidraServer.StartAsync` starts both ([B55](decisions.md)): from such a folder, start the server through it.
 
 The client asks the server which wire it speaks before its first call other than `PingAsync`, and a server older than
 the client is refused with `GhidraServerTooOldException`. That question waits two minutes for its answer. A server

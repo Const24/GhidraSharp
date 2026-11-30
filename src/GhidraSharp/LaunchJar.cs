@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp;
 /// <summary>
 /// A jar that holds a manifest and nothing else, whose <c>Class-Path</c> is a launch's whole classpath. Java reads a
 /// manifest as UTF-8 and its entries as URLs, so a path written there keeps every character and no length counts
-/// against the command line, which names only this jar (B-D-1).
+/// against the command line, which names only this jar (B55).
 /// </summary>
 internal sealed class LaunchJar
 {

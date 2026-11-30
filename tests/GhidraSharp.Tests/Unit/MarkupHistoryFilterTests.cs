@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
 /// What <c>markup_history</c> shows under its filters, over a journal whose lines are written here with instants of
-/// their own: bookkeeping lines outnumber edits in a real one, and the newest sit on the last page (D-B2-2).
+/// their own: bookkeeping lines outnumber edits in a real one, and the newest sit on the last page (D179).
 /// </summary>
 public sealed class MarkupHistoryFilterTests : IDisposable
 {

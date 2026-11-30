@@ -6,7 +6,7 @@ using ModelContextProtocol.Server;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
 
-// Reads of the markup a program holds now, whoever wrote it. The journal, markup_history, has the edits instead (D-B2-7).
+// Reads of the markup a program holds now, whoever wrote it. The journal, markup_history, has the edits instead (D184).
 public sealed partial class NavigationTools
 {
     [McpServerTool(Name = "list_comments", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

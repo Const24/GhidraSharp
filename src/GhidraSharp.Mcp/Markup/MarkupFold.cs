@@ -136,7 +136,7 @@ internal static partial class MarkupFold
 
                 // A type that took a type starting elsewhere left nothing of that one, and its line names where: the journal's
                 // line for that place no longer says what stands there. Kept, it would come back on a rebuild once a later
-                // line here replaces this type with one that does not reach that far, as a clear does (D-B2-9).
+                // line here replaces this type with one that does not reach that far, as a clear does (D186).
                 if (entry.Kind == MarkupEntry.SetTypeKind)
                 {
                     foreach (var taken in TypesTakenElsewhere(entry.Old, address))

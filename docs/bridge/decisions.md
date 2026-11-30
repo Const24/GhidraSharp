@@ -1268,9 +1268,9 @@ under the user's profile, in the tools store or the NuGet packages folder, and `
   and a start refused before java runs; `ServerDiagnosticsTests` for the check and its remedy; `ToolPackageTests`
   for `ok` on the tool installed from its package.
 
-## B-B1-1 — `Heal` drops the file of a save that never finished, and a marker appears whole or not at all
+## B54 — `Heal` drops the file of a save that never finished, and a marker appears whole or not at all
 
-**Accepted (adds to D114 and D154 of the MCP server's log, whose store this is; the measurement is D-B1-7 there).** A
+**Accepted (adds to D114 and D154 of the MCP server's log, whose store this is; the measurement is D172 there).** A
 process that uses the store was killed, with its JVM, at chosen moments of a save and of an import, and the store was
 opened again. Two of the places a kill damaged are the store's own.
 
@@ -1303,7 +1303,7 @@ opened again. Two of the places a kill damaged are the store's own.
   under way in a live owner, and for the empty name; `KilledSaveTests` for a real project opened, and saved again,
   after such a file.
 
-## B-D-1 — a start carries its classpath in a jar's manifest, off java's command line
+## B55 — a start carries its classpath in a jar's manifest, off java's command line
 
 **Accepted (supersedes in B53: its "Not built", that "what an argfile holds is not read", and the remedy that says
 "which of the two roots to move").** B53 left a start refusing two launches it could measure and not make: a server
@@ -1383,7 +1383,7 @@ puts them there.
   line over the limit, which only JVM options can now fill. `ServerCommandLine.UnwritableText` is the java's path
   or that argument whole: an option need not name a file, so the refusal says first to change the option, and to
   move a file where a file's name is what the code page cannot write. `server_info`'s `command_line` check reads
-  the same ([D-D-1](../mcp/decisions.md)).
+  the same ([D195](../mcp/decisions.md)).
 - **What a start refuses that java would run,** since each leaves a server that listens and cannot work, and says
   so in words that name no cause. A classpath entry that holds the character that parts a classpath, `;` on
   Windows and `:` elsewhere: the server writes the entries back into `java.class.path` as one text parted there,
@@ -1395,7 +1395,7 @@ puts them there.
   says the decompiler is not found at the first import. All three were measured, and each now throws
   `InvalidOperationException` before java runs, naming the path and where to move it. `server_info`'s `launch`
   check says the same and reads the launch folder too, and its `decompiler` check fails a decompiler Windows
-  cannot run ([D-D-1](../mcp/decisions.md)). The classpath a launch carries is `GhidraServer.LocateClassPath`,
+  cannot run ([D195](../mcp/decisions.md)). The classpath a launch carries is `GhidraServer.LocateClassPath`,
   which is how that tool reads an argfile as a start does.
 - **Left as they are:** the launchers the server package carries and `java @argfile` run by hand, which name the
   jars on the line and so still fail from a folder the code page cannot write and past the line's length: a

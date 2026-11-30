@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Tests.Contract;
 
 /// <summary>
 /// <c>function_fingerprints</c> and <c>decompile_all</c>: a row for every function, a file that says what it lacks, and a
-/// file of its own for each call (D136, D-B1-4).
+/// file of its own for each call (D136, D169).
 /// </summary>
 public sealed class WholeProgramToolsTests : IDisposable
 {

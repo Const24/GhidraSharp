@@ -484,7 +484,7 @@ public sealed class CodeTools
 
     /// <summary>
     /// <see cref="ResolveFunctionAsync"/>, which says what is at an address no function holds. With <c>ownAsEntry</c> the
-    /// calling tool takes <c>asEntry</c>, and the refusal names that way on (D-B2-1).
+    /// calling tool takes <c>asEntry</c>, and the refusal names that way on (D178).
     /// </summary>
     internal static Task<FunctionDetail> ResolveOrSayWhatIsThereAsync(
         GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct, bool ownAsEntry = false) =>
@@ -531,7 +531,7 @@ public sealed class CodeTools
 
     // A name tried first is named too: "dead" meant as a name reads the refusal of address 0xdead otherwise.
     // Where the refusing tool takes asEntry, that comes first: it reads the code on a read-only program too, and
-    // define_function, the only way on these refusals named before, needs a writable one (D-B2-1).
+    // define_function, the only way on these refusals named before, needs a writable one (D178).
     internal static string NoFunctionHolds(AddressDescription at, string? triedName, bool ownAsEntry = false)
     {
         var name = triedName is null ? "" : $"no function is named '{triedName}', and ";

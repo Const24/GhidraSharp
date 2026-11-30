@@ -48,7 +48,7 @@ public sealed partial class GhidraServer
 
     // Java on Windows reads its command line through the ANSI code page, and Windows takes 32,767 characters of one, so
     // no path of the server or of Ghidra goes there: the classpath is the Class-Path of a jar that holds nothing else,
-    // and the line names that jar from the folder java runs in (B-D-1).
+    // and the line names that jar from the folder java runs in (B55).
     internal static ServerLaunch PlanLaunch(GhidraServerOptions options)
     {
         // JVM options MUST precede -cp.

@@ -331,7 +331,7 @@ internal sealed class MarkupReplay(
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
             return;
         }
-        // The type that defines nothing is a clear (D-B2-4), and bytes that hold nothing already are what it wants: without
+        // The type that defines nothing is a clear (D181), and bytes that hold nothing already are what it wants: without
         // this every pass would count the line applied and write it again.
         var clears = wanted == Undefined;
         if (clears && taking.Displaced == "none")

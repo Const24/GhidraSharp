@@ -55,7 +55,7 @@ public sealed partial class ScriptTools
         // The journal is of the project, and nothing a script changes on a read-only program or on a copy can reach it: there
         // its lines only counted as script runs that might have changed the program, and filled the consumer's folder (D129).
         var journaled = session.Writable && session.Snapshot is null;
-        // The server cannot tell its callers apart, so what a caller expects travels with the call (D-B1-1).
+        // The server cannot tell its callers apart, so what a caller expects travels with the call (D166).
         if (expectReadOnly && session.Writable)
         {
             throw new McpException(WritableRefusal(session));
@@ -177,7 +177,7 @@ public sealed partial class ScriptTools
                         return null;
                     }
                     // One that did not compile never started: the attempt keeps its lines (D22), and the program is as clean
-                    // as it was, so nothing asks for a save or holds back an eviction on its account (D-B1-1).
+                    // as it was, so nothing asks for a save or holds back an eviction on its account (D166).
                     if (e is GhidraScriptFailedException { Effects: null } && session.Writable)
                     {
                         session.NoteScriptNeverStarted();

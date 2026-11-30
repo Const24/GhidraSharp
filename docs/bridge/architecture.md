@@ -41,7 +41,7 @@ reaches java in the manifest of a small jar the start writes, never on the comma
 through the ANSI code page and cuts at 32,767 characters. Java runs in that jar's folder, the user's own under
 local application data or the one `LaunchDirectory` names, so the client of a
 started server sends each file a request names by its full path, and the server's `main` writes the jar's
-classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B-D-1).
+classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B55).
 
 **`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
 implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`

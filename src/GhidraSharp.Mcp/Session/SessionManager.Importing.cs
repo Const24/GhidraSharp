@@ -36,7 +36,7 @@ public sealed partial class SessionManager
             {
                 if (string.IsNullOrEmpty(sourcePath))
                 {
-                    // A sha with no path, and a placement the store has no import of: the binary it kept (D-B1-3).
+                    // A sha with no path, and a placement the store has no import of: the binary it kept (D168).
                     sourcePath = store.KeptBinary(PersistStore.Sha256OfKey(key), out var keptDamaged) ?? throw NoBinaryFor(key, keptDamaged);
                 }
                 // A store wiped by hand leaves its placement on the journal's import line and nowhere else.
@@ -121,7 +121,7 @@ public sealed partial class SessionManager
                 store.SaveProgramName(key, name);
             }
             await RecordOpenAsync(key, writable).ConfigureAwait(false);
-            // The binary beside its imports, so a later placement of this sha needs no path (D-B1-3).
+            // The binary beside its imports, so a later placement of this sha needs no path (D168).
             if (imported is not null && store.KeepBinary(PersistStore.Sha256OfKey(key), sourcePath) is { } notKept)
             {
                 imported = imported with
@@ -388,7 +388,7 @@ public sealed partial class SessionManager
 
     /// <summary>
     /// What another import was placed with, named by its program_id: a program open here, a copy of one, or an entry of
-    /// the store that this process never opened (D-B1-6). Only what that import's caller stated: a container's own
+    /// the store that this process never opened (D171). Only what that import's caller stated: a container's own
     /// placement is nothing a second image could take.
     /// </summary>
     /// <param name="programId">The program whose import is asked about.</param>

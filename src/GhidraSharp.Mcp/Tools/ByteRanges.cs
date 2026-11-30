@@ -4,7 +4,7 @@ using ModelContextProtocol;
 namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>
-/// Whole byte ranges that never pass through a reply: two compared in place, and one written to a file (D-B2-3). Both walk in
+/// Whole byte ranges that never pass through a reply: two compared in place, and one written to a file (D180). Both walk in
 /// chunks from the address the server gives after each, since a count added to an address is wrong where addresses count words.
 /// </summary>
 internal static class ByteRanges

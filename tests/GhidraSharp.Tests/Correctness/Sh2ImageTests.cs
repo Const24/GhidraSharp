@@ -62,7 +62,7 @@ public sealed class Sh2ImageTests
     }
 
     // A language with a dense encoding decodes a table of addresses, so decoded true said "opens with code" of a vector
-    // table. The words at the head are addresses inside the image under any language (D-B1-5).
+    // table. The words at the head are addresses inside the image under any language (D170).
     [Theory]
     [InlineData(Sh2Image.Sh2A, true)]
     [InlineData(Sh2Image.Language, false)]

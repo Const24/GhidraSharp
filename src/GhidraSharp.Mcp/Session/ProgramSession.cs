@@ -114,7 +114,7 @@ public sealed class ProgramSession
 
     /// <summary>
     /// When an open asking for a writable program changed this session, opened read-only, to writable, or <c>null</c> if
-    /// none did. Every caller holding the id has a writable program from then on, whatever its own open answered (D-B1-1).
+    /// none did. Every caller holding the id has a writable program from then on, whatever its own open answered (D166).
     /// </summary>
     public DateTime? MadeWritableUtc { get; internal set; }
 

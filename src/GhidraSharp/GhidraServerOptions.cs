@@ -19,7 +19,7 @@ public sealed class GhidraServerOptions
     /// <b>or</b> <see cref="ServerDirectory"/>; an explicit <see cref="ArgFile"/> beats
     /// the auto-detected directories. The client reads the file itself, as UTF-8, and takes the classpath out of it
     /// into the jar a start hands java: what else the file holds goes on java's command line, where an option the
-    /// machine's ANSI code page cannot write is refused (B-D-1 in <c>docs/bridge/decisions.md</c>).
+    /// machine's ANSI code page cannot write is refused (B55 in <c>docs/bridge/decisions.md</c>).
     /// </summary>
     public string? ArgFile { get; init; }
 
@@ -59,7 +59,7 @@ public sealed class GhidraServerOptions
     /// Extra JVM options placed before the classpath (e.g. GC flags). Optional; applied after <c>-Xmx</c>. They go on
     /// java's command line: on Windows a start refuses one the machine's ANSI code page cannot write, and a file one
     /// names by a relative path is read against <see cref="LaunchDirectory"/>, where java runs, so name it by its
-    /// full path (B-D-1 in <c>docs/bridge/decisions.md</c>).
+    /// full path (B55 in <c>docs/bridge/decisions.md</c>).
     /// </summary>
     public IReadOnlyList<string>? JvmArgs { get; init; }
 

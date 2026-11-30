@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
 /// One program_id serves every caller of a server, so what one caller's open does to its writability is said to all of
-/// them, and a script's caller can state what it expects of the program (D-B1-1).
+/// them, and a script's caller can state what it expects of the program (D166).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]

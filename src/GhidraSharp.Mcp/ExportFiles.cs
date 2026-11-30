@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Mcp;
 /// Where a tool writes what is too large for a reply. Only under the host's own export folder, by program and kind, never at a
 /// path the caller names: a caller steered by a program's own content could otherwise overwrite any file the user can (D136).
 /// Each call of a whole program's export writes files of its own, named by the time they were written, and replaces none
-/// (D-B1-4); a range of bytes is written to a file named by the range it holds (D-B2-3).
+/// (D169); a range of bytes is written to a file named by the range it holds (D180).
 /// </summary>
 internal static partial class ExportFiles
 {
@@ -143,7 +143,7 @@ internal static partial class ExportFiles
 
     private static string Stamp(DateTime utc) => utc.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
 
-    // The second half is the one name per kind that builds before D-B1-4 rewrote, and what such a build cut off left.
+    // The second half is the one name per kind that builds before D169 rewrote, and what such a build cut off left.
     [GeneratedRegex(
         @"^([a-z]+(-\d{8}T\d{9}Z\.[a-z.]+|\.[0-9a-f]{32}\.partial)|(fingerprints\.tsv|decompiled\.c|decompiled\.failures\.tsv)(\.[0-9a-f]{32}\.partial)?)$",
         RegexOptions.CultureInvariant)]

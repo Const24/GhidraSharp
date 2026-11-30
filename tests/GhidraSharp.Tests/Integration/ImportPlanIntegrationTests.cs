@@ -298,7 +298,7 @@ public sealed class ImportPlanIntegrationTests
         var code = Assert.Single(blocks, b => b.Name == "code");
         Assert.Equal(("00002000", 0x50UL, false), (code.Start, code.Size, code.Write));
         Assert.False(Assert.Single(blocks, b => b.Name == "io").Initialized);
-        // The base is the one value a sibling may not share, and the reply said only what it came to (D-B1-12).
+        // The base is the one value a sibling may not share, and the reply said only what it came to (D177).
         var taken = ToolReply.Field(opened, "placement_taken")!;
         Assert.Equal(first, ToolReply.Field(taken, "from"));
         Assert.Equal(["languageId", "baseAddress", "memoryPlan"], (string[])ToolReply.Field(taken, "parameters")!);

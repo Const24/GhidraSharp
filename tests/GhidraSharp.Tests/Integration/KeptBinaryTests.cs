@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
 /// The store keeps the binary an import read, so another placement of a sha it holds is opened by the sha alone, and where
-/// it holds no binary the refusal says which of the two is missing, the placement or the sha (D-B1-3).
+/// it holds no binary the refusal says which of the two is missing, the placement or the sha (D168).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]

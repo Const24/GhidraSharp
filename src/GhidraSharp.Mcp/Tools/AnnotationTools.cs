@@ -371,7 +371,7 @@ public sealed partial class AnnotationTools
         if (s.Server is { HasExited: false })
         {
             // Under the write turn, so no other save of this program runs beside the copy, and before the save replaces
-            // what the import wrote (D-B1-2).
+            // what the import wrote (D167).
             asImportedNotKept = await Task.Run(() => sessions.KeepAsImportedBeforeSave(s, turn.Closing), turn.Closing).ConfigureAwait(false);
             try
             {
@@ -524,7 +524,7 @@ public sealed partial class AnnotationTools
         return page with { Items = rows };
     }
 
-    /// <summary>The page of a journal a filter and an order leave, with the journal's own count beside the filtered one (D-B2-2).</summary>
+    /// <summary>The page of a journal a filter and an order leave, with the journal's own count beside the filtered one (D179).</summary>
     internal static Page<MarkupEntry> HistoryPage(IReadOnlyList<MarkupEntry> all, HistoryFilter filter, bool newestFirst, int offset, int limit)
     {
         var kept = filter.Filters ? all.Where(filter.Keeps) : all;

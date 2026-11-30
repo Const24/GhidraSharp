@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// A server killed while its JVM wrote a save leaves the new database file at full length with no header, which Ghidra
 /// writes last, and Ghidra opens the highest version in the folder: the next open drops that file and opens the save
-/// before it (D-B1-7). The file is made here as the measured kills left it.
+/// before it (D172). The file is made here as the measured kills left it.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]

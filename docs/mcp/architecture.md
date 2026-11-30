@@ -72,7 +72,7 @@ entry point the import came to, with when, by which client, server process and m
 server and JVM that last opened it, with their start times. Either of the first two says the import finished. An import
 writes `.import` and then `.program`, each beside itself as `<marker>.new` and then renamed, so a server killed meanwhile
 leaves an import that is not finished or one with its placement on record, and a `.program` with nothing in it, which a
-kill once left, says nothing (D-B1-7). The name is
+kill once left, says nothing (D172). The name is
 a copy of what the project holds, so an entry that lost `.program` is whole: the next open takes the project's lock,
 opens the program that records the binary's hash and only then writes the marker again, and a snapshot opens its copy
 that way (D115). It is still written, because an older server takes an entry without it for
@@ -100,13 +100,13 @@ open by content never finds, and leaves that session as it is (D139).
 Two more folders at the store's root hold what no project keeps, and neither is an entry: no key is under them, and
 `list_store` reads the two-letter folders alone. `as-imported/<aa>/<key>/` holds a `record` of the database files
 an import left, by name and length, and of the import it was, written before the import's markers so that a finished
-import always has one (D-B1-7). While the project's files are those, the project is the
+import always has one (D172). While the project's files are those, the project is the
 program as imported; `save_program` copies it to `project/` there before the first save replaces them, and `asImported`
 opens a copy of whichever of the two holds it, as `separateCopy` opens one of the project. A record of an import the entry
-no longer is of counts for nothing, and the next import of that key deletes it with its copy (D-B1-2).
+no longer is of counts for nothing, and the next import of that key deletes it with its copy (D167).
 `binaries/<aa>/<sha>/<file name>` is the binary of the first import of a sha, kept once the import is recorded, or at the
 first open by path of a binary the store holds an import of. An import that has no path and no `--source-dir` file reads
-it, after hashing it again: a kept file that no longer hashes to its sha is deleted and named in the refusal (D-B1-3).
+it, after hashing it again: a kept file that no longer hashes to its sha is deleted and named in the refusal (D168).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
 import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
@@ -149,7 +149,7 @@ What the lines say beyond their fields:
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
 - `replay`: a `replay_markup` that wrote to the program.
 - `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, from that address of the program
-  with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D-B3-3).
+  with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D194).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
   `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
   The fold keeps no intent from it, and a replay does not run it (D138).
@@ -204,12 +204,12 @@ account, at its worst over its options. Such a read can still make the server wr
 program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the project and, for a
 program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for a JVM found dead.
 Four that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
-under the export folder (D146), `read_bytes` writes one there when given `toFile` (D-B2-3), and `server_info` creates the
+under the export folder (D146), `read_bytes` writes one there when given `toFile` (D180), and `server_info` creates the
 store and journal folders where they are missing and writes and deletes a probe file in each, so a host that calls only
 read-only tools in some mode does not call it there. Those four and `open_program` are not `Destructive`: a whole
 program's export replaces no file, and deletes only what those two tools wrote for the same program more than seven days
-before (D-B1-4), and `read_bytes` replaces only the file it wrote for the same range of the same program before
-(D-B2-3). The markup tools, `save_program`, `close_program` and `run_script` are `Destructive`. A call with the same
+before (D169), and `read_bytes` replaces only the file it wrote for the same range of the same program before
+(D180). The markup tools, `save_program`, `close_program` and `run_script` are `Destructive`. A call with the same
 arguments again changes nothing more in a program or its project for every tool but `open_program`, `analyze` and
 `run_script`, which are not `Idempotent`; a repeated export writes one more file. `run_script` alone is `OpenWorld`:
 every other tool reaches this machine's files and a JVM on loopback and nothing else.
@@ -278,8 +278,8 @@ the root, and the store, the journal and the export folder default under it; `--
 `--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
 `--server-dir` / `--argfile` / `--ghidra`, `--java`, `--launch-dir`, `--dangerously-allow-scripts` override individually. The export folder
 holds what `decompile_all`, `function_fingerprints` and `read_bytes` with `toFile` write, a folder per program, a file
-per call of the first two and per range of the third, and like the store it is rebuilt by asking again (D136, D-B1-4,
-D-B2-3).
+per call of the first two and per range of the third, and like the store it is rebuilt by asking again (D136, D169,
+D180).
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
 in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the

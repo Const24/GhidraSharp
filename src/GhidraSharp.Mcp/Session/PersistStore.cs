@@ -68,7 +68,7 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
     /// <summary>
     /// Mark the import of <paramref name="key"/> finished, each file before the one that makes it count: a process
     /// killed at any point leaves an entry that is not finished, which the next open imports again, or one that is, with
-    /// its placement on record (D-B1-7).
+    /// its placement on record (D172).
     /// </summary>
     /// <param name="key">The program's store key.</param>
     /// <param name="programName">The name Ghidra gave the program in its project.</param>
@@ -79,7 +79,7 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
     public void FinishImport(
         string key, string programName, ImportSpec spec, string? analyzedByServer = null, ImportedPlacement? importedAs = null, ImportProvenance? importedBy = null)
     {
-        // What a later look compares the project with, to tell one nothing has saved since (D-B1-2).
+        // What a later look compares the project with, to tell one nothing has saved since (D167).
         NoteImported(key, importedBy?.At);
         // The record makes the entry count. With the name first, a kill between the two left an entry that stated no
         // placement, and the same open_program then made a second import beside it.

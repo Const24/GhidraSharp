@@ -4,7 +4,7 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>
 /// What an import's reply adds where the listing alone reads two ways: what the head of a defaulted entry holds, and, for
-/// an import that decoded nothing, whether its language decodes anything elsewhere in the image (D-B1-5). Both are leads,
+/// an import that decoded nothing, whether its language decodes anything elsewhere in the image (D170). Both are leads,
 /// read off bytes with no listing behind them.
 /// </summary>
 internal static class ImportLeads

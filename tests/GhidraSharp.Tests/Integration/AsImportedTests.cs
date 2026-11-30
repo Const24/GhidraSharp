@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// The store keeps a program as its import left it before the first save, and open_program asImported opens a read-only
 /// copy of that under an id of its own: the analysis alone, which a copy "as last saved" stops being once anyone saves
-/// (D-B1-2).
+/// (D167).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]

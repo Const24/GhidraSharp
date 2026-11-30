@@ -5,7 +5,7 @@ namespace Const24.GhidraSharp;
 
 /// <summary>
 /// A java <c>@argfile</c> read here and not by java, which reads one through the ANSI code page of Windows: the
-/// classpath it names goes into a <see cref="LaunchJar"/>, and what else it holds onto the command line (B-D-1).
+/// classpath it names goes into a <see cref="LaunchJar"/>, and what else it holds onto the command line (B55).
 /// </summary>
 internal static class ArgFile
 {

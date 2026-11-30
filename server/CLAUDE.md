@@ -46,7 +46,7 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   into the manifest of a small jar in the launch folder, `ghidrasharp-launch` under the user's local application
   data or the one `LaunchDirectory` names, and runs `java -cp <name>.jar <main>` from that folder; an argfile it
   reads itself, as UTF-8, and takes the classpath out of. Three things follow, and each breaks a start when dropped
-  ([B-D-1](../docs/bridge/decisions.md)):
+  ([B55](../docs/bridge/decisions.md)):
   - `main` calls `LaunchClassPath.expandProperty()` before anything of Ghidra runs. Ghidra finds its classes
     through `java.class.path`, which under this launch names the one jar.
   - `main` prints `[GhidraSharpServer] classpath from …` before the listening line. That line is a contract

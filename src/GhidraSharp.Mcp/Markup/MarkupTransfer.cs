@@ -34,7 +34,7 @@ internal sealed record TransferRow
     /// <summary>The comment's text as the source holds it, where the pass writes another.</summary>
     [JsonPropertyName("source_value")] public string? SourceValue { get; init; }
 
-    /// <summary>The addresses of the source program the comment's text cites, in the order they stand in it (D-B3-3).</summary>
+    /// <summary>The addresses of the source program the comment's text cites, in the order they stand in it (D194).</summary>
     [JsonPropertyName("cited_addresses")] public IReadOnlyList<CitedAddress>? CitedAddresses { get; init; }
 
     /// <summary>What the target holds there, where the pass writes over it, would, or leaves it.</summary>
@@ -98,7 +98,7 @@ internal static class TransferReason
     /// <summary>The comment is in a matched function's body, at an address none of its instructions starts at.</summary>
     public const string NotAnInstruction = "not_an_instruction";
 
-    /// <summary>The comment names a default label of the source that the pass has no place for in the target (D-B3-3).</summary>
+    /// <summary>The comment names a default label of the source that the pass has no place for in the target (D194).</summary>
     public const string CitesUnplacedLabel = "cites_unplaced_label";
 }
 
@@ -475,7 +475,7 @@ internal sealed class MarkupTransfer(
                     _rows.Add(row with { Outcome = Unmapped, Reason = TransferReason.NotAnInstruction });
                     continue;
                 }
-                // The text names places by their addresses in the source, and the target has the same places elsewhere (D-B3-3).
+                // The text names places by their addresses in the source, and the target has the same places elsewhere (D194).
                 _citations ??= await CommentCitations.ReadAsync(_source, _matching, source, InstructionsAsync, ct).ConfigureAwait(false);
                 var cited = await _citations.ReadAsync(text, ct).ConfigureAwait(false);
                 var holds = _target!.Comments.TryGetValue(there, out var held) ? Slot(held, slot) : "";

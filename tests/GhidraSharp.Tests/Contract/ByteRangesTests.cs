@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Tests.Contract;
 
 /// <summary>
 /// <c>compare_bytes</c>, and <c>read_bytes</c>'s hash and file, over the real client and servers whose memory is written here:
-/// a range larger than a reply holds had no typed way between two programs but through the caller's own context (D-B2-3).
+/// a range larger than a reply holds had no typed way between two programs but through the caller's own context (D180).
 /// </summary>
 public sealed class ByteRangesTests : IDisposable
 {

@@ -30,7 +30,7 @@ public sealed partial class GraphTools
         var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync(null, ct).ConfigureAwait(false);
-        // No function reads the same for a wrong language and for a wrong entry, here as in the import's reply (D-B1-5).
+        // No function reads the same for a wrong language and for a wrong entry, here as in the import's reply (D170).
         var sample = funcs.Count == 0 ? await ImportLeads.DecodeSampleAsync(client, ct).ConfigureAwait(false) : null;
 
         return new

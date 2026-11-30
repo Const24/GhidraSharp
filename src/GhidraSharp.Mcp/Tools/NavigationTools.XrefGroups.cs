@@ -3,7 +3,7 @@ using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
 
-// xrefs over a range with byFunction: the references of a region as one row per function (D-B2-6).
+// xrefs over a range with byFunction: the references of a region as one row per function (D183).
 public sealed partial class NavigationTools
 {
     /// <summary>The most references one grouped walk reads, five of the server's largest pages.</summary>

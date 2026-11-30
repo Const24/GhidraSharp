@@ -6,7 +6,7 @@ namespace Const24.GhidraSharp.Tests.Contract;
 /// <summary>
 /// The files a request names. A started server's java runs in a folder of the start's own, so its client sends each
 /// path whole, as this process reads it; a client connected to a server someone else started sends what it was given,
-/// for that server to read where it runs (B-D-1).
+/// for that server to read where it runs (B55).
 /// </summary>
 public sealed class RequestPathContractTests
 {

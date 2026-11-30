@@ -65,7 +65,7 @@ it is started again.
 - `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an import after the first, and script sources under `scripts/`.
 - `--source-dir`: needed only for a sha whose binary the store does not keep: one it never imported, or one imported before
   it kept binaries and not opened by path since. The store keeps the binary of every import it makes, under `binaries/`, so
-  another placement of a sha it holds opens by the sha alone ([D-B1-3](decisions.md)).
+  another placement of a sha it holds opens by the sha alone ([D168](decisions.md)).
 - `--call-limit-seconds`: the time runs while a call waits on the JVM. A kill costs what is unsaved. A script being waited
   on is not counted, wherever it stands in line ([B27](../bridge/decisions.md)).
 - `--jvm-max-heap-mb`: on a small machine lower it toward RAM / `--max-open`, leaving room for each JVM's native
@@ -122,7 +122,7 @@ installed tool the server beside the dll is never that one: an older server is o
 `GHIDRASHARP_SERVER_DIR` names. A start that finds no server at all names the folder beside the dll it looked in:
 an update or an uninstall of the tool, or a cleaned packages folder, can take that folder from under a server that is
 running, and the cure is the tool's, to install the version again or restart the server so that the host starts the
-one installed now (D-B2-8).
+one installed now (D185).
 
 On Windows java reads its command line through the machine's ANSI code page. The jars of the server and of Ghidra
 are not on that line, so a tool installed under a user profile whose name that code page cannot write starts, and
@@ -131,7 +131,7 @@ Ghidra's decompiler, and the `decompiler` and `launch` checks of `server_info` f
 the line is java's own path, which java finds its runtime through: a JDK under a folder that code page cannot
 write does not start, the `command_line` check fails with its path, and the remedy is a JDK under a folder named
 in plain ASCII, with `--java` or `JAVA_HOME` pointed at it. A start refuses the same before it runs java
-([B53, B-D-1](../bridge/decisions.md)).
+([B53, B55](../bridge/decisions.md)).
 
 Two names no start takes, on any system: a server or a Ghidra under a folder whose name holds the character that
 parts a classpath, `;` on Windows and `:` elsewhere, and a Ghidra under a path that holds `!`. The `launch` check
@@ -188,7 +188,7 @@ publish time:
 `--server-dir` builds the classpath at launch, which frees it from the Ghidra jars. A moved folder needs the
 flag moved with it, as the dll's path does. Either way the classpath reaches java in a jar's manifest and not
 on its command line, and the tool reads the argfile itself, as UTF-8, so a copy published into a folder named in
-any script starts ([B-D-1](../bridge/decisions.md)).
+any script starts ([B55](../bridge/decisions.md)).
 
 ## Opening a binary with no header
 
@@ -247,10 +247,10 @@ Three more things only you can know, all part of the import's identity, so one t
   hardware, whose windows and permissions are the same ranges. What the call states wins, field by field, and `memoryPlan: []`
   takes no plan. `entryPoint`, `analyzerOptions` and `seedFile` belong to each image and are never taken. The import is the one
   the same values stated by hand name, so either spelling opens it again, and a range that does not fit this image refuses the
-  import as a stated one does. An import that stated no placement, as a container's does, has none to give (D-B1-6). The
+  import as a stated one does. An import that stated no placement, as a container's does, has none to give (D171). The
   reply's `placement_taken` names the parameters taken, and a base taken from an import of another image gets a note: a base
   belongs to each image, and a wrong one shows only as an import that finds almost nothing, so state `baseAddress` where
-  this image runs elsewhere (D-B1-12).
+  this image runs elsewhere (D177).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it
@@ -359,7 +359,7 @@ A few are worth knowing about before you need them:
   as asked for, to `bytes_<address>_<length>.bin` in the program's export folder and replies with the path and hash
   instead of a dump, for a tool outside this server; the length in the name is decimal, and a colon in an address is
   written `_`. A range read again is the same file: where another tool holds it open, the reply names the file that is
-  there when it holds the same bytes, and the call is refused with the path when it does not (D-B2-3).
+  there when it holds the same bytes, and the call is refused with the path when it does not (D180).
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
   `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, a UTF name with or without its hyphen, with `utf-16` or
   `utf16` alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
@@ -375,7 +375,7 @@ A few are worth knowing about before you need them:
   `tail_calls` among them, `jumps`, `data` and `other`, and its first 5 `sites`; `outside_functions` is the same row
   for the sources no function holds, such as pointers in data. A call reads at most 50,000 references: past that the
   reply says `partial`, counts every address before `next_start` whole, and a call from `next_start` counts the rest
-  (D-B2-6).
+  (D183).
 - **`list_data`** — the data items of a range, each row as `data_at` gives it. Without `asType` it lists what the
   program defines; with one it reads the bytes one item after another as that type, writing nothing. A pointer's row
   names in `pointer_target_function` the function whose body holds the target, as `data_at` does, so a table of method
@@ -416,8 +416,8 @@ A few are worth knowing about before you need them:
   by kind and by the UTC time it was written, `fingerprints-20260102T030405006Z.tsv`, which the reply gives as `written_at`.
   No call replaces a file, so a reader with an earlier export open keeps it and costs the next call nothing. A write deletes
   the exports of every program there older than seven days and says how many under `older_exports_removed`: copy what you
-  want kept (D-B1-9).
-  The caller names no path, so a program's own content cannot steer a write anywhere else (D136, D-B1-4). `decompile_all`
+  want kept (D174).
+  The caller names no path, so a program's own content cannot steer a write anywhere else (D136, D169). `decompile_all`
   lists the functions the C lacks, with the reason, in a `.failures.tsv` beside it under the same time.
 - **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the
   signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass
@@ -469,7 +469,7 @@ A few are worth knowing about before you need them:
   a jump into code no function holds takes that code into the body, so a routine the new function ends by jumping to, a
   tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
   `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
-  defining the target first keeps it out, and `analyze` splits it off too (D-B2-5).
+  defining the target first keeps it out, and `analyze` splits it off too (D182).
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
@@ -482,7 +482,7 @@ A few are worth knowing about before you need them:
   an instruction, which then leaves its function's listing. A call clears at most 1000 items and 1000 instructions,
   and a range that holds more is refused with where to split it. Each item or instruction cleared is a `set_type` line
   to `undefined` in the journal, at its start, so `replay_markup` clears it again on a program imported anew, the
-  instruction analysis decoded there again too, with no conflict (D-B2-4, D-B2-10, D-B2-11).
+  instruction analysis decoded there again too, with no conflict (D181, D187, D188).
 - **`clear_data` on a processor with delay slots** — Ghidra clears a branch and the instruction in its delay slot
   together. The slot goes with its branch where the call named the branch alone, or a range that ends on it:
   `instructions_cleared` counts it and `delay_slots_cleared` names it. A clear that would start in a slot would take
@@ -495,7 +495,7 @@ A few are worth knowing about before you need them:
   one address, of every type: the note `bookmark` wrote, and the Error bookmark Ghidra left where `define_function`'s
   `decoding_stopped` points, or on the instruction that flowed there where that place is outside memory. It lists no range, so
   the address comes from another reply. Both read what is in the program whoever wrote it; `markup_history` has the
-  edits made through this server (D-B2-7).
+  edits made through this server (D184).
 - **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
   with a leading underscore, `_mov.l` for `mov.l`, so a count by mnemonic strips it. The branch's own `pcode` holds the slot's
   operations too, so a count over both counts the slot twice. A nop's `pcode` can be a `COPY` of a register onto itself, as
@@ -519,7 +519,7 @@ through its last as `until`, so one date as both keeps that day. `total` then co
 journal. A filtered page is not the journal: the `import`, `writable_open`, `save_attempt` and `save` lines around an edit are
 what say whether it reached the project, and any filter can leave them out, one by kind or source always and a bound in time
 where they lie outside it, so read the journal unfiltered, or those kinds too over a span wide enough to hold them, before
-calling an edit saved or lost (D-B2-2, D-B2-12).
+calling an edit saved or lost (D179, D189).
 
 An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
@@ -569,12 +569,12 @@ each side, are matched only on a second evidence, which is counted apart under `
 
 - **`callees`**, counted as `matched_by_callees`: every function one calls, or forwards to as a thunk, is matched, the other
   calls exactly those matches, and no other function of that text on either side calls the same. It goes round after round,
-  so a stub of a stub follows its callee (D-B3-1).
+  so a stub of a stub follows its callee (D192).
 - **`call_sites`**, counted as `matched_by_call_sites`: a matched caller calls one from the instruction its match calls the
   other from. Every call of a matched caller is its word on the function it calls, a function of another text too, and a pair
   needs every word on either of its two to name the other. The two call as many functions, and what they call, where the
   pass matched it by text or by callees, is the same in the target. A caller with a call that disagrees with such a match
-  has no word. It tells apart twins that call nothing (D-B3-2).
+  has no word. It tells apart twins that call nothing (D193).
 
 The tool defaults to a dry run, like a replay, and counts each name and comment by kind:
 
@@ -602,7 +602,7 @@ The tool defaults to a dry run, like a replay, and counts each name and comment 
   addresses, is no conflict, as below.
 - **`unmapped`** is a comment at an address no instruction of its function starts at.
 
-A comment says where things are by the source's addresses, so the pass reads each comment it carries for them (D-B3-3). An
+A comment says where things are by the source's addresses, so the pass reads each comment it carries for them (D194). An
 address is a value inside the source's memory, a label's as much as a number's, written one of three ways:
 
 - **A default label:** `FUN_`, `LAB_`, `DAT_`, `SUB_`, `UNK_`, `EXT_` or `OFF_` and the address as the program prints it, with
@@ -718,7 +718,7 @@ such copies has none, saved or not, and neither has one an older server saved si
 and the refusal names the way round, a second import of the binary under an `import_tag` of its own, which a changed
 `analyzerOptions` gives, and that it needs the binary's path when the store keeps no binary of it. On a copy,
 `prior_markup` counts what the program it was taken of holds, and its `note` says how much of that the copy has
-([D-B1-2](decisions.md)).
+([D167](decisions.md)).
 
 ## run_script is off by default and not even listed
 
@@ -739,7 +739,7 @@ a script any holder runs from then on is journaled and can be saved. An open wit
 writable as it is, with `writable` true; `close_program` and an open are the way back to read-only. A throwaway script belongs
 on a `separateCopy`, or carries `expectReadOnly: true`, which refuses the run on a writable program before anything is stored
 or run. A script that did not compile never started: its attempt stays in the journal, and the program is as clean as it was
-(D-B1-1).
+(D166).
 
 A script that throws is told where: its frames from the throw down to its own deepest one, a run of one frame folded to a
 count, and an inline snippet's own line numbers. Its error carries what it printed before it threw, as a reply carries what

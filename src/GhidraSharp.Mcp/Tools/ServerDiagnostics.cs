@@ -101,7 +101,7 @@ internal static class ServerDiagnostics
     /// <summary>A start with these options finds no server at all, named or beside this dll.</summary>
     internal static bool NoServerLocated(GhidraServerOptions server) => GhidraServer.Locate(server).Path is null;
 
-    // The tool user's fix, which leads where a start found no server (D-B2-8): the installed tool and a published copy
+    // The tool user's fix, which leads where a start found no server (D185): the installed tool and a published copy
     // start with a server beside the dll, so for them none there means the folder went away under a running tool.
     private static string NoServerToStart()
     {
@@ -285,7 +285,7 @@ internal static class ServerDiagnostics
         var server = GhidraServer.Locate(options);
         if (server.Path is null)
         {
-            // In the order a failed start gives (D-B2-8): the folder this would point --server-dir at first is the one that went.
+            // In the order a failed start gives (D185): the folder this would point --server-dir at first is the one that went.
             return new Check(name, Failed, "No server is named and none is beside this dll.",
                 "The installed tool keeps its server beside its dll, so there the folder went away under a running server: " +
                 $"{ToolUsersFix} {OwnServer("--server-dir", "Or point")} Or pass --argfile with one from 'writeServerArgs' or 'dotnet publish'.");
@@ -329,7 +329,7 @@ internal static class ServerDiagnostics
 
     // What a start settles before java runs, beyond the line: the paths Ghidra cannot work from, which the client
     // refuses in words that say what to move, and the folder java runs in, where the jar that carries the classpath
-    // has to be (B-D-1). Asked as a start asks, so a jar missing from that folder is written here as it would be there.
+    // has to be (B55). Asked as a start asks, so a jar missing from that folder is written here as it would be there.
     private static Check? Launch(GhidraServerOptions options)
     {
         const string name = "launch";
@@ -370,7 +370,7 @@ internal static class ServerDiagnostics
     // Java on Windows reads its command line, and finds its own runtime, through the ANSI code page, and Windows takes a
     // line of 32,767 characters. A start keeps the jars of the server and of Ghidra off the line, in the manifest of a
     // jar, so a tool under a profile named outside the code page starts: what can still fail is the java's own path, and
-    // what an argfile puts on the line (B53, B-D-1).
+    // what an argfile puts on the line (B53, B55).
     [SupportedOSPlatform("windows")]
     private static Check CommandLine(GhidraServerOptions options)
     {

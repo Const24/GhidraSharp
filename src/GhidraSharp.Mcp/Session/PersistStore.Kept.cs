@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Const24.GhidraSharp.Mcp.Session;
 
 // What the store keeps beside its projects: each binary as it was first imported, and each program as its import left it
-// (D-B1-2, D-B1-3). Both folders sit at the store's root under names no two-letter fan-out folder has.
+// (D167, D168). Both folders sit at the store's root under names no two-letter fan-out folder has.
 public sealed partial class PersistStore
 {
     internal const string BinariesFolder = "binaries";

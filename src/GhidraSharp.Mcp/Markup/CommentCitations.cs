@@ -116,7 +116,7 @@ internal sealed record CitedComment(string Text, string LabelsPlaced, string Num
 }
 
 /// <summary>
-/// Finds the source addresses a comment's text cites and places them in the target (D-B3-3). A citation is a default
+/// Finds the source addresses a comment's text cites and places them in the target (D194). A citation is a default
 /// label, a number, or an address inside a longer name, and only where its value lies in a memory block of the source.
 /// The place is the entry of a matched function's match, or the nth instruction of the match for the nth of a matched
 /// function.

@@ -366,7 +366,7 @@ public sealed class ToolsListTests
     }
 
     // open_program said that entry.decoded false on a defaulted entry "means the image does not open with code". An image
-    // that opens with another language's code answers false too, and true was read as the proof it never was (D-B1-5).
+    // that opens with another language's code answers false too, and true was read as the proof it never was (D170).
     [Fact]
     public async Task Open_program_says_of_entry_decoded_only_that_an_instruction_of_the_language_decodes_there()
     {
@@ -378,7 +378,7 @@ public sealed class ToolsListTests
     }
 
     // Every other test of these options calls the C# method, which a parameter the SDK left out of the schema still
-    // reaches, while a client knows only what tools/list says (D-B1-1, D-B1-2, D-B1-6).
+    // reaches, while a client knows only what tools/list says (D166, D167, D171).
     [Theory]
     [InlineData("run_script", "expectReadOnly", "boolean", "false", "Refuse the run when the program is writable")]
     [InlineData("open_program", "asImported", "boolean", "false", "as its import left it")]

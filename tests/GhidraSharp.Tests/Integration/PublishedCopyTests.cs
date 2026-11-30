@@ -33,7 +33,7 @@ public sealed class PublishedCopyTests
         var work = Directory.CreateTempSubdirectory("ghs_published_").FullName;
         var copyName = $"copy-{Guid.NewGuid():N}";
         // Under a folder no ANSI code page writes, as a publish into a profile named so is: the publish hands Gradle
-        // the folder in a variable, and the tool reads the argfile it leaves there itself, as UTF-8 (B-D-1).
+        // the folder in a variable, and the tool reads the argfile it leaves there itself, as UTF-8 (B55).
         var copy = Path.Combine(work, OutsideEveryAnsiCodePage, copyName);
         try
         {
@@ -181,7 +181,7 @@ public sealed class PublishedCopyTests
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
         var image = Path.Combine(run, "image.bin");
         await File.WriteAllBytesAsync(image, RawImage(), ct);
-        // A start runs java from a folder of its own (B-D-1): this run's, which is where each JVM writes its log.
+        // A start runs java from a folder of its own (B55): this run's, which is where each JVM writes its log.
         var launch = Path.Combine(run, "launch");
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions

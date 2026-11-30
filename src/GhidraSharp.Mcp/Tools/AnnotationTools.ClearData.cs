@@ -14,7 +14,7 @@ public sealed partial class AnnotationTools
     /// <summary>The most cleared items a reply names. The journal holds every one.</summary>
     internal const int ClearedNamedAtMost = 100;
 
-    // The type whose placing clears and defines nothing, which is how a clear is journaled and replayed (D-B2-4).
+    // The type whose placing clears and defines nothing, which is how a clear is journaled and replayed (D181).
     private const string Undefined = "undefined";
 
     // How many instructions past the last one cleared are looked at afterwards. Every language Ghidra ships gives a branch

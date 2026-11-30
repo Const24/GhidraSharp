@@ -6,7 +6,7 @@ using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
-/// <summary>Which journal rows <c>markup_history</c> shows: by kind, by time and by the program a transfer took a value from (D-B2-2).</summary>
+/// <summary>Which journal rows <c>markup_history</c> shows: by kind, by time and by the program a transfer took a value from (D179).</summary>
 internal sealed partial record HistoryFilter(IReadOnlySet<string>? Kinds, DateTimeOffset? Since, DateTimeOffset? Until, string? FromProgram)
 {
     /// <summary>Every kind a journal row can have.</summary>

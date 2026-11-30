@@ -37,7 +37,7 @@ internal sealed record TransferMatch(
 /// <summary>
 /// The match of every source function, computed once before anything is carried: by a code hash one function holds on
 /// each side (D147), and among functions that share a hash, or are too short for their text to say enough, by the
-/// matches of what they call (D-B3-1), then by the call sites of matched callers that reach them (D-B3-2).
+/// matches of what they call (D192), then by the call sites of matched callers that reach them (D193).
 /// </summary>
 internal sealed class TransferMatching
 {
@@ -296,7 +296,7 @@ internal sealed class TransferMatching
     }
 
     // Two functions of one text are a pair where every callee of the source's is matched, the target's calls exactly the
-    // matches, and no other function of that text on either side calls the same (D-B3-1). The matches are one to one, so
+    // matches, and no other function of that text on either side calls the same (D192). The matches are one to one, so
     // two members call the same in the target only where they call the same in the source: which member is the only one
     // of its calls does not change as pairs are made, and a pair made in one round stands in the next.
     private int PairByCallees()
@@ -384,7 +384,7 @@ internal sealed class TransferMatching
     }
 
     // Two functions of one text are a pair where a matched caller calls one from the instruction its match calls the
-    // other from, and no matched caller places either elsewhere (D-B3-2). Paired tells whether a pair was made; Again
+    // other from, and no matched caller places either elsewhere (D193). Paired tells whether a pair was made; Again
     // that a pair made earlier in this run does not hold, and the run starts over with what that taught.
     private (bool Paired, bool Again) PairByCallSites()
     {

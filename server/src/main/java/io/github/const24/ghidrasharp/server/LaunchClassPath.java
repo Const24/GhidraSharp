@@ -18,7 +18,7 @@ import java.util.jar.Manifest;
  * <p>The client names a single jar that holds only a {@code Class-Path}, so that no path of the server or of Ghidra
  * is on java's command line, which Windows reads through the ANSI code page and cuts at 32,767 characters. The JVM
  * loads from every entry of that manifest, but the property still says the one jar, and Ghidra finds its analyzers,
- * loaders and the classpath it compiles a script against by reading the property (docs/bridge/decisions.md, B-D-1).
+ * loaders and the classpath it compiles a script against by reading the property (docs/bridge/decisions.md, B55).
  */
 final class LaunchClassPath {
 

@@ -188,7 +188,7 @@ public sealed class ToolPackageTests
 
         var work = Directory.CreateTempSubdirectory("ghs_tool_").FullName;
         // The tool, its Ghidra and the run's files under a folder no ANSI code page writes, as all of them are under a
-        // profile named so: the classpath of a start is not on java's command line, which that code page reads (B-D-1).
+        // profile named so: the classpath of a start is not on java's command line, which that code page reads (B55).
         var odd = Directory.CreateDirectory(Path.Combine(work, OutsideEveryAnsiCodePage)).FullName;
         var ghidraThere = Path.Combine(odd, "ghidra");
         try
