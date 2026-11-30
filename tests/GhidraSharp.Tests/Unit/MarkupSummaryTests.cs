@@ -107,6 +107,15 @@ public sealed class MarkupSummaryTests
         Assert.Contains("a copy of 'prog_parent' as its project was last saved", onCopy, StringComparison.Ordinal);
         Assert.Contains("a copy of 'prog_parent' as its import left it", asImported, StringComparison.Ordinal);
         Assert.Contains("none of the edits, script runs or analyses counted are in this copy", asImported, StringComparison.Ordinal);
+
+        // A snapshot has its parent's own program_id, so list_programs on that id here is the copy: the edit lives in the
+        // process holding the project.
+        var snapshot = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, HeldByAnotherProcess: true)).Note;
+        Assert.Contains(
+            "which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on 'prog_parent': 1.",
+            snapshot,
+            StringComparison.Ordinal);
+        Assert.Contains("a copy of its project as last saved, which another process holds open", snapshot, StringComparison.Ordinal);
     }
 
     [Fact]

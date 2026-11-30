@@ -178,7 +178,13 @@ public sealed class ProgramTools
             await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false),
             sessions.Store,
             s.StoreKey,
-            s.Snapshot is { } readAs ? new MarkupSummary.CopyOf(ProgramSession.IdFor(s.StoreKey), readAs.AsImported) : null);
+            s.Snapshot is { } readAs
+                ? new MarkupSummary.CopyOf(
+                    ProgramSession.IdFor(s.StoreKey),
+                    readAs.AsImported,
+                    // A snapshot has the program_id the project would; separateCopy and asImported take one of their own.
+                    HeldByAnotherProcess: s.ProgramId == ProgramSession.IdFor(s.StoreKey))
+                : null);
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
         // before the lease, which would refuse this call to say the same thing.
         var death = s.ClaimUntoldDeath();

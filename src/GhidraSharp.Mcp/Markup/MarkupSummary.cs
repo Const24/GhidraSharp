@@ -63,7 +63,11 @@ internal sealed record MarkupSummary(
     /// </summary>
     /// <param name="ParentId">The program_id of the program the copy was taken of.</param>
     /// <param name="AsImported">The copy is of the program as its import left it, rather than as last saved.</param>
-    internal sealed record CopyOf(string ParentId, bool AsImported);
+    /// <param name="HeldByAnotherProcess">
+    /// The copy is a snapshot of a project another process holds, under the program_id the project would have here: on
+    /// this server that id is the copy, so what lives in a session lives in the holder.
+    /// </param>
+    internal sealed record CopyOf(string ParentId, bool AsImported, bool HeldByAnotherProcess = false);
 
     /// <summary>What the journal alone says.</summary>
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries) => Of(entries, null, []);
@@ -245,6 +249,10 @@ internal sealed record MarkupSummary(
             note.Append(" This program is a copy of '").Append(copy.ParentId)
                 .Append("' as its import left it: the counts are of that program's project, and none of the edits, script runs or analyses counted are in this copy.");
         }
+        else if (copy is { HeldByAnotherProcess: true })
+        {
+            note.Append(" This program is a copy of its project as last saved, which another process holds open: the counts are of that project, and the copy holds the edits, script runs and analyses a save reached before it was taken.");
+        }
         else if (copy is not null)
         {
             note.Append(" This program is a copy of '").Append(copy.ParentId)
@@ -288,7 +296,9 @@ internal sealed record MarkupSummary(
                 note,
                 copy is null
                     ? "Edits with no save after them, gone unless list_programs shows unsaved_changes on this program"
-                    : $"Edits with no save after them, which this copy does not hold: they are alive only while list_programs shows unsaved_changes on '{copy.ParentId}'",
+                    : copy.HeldByAnotherProcess
+                        ? $"Edits with no save after them, which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{copy.ParentId}'"
+                        : $"Edits with no save after them, which this copy does not hold: they are alive only while list_programs shows unsaved_changes on '{copy.ParentId}'",
                 unsaved);
         }
         if (lost > 0)
