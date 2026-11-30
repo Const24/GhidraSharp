@@ -12,9 +12,14 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed class ProgramTools
 {
     private const string HeadIsATableNote =
-        "most of the words at this entry are addresses inside the image, so the image opens with a table of addresses, as a " +
-        "vector table is, whatever decoded says: a language with a dense encoding decodes a table too. State entryPoint, " +
-        "one of the table's targets, or give the table to seedFile as a pointers row.";
+        "most of the words at this entry are addresses inside the image outside them, of more than one value, as the head of " +
+        "a table of addresses such as a vector table is: a lead, whatever decoded says, since a language with a dense " +
+        "encoding decodes a table too. If it is one, state entryPoint, one of the table's targets, or give the table to " +
+        "seedFile as a pointers row.";
+
+    private const string HeadRepeatsOneValueNote =
+        "most of the words at this entry are one value repeated, as fill or a run of one instruction leaves: that it lies " +
+        "inside the image says nothing of a table.";
 
     [McpServerTool(Name = "open_program", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
@@ -41,8 +46,8 @@ public sealed class ProgramTools
         "says only whether an instruction of this language decodes there. False on an entry defaulted to the base means " +
         "the image opens with data, or its code is another language's; true is no proof of code, since a language with a " +
         "dense encoding decodes a table of addresses and fill too. On a defaulted entry, entry.head_pointers says how many " +
-        "of the first eight address-size words there are addresses inside the image, as a vector table's are under any " +
-        "language. A stated entry that decodes nothing is refused. An import that decodes no instruction at all adds " +
+        "of the first eight address-size words there are addresses inside the image outside them, as a vector table's are " +
+        "under any language, and its note says when they read as a table. A stated entry that decodes nothing is refused. An import that decodes no instruction at all adds " +
         "decode_sample: places spread over the image's bytes, how many were fill and not tried, and how many start eight " +
         "instructions in a row under this language, with the first. Runs elsewhere point at the entry, none at the " +
         "language, and either is a lead, since data decodes too. survey_program gives the same sample for a program with " +
@@ -265,7 +270,9 @@ public sealed class ProgramTools
                     {
                         words = head.Words,
                         into_image = head.IntoImage,
-                        note = head.IntoImage * 2 > head.Words ? HeadIsATableNote : null,
+                        note = head.IntoImage * 2 <= head.Words ? null
+                            : head.Values > 1 ? HeadIsATableNote
+                            : HeadRepeatsOneValueNote,
                     },
                 },
                 decode_sample = sample is null ? null : ImportLeads.Reply(sample, s.Language),

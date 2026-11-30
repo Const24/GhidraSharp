@@ -244,11 +244,14 @@ decode under some language too, so a count is a lead and not a verdict.
 A raw image's import says two more things where its numbers read two ways. `entry.decoded` says only whether an instruction of the
 language decodes at the entry: false on a defaulted entry means data at the base or another language's code, and true is no proof
 of code, since a dense encoding decodes a table of addresses too. On a defaulted entry `entry.head_pointers` counts, of the first
-eight address-size words there, those that hold an address inside the image, `into_image` of `words`. When most do, its `note` says
-the image opens with a table, as a vector table does: state `entryPoint`, or give the table to `seedFile` as a `pointers` row. An
+eight address-size words there, those that hold an address inside the image outside the eight, `into_image` of `words`: a zero or a
+small number in an image placed at 0 points among them and is not counted. When most do, with more than one value among them, its
+`note` says the image may open with a table, as a vector table does: if it does, state `entryPoint`, or give the table to
+`seedFile` as a `pointers` row. One value repeated, as fill or a run of one instruction leaves, is no table, and the note says so. An
 import that decoded no instruction at all adds `decode_sample`, and `survey_program` gives the same for a program with no function:
-16 places spread over the image's bytes, `uniform_fill` of them one byte value repeated and not tried, and `starting_a_run`, those
-that start eight instructions in a row under the program's language, with the `first`. Runs elsewhere point at the entry, none at
+up to 16 places spread over the image's bytes, `places` of them, since a small image has fewer distinct ones, `uniform_fill` of
+them one byte value repeated and not tried, and `starting_a_run`, those that start eight instructions in a row under the program's
+language, with the `first`. Runs elsewhere point at the entry, none at
 the language and `list_languages`, and all fill at neither; a base is never the cause, since bytes decode the same at any base.
 Each is a lead: data decodes too, and code can sit between the places.
 

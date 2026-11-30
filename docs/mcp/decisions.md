@@ -4372,3 +4372,24 @@ builds before D-B1-4 rewrote did not have the new shape, so no write ever delete
 - **What holds it:** `WholeProgramToolsTests` ages an export of another program, the one-name files of both kinds, one a
   cut-off earlier build left, a recent one of each, and a file at the export folder's top, and reads which went and the
   count.
+
+## D-B1-10 — a head's words count only where they point outside themselves, and one value repeated is no table
+
+**Accepted (amends D-B1-5's bullet on `entry.head_pointers` and its note; the rest of D-B1-5 stands).** D-B1-5 counted
+every word that held an address inside the image, and its note said the image "opens with a table" whenever most did.
+At an image placed at 0 a word of zero, or a small number, is such an address: a head of zeros and a head of the numbers
+one to eight each answered eight of eight and the table note. So did sixteen nops at the head of a 1 MiB image at 0,
+whose words are 0x00090009 eight times, beside a `decode` that listed the nops as code. D-B1-5 called both leads, and the
+note did not say so.
+
+- **A word counts when it points inside the image and outside the words read.** A table's targets lie outside it, and a zero
+  or a small number at a base of 0 points among the eight. An entry with no plain address to compare gives no count.
+- **The table note needs more than one value among the words counted.** One value repeated is what fill or a run of one
+  instruction leaves, and its own note says that it says nothing of a table. A table whose counted words all name one
+  target gets that note too: it is the rare one, and the caller still has `decode` and the words.
+- **The table note is a lead and says so,** and names `entryPoint` and the `pointers` seed for the case it is one.
+- **Rejected: leaving out every word below the entry too.** A defaulted entry is the base, so in a flat image nothing lies
+  below it, and where a memory plan puts a block lower, a table may point there.
+- **What holds it:** `Sh2ImageTests` imports at base 0 a head of zeros and a head of small numbers and reads no word
+  counted and no note, and a head of sixteen nops in a 1 MiB image and reads eight counted under the note of one value;
+  its table image still reads eight under the table note.

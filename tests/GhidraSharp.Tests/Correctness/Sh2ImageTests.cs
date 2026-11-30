@@ -98,6 +98,53 @@ public sealed class Sh2ImageTests
         Assert.Null(ToolReply.Field(EntryReport(await stated.OpenAsync(Sh2Image.Build(), Sh2Image.Base)), "head_pointers"));
     }
 
+    // At base 0 a word of zero or a small number is an address inside the image, and a run of one instruction read as words
+    // is one address repeated: each read as a table, and the note sent the caller to state an entry among its "targets".
+    [Theory]
+    [InlineData("zeros")]
+    [InlineData("small numbers")]
+    [InlineData("one instruction repeated")]
+    public async Task A_head_of_zeros_small_numbers_or_one_value_repeated_at_base_0_is_no_table(string head)
+    {
+        await using var bench = Bench.Create();
+        var image = new byte[head == "one instruction repeated" ? 0x10_0000 : 0x800];
+        if (head == "small numbers")
+        {
+            byte[] numbers = [5, 3, 2, 7, 1, 4, 6, 8];
+            for (var word = 0; word < numbers.Length; word++)
+            {
+                image[(4 * word) + 3] = numbers[word];
+            }
+        }
+        else if (head == "one instruction repeated")
+        {
+            // Sixteen nops and an rts with its slot: eight words of 0x00090009, an address inside a 1 MiB image at 0.
+            for (var nop = 0; nop < 16; nop++)
+            {
+                image[(2 * nop) + 1] = 0x09;
+            }
+            image[0x21] = 0x0B;
+            image[0x23] = 0x09;
+        }
+
+        var report = ToolReply.Field(EntryReport(await bench.OpenAsync(image, entry: null, baseAddress: "0x0")), "head_pointers")!;
+
+        Assert.Equal(8, ToolReply.Field(report, "words"));
+        var note = (string?)ToolReply.Field(report, "note");
+        if (head == "one instruction repeated")
+        {
+            Assert.Equal(8, ToolReply.Field(report, "into_image"));
+            Assert.Contains("one value repeated", note, StringComparison.Ordinal);
+            Assert.DoesNotContain("entryPoint", note, StringComparison.Ordinal);
+        }
+        else
+        {
+            // Every word points among the eight read, where no table's target lies.
+            Assert.Equal(0, ToolReply.Field(report, "into_image"));
+            Assert.Null(note);
+        }
+    }
+
     // An import that decoded nothing read the same for another processor's image and for a wrong entry. Sixteen places
     // spread over the image tell them apart: the table image has code of SH-2 at six of them, and of PowerPC at none.
     [Theory]

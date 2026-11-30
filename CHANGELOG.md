@@ -577,11 +577,12 @@ below says what an older server answers, it is one that reports this client's wi
   processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
 - **An import that found no code says where to look.** On a defaulted entry, `import.entry.head_pointers` counts the words at the
-  entry that are addresses inside the image, and a `note` says when the image opens with a table of addresses, which a dense
-  encoding decodes as code. An import that decoded nothing adds `import.decode_sample`, and `survey_program` gives it for a program
-  with no function: 16 places over the image, those that are fill, and those that start eight instructions in a row under the
-  language. Runs point at the entry, none at the language. `open_program` no longer says that `entry.decoded` false means the image
-  does not open with code: code of another language answers the same. ([D-B1-5](docs/mcp/decisions.md))
+  entry that are addresses inside the image outside those words, and a `note` says when they may be the head of a table of addresses,
+  which a dense encoding decodes as code, and when they are one value repeated, which is no table. An import that decoded nothing
+  adds `import.decode_sample`, and `survey_program` gives it for a program with no function: up to 16 places over the image,
+  those that are fill, and those that start eight instructions in a row under the language. Runs point at the entry, none at the
+  language. `open_program` no longer says that `entry.decoded` false means the image does not open with code: code of another
+  language answers the same. ([D-B1-5](docs/mcp/decisions.md), [D-B1-10](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,

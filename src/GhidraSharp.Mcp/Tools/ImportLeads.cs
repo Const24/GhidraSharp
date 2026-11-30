@@ -24,8 +24,11 @@ internal static class ImportLeads
     // Every place is a multiple of this from its block's start: where a fixed-width instruction of two or four bytes can begin.
     private const ulong PlaceAlignment = 4;
 
-    /// <summary>Of the words read at a defaulted entry, how many hold an address inside the image.</summary>
-    internal sealed record HeadPointers(int Words, int IntoImage);
+    /// <summary>
+    /// Of the words read at a defaulted entry, how many hold an address inside the image outside those words, and how many
+    /// values those are.
+    /// </summary>
+    internal sealed record HeadPointers(int Words, int IntoImage, int Values);
 
     /// <summary>The sample of an import that decoded nothing: the places tried, those that were fill, and those that start a run.</summary>
     internal sealed record DecodeSample(int Places, int UniformFill, int StartingARun, string? First);
@@ -37,8 +40,10 @@ internal static class ImportLeads
 
     /// <summary>
     /// How many of the first <see cref="HeadWords"/> address-size words at <paramref name="entry"/> point into the image's
-    /// own bytes, in the byte order and address size <paramref name="language"/> names. <c>null</c> where the language id
-    /// gives no whole number of bytes, or the image has no plain addresses to compare.
+    /// own bytes outside those words, in the byte order and address size <paramref name="language"/> names. A word that points
+    /// among the words read is not counted: a table's targets lie outside it, and zeros or small numbers at an image placed
+    /// at 0 point there. <c>null</c> where the language id gives no whole number of bytes, or the image or the entry has no
+    /// plain address to compare.
     /// </summary>
     internal static async Task<HeadPointers?> HeadPointersAsync(GhidraClient client, string? language, string entry, CancellationToken ct)
     {
@@ -47,7 +52,12 @@ internal static class ImportLeads
             || parts[1] is not ("LE" or "BE")
             || !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var bits)
             || bits is < 16 or > 64
-            || bits % 8 != 0)
+            || bits % 8 != 0
+            || !ulong.TryParse(
+                entry.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? entry[2..] : entry,
+                NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture,
+                out var at))
         {
             return null;
         }
@@ -58,8 +68,9 @@ internal static class ImportLeads
         }
         var size = bits / 8;
         var head = await client.ReadBytesAsync(entry, HeadWords * size, ct).ConfigureAwait(false);
-        var into = 0;
         var words = head.Length / size;
+        var past = at + (ulong)(words * size);
+        var into = new List<ulong>(words);
         for (var w = 0; w < words; w++)
         {
             ulong value = 0;
@@ -67,9 +78,12 @@ internal static class ImportLeads
             {
                 value = (value << 8) | head[(w * size) + (parts[1] == "BE" ? b : size - 1 - b)];
             }
-            into += image.Any(r => value >= r.Start && value <= r.End) ? 1 : 0;
+            if ((value < at || value >= past) && image.Any(r => value >= r.Start && value <= r.End))
+            {
+                into.Add(value);
+            }
         }
-        return new HeadPointers(words, into);
+        return new HeadPointers(words, into.Count, into.Distinct().Count());
     }
 
     /// <summary>
