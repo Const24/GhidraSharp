@@ -82,7 +82,7 @@ public sealed class ContextRegisterIntegrationTests
         Assert.NotEqual(plainId, bench.ProgramId);
         Assert.NotNull(ToolReply.Field(vle, "import_tag"));
         Assert.Equal(3L, Instructions(vle));
-        Assert.Equal([("vle", 1L, null, null)], Context(vle));
+        Assert.Equal([("vle", 1UL, null, null)], Context(vle));
         var (decoded, inListing, _) = await DecodeAsync(bench, "0x0", 3);
         Assert.Equal(InVle, decoded);
         Assert.Equal(["same", "same", "same"], inListing);
@@ -96,9 +96,9 @@ public sealed class ContextRegisterIntegrationTests
         var stored = ToolReply.Rows(ProgramTools.ListStore(bench.Sessions));
         Assert.Equal(2, stored.Count);
         Assert.Null(Context(stored.Single(row => (string)ToolReply.Field(row, "program_id")! == plainId)));
-        Assert.Equal([("vle", 1L, null, null)], Context(stored.Single(row => (string)ToolReply.Field(row, "program_id")! == vleId)));
+        Assert.Equal([("vle", 1UL, null, null)], Context(stored.Single(row => (string)ToolReply.Field(row, "program_id")! == vleId)));
         var open = ((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)).ToList();
-        Assert.Equal([("vle", 1L, null, null)], Context(open.Single(row => (string)ToolReply.Field(row, "program_id")! == vleId)));
+        Assert.Equal([("vle", 1UL, null, null)], Context(open.Single(row => (string)ToolReply.Field(row, "program_id")! == vleId)));
     }
 
     // What a walk from the image's first byte reads before it stops, where it reads one instruction.
@@ -132,6 +132,9 @@ public sealed class ContextRegisterIntegrationTests
         var noContextField = await RefusedAsync(new ContextEntry("r3", 1));
         var tooWide = await RefusedAsync(new ContextEntry("vle", 2));
         var negative = await RefusedAsync(new ContextEntry("vle", -1));
+        // The widest value the wire carries reaches the language's check; one past it is refused before the wire.
+        var widest = await RefusedAsync(new ContextEntry("vle", ulong.MaxValue));
+        var pastTheWire = await RefusedAsync(new ContextEntry("vle", (Int128)ulong.MaxValue + 1));
         var noMemory = await RefusedAsync(new ContextEntry("vle", 1, "0x100", "0x1ff"));
         var oneBound = await RefusedAsync(new ContextEntry("vle", 1, "0x0"));
         var overlapping = await RefusedAsync(new ContextEntry("vle", 1, "0x0", "0xf"), new ContextEntry("vle", 0, "0x8", "0x17"));
@@ -147,6 +150,9 @@ public sealed class ContextRegisterIntegrationTests
             () => Assert.Contains("has no such field", noContextField, StringComparison.Ordinal),
             () => Assert.Contains("2 is past its width, 1 bit", tooWide, StringComparison.Ordinal),
             () => Assert.Contains("value -1 is below zero", negative, StringComparison.Ordinal),
+            () => Assert.Contains("context entry 'vle'", widest, StringComparison.Ordinal),
+            () => Assert.Contains("18446744073709551615 is past its width, 1 bit", widest, StringComparison.Ordinal),
+            () => Assert.Contains("context entry 'vle': value 18446744073709551616 is past 64 bits", pastTheWire, StringComparison.Ordinal),
             () => Assert.Contains("no memory in", noMemory, StringComparison.Ordinal),
             () => Assert.Contains("start is stated alone", oneBound, StringComparison.Ordinal),
             () => Assert.Contains("is stated twice", overlapping, StringComparison.Ordinal),
@@ -171,7 +177,7 @@ public sealed class ContextRegisterIntegrationTests
 
         Assert.Equal(3L, Instructions(opened));
         // As the store keeps it, which is the one spelling the placement compares in.
-        Assert.Equal([("vle", 1L, "0", "f")], Context(opened));
+        Assert.Equal([("vle", 1UL, "0", "f")], Context(opened));
         Assert.Equal(InVle, (await DecodeAsync(bench, "0x0", 3)).Text);
         // Past the range the program holds no value, and the bytes there read in the plain set.
         string[] plainCode = ["li r3,0x1", "blr"];
@@ -216,7 +222,7 @@ public sealed class ContextRegisterIntegrationTests
 
         Assert.Equal(true, ToolReply.Field(ToolReply.Field(rebuilt, "import")!, "placement_from_journal"));
         Assert.Equal(3L, Instructions(rebuilt));
-        Assert.Equal([("vle", 1L, "0", "f")], Context(rebuilt));
+        Assert.Equal([("vle", 1UL, "0", "f")], Context(rebuilt));
         var (decoded, inListing, _) = await DecodeAsync(bench, "0x0", 3);
         Assert.Equal(InVle, decoded);
         Assert.Equal(["same", "same", "same"], inListing);

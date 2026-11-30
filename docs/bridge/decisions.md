@@ -1396,8 +1396,7 @@ names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-
 - **One message, `ContextValue`,** on both requests: `register`, `value`, and `start` and `end`, both empty for
   everywhere the program has memory. The value is `uint64` and is read as unsigned, so a field wider than 64 bits
   takes only the values that fit in them. The widest field of Ghidra 12.2's languages is 32 bits (Hexagon's
-  `packetBits`), so the MCP server's signed 64-bit value, 0 to 2^63-1, holds every value a field takes, and its
-  description says that range.
+  `packetBits`), so every value a field takes fits, and how the MCP server reads one past them is D-A2-9's.
 - **Checked against the language before any is used.** The register must be a field of the context register under its
   own name, and not the context register itself, which would set every field at once. A value
   past the field's width, a range stated by one bound, an end before its start, and two entries for one field that

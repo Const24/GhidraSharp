@@ -123,6 +123,8 @@ public sealed class ProgramTools
                 ? "a separate copy is one that nothing saves, so it opens read-only; drop writable or separateCopy"
                 : "a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
         }
+        // A context value the wire cannot carry is refused here, by its entry, before a server starts for the import.
+        _ = ContextEntry.ToValues(context);
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
         // it, and one naming a different one opens the import made with what it names (D123).
         var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint)

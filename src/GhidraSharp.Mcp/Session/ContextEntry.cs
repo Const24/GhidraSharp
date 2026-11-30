@@ -7,12 +7,15 @@ namespace Const24.GhidraSharp.Mcp.Session;
 
 /// <summary>One value of the context an import or a decode is told, as a caller states it and as the store keeps it.</summary>
 /// <param name="Register">The field of the language's context register, spelled as the language spells it.</param>
-/// <param name="Value">The field's value.</param>
+/// <param name="Value">
+/// The field's value. Wider than the wire's unsigned 64 bits, so that a value below zero or past them reaches the refusal
+/// that names the entry, where a narrower type fails in the deserializer before any code here runs.
+/// </param>
 /// <param name="Start">Where the value starts to hold, hex, or <c>null</c> with <paramref name="End"/> for everywhere.</param>
 /// <param name="End">The last address it holds at, hex.</param>
 public sealed record ContextEntry(
     [property: JsonPropertyName("register"), Description("A field of the language's context register, in the language's own spelling and case, such as vle or TMode.")] string Register,
-    [property: JsonPropertyName("value"), Description("The field's value, a number from 0 to 2^63-1 that fits the field's width.")] long Value,
+    [property: JsonPropertyName("value"), Description("The field's value, a whole number from 0 that fits the field's width.")] Int128 Value,
     [property: JsonPropertyName("start"), Description("Where the value starts to hold, hex; omit with end for everywhere the program has memory.")] string? Start = null,
     [property: JsonPropertyName("end"), Description("The last address the value holds at, hex.")] string? End = null)
 {
@@ -32,6 +35,10 @@ public sealed record ContextEntry(
         if (Value < 0)
         {
             throw new McpException($"context entry '{Register.Trim()}': value {Value} is below zero; a field's value is unsigned");
+        }
+        if (Value > ulong.MaxValue)
+        {
+            throw new McpException($"context entry '{Register.Trim()}': value {Value} is past 64 bits, and no field of a context register is that wide");
         }
         return new ContextValue
         {
@@ -64,9 +71,9 @@ public sealed record ContextEntry(
     internal static IReadOnlyList<ContextEntry>? ParseCanonical(string? text) =>
         string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<List<ContextEntry>>(text, Line);
 
-    // A context given back in a reply, in the names a call takes it in.
+    // A context given back in a reply, in the names a call takes it in, each value as the import took it.
     internal static IReadOnlyList<object>? Reply(IReadOnlyList<ContextEntry>? context) =>
         context is null or { Count: 0 }
             ? null
-            : [.. context.Select(e => (object)new { register = e.Register, value = e.Value, start = e.Start, end = e.End })];
+            : [.. context.Select(e => (object)new { register = e.Register, value = (ulong)e.Value, start = e.Start, end = e.End })];
 }

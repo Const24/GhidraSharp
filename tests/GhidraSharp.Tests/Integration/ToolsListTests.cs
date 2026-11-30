@@ -431,6 +431,45 @@ public sealed class ToolsListTests
         Assert.Contains("no_such_program", Text(reply), StringComparison.Ordinal);
     }
 
+    // A context value past 2^63-1 failed in the deserializer, naming a type and a JSON path, before any refusal of ours ran.
+    [Fact]
+    public async Task A_context_value_binds_as_any_whole_number_and_one_the_wire_cannot_carry_is_refused_by_its_entry()
+    {
+        await using var client = await StartAsync();
+        var decode = (await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == "decode");
+        var value = Properties(decode).GetProperty("context").GetProperty("items").GetProperty("properties").GetProperty("value");
+        Assert.Equal("integer", value.GetProperty("type").GetString());
+
+        async Task<string> CalledWithAsync(string tool, string number)
+        {
+            var arguments = new Dictionary<string, object?>
+            {
+                ["context"] = JsonElement.Parse($$"""[{"register": "vle", "value": {{number}}}]"""),
+            };
+            if (tool == "decode")
+            {
+                arguments["programId"] = "no_such_program";
+                arguments["address"] = "0x0";
+            }
+            else
+            {
+                arguments["program"] = "no_such_program";
+            }
+            var reply = await client.CallToolAsync(tool, arguments, cancellationToken: Ct);
+            Assert.True(reply.IsError);
+            return Text(reply);
+        }
+
+        // The widest value the wire carries binds, and the call goes on to fail on the program it names.
+        Assert.Contains("no_such_program", await CalledWithAsync("decode", "18446744073709551615"), StringComparison.Ordinal);
+        Assert.Contains("no_such_program", await CalledWithAsync("open_program", "18446744073709551615"), StringComparison.Ordinal);
+        foreach (var tool in new[] { "decode", "open_program" })
+        {
+            Assert.Contains("context entry 'vle': value 18446744073709551616 is past 64 bits", await CalledWithAsync(tool, "18446744073709551616"), StringComparison.Ordinal);
+            Assert.Contains("context entry 'vle': value -1 is below zero", await CalledWithAsync(tool, "-1"), StringComparison.Ordinal);
+        }
+    }
+
     private static Dictionary<string, object?> OpenStatingVolatileAs(string json) => new()
     {
         ["program"] = "no_such_program",

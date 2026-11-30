@@ -43,9 +43,10 @@ public sealed partial class NavigationTools
         {
             throw new McpException($"count is {count}; it takes 1 to {MostDecoded}");
         }
+        var stated = ContextEntry.ToValues(context);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var decoded = await lease.Session.Client.DecodeInstructionsAsync(
-            address, count, string.IsNullOrWhiteSpace(languageId) ? null : languageId, ContextEntry.ToValues(context), ct).ConfigureAwait(false);
+            address, count, string.IsNullOrWhiteSpace(languageId) ? null : languageId, stated, ct).ConfigureAwait(false);
         return new
         {
             language = decoded.LanguageId,
