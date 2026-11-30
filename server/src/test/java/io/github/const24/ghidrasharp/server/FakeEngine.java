@@ -47,7 +47,8 @@ class FakeEngine implements GhidraEngine {
         }
         openProgramSha256 = programSha256;
         return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc", "12.1-toy", null, false, 40L, null,
-                "/older/prog.bin", List.of(new DisplacedBlock("STM0", "70000000", "f0000000")));
+                "/older/prog.bin", List.of(new DisplacedBlock("STM0", "70000000", "f0000000")),
+                List.of(new DisplacedEntryPoint("Reset", "00010000", "00000000")));
     }
 
     /** What an import was asked for, so a service test can pin that it reached the engine. */
@@ -61,7 +62,7 @@ class FakeEngine implements GhidraEngine {
                 new ImportReport(List.of("a warning"), List.of(new AnalyzerOutcome("Toy Analyzer", false, "set")),
                         List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"),
                                 SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100", true))),
-                "/created.bin", List.of());
+                "/created.bin", List.of(), List.of());
     }
 
     @Override

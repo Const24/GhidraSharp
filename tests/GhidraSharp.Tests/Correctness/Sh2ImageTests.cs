@@ -210,10 +210,12 @@ public sealed class Sh2ImageTests
         Assert.EndsWith("none", atIsland.Trim(), StringComparison.Ordinal);
     }
 
-    // A start inside an instruction, or off the alignment a language declares, can decode as something else.
+    // A start inside an instruction, or off the alignment a language declares, can decode as something else. Under ARM an
+    // odd address is the even one as Thumb, and the function the import made there is ARM code.
     [Theory]
     [InlineData("x86:LE:32:default", new byte[] { 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3 }, "0x1001", "inside_instruction")]
-    [InlineData("ARM:LE:32:v7", new byte[] { 0x1E, 0xFF, 0x2F, 0xE1 }, "0x1001", "unaligned")]
+    [InlineData("AARCH64:LE:64:v8A", new byte[] { 0xC0, 0x03, 0x5F, 0xD6 }, "0x1002", "unaligned")]
+    [InlineData("ARM:LE:32:v7", new byte[] { 0x1E, 0xFF, 0x2F, 0xE1 }, "0x1001", "other_instruction_set")]
     [InlineData("x86:LE:32:default", new byte[] { 0xEB, 0x04, 0xB8, 0x01, 0x00, 0x00, 0xC3 }, "0x1002", "conflict")] // the mov would run over the ret the jmp reached
     public async Task A_start_no_instruction_can_begin_at_is_refused(string language, byte[] image, string address, string refusal)
     {
@@ -929,7 +931,7 @@ public sealed class Sh2ImageTests
 
         // A function that holds the address is decompiled as it is.
         var held = await CodeTools.Decompile(bench.Sessions, bench.ProgramId, "0x" + Sh2Image.LeafOne, asEntry: true, ct: Ct);
-        Assert.DoesNotContain(held.GetType().GetProperties(), p => p.Name == "no_function");
+        Assert.Null(ToolReply.Field(held, "no_function"));
         Assert.Equal(Sh2Image.LeafOne, ToolReply.Field(held, "entry"));
     }
 

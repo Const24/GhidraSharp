@@ -34,7 +34,8 @@ public sealed partial class NavigationTools
         [Description("A language id from list_languages to decode under instead of the program's own.")] string? languageId = null,
         [Description(
             "Context register values to decode under, as open_program's context states them: each a register, a value, and " +
-            "start and end or neither for every address. One the language does not take fails the call and lists the fields.")]
+            "start and end or neither for every address. A register the language has no field of fails the call and lists " +
+            "the fields, and a value past the field's width fails it naming the width.")]
         IReadOnlyList<ContextEntry>? context = null,
         CancellationToken ct = default)
     {

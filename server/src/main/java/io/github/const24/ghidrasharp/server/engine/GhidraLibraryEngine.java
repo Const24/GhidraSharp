@@ -298,7 +298,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getListing().getNumInstructions(),
                             null,
                             inProject ? program.getDomainFile().getPathname() : "",
-                            ProcessorDefaults.displacedBy(program, isRawImage(program)));
+                            ProcessorDefaults.displacedBy(program, isRawImage(program)),
+                            ProcessorDefaults.displacedEntryPoints(program, isRawImage(program)));
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -1298,8 +1299,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DefineFunctionResult.refused(
                     "unaligned", "instructions on this processor start on a multiple of " + alignment);
         }
+        // A function of the other set than the one asked for is not the function asked for, so the set is asked first.
         if (program.getFunctionManager().getFunctionAt(entry) != null) {
-            return DefineFunctionResult.refused(ALREADY_A_FUNCTION, "a function starts at " + entry);
+            Instruction first = program.getListing().getInstructionAt(entry);
+            DefineFunctionResult otherSet = first == null ? null : otherInstructionSet(first, named, entry);
+            return otherSet != null
+                    ? otherSet
+                    : DefineFunctionResult.refused(ALREADY_A_FUNCTION, "a function starts at " + entry);
         }
         if (program.getListing().getDefinedDataContaining(entry) != null) {
             return DefineFunctionResult.refused(
@@ -1311,12 +1317,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 return DefineFunctionResult.refused(
                         "inside_instruction", entry + " is inside the instruction at " + holding.getAddress());
             }
-            // Code is not decoded twice, so a function made here would be of the other set than the one asked for.
-            RegisterValue standing = named == null ? null : holding.getRegisterValue(named.getRegister());
-            return standing == null || standing.combineValues(named).equals(standing)
-                    ? null
-                    : DefineFunctionResult.refused("other_instruction_set", "the instruction that stands at " + entry
-                            + " was decoded under the other instruction set than the address's low bit names");
+            return otherInstructionSet(holding, named, entry);
         }
         // The decoder the write would use: PseudoDisassembler passed words the listing then refused, leaving a bookmark.
         var decoded = Disassembler.getDisassembler(program, TaskMonitor.DUMMY, DisassemblerMessageListener.IGNORE)
@@ -1329,6 +1330,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ? null
                 : DefineFunctionResult.refused(
                         "conflict", "the instruction decoded at " + entry + " runs into what stands at " + conflict);
+    }
+
+    // Code is not decoded twice, so a function made of the instruction standing at entry would be of the other set than
+    // the one the address's low bit asked for. Null where it asked for none, or for the set the instruction stands under.
+    private static DefineFunctionResult otherInstructionSet(Instruction standing, RegisterValue named, Address entry) {
+        RegisterValue under = named == null ? null : standing.getRegisterValue(named.getRegister());
+        return under == null || under.combineValues(named).equals(under)
+                ? null
+                : DefineFunctionResult.refused("other_instruction_set", "the instruction that stands at " + entry
+                        + " was decoded under the other instruction set than the address's low bit names");
     }
 
     // What the listing refuses at the write, asked before it: an instruction or its delay slot over code or defined
@@ -2190,7 +2201,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             program.getListing().getNumInstructions(),
                             report,
                             program.getDomainFile().getPathname(),
-                            ProcessorDefaults.displacedBy(program, isRawImage(program)));
+                            ProcessorDefaults.displacedBy(program, isRawImage(program)),
+                            ProcessorDefaults.displacedEntryPoints(program, isRawImage(program)));
                 } finally {
                     if (!opened) {
                         try {

@@ -12,7 +12,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// <param name="End">The last address it holds at, hex.</param>
 public sealed record ContextEntry(
     [property: JsonPropertyName("register"), Description("A field of the language's context register, in the language's own spelling and case, such as vle or TMode.")] string Register,
-    [property: JsonPropertyName("value"), Description("The field's value, a number that fits the field's width.")] long Value,
+    [property: JsonPropertyName("value"), Description("The field's value, a number from 0 to 2^63-1 that fits the field's width.")] long Value,
     [property: JsonPropertyName("start"), Description("Where the value starts to hold, hex; omit with end for everywhere the program has memory.")] string? Start = null,
     [property: JsonPropertyName("end"), Description("The last address the value holds at, hex.")] string? End = null)
 {
@@ -46,7 +46,7 @@ public sealed record ContextEntry(
         context?.Select(entry => entry.ToValue()).ToList() ?? [];
 
     // One text per context, whatever order and spelling it was stated in, so that the same context compares equal. The
-    // register keeps its case, as the language tells two fields apart by it.
+    // register keeps its case: an import takes a field in the language's own spelling only, and refuses another case.
     internal static string? Canonical(IReadOnlyList<ContextEntry>? context)
     {
         if (context is null or { Count: 0 })

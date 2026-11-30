@@ -691,6 +691,10 @@ class GhidraSharpServiceImplTest {
         assertEquals("STM0", r.getDisplacedBlocks(0).getName());
         assertEquals("70000000", r.getDisplacedBlocks(0).getAddress());
         assertEquals("f0000000", r.getDisplacedBlocks(0).getDefinedAddress());
+        assertEquals(1, r.getDisplacedEntryPointsCount());
+        assertEquals("Reset", r.getDisplacedEntryPoints(0).getLabel());
+        assertEquals("00010000", r.getDisplacedEntryPoints(0).getAddress());
+        assertEquals("00000000", r.getDisplacedEntryPoints(0).getDefinedAddress());
         assertEquals("/created.bin", stub.createProject(CreateProjectRequest.getDefaultInstance()).getPathInProject());
     }
 

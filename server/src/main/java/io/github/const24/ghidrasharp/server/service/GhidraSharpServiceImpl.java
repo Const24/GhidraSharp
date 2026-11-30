@@ -118,6 +118,7 @@ import io.github.const24.ghidrasharp.proto.VariantDecodes;
 import io.github.const24.ghidrasharp.proto.VariantGap;
 import io.github.const24.ghidrasharp.proto.MemoryBlockInfo;
 import io.github.const24.ghidrasharp.proto.DisplacedBlock;
+import io.github.const24.ghidrasharp.proto.DisplacedEntryPoint;
 import io.github.const24.ghidrasharp.proto.FindStringsReply;
 import io.github.const24.ghidrasharp.proto.FindStringsRequest;
 import io.github.const24.ghidrasharp.proto.FoundStringInfo;
@@ -1276,6 +1277,12 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setName(block.name())
                     .setAddress(block.address())
                     .setDefinedAddress(block.definedAddress()));
+        }
+        for (GhidraEngine.DisplacedEntryPoint entryPoint : r.displacedEntryPoints()) {
+            reply.addDisplacedEntryPoints(DisplacedEntryPoint.newBuilder()
+                    .setLabel(entryPoint.label())
+                    .setAddress(entryPoint.address())
+                    .setDefinedAddress(entryPoint.definedAddress()));
         }
         if (r.entry() != null) {
             reply.setEntry(PlacedEntry.newBuilder()

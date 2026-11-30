@@ -77,11 +77,19 @@ public sealed record ProgramInfo
 
     /// <summary>
     /// Blocks of the processor's definition that a raw image's base moved with it, as an import made by a server
-    /// before 0.8.0 left them: code that reaches the processor's own addresses resolves to the wrong block there, or
-    /// to none. Empty for a program imported since, for one whose language places no blocks, and from an older server.
-    /// Such a program is cured by importing it again.
+    /// before this was fixed left them, 0.8.0's candidates among them: code that reaches the processor's own addresses
+    /// resolves to the wrong block there, or to none. Empty for a program imported since, for one whose language places
+    /// no blocks, and from an older server. Such a program is cured by importing it again.
     /// </summary>
     public IReadOnlyList<DisplacedBlock> DisplacedBlocks { get; init; } = [];
+
+    /// <summary>
+    /// Entry points of the processor's definition that a raw image's base moved with it, as the same imports left
+    /// them, under a language that places no blocks too (ARM's vectors among them): their analysis started at the
+    /// image's words one base away from where the processor has its entry points, and an import made now does not.
+    /// Empty for a program imported since and from an older server. Such a program is cured by importing it again.
+    /// </summary>
+    public IReadOnlyList<DisplacedEntryPoint> DisplacedEntryPoints { get; init; } = [];
 }
 
 /// <summary>A block of the processor's definition that is not where the definition places it.</summary>
@@ -94,6 +102,19 @@ public sealed record DisplacedBlock
     public required string Address { get; init; }
 
     /// <summary>Where the processor's definition starts it, as hex.</summary>
+    public required string DefinedAddress { get; init; }
+}
+
+/// <summary>An entry point of the processor's definition that is not where the definition has it.</summary>
+public sealed record DisplacedEntryPoint
+{
+    /// <summary>The definition's label for it, such as a vector's.</summary>
+    public required string Label { get; init; }
+
+    /// <summary>Where this program has the entry point, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Where the processor's definition has it, as hex; this program has no entry point there.</summary>
     public required string DefinedAddress { get; init; }
 }
 
@@ -259,16 +280,6 @@ public sealed record SeedOutcome
 
     /// <summary>On <c>pointer</c>: the code it leads to stands under the instruction set an address's low bit names (ARM's Thumb).</summary>
     public bool InstructionSetBit { get; init; }
-}
-
-/// <summary>What <see cref="GhidraClient.DefinePointedFunctionsAsync"/> made of a table of code pointers.</summary>
-public sealed record PointedFunctions
-{
-    /// <summary>One row for each pointer, in the order they stand, each of kind <c>pointer</c>.</summary>
-    public required IReadOnlyList<SeedOutcome> Pointers { get; init; }
-
-    /// <summary>Code was decoded or a function made: the program is not what it was.</summary>
-    public bool Changed { get; init; }
 }
 
 /// <summary>

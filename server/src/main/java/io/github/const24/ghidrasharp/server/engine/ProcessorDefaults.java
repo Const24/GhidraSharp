@@ -21,6 +21,7 @@ import ghidra.program.model.symbol.SymbolTable;
 import ghidra.util.exception.InvalidInputException;
 import ghidra.util.task.TaskMonitor;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DisplacedBlock;
+import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DisplacedEntryPoint;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,8 +38,9 @@ final class ProcessorDefaults {
     }
 
     /**
-     * Takes a raw image to its base and leaves the processor's blocks and labels where the processor has them. Runs
-     * inside the placement transaction, before anything is decoded.
+     * Takes a raw image to its base and leaves the processor's blocks, labels and entry points where the processor has
+     * them, as Ghidra's own raw load at that base does. Runs inside the placement transaction, before anything is
+     * decoded.
      *
      * <p>Ghidra's setImageBase moves every address of the default space, and the raw loader has by then made the
      * processor's blocks and labels around an image at 0. So they are taken out before the move and made again after
@@ -166,6 +168,33 @@ final class ProcessorDefaults {
             Address its = space.getAddress(defined.getValue().getOffset());
             if (!block.getStart().equals(its) && block.getStart().equals(its.addWrap(base))) {
                 displaced.add(new DisplacedBlock(block.getName(), block.getStart().toString(), its.toString()));
+            }
+        }
+        return displaced;
+    }
+
+    /**
+     * The processor's entry points that a raw image's base took along, under every language that names any: an entry
+     * point one base away from where the definition has it, and none there. The labels stayed, pinned outside the
+     * processor's blocks, so only the entry points tell such an import from one made since. Empty for every other
+     * program.
+     */
+    static List<DisplacedEntryPoint> displacedEntryPoints(Program p, boolean raw) {
+        long base = p.getImageBase().getOffset();
+        if (!raw || base == 0) {
+            return List.of();
+        }
+        AddressSpace space = p.getAddressFactory().getDefaultAddressSpace();
+        SymbolTable symbols = p.getSymbolTable();
+        List<DisplacedEntryPoint> displaced = new ArrayList<>();
+        for (AddressLabelInfo info : p.getLanguage().getDefaultSymbols()) {
+            Address its = info.getAddress();
+            if (!info.isEntry() || !its.getAddressSpace().equals(space)) {
+                continue;
+            }
+            Address moved = its.addWrap(base);
+            if (symbols.isExternalEntryPoint(moved) && !symbols.isExternalEntryPoint(its)) {
+                displaced.add(new DisplacedEntryPoint(info.getLabel(), moved.toString(), its.toString()));
             }
         }
         return displaced;

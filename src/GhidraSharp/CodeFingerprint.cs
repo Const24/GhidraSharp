@@ -56,7 +56,8 @@ public sealed partial record CodeFingerprint(
 
     /// <summary>
     /// The fingerprint of code no function holds, from the body <see cref="GhidraClient.GetFlowBodyAsync"/> follows
-    /// from an address: the one a function made there by <see cref="GhidraClient.DefineFunctionAsync"/> has.
+    /// from an address: the one a function made there by <see cref="GhidraClient.DefineFunctionAsync"/> has, but for
+    /// code that only jumps away, which the body follows through its jump where that call makes a thunk of it.
     /// </summary>
     /// <param name="body">The body, whole and not a function's.</param>
     /// <exception cref="ArgumentException">A function holds the address, so there is no body here, or the walk was cut: a hash of part of a body compares to nothing.</exception>

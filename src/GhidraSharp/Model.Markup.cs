@@ -175,3 +175,13 @@ public sealed record AnalysisRun
     /// <summary>How long the run took in the server.</summary>
     public required TimeSpan Elapsed { get; init; }
 }
+
+/// <summary>What <see cref="GhidraClient.DefinePointedFunctionsAsync"/> made of a table of code pointers.</summary>
+public sealed record PointedFunctions
+{
+    /// <summary>One row for each pointer, in the order they stand, each of kind <c>pointer</c>.</summary>
+    public required IReadOnlyList<SeedOutcome> Pointers { get; init; }
+
+    /// <summary>Code was decoded or a function made: the program is not what it was.</summary>
+    public bool Changed { get; init; }
+}

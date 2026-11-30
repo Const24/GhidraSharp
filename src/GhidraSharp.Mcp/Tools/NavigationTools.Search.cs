@@ -210,8 +210,8 @@ public sealed partial class NavigationTools
         "match that data or an undefined byte holds, xref_from lists the addresses that refer to it, up to 32, and " +
         "xref_functions each function those sit in, once, with its entry; xrefs_outside_functions counts the ones no " +
         "function holds and xrefs_total says how many there are when more than are listed. Both lists are empty until " +
-        "analysis or define_function has decoded the code that loads the value, and a match inside an instruction has " +
-        "neither. runs gives matches that follow one another, each one alignment after the last, as one match: address, " +
+        "analyze has made the references, which decoding alone (define_function) does not on every processor, SuperH " +
+        "among them, and a match inside an instruction has neither. runs gives matches that follow one another, each one alignment after the last, as one match: address, " +
         "value and the rest are the first's, run_count is how many and run_last the last, and limit counts runs, so a " +
         "table of pointers into the range is one row. searched says what was walked, as " +
         "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left. An empty " +

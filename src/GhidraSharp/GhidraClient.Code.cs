@@ -436,7 +436,8 @@ public sealed partial class GhidraClient
     /// The body a function made at <paramref name="address"/> would have, where no function holds it, with nothing
     /// written, so on a program opened read-only too: the instructions flow reaches from the address but through
     /// calls, the listing's where they stand and decoded from the bytes where they do not. It is the body
-    /// <see cref="DefineFunctionAsync"/> gives there, and <see cref="CodeFingerprint.Of(FlowBody)"/> its fingerprint.
+    /// <see cref="DefineFunctionAsync"/> gives there, and <see cref="CodeFingerprint.Of(FlowBody)"/> its fingerprint,
+    /// but for code that only jumps away: it is followed through its jump, where DefineFunctionAsync makes a thunk of it.
     /// </summary>
     /// <param name="address">Where the body is entered (hex).</param>
     /// <param name="maxInstructions">How many instructions at most; 0 is 16384, and more than 65536 is refused. A walk that ends there says so in <see cref="FlowBody.Truncated"/>.</param>

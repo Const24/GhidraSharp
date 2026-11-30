@@ -164,7 +164,7 @@ public sealed class ImportPlanIntegrationTests
     //   2000  mov.l @(pool,pc),r1; mov.b @r1,r0; again: mov.b @r1,r2; cmp/eq r0,r2; bt again; rts; mov r2,r0
     //         waits until the register at ffffe004 reads another value than it first did.
     //   2020  mov.l @(pool,pc),r1; mov #0x5a,r0; again: mov.b r0,@r1; bra again; nop
-    //         writes 0x5a to ffffe010 for ever.
+    //         writes 0x5a to ffffe010 forever.
     private static readonly byte[] PollsARegister =
     [
         0xD1, 0x03, 0x60, 0x10, 0x62, 0x10, 0x32, 0x00, 0x89, 0xFC, 0x00, 0x0B, 0x60, 0x23, 0x00, 0x09,
@@ -320,6 +320,68 @@ public sealed class ImportPlanIntegrationTests
         await bench.OpenAsync(placement: (PlacesBlocks, "0x0"));
         Assert.Equal(id, bench.ProgramId);
         Assert.Equal("f0000000", ProcessorBlocks(await bench.BlocksAsync())["STM0"]);
+    }
+
+    // A processor whose definition places no blocks and names entry points: Cortex-M's vectors, Reset at 4 among them.
+    // The image is Thumb's `bx lr` in every halfword.
+    private const string NamesEntryPoints = "ARM:LE:32:Cortex";
+
+    private const string FlashBase = "0x08000000";
+
+    private static byte[] ThumbReturnsEverywhere()
+    {
+        var image = new byte[0x80];
+        for (var at = 0; at < image.Length; at += 2)
+        {
+            (image[at], image[at + 1]) = (0x70, 0x47);
+        }
+        return image;
+    }
+
+    private static Task<IReadOnlyList<string>> EntryPointsAsync(Bench bench) =>
+        bench.WithClientAsync<IReadOnlyList<string>>(async client =>
+            [.. (await client.ListExportsAsync(Ct)).Select(e => e.Address).Order(StringComparer.Ordinal)]);
+
+    // As Ghidra's own raw load at that base has them: the processor's addresses, where this image has no bytes.
+    [Fact]
+    public async Task A_raw_image_at_a_stated_base_leaves_the_processors_entry_points_where_the_processor_has_them()
+    {
+        await using var bench = new Bench(ThumbReturnsEverywhere());
+        await bench.OpenAsync(placement: (NamesEntryPoints, FlashBase));
+
+        var entries = await EntryPointsAsync(bench);
+
+        // The stated entry is the image's first word, and no vector of the processor's is one base away.
+        Assert.Contains("00000004", entries);
+        Assert.DoesNotContain("08000004", entries);
+    }
+
+    [Fact]
+    public async Task An_import_whose_base_moved_the_processors_entry_points_is_refused_and_the_refusal_names_the_way_out()
+    {
+        await using var bench = new Bench(ThumbReturnsEverywhere());
+        await bench.OpenAsync(placement: (NamesEntryPoints, "0x0"));
+        var script = Path.Combine(Directory.CreateTempSubdirectory("ghs_moves_base_").FullName, "MovesTheBase.java");
+        await File.WriteAllTextAsync(script, MovesTheBaseAsAnOlderServerDid.Replace("0x80000000L", "0x08000000L", StringComparison.Ordinal), Ct);
+        await bench.WithClientAsync(async client =>
+        {
+            await client.RunScriptAsync(script, ct: Ct);
+            await client.SaveProgramAsync(Ct);
+            return 0;
+        });
+        await bench.CloseAsync();
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => bench.OpenAsync(placement: (NamesEntryPoints, "0x0")));
+
+        Assert.Contains("Reset is an entry point at 08000004 and the processor has it at 00000004", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.GetDirectoryName(bench.ImportMarkerPath)!, refused.Message, StringComparison.Ordinal);
+        Assert.Contains("replay_markup", refused.Message, StringComparison.Ordinal);
+
+        var id = bench.ProgramId;
+        await bench.WipeStoreAsync();
+        await bench.OpenAsync(placement: (NamesEntryPoints, "0x0"));
+        Assert.Equal(id, bench.ProgramId);
+        Assert.Contains("00000004", await EntryPointsAsync(bench));
     }
 
     [Fact]

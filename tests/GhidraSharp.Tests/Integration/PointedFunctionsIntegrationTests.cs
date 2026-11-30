@@ -120,6 +120,31 @@ public sealed class PointedFunctionsIntegrationTests
         Assert.Superset(Handlers.ToHashSet(), (await bench.FunctionEntriesAsync()).ToHashSet());
     }
 
+    // A line the journal refuses does not keep the next function from its try, and the reply names every function a
+    // replay would not put back.
+    [Fact]
+    public async Task A_journal_that_refuses_the_lines_leaves_each_function_named_in_the_notice()
+    {
+        await using var bench = Sh2();
+        await bench.OpenAsync();
+        var file = new FileInfo(bench.Journal.PathFor(bench.Sha)) { IsReadOnly = true };
+        object reply;
+        try
+        {
+            reply = await PointedAsync(bench, TableAt, 6);
+        }
+        finally
+        {
+            file.IsReadOnly = false;
+        }
+
+        Assert.Equal((3, 0, 3), Counts(reply));
+        var notice = (string)ToolReply.Field(reply, "notice")!;
+        Assert.All(Handlers, entry => Assert.Contains(entry, notice, StringComparison.Ordinal));
+        Assert.Empty(await bench.EditLinesAsync());
+        Assert.Superset(Handlers.ToHashSet(), (await bench.FunctionEntriesAsync()).ToHashSet());
+    }
+
     [Fact]
     public async Task A_table_longer_than_a_reply_lists_is_counted_whole_and_says_how_many_rows_there_are()
     {

@@ -287,7 +287,7 @@ public sealed partial class SessionManager
             ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
             ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
             ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral)
-            ?? Conflict("context", ContextEntry.Canonical(wanted.Context), ContextEntry.Canonical(imported.Context), "absent", SameLiteral);
+            ?? Conflict("context", ContextEntry.Canonical(wanted.Context), ContextEntry.Canonical(imported.Context), "absent", SameCase);
     }
 
     // Where the import at key stands: as its caller stated, and where it left the language, base or entry to the container
@@ -332,6 +332,11 @@ public sealed partial class SessionManager
     // named an import whose own record then disagreed with it, and every open of it was refused.
     private static bool SameLiteral(string? imported, string wanted) =>
         string.Equals(imported?.Trim(), wanted.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    // A context names its fields in the language's own case, which the import takes and no other, so a field in another
+    // case is another request: matched without case, it was answered with the import of the field it is not.
+    private static bool SameCase(string? imported, string wanted) =>
+        string.Equals(imported?.Trim(), wanted.Trim(), StringComparison.Ordinal);
 
     // Addresses compare by the number they denote, so "0xABCD0000" and "abcd0000" are the same request. An entry
     // can be in any space, and only the program knows which one a bare address means, so the spaces compare too.

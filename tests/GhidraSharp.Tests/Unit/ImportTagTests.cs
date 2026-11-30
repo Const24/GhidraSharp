@@ -11,7 +11,8 @@ public sealed class ImportTagTests
     private static readonly MemoryPlanEntry Code = new("code", "0x2000", "0x50", "rx");
     private static readonly MemoryPlanEntry Mirror = new("mirror", "0x90000", "0x10", "r", "0x20");
 
-    // The literal is the first eight hex digits of the SHA-256 of the placement's text as 0.7.x wrote it, hashed by hand:
+    // The literal is the first eight hex digits of the SHA-256 of the placement's text as the store wrote it before volatile
+    // and context existed (a 0.8.0 candidate; 0.7.x had no memory plan), hashed by hand:
     // language=superh:be:32:sh-2, base=2000, entry=2000 and memory_plan=[{"name":"code","start":"2000","size":"50",
     // "permissions":"rx"},{"name":"mirror","start":"90000","size":"10","permissions":"r","fileOffset":"20"}], one a line.
     private const string TagBeforeTheNewFields = "2c264bfa";
@@ -40,7 +41,7 @@ public sealed class ImportTagTests
         Assert.NotEqual(TagBeforeTheNewFields, everywhere);
         Assert.NotEqual(everywhere, TagWith(new ContextEntry("vle", 0)));
         Assert.NotEqual(everywhere, TagWith(new ContextEntry("vle", 1, "0x0", "0xFF")));
-        // The register keeps its case, which is how a language tells two fields apart.
+        // The register keeps its case: an import takes a field in the language's own spelling only.
         Assert.NotEqual(everywhere, TagWith(new ContextEntry("VLE", 1)));
         Assert.Equal(
             TagWith(new ContextEntry("vle", 1, "0x0", "0xFF"), new ContextEntry("TMode", 0)),

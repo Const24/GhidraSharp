@@ -51,6 +51,7 @@ internal sealed class HappyFake : CurrentWireFake
         if (request.ProjectPath.Length == 0)
         {
             reply.DisplacedBlocks.Add(new Protocol.DisplacedBlock { Name = "STM0", Address = "70000000", DefinedAddress = "f0000000" });
+            reply.DisplacedEntryPoints.Add(new Protocol.DisplacedEntryPoint { Label = "Reset", Address = "00010000", DefinedAddress = "00000000" });
         }
         return Task.FromResult(reply);
     }

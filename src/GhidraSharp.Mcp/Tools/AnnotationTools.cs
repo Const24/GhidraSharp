@@ -80,7 +80,7 @@ public sealed partial class AnnotationTools
         "goes by what the processor's language declares, and SH-2's declares no alignment. Under a language that keeps " +
         "its instruction set in an address's low bit (ARM's Thumb), an odd address is the even one decoded under the set " +
         "the bit names, entry is the even address, and other_instruction_set refuses it where code already stands there " +
-        "under the other set. Journaled, with the bit, so replay_markup makes the same function; needs a writable program.")]
+        "under the other set, a function's first instruction among it. Journaled, with the bit, so replay_markup makes the same function; needs a writable program.")]
     public static async Task<object> DefineFunction(
         SessionManager sessions,
         MarkupJournal journal,
@@ -136,13 +136,28 @@ public sealed partial class AnnotationTools
         {
             s.NoteEdit();
         }
-        string? notice = null;
+        // Every line is tried, a refused one does not keep the next from its try, and the notice names each function left
+        // without one, since those are what a replay would not put back.
+        var unrecorded = new List<string>();
+        string? refusal = null;
         foreach (var row in made.Pointers.Where(row => row.Outcome == "created"))
         {
-            notice ??= await RecordAsync(
-                () => journal.AppendDefineFunctionAsync(s.StoreKey, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit),
-                EditUnrecorded).ConfigureAwait(false);
+            try
+            {
+                await journal.AppendDefineFunctionAsync(s.StoreKey, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                unrecorded.Add(row.Target!);
+                refusal ??= e.Message;
+            }
         }
+        var notice = unrecorded.Count == 0
+            ? null
+            : $"The journal did not take the lines of {unrecorded.Count} of the functions made ({refusal}): those at "
+                + string.Join(", ", unrecorded.Take(16)) + (unrecorded.Count > 16 ? $" and {unrecorded.Count - 16} more" : "")
+                + ". They are in the program, but markup_history will not list them and replay_markup will not put them back.";
         if (made.Pointers.Any(row => row.Reason == "not_a_function"))
         {
             notice = notice is null ? DecodedUnrecorded : notice + " " + DecodedUnrecorded;
@@ -402,7 +417,8 @@ public sealed partial class AnnotationTools
         "preprocessor: every struct, union, enum and typedef they declare is made, laid out and padded as the " +
         "program's compiler would. A name that stands with the same layout is unchanged and nothing is written. One that " +
         "stands with another layout is refused as differs, with the layout that stands in stood, unless replace is " +
-        "true: then the type takes the stated layout and data already of that type follows it. Every type a call names " +
+        "true: then the type takes the stated layout and data already of that type follows it, but data that cannot " +
+        "grow, the bytes after it being taken, keeps its old length, as data_at shows. Every type a call names " +
         "is made or none is. The reply has defined, types with a row for each, {name, path, kind, size, outcome}, " +
         "outcome being created, unchanged, replaced or differs, and where nothing was written a refusal, one of " +
         "name_refused, unknown_type, unsized_type, bad_size, bad_offset, bad_field, fields_overlap, past_size, empty, " +

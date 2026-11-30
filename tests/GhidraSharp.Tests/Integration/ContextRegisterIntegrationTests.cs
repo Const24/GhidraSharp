@@ -152,8 +152,10 @@ public sealed class ContextRegisterIntegrationTests
             () => Assert.Contains("is stated twice", overlapping, StringComparison.Ordinal),
             () => Assert.Empty(bench.Sessions.Store.Entries()));
 
-        // A decode refuses in the same words, on a program that then exists.
+        // A decode refuses in the same words, on a program that then exists. The other case is refused beside it as well,
+        // and not answered with the import of the field it does not name.
         Assert.Equal(3L, Instructions(await OpenAsync(bench, VleEverywhere)));
+        Assert.Contains("has no such field", await RefusedAsync(new ContextEntry("VLE", 1)), StringComparison.Ordinal);
         var decode = await Assert.ThrowsAnyAsync<Exception>(() => DecodeAsync(bench, "0x0", 1, null, new ContextEntry("vle", 2)));
         Assert.Contains("2 is past its width, 1 bit", decode.Message, StringComparison.Ordinal);
         var other = await Assert.ThrowsAnyAsync<Exception>(() => DecodeAsync(bench, "0x0", 1, "ARM:LE:32:v7", new ContextEntry("vle", 1)));

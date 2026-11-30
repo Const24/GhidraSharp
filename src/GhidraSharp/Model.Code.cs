@@ -487,7 +487,10 @@ public sealed record FlowBody
     /// <summary>Where flow was followed from: the address asked, without the low bit a language keeps its instruction set in.</summary>
     public required string Entry { get; init; }
 
-    /// <summary>The runs of addresses in the body, ascending, as <see cref="GhidraClient.DefineFunctionAsync"/> would make them.</summary>
+    /// <summary>
+    /// The runs of addresses in the body, ascending, as <see cref="GhidraClient.DefineFunctionAsync"/> would make them, but
+    /// for code that only jumps away, which is followed through its jump where that call makes a thunk of it.
+    /// </summary>
     public required IReadOnlyList<AddressRange> Body { get; init; }
 
     /// <summary>Addresses in the body, as a function's size.</summary>

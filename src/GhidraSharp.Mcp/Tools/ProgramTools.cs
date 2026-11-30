@@ -52,7 +52,9 @@ public sealed class ProgramTools
             "no code. The base belongs to the individual image and must NOT be carried from a sibling: two " +
             "kernels from one product routinely load at different addresses, and at the wrong one the " +
             "import succeeds and analyzes to almost nothing rather than failing. Establish it from the " +
-            "image itself — the base where the most of its own 32-bit words point back inside it.")]
+            "image itself — the base where the most of its own 32-bit words point back inside it. The base moves the " +
+            "image alone: the blocks, labels and entry points the processor's definition places stay at the processor's " +
+            "addresses, so a vector table the image holds is read only where a pointers row of seedFile names it.")]
         string? baseAddress = null,
         [Description(
             "Where to start disassembling, hex; defaults to the base address for a headerless import. " +
@@ -92,8 +94,8 @@ public sealed class ProgramTools
             "instruction set that a bit of the context names and no language variant starts in: PowerPC VLE is vle 1 under " +
             "a VLE language, which otherwise decodes as plain PowerPC and finds almost no code. Where a language variant " +
             "says it, as ARM:LE:32:Cortex says Thumb, name the variant instead. A register the language's context " +
-            "register has no field of, in the language's own spelling and case, or a value past the field's width, refuses the " +
-            "import, and the refusal lists the fields. An entry for a range stands over one for everywhere, and two for one " +
+            "register has no field of, in the language's own spelling and case, refuses the import, and the refusal lists the " +
+            "fields; so does a value past the field's width, and that refusal names the width. An entry for a range stands over one for everywhere, and two for one " +
             "register may not overlap.")]
         IReadOnlyList<ContextEntry>? context = null,
         [Description(
