@@ -298,10 +298,16 @@ public sealed class ImportPlanIntegrationTests
         var code = Assert.Single(blocks, b => b.Name == "code");
         Assert.Equal(("00002000", 0x50UL, false), (code.Start, code.Size, code.Write));
         Assert.False(Assert.Single(blocks, b => b.Name == "io").Initialized);
+        // The base is the one value a sibling may not share, and the reply said only what it came to (D-B1-12).
+        var taken = ToolReply.Field(opened, "placement_taken")!;
+        Assert.Equal(first, ToolReply.Field(taken, "from"));
+        Assert.Equal(["languageId", "baseAddress", "memoryPlan"], (string[])ToolReply.Field(taken, "parameters")!);
+        Assert.StartsWith("base_address was taken from an import of another image", (string)ToolReply.Field(taken, "note")!, StringComparison.Ordinal);
 
         // The values taken are the import's identity, so stating them by hand opens it and no third import.
         var byHand = await bench.OpenOtherAsync(sibling, placementFrom: null, Sh2Image.Language, plan, Sh2Image.Base);
         Assert.Equal(second, ToolReply.Field(byHand, "program_id"));
+        Assert.Null(ToolReply.Field(byHand, "placement_taken"));
     }
 
     [Fact]
@@ -319,6 +325,13 @@ public sealed class ImportPlanIntegrationTests
         Assert.Null(ToolReply.Field(opened, "memory_plan"));
         Assert.DoesNotContain(await bench.BlocksAsync(), b => b.Name == "code");
         Assert.Contains(await bench.BlocksAsync(), b => b.Start == "00002000");
+        Assert.Equal(["baseAddress"], (string[])ToolReply.Field(ToolReply.Field(opened, "placement_taken")!, "parameters")!);
+
+        // Another import of the same image takes its own base, which needs no word.
+        var again = await bench.OpenOtherAsync(Sh2Image.Build(), placementFrom: first, plan: []);
+        var taken = ToolReply.Field(again, "placement_taken")!;
+        Assert.Equal(["languageId", "baseAddress"], (string[])ToolReply.Field(taken, "parameters")!);
+        Assert.Null(ToolReply.Field(taken, "note"));
     }
 
     [Fact]

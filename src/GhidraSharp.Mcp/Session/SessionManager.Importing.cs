@@ -392,8 +392,9 @@ public sealed partial class SessionManager
     /// placement is nothing a second image could take.
     /// </summary>
     /// <param name="programId">The program whose import is asked about.</param>
+    /// <returns>The store key of that import, whose sha says whether it is of the same binary, and its placement.</returns>
     /// <exception cref="McpException">The id names nothing here, or its import stated no language, base or memory plan.</exception>
-    public PersistStore.ImportSpec PlacementOf(string programId)
+    public (string Key, PersistStore.ImportSpec Placement) PlacementOf(string programId)
     {
         var key = OpenSessions().FirstOrDefault(s => s.ProgramId == programId)?.StoreKey
             ?? store.FinishedKeys().FirstOrDefault(k => ProgramSession.IdFor(k) == programId)
@@ -406,7 +407,7 @@ public sealed partial class SessionManager
                 $"placementFrom names {programId}, whose import stated no languageId, baseAddress or memoryPlan: the loader " +
                 "placed it by what its file says, as it does a container, so there is nothing to take. State this image's own " +
                 "placement.")
-            : placement;
+            : (key, placement);
     }
 
     // An import needs the binary, and a sha alone names it only where something holds the bytes: the resolver's tree, or

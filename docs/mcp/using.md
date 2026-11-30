@@ -223,7 +223,10 @@ Three more things only you can know, all part of the import's identity, so one t
   hardware, whose windows and permissions are the same ranges. What the call states wins, field by field, and `memoryPlan: []`
   takes no plan. `entryPoint`, `analyzerOptions` and `seedFile` belong to each image and are never taken. The import is the one
   the same values stated by hand name, so either spelling opens it again, and a range that does not fit this image refuses the
-  import as a stated one does. An import that stated no placement, as a container's does, has none to give (D-B1-6).
+  import as a stated one does. An import that stated no placement, as a container's does, has none to give (D-B1-6). The
+  reply's `placement_taken` names the parameters taken, and a base taken from an import of another image gets a note: a base
+  belongs to each image, and a wrong one shows only as an import that finds almost nothing, so state `baseAddress` where
+  this image runs elsewhere (D-B1-12).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it

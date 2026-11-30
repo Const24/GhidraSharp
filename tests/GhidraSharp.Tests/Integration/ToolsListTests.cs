@@ -337,6 +337,25 @@ public sealed class ToolsListTests
         Assert.Contains("true is no proof of code", description, StringComparison.Ordinal);
     }
 
+    // Every other test of these options calls the C# method, which a parameter the SDK left out of the schema still
+    // reaches, while a client knows only what tools/list says (D-B1-1, D-B1-2, D-B1-6).
+    [Theory]
+    [InlineData("run_script", "expectReadOnly", "boolean", "false", "Refuse the run when the program is writable")]
+    [InlineData("open_program", "asImported", "boolean", "false", "as its import left it")]
+    [InlineData("open_program", "placementFrom", "string", "null", "under placement_taken which of them were taken")]
+    public async Task Each_option_new_in_0_8_0_is_in_the_schema_with_its_type_and_default(
+        string tool, string option, string type, string defaultJson, string described)
+    {
+        var schema = Properties((await ToolsAsync("--dangerously-allow-scripts")).Single(t => t.Name == tool)).GetProperty(option);
+
+        var declared = schema.GetProperty("type");
+        Assert.Contains(
+            type,
+            declared.ValueKind == JsonValueKind.Array ? declared.EnumerateArray().Select(t => t.GetString()) : [declared.GetString()]);
+        Assert.Equal(defaultJson, schema.GetProperty("default").GetRawText());
+        Assert.Contains(described, schema.GetProperty("description").GetString(), StringComparison.Ordinal);
+    }
+
     // Ignored, each of these answers as if the option had not been given: a summary, a comment in the wrong
     // slot, references in the other direction.
     [Theory]

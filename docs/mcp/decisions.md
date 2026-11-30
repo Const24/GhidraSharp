@@ -4416,3 +4416,27 @@ sha when the store kept no binary of the entry either.
   second, a refusal that names no version and asks no path while the binary is kept, and the path asked once the binary
   is gone. `KeptBinaryTests` reads the refusal of a new placement with no binary kept, which names the condition and no
   version.
+
+## D-B1-12 — an open that takes a placement says which values it took, and a base from another image gets a note
+
+**Accepted (adds to D-B1-6, which stands).** `baseAddress` said a base "must NOT be carried from a sibling", and
+`placementFrom` takes the base of the import it names for another image of the same hardware. Its reply gave the base the
+open came to, and nothing said that it came from the other image: at a wrong base the import succeeds and analyzes to
+almost nothing rather than failing, so the one value that differs between such images went by with no word.
+
+- **The reply's `placement_taken` names the import, under `from`, and the parameters taken, under `parameters`:** only
+  those the call left out, so a call that states all three gets an empty list. An open without `placementFrom` has no
+  `placement_taken`.
+- **A base taken from an import of another binary gets a note** that a wrong base shows only as an import that finds almost
+  nothing, and to state `baseAddress` where this image runs elsewhere. Another import of the same binary takes its own
+  base, and gets none.
+- **The two descriptions say one rule:** a base belongs to each image, `placementFrom` takes one where the call states
+  none, and its reply says so.
+- **Rejected: taking the language and the plan alone.** D-B1-6 rejected that already: a plan is addresses, and without its
+  base its ranges miss the image.
+- **Rejected: refusing a base taken for another binary.** Images of one product that load at one address are the case
+  `placementFrom` is for, and a refusal would make every such call state the base again.
+- **What holds it:** `ImportPlanIntegrationTests` reads the three parameters and the note on a second image, no
+  `placement_taken` on the same open stated by hand, the base alone under a call that states the language and an empty
+  plan, and no note on another import of the first image. `ToolsListTests` reads `placementFrom`, `asImported` and
+  `expectReadOnly` in the schema.

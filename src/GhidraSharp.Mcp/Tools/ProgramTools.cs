@@ -21,6 +21,11 @@ public sealed class ProgramTools
         "most of the words at this entry are one value repeated, as fill or a run of one instruction leaves: that it lies " +
         "inside the image says nothing of a table.";
 
+    private const string BaseTakenFromAnotherImageNote =
+        "base_address was taken from an import of another image. A base belongs to each image, and at a wrong one the import " +
+        "succeeds and analyzes to almost nothing rather than failing: few functions for the image's size is the sign. Where " +
+        "this image runs elsewhere, open it again stating baseAddress.";
+
     [McpServerTool(Name = "open_program", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
@@ -69,10 +74,11 @@ public sealed class ProgramTools
         [Description(
             "Where this headerless image actually runs, hex. The raw loader places it at 0, where its own " +
             "pointers, jump tables and PC-relative constants resolve to nothing and analysis finds almost " +
-            "no code. The base belongs to the individual image and must NOT be carried from a sibling: two " +
+            "no code. The base belongs to the individual image: two " +
             "kernels from one product routinely load at different addresses, and at the wrong one the " +
             "import succeeds and analyzes to almost nothing rather than failing. Establish it from the " +
-            "image itself — the base where the most of its own 32-bit words point back inside it.")]
+            "image itself — the base where the most of its own 32-bit words point back inside it. placementFrom " +
+            "takes another import's base where this is not stated, and its reply says so under placement_taken.")]
         string? baseAddress = null,
         [Description(
             "Where to start disassembling, hex; defaults to the base address for a headerless import. " +
@@ -130,9 +136,11 @@ public sealed class ProgramTools
             "A program_id, open here or kept in the store, whose import's languageId, baseAddress and memoryPlan this open " +
             "takes wherever it states none of its own: for another image of the same hardware, or another import of this " +
             "one, without stating the plan again. What this call states wins, field by field, and an empty memoryPlan " +
-            "takes no plan. The base comes with the plan, whose ranges are addresses: state baseAddress where this image " +
-            "runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image and are not taken. It is the " +
-            "same import as one stating those values by hand, and the reply says the language, base and plan it has.")]
+            "takes no plan. The base comes with the plan, whose ranges are addresses, though a base belongs to each image: " +
+            "state baseAddress where this image runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image " +
+            "and are not taken. It is the same import as one stating those values by hand, and the reply says the language, " +
+            "base and plan it has, and under placement_taken which of them were taken, with a note when the base came from " +
+            "another image.")]
         string? placementFrom = null,
         CancellationToken ct = default)
     {
@@ -149,14 +157,28 @@ public sealed class ProgramTools
                 : "asImported opens the program as its import left it, and snapshot and separateCopy open it as last saved: " +
                   "state one of them");
         }
+        string[]? took = null;
+        string? tookFromSha = null;
         if (placementFrom is not null)
         {
             // Taken as plain values before anything reads them, so the import is the one these values name: stating them
-            // by hand opens it again, and nothing downstream knows where they came from (D-B1-6).
-            var taken = sessions.PlacementOf(placementFrom);
-            languageId ??= taken.LanguageId;
-            baseAddress ??= taken.BaseAddress;
-            memoryPlan ??= taken.MemoryPlan;
+            // by hand opens it again, and nothing downstream knows where they came from (D-B1-6). Only the reply says
+            // which were taken, since a base taken from another image is the one value this call may not have meant (D-B1-12).
+            var (fromKey, taken) = sessions.PlacementOf(placementFrom);
+            tookFromSha = PersistStore.Sha256OfKey(fromKey);
+            took = [];
+            if (languageId is null && taken.LanguageId is not null)
+            {
+                (languageId, took) = (taken.LanguageId, [.. took, nameof(languageId)]);
+            }
+            if (baseAddress is null && taken.BaseAddress is not null)
+            {
+                (baseAddress, took) = (taken.BaseAddress, [.. took, nameof(baseAddress)]);
+            }
+            if (memoryPlan is null && taken.MemoryPlan is not null)
+            {
+                (memoryPlan, took) = (taken.MemoryPlan, [.. took, nameof(memoryPlan)]);
+            }
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
         // it, and one naming a different one opens the import made with what it names (D123).
@@ -227,6 +249,12 @@ public sealed class ProgramTools
             entry_point = s.Import?.EntryPoint,
             compiler_spec = s.CompilerSpec,
             memory_plan = MemoryPlanEntry.Reply(s.Import?.MemoryPlan),
+            placement_taken = took is null ? null : new
+            {
+                from = placementFrom,
+                parameters = took,
+                note = took.Contains(nameof(baseAddress)) && tookFromSha != s.Sha256 ? BaseTakenFromAnotherImageNote : null,
+            },
             analyzer_options = s.Import?.AnalyzerOptions,
             seeds_sha256 = s.Import?.SeedsSha256,
             functions = functions?.Count,
