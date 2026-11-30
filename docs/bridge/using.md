@@ -93,6 +93,8 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   declare; `ApplyDataTypeAsync` then takes the name, and `Name[16]` for an array of it. A definition that cannot be made
   is no exception: `DefineStructOutcome.Refusal` says why, and nothing was written. A name that stands with another
   layout is refused as `differs` unless `replace` is set, and `checkOnly` answers what a call would do without writing.
+  Data a replace grew whose new bytes were taken keeps its old length, and `ApplyDataTypeAsync` over those bytes throws,
+  naming that data and changing nothing: apply its type again first to give it its new length.
 
 ## A corpus, in parallel
 

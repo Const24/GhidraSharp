@@ -641,8 +641,11 @@ below says what an older server answers, it is one that reports this client's wi
   forward declaration: the outcome is `completed`. A struct holding it by value takes `holder_not_stated`, as a replace
   does, and data already of it takes `replace`. The definition is journaled as a `define_struct` line, a new kind, and
   `replay_markup` states the type lines among the `set_type` lines in the journal's order, so a rebuilt store makes each
-  type as it was made, before the data that names it; the replay report counts `define_struct` in its buckets.
-  ([D-A2-8, D-A2-10](docs/mcp/decisions.md))
+  type as it was made, before the data that names it; the replay report counts `define_struct` in its buckets. Data of
+  a type a replace grows keeps its old length where a unit stands right after it, and a `set_type` over that unit is
+  refused, naming the data, until it is typed again. A place's last `set_type` line before each type line replays
+  before it too, so the data stands as it stood when the type changed.
+  ([D-A2-8, D-A2-10, D-A2-11, D-A2-12](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
@@ -883,6 +886,10 @@ below says what an older server answers, it is one that reports this client's wi
   ([B17](docs/bridge/decisions.md))
 - `ApplyDataType` cleared the listing before refusing a type that ran past memory or had no length, and a type whose length the
   bytes decide cleared one byte and failed. It refuses before clearing, and clears all of that length.
+- `ApplyDataType` over a unit that held the data before it short of its type's length, as after that type grew, cleared
+  the unit and then failed with the data grown over the place, or applied with the data left short where an earlier
+  read of it had come first. It refuses before clearing, naming that data, and `PreviewDataType` alike.
+  ([D-A2-12](docs/mcp/decisions.md))
 - A `LinkageError` from any call reached the client as a bare `UNKNOWN`; it carries its cause, and one a script throws is that
   script's failure.
 - One caller's timeout stopped an import or a resume another caller was waiting on. ([D82](docs/mcp/decisions.md))

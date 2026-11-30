@@ -457,7 +457,9 @@ A few are worth knowing about before you need them:
     the call is refused as `differs`, its `reason` naming what differs, the sizes, the first field or the first of an
     enum's constants, and `stood` gives the layout that stands; `replace: true` gives the type the stated
     layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
-    length, as `data_at` shows.
+    length, as `data_at` shows, and a `set_type` over those bytes is refused, naming that data, with nothing changed:
+    clearing them would let it take its new length over the place. `set_type` the data again to give it that length, or
+    give it a type no longer than it stands first.
   - **A struct or union that holds the type** by value is stated with it. A replace that changes the type's length, or
     its alignment where a packed struct or union holds it, is refused as `holder_not_stated` unless the same `cSource` states
     every such holder too, and the refusal names each holder and field, and the holders of those in turn. Ghidra would
@@ -515,9 +517,11 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
   one is made, or where the layout standing is one an earlier line of the journal stated, and `conflict` where it is one no line
   stated, with that layout in `current`. A line of C source one of whose types a later line states again is laid out around the
   later layout, so a program that holds what the two lines made together is `existing`. Type lines replay in the journal's order
-  among the `set_type` lines, each place's last one where it was written, as they were taken live, and a superseded one,
+  among the `set_type` lines, each where it was written, as they were taken live, and a superseded one,
   counted under `journal.superseded`, still makes a type the program lacks for the lines after it. A `set_type` line before every
-  line that states its type waits for the first of them.
+  line that states its type waits for the first of them. A place's `set_type` lines fold only between two type lines: its last
+  line before each type line replays before it, as the place stood when that line was taken, and a place that holds what a later
+  line there names is past the earlier one, `existing`.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there

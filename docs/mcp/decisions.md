@@ -4256,7 +4256,9 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   program that has its type.
 - **The journal's order, and no other.** Each `define_struct` line was taken live in the journal's order, so that order
   makes every type again as it was made, and a replay never moves one. A `set_type` line keeps its place among them, so
-  a later replace lays its data out again as it did live, data that cannot grow keeping its length; it moves only where
+  a later replace lays its data out again as it did live, data that cannot grow keeping its length, and a place's lines
+  fold only between two type lines (D-A2-11); a `set_type` over the bytes such data could not take is refused while it
+  stands so (D-A2-12). A `set_type` line moves only where
   it comes before every line that states its type, as after a type a script made, to just after the first that does.
   Nothing else moves. Each order computed from what lines name met a journal it could not replay: a replace that names
   its type's holder, through a pointer or in a comment, put the holder first, before anything made the type it holds.
@@ -4313,7 +4315,10 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   then write nothing: a holder made before a replace of its type, a replace naming its holder through a pointer and in
   a comment, data typed before a replace grows its type and after one shrinks it, a `set_type` line before any line
   stating its type, a place typed before others and again after a replace, its last line being the one replayed, and a
-  type line naming an earlier type through a pointer, before a replace of that type.
+  type line naming an earlier type through a pointer, before a replace of that type. A journal that types a place on
+  both sides of a replace growing the data before it, as a server before D-A2-12 wrote one, replays the place's line
+  before the replace and keeps that data, the later line `existing` or `failed` (D-A2-11), and a `set_type` whose clear
+  would let data held short reach its place is refused with nothing changed, read before or not, its preview too (D-A2-12).
   `MarkupFoldTests` holds the fold.
 
 ## D-A2-9 — an import and a decode take context register values, which D128 had rejected
@@ -4393,8 +4398,63 @@ replace of a type nothing had laid out, and a `replace: true` written for that w
   line stated it, and is applied with `replace` as a replace is.
 - **What holds it:** `StructDefinitionIntegrationTests`. A tag named through a pointer is completed as a struct and as
   an enum, and one a typedef named by fields, the description cleared and a later layout `differs` again. A struct
-  holding the empty type by value is `holder_not_stated`, naming the field, and stated with it the completion goes on.
+  holding the empty type by value is `holder_not_stated`, naming the field, a completion to one byte too, the length
+  Ghidra gives an empty type, and stated with it the completion goes on.
   Data of a typedef of it is `differs`, naming the data, and with `replace` the type is completed and the data follows.
   An empty type a script made still takes `replace`, and `differs` names a field, an enum's constant and the sizes. A
   journal that makes a type empty and completes it, and one that types data with it and then completes it with
   `replace`, each replay whole on a rebuilt store, dry and wet, and then write nothing.
+
+## D-A2-11 — a `set_type` place's lines fold only between two type lines
+
+**Accepted (amends D-A2-8's fold, which kept a place's last line alone).** The fold kept one line per place, the last,
+which is right while a place's earlier line commutes with every line between it and the later one. A type line that
+changes a length does not: how far data of that type grows on a replace depends on what stands after it then. A place
+typed before a replace that grows the data before it, and typed again after, replayed only after the replace: the
+replace grew that data over the empty place, the later `set_type` cleared it, and the report said `applied` with
+nothing `failed`.
+
+- **Every `define_struct` line divides.** For each, a `set_type` place with lines on both sides of it keeps its last
+  line before it, and that line replays before it, so the replay lays each place out as it stood live when each type
+  line came. Lines with no type line between them fold as before, and only they count as superseded. Every type line
+  divides, not only one that changed a length: the rule reads no outcome from the journal and holds by construction,
+  and a type line that changed nothing costs at most one more `set_type` per place on a replay.
+- **A kept line is past on a program that carries its journal.** Such a program holds what the place's last line
+  names, so a kept line that finds a type a later line at its place names is `existing`. Otherwise a replay of the
+  program a replay had just made wrote a `set_type` again, and said `applied`.
+- **Other kinds fold as before.** A rename, a comment, a bookmark or a function holds no length a type line changes.
+- **A journal written before D-A2-12** can hold that sequence: a server that let the later `set_type` through after a
+  read journaled it. On a replay the place's line before the replace keeps the data before it at its held length, and
+  the later line is `existing` where it names the type that stands, or `failed` by D-A2-12 where it names another,
+  never applied over lost data.
+- Rejected: the one-line fold, which met the sequence above.
+- Rejected: dividing only at a type line that changed a length. A line holds no outcome of a replay, a superseded one
+  states a type the program may already hold, and telling a change of length needs Ghidra's layout read right.
+- **What holds it:** `MarkupFoldTests`, for the lines kept, their past and the types later lines name, and the
+  superseded count; `StructDefinitionIntegrationTests`, for that journal on a rebuilt store with the later line naming
+  the same type and another, and for the sequences taken live, among them a place typed again after a replace, which
+  a second replay finds `existing`.
+
+## D-A2-12 — `set_type` is refused where its clear would let data held short grow into the place
+
+**Accepted.** Ghidra lays data out over its type's length cut at the next defined unit, so data whose type a replace
+grew while the bytes after it were taken keeps its old length (D-A2-8). `ApplyDataType` clears the place and then
+calls `createData` in one change that is never aborted (`mutate`, `server/CLAUDE.md`). Clearing the unit that held such
+data short let it take its new length: with no read before, `createData` met it and threw after the clear, leaving the
+place's old data gone and the held data grown over it, with no journal line; after a read, the length the read had
+cached let the call through and the data stayed short. One call had two outcomes, and one was a refusal that changed
+the program.
+
+- **Decided before anything changes.** Besides what it refused before, `ApplyDataType`, and `PreviewDataType` alike,
+  refuses when the defined data just before what the clear takes is held short of its type's length and at that length
+  would reach the place. The reason names that data: its address, its type, the bytes it holds of its full length, what
+  cuts it short, and the ways out, its type applied again first to give it its full length, or a type that does not
+  reach the place. The type already at the place is refused too: the clear happens all the same.
+- **Only the data just before.** Data is held short only by a unit that starts right after it, and of the units the
+  clear takes only the first can be that.
+- **No refusal code.** `set_type` refuses with words, as it did, and none of its refusals carries a code.
+- Rejected: undoing the clear after `createData` throws. Aborting the nested change aborts the program's outer one, and
+  the next save rolls back to the last (`mutate`), so the guarantee comes only from deciding before the clear.
+- **What holds it:** `StructDefinitionIntegrationTests`. After a replace grows `Rec` with an `int` after it, a
+  `set_type` of the `int`'s place as `short`, and as `int` again, is refused with no read before and with one, the
+  program and the journal unchanged and the preview refusing alike; `Rec` applied again then takes its 12 bytes.
