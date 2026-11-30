@@ -113,11 +113,10 @@ internal sealed class MarkupReplay(
     };
 
     private readonly List<ReplayRow> _rows = [];
-    // Each type the journal places, spelled as the engine names it where it stands, with its turn in the pass.
+    // Each type the journal places, spelled as the engine names it where it stands, with the journal line that placed it last.
     private readonly Dictionary<string, int> _journalTypes = fold.Edits
         .Where(edit => edit.Kind == MarkupEntry.SetTypeKind)
-        .Select((edit, turn) => (Place: TypeAt(edit), Turn: turn))
-        .ToDictionary(type => type.Place, type => type.Turn);
+        .ToDictionary(TypeAt, edit => edit.Line);
     private int _scriptsMentioningChange;
     // The types a dry run's define_struct lines would make, by name. Nothing is written, so a line that names one finds
     // no such type to be checked against, and is counted by what writing would do, unchecked.

@@ -460,9 +460,9 @@ A few are worth knowing about before you need them:
     keeps the type's length and alignment goes on, as does one of a type held only through a pointer.
   - **A refusal is an answer:** `defined` is false, and `refusal` is `unknown_type`, `fields_overlap`, `past_size`,
     `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
-  - **The journal line holds the definition,** so `replay_markup` states it again before any `set_type` line: a rebuilt
-    store gets the type back before the data that names it. Only a type's last definition is stated, after the lines of
-    the types it names, and a `set_type` of `Rec6[16]` then lands as it did. A dry run counts a line that names a type the
+  - **The journal line holds the definition,** so `replay_markup` states it again where the journal wrote it among the
+    `set_type` lines: a rebuilt store gets each type back as the call made it, before the data that names it, and a
+    `set_type` of `Rec6[16]` then lands as it did. A dry run counts a line that names a type the
     replay makes as `applied` unchecked, as the type is not there to check it against, and its note says how many.
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
@@ -508,8 +508,9 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
   one is made, or where the layout standing is one an earlier line of the journal stated, and `conflict` where it is one no line
   stated, with that layout in `current`. A line of C source one of whose types a later line states again is laid out around the
   later layout, so a program that holds what the two lines made together is `existing`. Type lines replay in the journal's order
-  among the `set_type` lines, as they were taken live, and a superseded one, counted under `journal.superseded`, still makes a type
-  the program lacks for the lines after it. A `set_type` line before every line that states its type waits for the first of them.
+  among the `set_type` lines, each place's last one where it was written, as they were taken live, and a superseded one,
+  counted under `journal.superseded`, still makes a type the program lacks for the lines after it. A `set_type` line before every
+  line that states its type waits for the first of them.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there

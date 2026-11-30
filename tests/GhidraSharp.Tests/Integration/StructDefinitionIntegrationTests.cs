@@ -228,6 +228,7 @@ public sealed class StructDefinitionIntegrationTests
     }
 
     private const string NextToTable = "0x20a8";
+    private const string PastTable = "0x20b0";
 
     // The calls of a sequence, each taken live, and the types it leaves. Each round that ordered type lines by the types
     // they name met a sequence like one of these that it could not replay.
@@ -261,6 +262,21 @@ public sealed class StructDefinitionIntegrationTests
                 await SetTypeAsync(bench, NextToTable, "int");
                 await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
                 return ["Rec"];
+            case "retyped":
+                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]));
+                await SetTypeAsync(bench, PastTable, "int");
+                await SetTypeAsync(bench, TableAt, "Rec");
+                await SetTypeAsync(bench, NextToTable, "int");
+                await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
+                await SetTypeAsync(bench, PastTable, "Rec");
+                return ["Rec"];
+            case "named":
+                await AcceptedAsync(DefineAsync(bench, "A", [new(0, "int", "a"), new(4, "int", "b")]));
+                await AcceptedAsync(DefineAsync(bench, "B", [new(0, "A *", "p")]));
+                await SetTypeAsync(bench, TableAt, "A");
+                await SetTypeAsync(bench, NextToTable, "int");
+                await AcceptedAsync(DefineAsync(bench, "A", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
+                return ["A", "B"];
             case "shrunk":
                 await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")]));
                 await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")], replace: true));
@@ -284,7 +300,7 @@ public sealed class StructDefinitionIntegrationTests
         {
             standing.Add($"{type}: {string.Join(", ", await MembersAsync(bench, type))}");
         }
-        foreach (var at in new[] { TableAt, NextToTable })
+        foreach (var at in new[] { TableAt, NextToTable, PastTable })
         {
             var data = await bench.WithClientAsync(client => client.GetDataAtAsync(at, Ct));
             standing.Add($"{at}: {data.DataType} of {data.Length}");
@@ -301,6 +317,8 @@ public sealed class StructDefinitionIntegrationTests
     [InlineData("grown")] // data typed before a replace that grows its type, the bytes after the data taken
     [InlineData("shrunk")] // data typed after a replace that shrinks its type, and the bytes after it typed too
     [InlineData("unjournaled")] // a set_type line before any line that states its type
+    [InlineData("retyped")] // a place typed before others and again after a replace grows the type the others hold
+    [InlineData("named")] // a type line naming an earlier type through a pointer, before a replace of that type
     public async Task A_sequence_taken_live_replays_whole_on_a_rebuilt_store_dry_and_wet_and_then_writes_nothing(string sequence)
     {
         await using var bench = Bench();

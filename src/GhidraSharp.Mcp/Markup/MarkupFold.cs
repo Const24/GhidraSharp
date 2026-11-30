@@ -286,12 +286,15 @@ internal static partial class MarkupFold
             }
         }
 
-        // OrderBy is stable, so within a pass the journal's own order holds. Functions go highest first
-        // because a body stops at the next function's entry, and that entry has to be there by then.
+        // OrderBy is stable, so within a pass the places keep the order their first lines came in. Functions go highest
+        // first because a body stops at the next function's entry, and that entry has to be there by then. A set_type goes
+        // by its last line, the one it replays: the replay states type lines among them by that line, so a place typed
+        // again after a replace waits for the replace without pulling it ahead of the places typed before it.
         var edits = places.Values
             .OfType<FoldedEdit>()
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
+            .ThenBy(edit => edit.Kind == MarkupEntry.SetTypeKind ? edit.Line : 0)
             .ToList();
         // Never reordered: each line was taken live in the journal's order, so that order makes every type as it was made.
         // Every order computed from what lines name has met a journal it could not replay.
