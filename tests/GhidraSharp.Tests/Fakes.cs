@@ -40,6 +40,7 @@ internal sealed class EveryFlowGapFake : CurrentWireFake
             InstructionAlignment = 2,
             CallsIntoNoFunction = 9,
             CallsIntoNoFunctionSamples = { "00002012" },
+            ContextTriedTargets = 10,
         };
         reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
         return Task.FromResult(reply);
@@ -263,6 +264,7 @@ internal sealed class HappyFake : CurrentWireFake
             NextStart = request.Limit == 0 ? "" : "00002340",
             Total = 3,
             Complete = request.Limit != 0,
+            StoppedAt = request.CountAll ? "00002400" : "",
         });
 
     public override Task<InstructionCensusReply> GetInstructionCensus(InstructionCensusRequest request, ServerCallContext context) =>
@@ -312,6 +314,8 @@ internal sealed class HappyFake : CurrentWireFake
                     FunctionEntry = "00002000",
                     FunctionName = "FUN_00002000",
                     Target = request.End,
+                    TargetFunctionEntry = "00002080",
+                    TargetFunctionName = "FUN_00002080",
                 },
                 new Protocol.FlowGapSite { Kind = "unresolved_computed_jump", Address = "00003000" },
             },

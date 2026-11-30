@@ -117,20 +117,18 @@ final class InstructionCensus {
             census.dataBytes += held.getNumAddresses();
             walked.delete(held);
         }
-        InstructionAlignment alignment = InstructionAlignment.of(program);
-        // The alignment the program's instructions keep is its processor's; a language of another has its own.
-        boolean measured = language.getProcessor().equals(program.getLanguage().getProcessor());
-        int declared = Math.max(1, language.getInstructionAlignment());
+        // By the alignment a language declares, SuperH was read at every byte, and its instructions at odd addresses
+        // came back as ones only it reads.
+        InstructionAlignment alignment = InstructionAlignment.of(program, language);
         InstructionDecoder.Under reader = census.reader;
         String nextStart = "";
-        int unitSaid = measured ? Math.max(alignment.width(), declared) : declared;
         outer:
         for (AddressRange span : walked.getAddressRanges(true)) {
             Address last = span.getMaxAddress();
             int word = span.getMinAddress().getAddressSpace().getAddressableUnitSize();
-            int unit = word != 1 ? word : unitSaid;
+            int unit = word != 1 ? word : alignment.width();
             Address at = span.getMinAddress();
-            if (word == 1 && measured && alignment.width() >= declared) {
+            if (word == 1) {
                 try {
                     at = alignment.atOrAbove(at);
                 } catch (ghidra.program.model.address.AddressOverflowException e) {
@@ -163,7 +161,7 @@ final class InstructionCensus {
                 at = UndefinedCodeSweep.step(at, instruction.getLength());
             }
         }
-        return census.result(BYTES, unitSaid, rows, nextStart);
+        return census.result(BYTES, alignment.width(), rows, nextStart);
     }
 
     private void count(Instruction instruction, Address at, boolean inDelaySlot) {

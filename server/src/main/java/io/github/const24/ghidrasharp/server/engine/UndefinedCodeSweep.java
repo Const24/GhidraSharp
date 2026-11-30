@@ -60,9 +60,10 @@ final class UndefinedCodeSweep {
 
     /**
      * The runs of a range in address order, at most {@code limit} of them as rows, and how many the sweep found from
-     * the range's start to where it ended.
+     * the range's start to where it ended: at the first run past a full page, or, counting them all, at the end of the
+     * range or of what one call reads.
      */
-    static UndefinedCodeResult sweep(Program program, AddressSetView range, int floor, int limit) throws Exception {
+    static UndefinedCodeResult sweep(Program program, AddressSetView range, int floor, int limit, boolean countAll) throws Exception {
         UndefinedCodeSweep sweep = new UndefinedCodeSweep(program, floor);
         AddressSetView undefined = program.getListing()
                 .getUndefinedRanges(executable(program).intersect(range), true, TaskMonitor.DUMMY);
@@ -79,26 +80,33 @@ final class UndefinedCodeSweep {
             ConstantFill fill = new ConstantFill(sweep.memory);
             while (at != null && at.compareTo(last) <= 0) {
                 if (sweep.read >= BUDGET) {
-                    return new UndefinedCodeResult(true, "", rows, nextStart.isEmpty() ? at.toString() : nextStart, total, false);
+                    // Where the sweep stopped is not where the next page starts once a page has filled: said as one,
+                    // the first run off the page passed for the end of a count that ran megabytes past it.
+                    String here = at.toString();
+                    return new UndefinedCodeResult(true, "", rows, nextStart.isEmpty() ? here : nextStart, total, false, here);
                 }
                 UndefinedCodeRun run = fill.at(at, unit) || sweep.doomed.remove(at.getOffset()) ? null : sweep.runFrom(at, last);
                 if (run == null) {
                     at = step(at, unit);
                     continue;
                 }
-                total++;
                 if (rows.size() < limit) {
                     rows.add(run);
                 } else if (nextStart.isEmpty()) {
                     nextStart = run.address();
+                    if (!countAll) {
+                        // A page costs what its runs cost to find: counting on took every page to the call's budget.
+                        return new UndefinedCodeResult(true, "", rows, nextStart, total, false, nextStart);
+                    }
                 }
+                total++;
                 at = step(at, run.length());
                 if (at != null && aligned) {
                     at = atOrNull(alignment, at);
                 }
             }
         }
-        return new UndefinedCodeResult(true, "", rows, nextStart, total, true);
+        return new UndefinedCodeResult(true, "", rows, nextStart, total, true, "");
     }
 
     private static Address atOrNull(InstructionAlignment alignment, Address at) {

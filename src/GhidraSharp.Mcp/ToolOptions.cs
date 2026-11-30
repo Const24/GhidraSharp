@@ -85,6 +85,7 @@ internal static class ToolOptions
                 foreach (var option in schema["properties"]?.AsObject().Select(p => p.Value).OfType<JsonObject>() ?? [])
                 {
                     CloseEntries(option);
+                    GiveEntriesTheirValues(option);
                     ListNull(option);
                 }
                 tool.InputSchema = JsonElement.Parse(schema.ToJsonString());
@@ -106,6 +107,17 @@ internal static class ToolOptions
             {
                 CloseEntries(field);
             }
+        }
+    }
+
+    // The SDK writes the values an option allows on the option, and for a list they are its entries': on the list
+    // they would refuse every list a caller sends.
+    private static void GiveEntriesTheirValues(JsonObject option)
+    {
+        if (option["enum"] is JsonArray values && option["items"] is JsonObject entries && entries["enum"] is null)
+        {
+            option.Remove("enum");
+            entries["enum"] = values;
         }
     }
 

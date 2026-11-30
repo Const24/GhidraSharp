@@ -1020,6 +1020,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setInstructionAlignment(r.instructionAlignment())
                 .setCallsIntoNoFunction(r.callsIntoNoFunction().count())
                 .addAllCallsIntoNoFunctionSamples(r.callsIntoNoFunction().samples())
+                .setContextTriedTargets(r.contextTriedTargets())
                 .build());
         responseObserver.onCompleted();
     }
@@ -1038,6 +1039,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                                 .setFunctionEntry(site.functionEntry())
                                 .setFunctionName(site.functionName())
                                 .setTarget(site.target())
+                                .setTargetFunctionEntry(site.targetFunctionEntry())
+                                .setTargetFunctionName(site.targetFunctionName())
                                 .build())
                         .toList())
                 .setNextStart(r.nextStart())
@@ -1087,7 +1090,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     @Override
     public void findUndefinedCode(UndefinedCodeRequest request, StreamObserver<UndefinedCodeReply> responseObserver) {
         GhidraEngine.UndefinedCodeResult r = engine.findUndefinedCode(
-                request.getStart(), request.getEnd(), request.getMinInstructions(), request.getLimit());
+                request.getStart(), request.getEnd(), request.getMinInstructions(), request.getLimit(), request.getCountAll());
         responseObserver.onNext(UndefinedCodeReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
@@ -1102,6 +1105,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setNextStart(r.nextStart())
                 .setTotal(r.total())
                 .setComplete(r.complete())
+                .setStoppedAt(r.stoppedAt())
                 .build());
         responseObserver.onCompleted();
     }

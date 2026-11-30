@@ -17,11 +17,12 @@ public sealed partial class GraphTools
     // One error can otherwise fill a context window (B14).
     private const int TargetsShown = 20;
 
-    // "No call is recorded out of this function" was false wherever it called code no function holds: the call is
-    // on record, and only the edge is missing (D-A1-2).
+    // "No call is recorded out of this function" was false wherever it called an address where no function starts:
+    // the call is on record, and only the edge is missing (D-A1-2).
     private const string CalleesScope =
-        "no call into a function is recorded out of this function. A call into code no function holds is no edge, and " +
-        "calls_into_no_function counts those: function with detail 'calls' lists every call the body makes. Neither an " +
+        "no call into a function is recorded out of this function. A call to an address where no function starts is no " +
+        "edge, and calls_into_no_function counts those: function with detail 'calls' lists every call on record from the " +
+        "body. Neither an " +
         "indirect call analysis did not resolve nor a jump into another function is counted: " +
         "xrefs with direction 'function' lists every recorded reference out of it.";
 
@@ -241,9 +242,10 @@ public sealed partial class GraphTools
         "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so no call out of it can be recorded. It is not a leaf.",
         _ when direction == "up" => CodeTools.CallersScope,
         _ when gaps.CallsIntoNoFunction > 0 =>
-            $"no call into a function is recorded out of this function, and {gaps.CallsIntoNoFunction} of its calls go to code no function " +
-            $"holds, the first from {gaps.CallsIntoNoFunctionSamples[0]}: each is on record and no edge. function with detail 'calls' " +
-            "lists them, and define_function at a target makes its edge.",
+            $"no call into a function is recorded out of this function, and {gaps.CallsIntoNoFunction} of its calls go to an address " +
+            $"where no function starts, the first from {gaps.CallsIntoNoFunctionSamples[0]}: each is on record and no edge. function " +
+            "with detail 'calls' lists them, and flow_gaps names the function whose body holds a target, when one does: " +
+            "define_function at a target makes its edge, and splits that function where the target lies inside one.",
         _ => CalleesScope,
     };
 
@@ -262,8 +264,8 @@ public sealed partial class GraphTools
         "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so there is nothing to search from.",
         _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}' at {goal.Entry}. Neither an indirect call analysis did not resolve nor a jump into another function is an edge, " +
             (searched.CallsIntoNoFunction > 0
-                ? $"and {searched.CallsIntoNoFunction} calls of the functions searched go to code no function holds, the first from {searched.CallsIntoNoFunctionSamples[0]}, which is no edge either, "
-                : "nor is a call into code no function holds, ") +
+                ? $"and {searched.CallsIntoNoFunction} calls of the functions searched go to an address where no function starts, the first from {searched.CallsIntoNoFunctionSamples[0]}, which is no edge either, "
+                : "nor is a call to an address where no function starts, ") +
             "so this does not prove there is no call.",
     };
 

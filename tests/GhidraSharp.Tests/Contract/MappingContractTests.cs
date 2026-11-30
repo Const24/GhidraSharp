@@ -251,6 +251,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(["00001021"], gaps.FlowsIntoInstructionSamples);
         Assert.Equal(["00002001"], gaps.MisalignedInstructionSamples);
         Assert.Equal(["00002012"], gaps.CallsIntoNoFunctionSamples);
+        Assert.Equal(10, gaps.ContextTriedTargets);
     }
 
     [Fact]
@@ -263,26 +264,30 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var site = page.Sites[0];
         Assert.Equal("unresolved_call_site+call_into_no_function", site.Kind);
         Assert.Equal(("00002000", "00002000", "FUN_00002000", "000020ff"), (site.Address, site.FunctionEntry, site.FunctionName, site.Target));
+        Assert.Equal(("00002080", "FUN_00002080"), (site.TargetFunctionEntry, site.TargetFunctionName));
         // Empty on the wire is no function and no target, which a caller tests as null.
         Assert.Equal((null, null, null), (page.Sites[1].FunctionEntry, page.Sites[1].FunctionName, page.Sites[1].Target));
+        Assert.Equal((null, null), (page.Sites[1].TargetFunctionEntry, page.Sites[1].TargetFunctionName));
         Assert.Equal("limit:7", page.NextStart);
 
         Assert.Null((await Client.ListFlowGapSitesAsync(ct: TestContext.Current.CancellationToken)).NextStart);
     }
 
     [Fact]
-    public async Task FindUndefinedCode_sends_the_range_floor_and_limit_and_maps_the_runs_the_total_and_the_next_start()
+    public async Task FindUndefinedCode_sends_the_range_floor_limit_and_count_and_maps_the_runs_the_total_and_both_addresses()
     {
-        var page = await Client.FindUndefinedCodeAsync("00002300", "00002320", 4, 7, TestContext.Current.CancellationToken);
+        var page = await Client.FindUndefinedCodeAsync("00002300", "00002320", 4, 7, true, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             ["00002300 4 7 return", "00002320 6 3 computed_jump"],
             page.Runs.Select(run => $"{run.Address} {run.Length} {run.Instructions} {run.EndsWith}"));
         Assert.Equal(("00002340", 3, true), (page.NextStart, page.Total, page.Complete));
+        // Where the sweep stopped is not where the next page starts, and the fake sets it only when asked to count.
+        Assert.Equal("00002400", page.StoppedAt);
 
-        // Empty on the wire is no next page, which a caller tests as null.
+        // Empty on the wire is no next page and no stop, which a caller tests as null.
         var whole = await Client.FindUndefinedCodeAsync(ct: TestContext.Current.CancellationToken);
-        Assert.Equal((null, false), (whole.NextStart, whole.Complete));
+        Assert.Equal((null, null, false), (whole.NextStart, whole.StoppedAt, whole.Complete));
     }
 
     [Fact]

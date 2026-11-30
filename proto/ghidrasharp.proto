@@ -781,7 +781,8 @@ message FlowGapsReply {
   // decodes as readily as code. They are in no row of decoded_by_variants or decoded_under_context.
   uint32 undecodable_fill_targets = 9;
   // The program's own language with one field of its context register set to another value, where that decodes the
-  // bytes at any of the places: the refusal there is the context's, not the instruction set's. Most places first.
+  // bytes at any of the places: a lead that the refusal there is the context's and not the instruction set's, and no
+  // more, since data decodes under another mode too. Most places first.
   repeated ContextDecodes decoded_under_context = 10;
 
   // Places code flows on to that lie inside an instruction, not at its start: one of the two readings is wrong.
@@ -793,7 +794,7 @@ message FlowGapsReply {
   // instruction_alignment is the greatest power of two, at most 16, that divides the length of every instruction of
   // the program, whatever alignment the language declares; an instruction is off it when its start, modulo it,
   // differs from where most start. 1 leaves nothing to count, and a program with no instruction has the alignment
-  // its language declares.
+  // its language's instructions keep under its default context.
   uint32 misaligned_instructions = 13;
   repeated string misaligned_instruction_samples = 14;
   uint32 instruction_alignment = 15;
@@ -806,6 +807,11 @@ message FlowGapsReply {
   // The lowest instructions counted in unresolved_computed_jumps and in unresolved_call_sites, at most 10 of each.
   repeated string unresolved_computed_jump_samples = 18;
   repeated string unresolved_call_site_samples = 19;
+
+  // How many of the places the settings of decoded_under_context were tried at: the lowest of those not counted in
+  // undecodable_fill_targets, at most 1024, which bounds what the trial costs. 0 where the language has no context
+  // register.
+  uint32 context_tried_targets = 20;
 }
 
 message VariantDecodes {
@@ -838,6 +844,11 @@ message FlowGapSite {
   // Where its flow goes: the place that does not decode, the address inside an instruction, or the called address
   // no function starts at. Empty for the other kinds.
   string target = 5;
+  // call_into_no_function: the function whose body holds the target, when one does. The call then goes into the
+  // middle of that function, and a function defined at the target is carved out of it. Empty when no function holds
+  // the target, and for the other kinds.
+  string target_function_entry = 6;
+  string target_function_name = 7;
 }
 
 message FlowGapSitesReply {
@@ -857,6 +868,10 @@ message UndefinedCodeRequest {
   uint32 min_instructions = 3;
   // How many rows at most. 0 => 100; more than 1000 is refused.
   uint32 limit = 4;
+  // False: the sweep stops once the page is full and the next run is known, so a page costs what its runs cost to
+  // find. True: it goes on past a full page, to the end of the range or to as many instructions as one call reads,
+  // and total counts every run it met.
+  bool count_all = 5;
 }
 
 message UndefinedCodeRun {
@@ -870,14 +885,18 @@ message UndefinedCodeReply {
   bool success = 1;
   string error = 2;
   repeated UndefinedCodeRun runs = 3;  // the lowest, in address order
-  // Where the next page starts, as a start: the first run not in runs, or where an incomplete sweep stopped. Empty
-  // when runs holds every run of the range.
+  // Where the next page starts, as a start: the first run not in runs, or stopped_at when the sweep met none past
+  // them. Empty when runs holds every run of the range.
   string next_start = 4;
-  // How many runs the sweep found from start, the ones in runs included.
+  // How many runs the sweep found from start to stopped_at, or to the end of the range when complete; the ones in
+  // runs are among them.
   uint32 total = 5;
-  // False when the sweep stopped short of the end, having read as many instructions as one call reads: total counts
-  // the runs up to there.
+  // False when the sweep stopped short of the end of the range: at the first run past a full page, or, with
+  // count_all or a page not yet full, having read as many instructions as one call reads.
   bool complete = 6;
+  // Where a sweep that is not complete stopped: no run at or above it is in total. With count_all and a full page it
+  // lies past next_start, and a count goes on from here while the pages go on from next_start. Empty when complete.
+  string stopped_at = 7;
 }
 
 message InstructionCensusRequest {
@@ -923,8 +942,10 @@ message InstructionCensusReply {
   string error = 2;
   string language_id = 3;  // the language read under
   string walk = 4;         // listing or bytes: what was walked
-  // A listing walk: the alignment the program's instructions keep, as GetFlowGaps measures it. A walk of bytes: how
-  // far it steps past a place that reads as nothing.
+  // A listing walk: the alignment the program's instructions keep, as GetFlowGaps measures it. A walk of bytes: the
+  // alignment the walk reads at, and how far it steps past a place that reads as nothing. Under the program's
+  // language that is the program's; under another, the one that language's instructions keep under its default
+  // context, whatever it declares.
   uint32 alignment = 5;
   uint64 instructions = 6;         // the instructions counted
   uint64 instruction_bytes = 7;

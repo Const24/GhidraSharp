@@ -1,18 +1,19 @@
 package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.program.model.address.Address;
+import ghidra.program.model.lang.Language;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * The alignment a program's instructions keep, read from the instructions and not from the language: SuperH declares
- * 1 and decodes at odd addresses, where no SuperH instruction can start.
+ * The alignment a program's instructions keep, read from instructions and not from what the language declares: SuperH
+ * declares 1 and decodes at odd addresses, where no SuperH instruction can start.
  */
 final class InstructionAlignment {
 
-    private static final int WIDEST = 16;
+    private static final int WIDEST = VariantDecoding.WIDEST_ALIGNMENT;
 
     private record Cached(long modification, InstructionAlignment alignment) {
     }
@@ -31,7 +32,7 @@ final class InstructionAlignment {
     /**
      * The greatest power of two, at most 16, that divides the length of every instruction of the program, and where,
      * modulo it, most of them start. Instructions in a space that counts words are left out, and are never off it. A
-     * program with no instruction has the alignment its language declares.
+     * program with no instruction has the alignment its language's instructions keep under its default context.
      */
     static InstructionAlignment of(Program program) {
         synchronized (CACHE) {
@@ -42,6 +43,21 @@ final class InstructionAlignment {
             }
             return cached.alignment();
         }
+    }
+
+    /**
+     * The alignment a walk of the program's bytes under a language keeps: the program's own under its own language,
+     * and under another the one that language's instructions keep, never the program's, which is of other instructions.
+     * Where the processor is the same, the walk starts where the program's instructions do, modulo the alignment.
+     */
+    static InstructionAlignment of(Program program, Language language) {
+        InstructionAlignment own = of(program);
+        if (language.getLanguageID().equals(program.getLanguageID())) {
+            return own;
+        }
+        int width = VariantDecoding.decodedWidth(language);
+        boolean sameProcessor = language.getProcessor().equals(program.getLanguage().getProcessor());
+        return new InstructionAlignment(width, sameProcessor ? own.residue & (width - 1) : 0);
     }
 
     private static InstructionAlignment measure(Program program) {
@@ -63,9 +79,9 @@ final class InstructionAlignment {
             starts[(int) (at.getOffset() & (WIDEST - 1))]++;
         }
         if (!any) {
-            // No instruction keeps any alignment, and the language's own is all there is to go by.
-            int declared = Integer.highestOneBit(Math.max(1, program.getLanguage().getInstructionAlignment()));
-            return new InstructionAlignment(Math.min(WIDEST, declared), 0);
+            // Nothing to measure, and the declared alignment is the one that admits odd addresses: a sweep of a raw
+            // import that decoded nothing reported SuperH runs at them.
+            return new InstructionAlignment(VariantDecoding.decodedWidth(program.getLanguage()), 0);
         }
         long[] modulo = new long[width];
         for (int i = 0; i < WIDEST; i++) {

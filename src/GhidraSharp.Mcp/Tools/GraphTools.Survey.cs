@@ -10,8 +10,8 @@ public sealed partial class GraphTools
     [Description(
         "One-call orientation — initialized and executable bytes, the size of .text and .data where a block " +
         "has that name, function and symbol counts, import libraries and the largest functions, and what the flow " +
-        "records cannot show, each a count with its lowest addresses: unresolved computed jumps, calls into code no " +
-        "function holds, places code flows to whose bytes the language decodes to nothing, with the languages and the " +
+        "records cannot show, each a count with its lowest addresses: unresolved computed jumps, calls to an address " +
+        "where no function starts, places code flows to whose bytes the language decodes to nothing, with the languages and the " +
         "context settings that decode them, flows that land inside an instruction, and instructions off the alignment " +
         "the program's instructions keep. flow_gaps lists every one by kind. undefined_code_runs counts runs of undefined " +
         "bytes that decode as code no flow reached, a lead that find_undefined_code lists. Call this first for triage instead of " +
@@ -36,7 +36,7 @@ public sealed partial class GraphTools
         var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync(null, languageIds, ct).ConfigureAwait(false);
-        var undefinedCode = await client.FindUndefinedCodeAsync(limit: UndefinedCodeSamples, ct: ct).ConfigureAwait(false);
+        var undefinedCode = await client.FindUndefinedCodeAsync(limit: UndefinedCodeSamples, countAll: true, ct: ct).ConfigureAwait(false);
 
         return new
         {
@@ -97,11 +97,18 @@ public sealed partial class GraphTools
             ? null
             : gaps.DecodedUnderContext.ToDictionary(
                 c => $"{c.Field}={c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}", c => c.FlowTargets, StringComparer.Ordinal),
+        context_tried_targets = ContextTriedShort(gaps) ? gaps.ContextTriedTargets : (int?)null,
         note = UndecodableNote
             + (gaps.UndecodableFillTargets == 0 ? "" : UndecodableFillNote)
             + (gaps.DecodedByVariants.Count == 0 ? "" : UndecodableByVariantNote)
-            + (gaps.DecodedUnderContext.Count == 0 ? "" : UndecodableUnderContextNote),
+            + (gaps.DecodedUnderContext.Count == 0 ? "" : UndecodableUnderContextNote)
+            + (ContextTriedShort(gaps) ? UndecodableContextTriedNote : ""),
     };
+
+    // The context settings are tried at the lowest places, up to a bound, and a count out of fewer places than there
+    // are reads as a count out of all of them unless the reply says so.
+    private static bool ContextTriedShort(FlowGaps gaps) =>
+        gaps.ContextTriedTargets > 0 && gaps.ContextTriedTargets < gaps.UndecodableFlowTargets - gaps.UndecodableFillTargets;
 
     // As many as the other counts sample.
     private const int UndefinedCodeSamples = 10;
@@ -126,15 +133,20 @@ public sealed partial class GraphTools
         "readily as code does, so those places are credited to no language and no context.";
 
     internal const string UndecodableByVariantNote =
-        " decoded_by_variants counts the places each other variant of this processor, and each language named in " +
-        "languageIds, decodes under its own default context: when one decodes most of them, the image is likely for " +
+        " decoded_by_variants counts the places each other variant of this processor, and each language that " +
+        "survey_program's languageIds names, decodes under its own default context: when one decodes most of them, the image is likely for " +
         "that language, and an import under it would keep the code. It is a lead, not a verdict: data decodes under " +
         "a wider language too.";
 
     internal const string UndecodableUnderContextNote =
         " decoded_under_context counts the places the program's own language decodes once one field of its context " +
-        "register holds the value named: there the refusal comes from the context the import decoded under, not from " +
-        "the instruction set, and no other variant is needed.";
+        "register holds the value named: when one setting decodes most of them, the refusal likely comes from the " +
+        "context the import decoded under and not from the instruction set, and no other variant is needed. It is a " +
+        "lead, not a verdict: data decodes under another mode too, a dense one such as Thumb most of all.";
+
+    internal const string UndecodableContextTriedNote =
+        " context_tried_targets says the context settings were tried at that many of the places, the lowest, and " +
+        "decoded_under_context counts among those.";
 
     private static ulong? SizeOfNamed(IReadOnlyList<GhidraMemoryBlock> blocks, string name)
     {

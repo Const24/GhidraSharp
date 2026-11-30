@@ -896,7 +896,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit) {
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -918,7 +918,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
                 return UndefinedCodeSweep.sweep(program, range,
                         minInstructions == 0 ? UndefinedCodeSweep.DEFAULT_FLOOR : minInstructions,
-                        limit == 0 ? UndefinedCodeSweep.DEFAULT_RUNS : limit);
+                        limit == 0 ? UndefinedCodeSweep.DEFAULT_RUNS : limit, countAll);
             }
         } catch (Exception e) {
             return UndefinedCodeResult.failure(describe(e));

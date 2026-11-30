@@ -664,6 +664,7 @@ class GhidraSharpServiceImplTest {
         assertEquals(2, reply.getInstructionAlignment());
         assertEquals(9, reply.getCallsIntoNoFunction());
         assertEquals(List.of("00002012"), reply.getCallsIntoNoFunctionSamplesList());
+        assertEquals(10, reply.getContextTriedTargets());
     }
 
     @Test
@@ -678,13 +679,15 @@ class GhidraSharpServiceImplTest {
         assertEquals("00002000", site.getFunctionEntry());
         assertEquals("FUN_00002000", site.getFunctionName());
         assertEquals("20ff", site.getTarget());
+        assertEquals("00002080", site.getTargetFunctionEntry());
+        assertEquals("FUN_00002080", site.getTargetFunctionName());
         assertEquals("next:7", reply.getNextStart());
     }
 
     @Test
     void findUndefinedCode_passes_its_range_floor_and_limit_and_carries_each_run_the_total_and_where_it_stopped() {
         var reply = stub.findUndefinedCode(UndefinedCodeRequest.newBuilder()
-                .setStart("2300").setEnd("23ff").setMinInstructions(4).setLimit(7).build());
+                .setStart("2300").setEnd("23ff").setMinInstructions(4).setLimit(7).setCountAll(true).build());
 
         var run = reply.getRuns(0);
         assertEquals("2300", run.getAddress());
@@ -693,7 +696,8 @@ class GhidraSharpServiceImplTest {
         assertEquals("return:23ff", run.getEndsWith());
         assertEquals("00002320", reply.getNextStart());
         assertEquals(3, reply.getTotal());
-        assertTrue(reply.getComplete());
+        assertFalse(reply.getComplete());
+        assertEquals("counted:true", reply.getStoppedAt());
     }
 
     @Test

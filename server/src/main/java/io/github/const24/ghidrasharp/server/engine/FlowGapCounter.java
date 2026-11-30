@@ -101,9 +101,13 @@ final class FlowGapCounter {
             visit(instruction, (kind, at, target) -> {
                 if (kinds.contains(kind)) {
                     Function holder = program.getFunctionManager().getFunctionContaining(at.getMinAddress());
+                    // A call to where no function starts can still land in one: its middle, which a function defined
+                    // there would be carved out of.
+                    Function around = kind.equals(NO_FUNCTION) ? program.getFunctionManager().getFunctionContaining(target) : null;
                     here.add(new FlowGapSite(kind, at.getMinAddress().toString(),
                             holder == null ? "" : holder.getEntryPoint().toString(), holder == null ? "" : holder.getName(),
-                            target == null ? "" : target.toString()));
+                            target == null ? "" : target.toString(),
+                            around == null ? "" : around.getEntryPoint().toString(), around == null ? "" : around.getName()));
                 }
             });
             if (!out.isEmpty() && out.size() + here.size() > limit) {
@@ -223,10 +227,11 @@ final class FlowGapCounter {
                 witnesses.add(place);
             }
         }
+        List<Address> tried = ContextDecoding.triedOf(program, witnesses);
         return new FlowGapsResult(true, "", jumps.tally(), callSites.tally(), unattributedCallRefs,
                 lowest(undecodable), undecodable.size() - witnesses.size(),
-                VariantDecoding.decodedBy(program, witnesses, named), ContextDecoding.decodedUnder(program, witnesses),
-                lowest(intoInstruction), misaligned.tally(), alignment().width(), noFunction.tally());
+                VariantDecoding.decodedBy(program, witnesses, named), ContextDecoding.decodedUnder(program, tried),
+                lowest(intoInstruction), misaligned.tally(), alignment().width(), noFunction.tally(), tried.size());
     }
 
     private static Tally lowest(TreeSet<Address> places) {

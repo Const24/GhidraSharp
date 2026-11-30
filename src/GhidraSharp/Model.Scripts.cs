@@ -87,9 +87,16 @@ public sealed record FlowGaps
 
     /// <summary>
     /// The program's own language with one field of its context register set to another value, where that decodes the
-    /// bytes at any of the places: the refusal there comes from the context, not from the instruction set. Most first.
+    /// bytes at any of the places, most first. A lead that the refusal there comes from the context and not from the
+    /// instruction set, and no more: data decodes under another mode too.
     /// </summary>
     public IReadOnlyList<ContextDecodes> DecodedUnderContext { get; init; } = [];
+
+    /// <summary>
+    /// How many of the places the settings of <see cref="DecodedUnderContext"/> were tried at: the lowest of those not
+    /// counted in <see cref="UndecodableFillTargets"/>, at most 1024; 0 where the language has no context register.
+    /// </summary>
+    public int ContextTriedTargets { get; init; }
 
     /// <summary>Places code flows on to that lie inside an instruction, not at its start: one of the two readings is wrong.</summary>
     public int FlowsIntoInstructions { get; init; }
@@ -168,6 +175,16 @@ public sealed record FlowGapSite
     /// called address no function starts at. <c>null</c> for the other kinds.
     /// </summary>
     public string? Target { get; init; }
+
+    /// <summary>
+    /// For <c>call_into_no_function</c>, the entry of the function whose body holds <see cref="Target"/>, when one
+    /// does: the call goes into the middle of that function, and a function defined at the target is carved out of
+    /// it. <c>null</c> when no function holds the target, and for the other kinds.
+    /// </summary>
+    public string? TargetFunctionEntry { get; init; }
+
+    /// <summary>That function's name; <c>null</c> when <see cref="TargetFunctionEntry"/> is.</summary>
+    public string? TargetFunctionName { get; init; }
 }
 
 /// <summary>A page of <see cref="FlowGapSite"/> rows in address order.</summary>
@@ -206,19 +223,29 @@ public sealed record UndefinedCodePage
     public required IReadOnlyList<UndefinedCodeRun> Runs { get; init; }
 
     /// <summary>
-    /// Where the next page starts: the first run not in <see cref="Runs"/>, or where a sweep that is not
-    /// <see cref="Complete"/> stopped. <c>null</c> when <see cref="Runs"/> holds every run of the range.
+    /// Where the next page starts: the first run not in <see cref="Runs"/>, or <see cref="StoppedAt"/> when the sweep
+    /// met none past them. <c>null</c> when <see cref="Runs"/> holds every run of the range.
     /// </summary>
     public string? NextStart { get; init; }
 
-    /// <summary>How many runs the sweep found from its start, the ones in <see cref="Runs"/> included.</summary>
+    /// <summary>
+    /// How many runs the sweep found from its start to <see cref="StoppedAt"/>, or to the end of the range when
+    /// <see cref="Complete"/>; the ones in <see cref="Runs"/> are among them.
+    /// </summary>
     public required int Total { get; init; }
 
     /// <summary>
-    /// False when the sweep stopped short of the end of its range, having read as many instructions as one call
-    /// reads: <see cref="Total"/> then counts the runs up to <see cref="NextStart"/> or beyond it, not to the end.
+    /// False when the sweep stopped short of the end of its range: at the first run past a full page, or, counting
+    /// every run or with a page not yet full, having read as many instructions as one call reads.
     /// </summary>
     public required bool Complete { get; init; }
+
+    /// <summary>
+    /// Where a sweep that is not <see cref="Complete"/> stopped: no run at or above it is in <see cref="Total"/>.
+    /// Counting every run, it lies past <see cref="NextStart"/> once a page has filled, and a count goes on from
+    /// here while the pages go on from <see cref="NextStart"/>. <c>null</c> when the sweep is complete.
+    /// </summary>
+    public string? StoppedAt { get; init; }
 }
 
 /// <summary>What the instructions of a range are, by count, as <see cref="GhidraClient.GetInstructionCensusAsync"/> answers.</summary>

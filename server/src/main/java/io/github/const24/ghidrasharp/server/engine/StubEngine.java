@@ -175,7 +175,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit) {
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll) {
         return UndefinedCodeResult.failure("FindUndefinedCode not implemented yet (StubEngine)");
     }
 

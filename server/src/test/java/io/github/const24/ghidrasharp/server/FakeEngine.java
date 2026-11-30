@@ -71,13 +71,14 @@ class FakeEngine implements GhidraEngine {
                         java.util.stream.Stream.of(new VariantDecodes("SuperH:BE:32:SH-2A", 3)),
                         languageIds.stream().map(id -> new VariantDecodes(id, 0))).toList(),
                 List.of(new ContextDecodes("TMode", 1, 6)), new Tally(7, List.of("00001021")), new Tally(8, List.of("00002001")), 2,
-                new Tally(9, List.of("00002012")));
+                new Tally(9, List.of("00002012")), 10);
     }
 
     @Override
-    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit) {
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll) {
         return new UndefinedCodeResult(true, "",
-                List.of(new UndefinedCodeRun(start, minInstructions, limit, "return:" + end)), "00002320", 3, true);
+                List.of(new UndefinedCodeRun(start, minInstructions, limit, "return:" + end)), "00002320", 3, !countAll,
+                "counted:" + countAll);
     }
 
     @Override
@@ -92,7 +93,8 @@ class FakeEngine implements GhidraEngine {
     @Override
     public FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit) {
         return new FlowGapSitesResult(true, "",
-                List.of(new FlowGapSite(String.join("+", kinds), start, "00002000", "FUN_00002000", end)), "next:" + limit);
+                List.of(new FlowGapSite(String.join("+", kinds), start, "00002000", "FUN_00002000", end, "00002080", "FUN_00002080")),
+                "next:" + limit);
     }
 
     @Override

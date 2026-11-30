@@ -177,8 +177,9 @@ public interface GhidraEngine {
      * @param end the last address swept; empty for the highest.
      * @param minInstructions the fewest instructions a run holds; 0 for 3.
      * @param limit how many rows at most; 0 for 100.
+     * @param countAll whether the sweep goes on past a full page to count the runs beyond it.
      */
-    UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit);
+    UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll);
 
     /**
      * Count the instructions of a range by mnemonic, the ones another language reads and the program's does not, and
@@ -837,11 +838,11 @@ public interface GhidraEngine {
     record FlowGapsResult(boolean success, String error, Tally unresolvedComputedJumps, Tally unresolvedCallSites, int unattributedCallRefs,
                           Tally undecodableFlowTargets, int undecodableFillTargets, List<VariantDecodes> decodedByVariants,
                           List<ContextDecodes> decodedUnderContext, Tally flowsIntoInstructions, Tally misalignedInstructions,
-                          int instructionAlignment, Tally callsIntoNoFunction) {
+                          int instructionAlignment, Tally callsIntoNoFunction, int contextTriedTargets) {
 
         public static FlowGapsResult failure(String error) {
             return new FlowGapsResult(false, error, Tally.NONE, Tally.NONE, 0, Tally.NONE, 0, List.of(), List.of(), Tally.NONE,
-                    Tally.NONE, 0, Tally.NONE);
+                    Tally.NONE, 0, Tally.NONE, 0);
         }
     }
 
@@ -853,8 +854,12 @@ public interface GhidraEngine {
     record ContextDecodes(String field, long value, int flowTargets) {
     }
 
-    /** One gap at one instruction: the function holding it, and where its flow goes for a kind that has a place. */
-    record FlowGapSite(String kind, String address, String functionEntry, String functionName, String target) {
+    /**
+     * One gap at one instruction: the function holding it, where its flow goes for a kind that has a place, and for a
+     * call to where no function starts, the function whose body holds that place; empty where there is none.
+     */
+    record FlowGapSite(String kind, String address, String functionEntry, String functionName, String target,
+                       String targetFunctionEntry, String targetFunctionName) {
     }
 
     /** A page of gaps in address order; nextStart is empty when the walk reached the end of its range. */
@@ -869,11 +874,15 @@ public interface GhidraEngine {
     record UndefinedCodeRun(String address, long length, int instructions, String endsWith) {
     }
 
-    /** A page of such runs; complete is false when the sweep stopped short of the end of its range. */
-    record UndefinedCodeResult(boolean success, String error, List<UndefinedCodeRun> runs, String nextStart, int total, boolean complete) {
+    /**
+     * A page of such runs. complete is false when the sweep stopped short of the end of its range, and stoppedAt is
+     * then where: total counts the runs below it, and nextStart is where the next page starts.
+     */
+    record UndefinedCodeResult(boolean success, String error, List<UndefinedCodeRun> runs, String nextStart, int total, boolean complete,
+                               String stoppedAt) {
 
         public static UndefinedCodeResult failure(String error) {
-            return new UndefinedCodeResult(false, error, List.of(), "", 0, false);
+            return new UndefinedCodeResult(false, error, List.of(), "", 0, false, "");
         }
     }
 

@@ -116,6 +116,7 @@ public sealed partial class GhidraClient
             InstructionAlignment = checked((int)reply.InstructionAlignment),
             CallsIntoNoFunction = checked((int)reply.CallsIntoNoFunction),
             CallsIntoNoFunctionSamples = [.. reply.CallsIntoNoFunctionSamples],
+            ContextTriedTargets = checked((int)reply.ContextTriedTargets),
         };
     }
 
@@ -152,6 +153,8 @@ public sealed partial class GhidraClient
                 FunctionEntry = site.FunctionEntry.Length == 0 ? null : site.FunctionEntry,
                 FunctionName = site.FunctionEntry.Length == 0 ? null : site.FunctionName,
                 Target = site.Target.Length == 0 ? null : site.Target,
+                TargetFunctionEntry = site.TargetFunctionEntry.Length == 0 ? null : site.TargetFunctionEntry,
+                TargetFunctionName = site.TargetFunctionEntry.Length == 0 ? null : site.TargetFunctionName,
             })],
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
         };
@@ -169,11 +172,17 @@ public sealed partial class GhidraClient
     /// takes the server's default of 3.
     /// </param>
     /// <param name="limit">Rows per page, at most 1000; 0 or less takes the server's default of 100.</param>
+    /// <param name="countAll">
+    /// False, the sweep stops once the page is full and the next run is known, so paging costs one sweep in all.
+    /// True, it goes on past a full page, to the end of the range or to as many instructions as one call reads, and
+    /// <see cref="UndefinedCodePage.Total"/> counts every run it met: seconds on megabytes of undefined bytes.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, an address is invalid, the range runs backwards, or a number is out of range.</exception>
-    /// <returns>One page, with how many runs the sweep found and where the next page starts.</returns>
+    /// <returns>One page, with how many runs the sweep found, where it stopped and where the next page starts.</returns>
     public async Task<UndefinedCodePage> FindUndefinedCodeAsync(
-        string? start = null, string? end = null, int minInstructions = 0, int limit = 0, CancellationToken ct = default)
+        string? start = null, string? end = null, int minInstructions = 0, int limit = 0, bool countAll = false,
+        CancellationToken ct = default)
     {
         var reply = await _client.FindUndefinedCodeAsync(
             new UndefinedCodeRequest
@@ -182,6 +191,7 @@ public sealed partial class GhidraClient
                 End = end ?? "",
                 MinInstructions = minInstructions <= 0 ? 0u : (uint)minInstructions,
                 Limit = limit <= 0 ? 0u : (uint)limit,
+                CountAll = countAll,
             },
             cancellationToken: ct);
         if (!reply.Success)
@@ -200,6 +210,7 @@ public sealed partial class GhidraClient
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
             Total = checked((int)reply.Total),
             Complete = reply.Complete,
+            StoppedAt = reply.StoppedAt.Length == 0 ? null : reply.StoppedAt,
         };
     }
 

@@ -32,10 +32,12 @@ final class VariantDecoding {
     // Every value of the first two bytes once covers a 16-bit instruction set exactly; the tail is what longer encodings read.
     static final int ENCODINGS = 65_536;
     private static final int TAIL_BYTES = 6;
+    static final int WIDEST_ALIGNMENT = 16;
     // Fixed, and java.util.Random's sequence is specified, so every run and every server tries the same encodings.
     private static final long TAIL_SEED = 0x6A1D_5EEDL;
-    // mnemonicOf holds, for each encoding decoded, its mnemonic's place in names.
-    private record Sample(BitSet decoded, int[] mnemonicOf, List<String> names) {
+    // mnemonicOf holds, for each encoding decoded, its mnemonic's place in names; width is the greatest power of two, at
+    // most 16, that divides the length of every instruction decoded, and 1 when none was.
+    private record Sample(BitSet decoded, int[] mnemonicOf, List<String> names, int width) {
     }
 
     private static final Map<String, Sample> SAMPLES = new ConcurrentHashMap<>();
@@ -151,6 +153,17 @@ final class VariantDecoding {
         return out;
     }
 
+    /**
+     * The alignment a language's instructions keep under its default context: the greatest power of two, at most 16,
+     * that divides the length of every instruction it decodes over the encodings tried, and never less than the one it
+     * declares. SuperH declares 1 and each of its instructions is 2 or 4 bytes; ARM declares 2 and reads 4 at a time
+     * outside Thumb.
+     */
+    static int decodedWidth(Language language) {
+        int declared = Integer.highestOneBit(Math.max(1, language.getInstructionAlignment()));
+        return Math.min(WIDEST_ALIGNMENT, Math.max(declared, sample(language).width()));
+    }
+
     private static Sample sample(Language language) {
         return SAMPLES.computeIfAbsent(language.getLanguageID().getIdAsString(), id -> decodeSample(language));
     }
@@ -166,6 +179,7 @@ final class VariantDecoding {
         List<String> names = new ArrayList<>();
         Map<String, Integer> placeOf = new java.util.HashMap<>();
         byte[] encoding = new byte[2 + TAIL_BYTES];
+        int width = WIDEST_ALIGNMENT;
         for (int i = 0; i < ENCODINGS; i++) {
             encoding[0] = (byte) (i >> 8);
             encoding[1] = (byte) i;
@@ -181,10 +195,13 @@ final class VariantDecoding {
                     return names.size() - 1;
                 });
                 decoded.set(i);
+                while (width > 1 && prototype.getLength() % width != 0) {
+                    width /= 2;
+                }
             } catch (Exception undecodable) {
                 // no instruction of this language encodes these bytes
             }
         }
-        return new Sample(decoded, mnemonicOf, List.copyOf(names));
+        return new Sample(decoded, mnemonicOf, List.copyOf(names), decoded.isEmpty() ? 1 : width);
     }
 }

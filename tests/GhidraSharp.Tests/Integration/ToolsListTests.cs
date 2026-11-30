@@ -28,6 +28,14 @@ public sealed class ToolsListTests
         Assert.Equal(EncodingSpellings, Values(tools, "read_string", "encoding"));
         Assert.Equal([.. EncodingSpellings, null], Values(tools, "find_bytes", "encoding"));
         Assert.Equal(["Eol", "Pre", "Post", "Plate", "Repeatable"], Values(tools, "comment", "commentType"));
+        Assert.Equal(["listing", "bytes", null], Values(tools, "instruction_census", "walk"));
+        // The values of a list are its entries': on the list itself they would refuse every list sent.
+        var kinds = Properties(tools.Single(t => t.Name == "flow_gaps")).GetProperty("kinds");
+        Assert.False(kinds.TryGetProperty("enum", out _));
+        Assert.Equal(
+            ["unresolved_computed_jump", "unresolved_call_site", "undecodable_flow_target", "call_into_no_function",
+             "flow_into_instruction", "misaligned_instruction"],
+            kinds.GetProperty("items").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
         Assert.Equal(
             [1, 2, 4, 8],
             Properties(tools.Single(t => t.Name == "find_values")).GetProperty("size").GetProperty("enum")
@@ -115,7 +123,11 @@ public sealed class ToolsListTests
         // A scan that saw nothing would pass the line below for ever.
         Assert.Contains(limits, l => l.Name == "list_functions");
         Assert.Contains(limits, l => l.Name == "find_strings");
-        Assert.All(limits, l => Assert.Contains("at most 1000", l.Description, StringComparison.Ordinal));
+        // instruction_census bounds three lists by its limit, and a hundred rows of each are what a host shows whole.
+        Assert.Contains(limits, l => l.Name == "instruction_census");
+        Assert.All(
+            limits,
+            l => Assert.Contains(l.Name == "instruction_census" ? "at most 100;" : "at most 1000", l.Description, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -374,6 +386,12 @@ public sealed class ToolsListTests
         var arguments = RealArguments("function");
         arguments["detail"] = "full";
         var reply = await client.CallToolAsync("function", arguments, cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
+
+        // A list of the values its entries take is taken, and the call fails on the program it names.
+        var listed = new Dictionary<string, object?> { ["programId"] = "no_such_program", ["kinds"] = new[] { "call_into_no_function" } };
+        reply = await client.CallToolAsync("flow_gaps", listed, cancellationToken: Ct);
         Assert.True(reply.IsError);
         Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
 

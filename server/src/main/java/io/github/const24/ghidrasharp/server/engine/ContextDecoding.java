@@ -25,10 +25,24 @@ final class ContextDecoding {
     // is a counter or an address.
     private static final int VALUES_TRIED = 16;
 
+    // Every field at every value is tried at each place, a hundred parses and more on a processor with modes, so on a
+    // large image imported under the wrong mode the trial was most of what the flow counts cost. The lowest places
+    // are tried, and the reply says how many.
+    static final int PLACES_AT_MOST = 1024;
+
     private record Setting(String field, long value) {
     }
 
     private ContextDecoding() {
+    }
+
+    /** The places the settings are tried at, of these in address order: none where the language has no context register. */
+    static List<Address> triedOf(Program program, List<Address> places) {
+        Register base = program.getLanguage().getContextBaseRegister();
+        if (base == null || base == Register.NO_CONTEXT) {
+            return List.of();
+        }
+        return places.subList(0, Math.min(places.size(), PLACES_AT_MOST));
     }
 
     /** For each field and value that decodes the bytes at any of these places, how many: most first. */
