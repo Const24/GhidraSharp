@@ -549,16 +549,33 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
   `comment` lists for its `commentType`, in any case; a slot that is no such name settles nothing.
 
 `transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
-`replay_markup` has nothing to go by. It fingerprints both programs and writes only on a match: a `code_hash` one function
-holds on each side, with the same `callee_count`, over at least `minInstructions` instructions, 5 when omitted (D147). It
-defaults to a dry run, like a replay, and counts each name and comment by kind:
+`replay_markup` has nothing to go by. It fingerprints both programs, makes every match before it carries anything, and writes
+only on a match. A match by text is a `code_hash` one function holds on each side, with the same `callee_count`, over at least
+`minInstructions` instructions, 5 when omitted (D147). Functions that share a hash, and the one function of a shorter text on
+each side, are matched only on a second evidence, which is counted apart under `source_functions` and named on their rows as
+`matched_by`, with `matched_through` saying where in the source it is:
+
+- **`callees`**, counted as `matched_by_callees`: every function one calls, or forwards to as a thunk, is matched, the other
+  calls exactly those matches, and no other function of that text on either side calls the same. It goes round after round,
+  so a stub of a stub follows its callee (D-B3-1).
+- **`call_sites`**, counted as `matched_by_call_sites`: a matched caller calls one from the instruction its match calls the
+  other from. Every call of a matched caller is its word on the function it calls, a function of another text too, and a pair
+  needs every word on either of its two to name the other. The two call as many functions, and what they call, where the
+  pass matched it by text or by callees, is the same in the target. A caller with a call that disagrees with such a match
+  has no word. It tells apart twins that call nothing (D-B3-2).
+
+The tool defaults to a dry run, like a replay, and counts each name and comment by kind:
 
 - **`applied`** has a row for each name and comment, with its address on both sides: read them before relying on a name, since
-  equal code is strong evidence and not proof. A comment goes from the nth instruction of a function to the nth of its match.
+  equal code is strong evidence and not proof, and a second evidence rests on other matches. A comment goes from the nth
+  instruction of a function to the nth of its match, its text with the addresses it cites placed in the target, as below.
 - **`not_carried`** has a row for each source function with a real name or a comment that was not matched. `reason` is
-  `ambiguous` when more than one function has the hash on either side, `unmatched` when none has it in the target, which is
-  what a function whose code changed looks like, `shape_differs`, `too_short` or `no_code_hash`. `source_candidates` and
-  `target_candidates` name the entries where there are any, to settle by hand with `rename` and `comment`. A row of kind
+  `ambiguous` when more than one function has the hash on either side and nothing told this one apart, `unmatched` when none
+  has it in the target, which is what a function whose code changed looks like, or when every function that has it there is
+  matched to another and none is left for this one, `shape_differs`, `too_short` or
+  `no_code_hash`. `source_candidates` and `target_candidates` name the entries still unpaired where there are any, to settle
+  by hand with `rename` and `comment`. A row of kind `comment` with reason `cites_unplaced_label` is a comment whose text names
+  a default label the pass has no place for in the target. A row of kind
   `rename` with reason `name_taken` is a matched function whose name another function of the target holds when the pass
   ends, at `name_held_by`: it is written under neither `onConflict`, and its comments still go. A name that `keep_source`
   took off its holder in the same pass is free and is carried (D156). A journal that refuses a line stops the pass at that
@@ -569,18 +586,59 @@ defaults to a dry run, like a replay, and counts each name and comment by kind:
   settles it once the journal takes lines. Held by one function no such write could rename, as under `keep_target`,
   where a holder keeps its name, it is `name_taken` with `name_held_by` (D149, D156).
 - **`conflict`** means the target holds another real name, or another comment in that slot. `onConflict` says whose stands:
-  `keep_target`, the default, or `keep_source` (D148).
+  `keep_target`, the default, or `keep_source` (D148). A comment an earlier pass wrote, in which this one places more
+  addresses, is no conflict, as below.
 - **`unmapped`** is a comment at an address no instruction of its function starts at.
+
+A comment says where things are by the source's addresses, so the pass reads each comment it carries for them (D-B3-3). An
+address is a value inside the source's memory, a label's as much as a number's, written one of three ways:
+
+- **A default label:** `FUN_`, `LAB_`, `DAT_`, `SUB_`, `UNK_`, `EXT_` or `OFF_` and the address as the program prints it, with
+  exactly as many digits, after `thunk_` or not. A label with no address space names the space the program prints bare, and
+  an overlay's label carries its space, `FUN_bank1__00002000`. With fewer or more digits it is a name somebody gave, `DAT_2`
+  or `SUB_add`, and is left alone.
+- **A number:** `0x` and digits with a C suffix or none (`0x2004UL`), digits and `h` (`2004h`), `$` and four digits or more, or
+  as many digits as an address is printed with, each after an address space or not. The last form is read as hex whatever
+  its digits are: a decimal number of that length, a year in a program of four-digit addresses or a compact date in one of
+  eight, is taken for an address where its value lies in memory. A word of hex letters with no decimal digit, `dead` or
+  `face`, is not.
+- **An address inside a longer name:** as many digits as an address is printed with, against a letter or an underscore, as in
+  a typed data label `PTR_FUN_00002000_00009000`, a decompiler's `uRam0000a000`, or a label in another case, `fun_00002000`.
+
+The pass holds a place in the target for the entry of a matched function and for an instruction of one:
+
+- **A default label with a place is written as the target's.** `sibling of FUN_00002060` lands as `sibling of FUN_00002068`.
+- **A number may be a constant,** so it is flagged and written as the source has it. `translateNumbers` rewrites the numbers
+  the pass holds a place for, as it does the labels.
+- **An address inside a name is flagged and never rewritten,** with `translateNumbers` or without, and it holds no comment
+  back: a name is not the pass's to change.
+- **The row says what was done.** `cited_addresses` lists each one with its `source`, its `target` where the pass holds one,
+  `written` where it was rewritten, and `reason` where it was not: `number`, `in_a_name`, `in_unmatched_function`,
+  `not_an_instruction`, `outside_functions`, `in_several_spaces`, or `comment_not_carried` for an address the pass holds a
+  place for in a comment it left behind. `source_value` is the source's text where the pass writes another.
+  `cited_addresses` at the top of the reply counts what the rows of all pages list: the comments that cite and the addresses
+  `translated` and `flagged`. A comment found `existing` has no row and is not counted; a conflict the target keeps shows the
+  text `keep_source` would write, and its addresses are counted as that row lists them.
+- **A comment whose label has no place is not written,** under either `onConflict`, since the same label is another place in
+  the target or none. Its `not_carried` row has reason `cites_unplaced_label`, the text and what it cites: place it by hand
+  with `comment`. Once the slot holds that text with an address where each such label stood, the pass finds it `existing`;
+  until then the row comes back on every pass.
+- **A second pass finds the text it wrote as `existing`.** A comment in the target that is the same text with fewer of its
+  addresses placed, the source's as it stands among them, is written over as `applied`, with `target_holds`, only where the
+  target's journal says a transfer wrote it and nothing has changed it since. The same text put there by hand, or one the
+  journal has no line for, is a `conflict` like any other comment and stays under `keep_target`. That is how to keep a
+  comment the pass would rewrite: write the text you want with `comment`, and a pass under `keep_target` leaves it.
 
 Labels, data, types, bookmarks and comments outside functions are not carried; `comments_outside_functions` counts those
 comments. Both programs hold a program slot for the whole pass, so the tool needs `--max-open` 2 or more and says so under 1.
 Two programs in any two languages are compared, which is what a build imported under the wrong variant or under another of
 Ghidra's names for its processor needs: `source` and `target` carry their `language`, and where Ghidra calls the two
 languages two processors the note says so, since functions match only where both print the same instructions the same way.
-Each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`, so a replay puts
-it back after a rebuild (D149). On a pair of builds of
+Each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`, holding the text
+written, so a replay puts it back after a rebuild (D149). On a pair of builds of
 1,642 and 1,767 functions, 1,116 hashes were held by one function on each side, 16 of them by a pair shorter than the default
-floor and 4 by a pair that calls a different number of functions; 222 functions were ambiguous and 283 unmatched.
+floor and 4 by a pair that calls a different number of functions; 222 functions shared a hash with another and 283 had none in
+the other build. How many of the 222 a second evidence pairs was not measured there.
 
 `open_program` tells you when a program has markup on record from an earlier session, so resuming one does not
 depend on remembering to ask. It also says how many of those edits have no save after them, how many went with a JVM
