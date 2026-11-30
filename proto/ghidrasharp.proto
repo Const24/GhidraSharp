@@ -1396,8 +1396,10 @@ message DefineStructReply {
   string error = 2;
 
   // Empty when every type stands as stated; else one of name_refused, unknown_type, unsized_type, bad_size, bad_offset,
-  // bad_field, fields_overlap, past_size, empty, parse_failed, nothing_defined, differs, no_room; nothing was written.
-  // no_room: a replace would leave a struct holding the type by value with a field shorter than the type's new layout.
+  // bad_field, fields_overlap, past_size, empty, parse_failed, nothing_defined, differs,
+  // holder_not_stated; nothing was written.
+  // holder_not_stated: a replace changes the length of a type a struct or union holds by value, or the alignment of one a
+  // packed one holds, and the call does not state that holder beside it.
   string refusal = 3;
   string reason = 4;
   repeated DefinedType defined_types = 5;  // empty after a refusal other than differs

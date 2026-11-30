@@ -2,6 +2,7 @@ package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.app.util.cparser.C.CParser;
 import ghidra.program.model.data.Array;
+import ghidra.program.model.data.BitFieldDataType;
 import ghidra.program.model.data.CategoryPath;
 import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
@@ -25,7 +26,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -206,8 +206,8 @@ final class StructDefiner {
     // The parser reads a struct, union or enum the source names by its tag (struct A, struct A *, enum E) and never
     // defines as one of its own with no member or constant, which would be compared with the program's A, refused as
     // differing, and on a replace would empty it. Where the program has a type of that kind and name, it stands in for
-    // the placeholder, and what the source declared holds it instead; where it has none, a struct or union stands as C's
-    // incomplete type, its path in undefinedTags. A placeholder is told by what the parser made, not by the source's text,
+    // the placeholder, and what the source declared holds it instead; where it has none, the tag stands as C's incomplete
+    // type, its path in undefinedTags. A placeholder is told by what the parser made, not by the source's text,
     // which comments and strings defeat: C has no struct or union without a member and no enum without a constant, and an
     // empty body, which Ghidra's grammar takes for a struct or union but not for an enum, states no layout either.
     private static Built programsOwnTags(DataTypeManager scratch, DataTypeManager types, Set<String> undefinedTags) {
@@ -221,9 +221,7 @@ final class StructDefiner {
         for (DataType placeholder : placeholders) {
             DataType standing = types.getDataType(placeholder.getCategoryPath(), placeholder.getName());
             if (standing == null) {
-                if (placeholder instanceof Composite) {
-                    undefinedTags.add(placeholder.getPathName());
-                }
+                undefinedTags.add(placeholder.getPathName());
                 continue;
             }
             boolean sameKind = placeholder instanceof Enum
@@ -244,20 +242,22 @@ final class StructDefiner {
         return null;
     }
 
-    // A declared type holding, by value and not through a pointer, a struct or union no one defines has no layout.
+    // A declared type holding, by value and not through a pointer, a tag no one defines has no layout: an incomplete
+    // struct or union has no members to lay out, and an enum's size is its definition's, where the parser's empty one
+    // would take a default.
     private static Built placeholderHeld(DataType type, Set<String> undefinedTags) {
         if (!(type instanceof Composite composite) || undefinedTags.contains(type.getPathName())) {
             return null;
         }
         for (DataTypeComponent component : composite.getComponents()) {
             DataType held = component.getDataType();
-            while (held instanceof TypeDef alias) {
-                held = alias.getDataType();
+            while (held instanceof TypeDef || held instanceof Array) {
+                held = held instanceof TypeDef alias ? alias.getDataType() : ((Array) held).getDataType();
             }
-            if (held instanceof Composite inner && undefinedTags.contains(inner.getPathName())) {
+            if ((held instanceof Composite || held instanceof Enum) && undefinedTags.contains(held.getPathName())) {
                 String field = component.getFieldName() == null ? component.getDefaultFieldName() : component.getFieldName();
-                return Built.refused("unsized_type", "the field " + field + " of " + type.getName() + " is " + tagOf(inner) + " "
-                        + inner.getName() + ", which neither the source nor the program defines; define it in the source, or "
+                return Built.refused("unsized_type", "the field " + field + " of " + type.getName() + " is " + tagOf(held) + " "
+                        + held.getName() + ", which neither the source nor the program defines; define it in the source, or "
                         + "first with define_struct");
             }
         }
@@ -292,68 +292,112 @@ final class StructDefiner {
                 + (parts.isEmpty() ? "" : ": " + String.join(", ", parts.subList(0, Math.min(parts.size(), MOST_PARTS))) + more);
     }
 
-    // A struct that holds a type by value, and not packed, keeps each field where it stands: a type grown past the bytes
-    // the field has, the next field's or the struct's end, stays cut to them (Ghidra's StructureDB.dataTypeSizeChanged),
-    // a layout no definition states, so neither the program nor a replay of the journal could read the holder again. Which
-    // holders that leaves is answered by Ghidra's own resize, run on copies of them in a manager of their own: the program's
-    // holders are found from each replaced type through what holds it by value, and the stated types are given to the
-    // copies with the handler the write uses. Null where every holder has room.
-    private static String holdersWithNoRoom(DataTypeManager types, List<DataType> wanted) {
-        Map<String, DataType> holders = new LinkedHashMap<>();
-        Deque<DataType> walk = new ArrayDeque<>();
+    /** A field of a struct or union that holds a type by value. */
+    private record Holding(Composite holder, DataTypeComponent component) {
+
+        String words() {
+            String field = component.getFieldName() == null ? component.getDefaultFieldName() : component.getFieldName();
+            return holder.getName() + " holds " + component.getDataType().getDisplayName() + " as " + field + " at "
+                    + component.getOffset();
+        }
+    }
+
+    // A replace leaves Ghidra to lay out again by itself each struct or union that holds the type by value: an unpacked
+    // one grows the field or cuts it, at its next field or at a size it was stated with, and a packed one moves what
+    // follows. That layout is no line's, so no replay of the journal makes the holder again. Which holders a change
+    // reaches is told by what their layout is made of, never by computing it: any holder's takes the type's length, and a
+    // packed one's its alignment too, while an unpacked one's alignment is its own (CompositeAlignmentHelper). Each holder
+    // the change reaches has to be stated by the same call, which then judges it as one of its own types. Null where
+    // the call states them all.
+    private static String holdersNotStated(DataTypeManager types, List<DataType> wanted) {
+        Set<String> stated = new HashSet<>();
+        for (DataType type : wanted) {
+            stated.add(type.getPathName());
+        }
+        List<String> said = new ArrayList<>();
         for (DataType type : wanted) {
             DataType standing = types.getDataType(type.getCategoryPath(), type.getName());
-            if (standing != null && !standing.isEquivalent(type)) {
-                walk.add(standing);
-            }
-        }
-        Set<String> seen = new HashSet<>();
-        while (!walk.isEmpty()) {
-            DataType held = walk.pop();
-            if (!seen.add(held.getPathName())) {
+            if (standing == null || standing.isEquivalent(type)) {
                 continue;
             }
-            // A pointer's size does not follow what it points at; a typedef's and an array's do, and a holder's may.
-            for (DataType parent : held.getParents()) {
-                if (parent instanceof Composite) {
-                    holders.putIfAbsent(parent.getPathName(), parent);
-                    walk.add(parent);
-                } else if (parent instanceof TypeDef || parent instanceof Array) {
-                    walk.add(parent);
-                }
+            boolean length = standing.getLength() != type.getLength();
+            boolean alignment = standing.getAlignment() != type.getAlignment();
+            List<Holding> left = holdersOf(standing, length, alignment).stream()
+                    .filter(holding -> !stated.contains(holding.holder().getPathName()))
+                    .toList();
+            if (left.isEmpty()) {
+                continue;
             }
+            String change = length
+                    ? "goes from " + standing.getLength() + " bytes to " + type.getLength()
+                    : "keeps its " + type.getLength() + " bytes and goes from alignment " + standing.getAlignment() + " to "
+                            + type.getAlignment();
+            said.add(type.getName() + " " + change + ", and " + words(left) + inTurn(left, stated));
         }
-        if (holders.isEmpty()) {
-            return null;
+        return said.isEmpty() ? null : String.join("; ", said);
+    }
+
+    // The fields that hold a type by value, directly or through typedefs and arrays and never through a pointer, whose
+    // holder's layout the change reaches. An array of no elements has no length for the type's to change.
+    private static List<Holding> holdersOf(DataType type, boolean length, boolean alignment) {
+        record Step(DataType held, boolean length) {
         }
-        StandAloneDataTypeManager trial = new StandAloneDataTypeManager("define_struct room", types.getDataOrganization());
-        int tx = trial.startTransaction("room");
-        try {
-            for (DataType holder : holders.values()) {
-                trial.resolve(holder, DataTypeConflictHandler.DEFAULT_HANDLER);
+        List<Holding> found = new ArrayList<>();
+        Deque<Step> walk = new ArrayDeque<>(List.of(new Step(type, length)));
+        Set<String> seen = new HashSet<>();
+        while (!walk.isEmpty()) {
+            Step step = walk.pop();
+            if (!seen.add(step.held().getPathName())) {
+                continue;
             }
-            for (DataType type : wanted) {
-                trial.resolve(type, DataTypeConflictHandler.REPLACE_HANDLER);
-            }
-            List<String> cut = new ArrayList<>();
-            for (DataType holder : holders.values()) {
-                if (!(trial.getDataType(holder.getDataTypePath()) instanceof Structure copy)) {
-                    continue;
-                }
-                for (DataTypeComponent component : copy.getDefinedComponents()) {
-                    int needed = component.getDataType().getLength();
-                    if (!component.isBitFieldComponent() && needed > component.getLength()) {
-                        String field = component.getFieldName() == null ? component.getDefaultFieldName() : component.getFieldName();
-                        cut.add(holder.getName() + " holds " + component.getDataType().getDisplayName() + " " + field + " at "
-                                + component.getOffset() + " in " + component.getLength() + " bytes, and it would be " + needed);
+            for (DataType parent : step.held().getParents()) {
+                if (parent instanceof Composite holder) {
+                    if (!step.length() && !(alignment && holder.isPackingEnabled())) {
+                        continue;
                     }
+                    for (DataTypeComponent component : holder.getDefinedComponents()) {
+                        DataType held = component.getDataType();
+                        held = held instanceof BitFieldDataType bits ? bits.getBaseDataType() : held;
+                        if (held.getDataTypePath().equals(step.held().getDataTypePath())) {
+                            found.add(new Holding(holder, component));
+                        }
+                    }
+                } else if (parent instanceof TypeDef) {
+                    walk.add(new Step(parent, step.length()));
+                } else if (parent instanceof Array array) {
+                    walk.add(new Step(parent, step.length() && array.getNumElements() > 0));
                 }
             }
-            return cut.isEmpty() ? null : String.join("; ", cut);
-        } finally {
-            trial.endTransaction(tx, true);
-            trial.close();
         }
+        return found;
+    }
+
+    // A holder left out changes with the type, and what holds it in turn changes with it where its own length does: named
+    // too, so that one refusal names every type the way round may have to state.
+    private static String inTurn(List<Holding> left, Set<String> stated) {
+        List<Holding> further = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Deque<Composite> walk = new ArrayDeque<>();
+        left.forEach(holding -> walk.add(holding.holder()));
+        while (!walk.isEmpty()) {
+            Composite holder = walk.pop();
+            if (!seen.add(holder.getPathName())) {
+                continue;
+            }
+            for (Holding holding : holdersOf(holder, true, true)) {
+                if (!stated.contains(holding.holder().getPathName())) {
+                    further.add(holding);
+                    walk.add(holding.holder());
+                }
+            }
+        }
+        return further.isEmpty() ? "" : ", and in turn " + words(further);
+    }
+
+    private static String words(List<Holding> holdings) {
+        List<String> words = new ArrayList<>();
+        holdings.forEach(holding -> words.add(holding.words()));
+        return String.join(", ", words);
     }
 
     private static DefineStructResult place(DataTypeManager types, List<DataType> wanted, boolean replace, boolean checkOnly) {
@@ -377,10 +421,12 @@ final class StructDefiner {
         }
         boolean refused = !replace && !differing.isEmpty();
         if (replace && !differing.isEmpty()) {
-            String noRoom = holdersWithNoRoom(types, wanted);
-            if (noRoom != null) {
-                return refused(Built.refused("no_room", "a struct that holds a replaced type has no room for its stated layout: "
-                        + noRoom + "; state the holder again with room first, or the holder and the type together in one cSource"));
+            String left = holdersNotStated(types, wanted);
+            if (left != null) {
+                return refused(Built.refused("holder_not_stated", "a replace changes each struct or union that holds the type by "
+                        + "value, and this call does not state them: " + left + ". Ghidra would lay each out again by itself, "
+                        + "a layout no line states and no replay makes; state the type and every holder named together in one "
+                        + "cSource, with replace"));
             }
         }
         List<DefinedType> rows = new ArrayList<>();

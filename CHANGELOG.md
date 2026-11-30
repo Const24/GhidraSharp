@@ -631,9 +631,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
   offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
   and a table of records could be typed only one field at a time. A name that stands with another layout is refused as
-  `differs` unless `replace` is true, and a replace that would leave a struct holding the type by value with no room for
-  it, its next field in the way, is refused as `no_room`, naming the holder. In `cSource`, a tag with no body, such as
-  `enum Mode` as a field's type, names the program's type as it stands. The definition is journaled as a
+  `differs` unless `replace` is true. A replace that changes the length of a type a struct or union holds by value, or
+  the alignment of one a packed one holds, is refused as `holder_not_stated`, naming each holder, unless the same
+  `cSource` states the holders too: state the type and its holders together. In `cSource`, a tag with no body, such as
+  `enum Mode` as a field's type, names the program's type as it stands, and one the program lacks is refused as
+  `unsized_type` where a field holds it by value. The definition is journaled as a
   `define_struct` line, a new kind, and `replay_markup` states it again before the `set_type` lines, so a rebuilt store
   gets the type back before the data that names it; the replay report counts `define_struct` in its buckets.
   ([D-A2-8](docs/mcp/decisions.md))

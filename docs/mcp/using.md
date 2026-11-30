@@ -444,15 +444,20 @@ A few are worth knowing about before you need them:
   `cSource`, C declarations read by Ghidra's C parser against the program's own types. Fields stand where stated and the
   bytes between them stay undefined; C source is laid out and padded as the program's compiler would, and makes every
   struct, union, enum and typedef it declares, or none of them. A tag with no body, `struct Rec6` or `enum Mode` as a
-  field's type, names the program's type of that name and kind as it stands, and is not declared.
+  field's type, names the program's type of that name and kind as it stands, and is not declared. One the program lacks
+  is refused as `unsized_type` where a field holds it by value, and made empty, as C's incomplete type, where only a
+  pointer does.
   - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
     the call is refused as `differs`, and `stood` gives the layout that stands; `replace: true` gives the type the stated
     layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
     length, as `data_at` shows.
-  - **A struct that holds the type** by value grows with it where it can. One stated by `fields` keeps each field where it
-    stands, and where the next field leaves the grown type no room the replace is refused as `no_room`, naming the holder:
-    state the holder again with room first, or the holder and the type together in one `cSource`. A struct from C source
-    is laid out again around the grown type.
+  - **A struct or union that holds the type** by value is stated with it. A replace that changes the type's length, or
+    its alignment where a packed struct or union holds it, is refused as `holder_not_stated` unless the same `cSource` states
+    every such holder too, and the refusal names each holder and field, and the holders of those in turn. Ghidra would
+    otherwise lay the holder out again by itself, cutting a field or growing past a stated size, and no line of the
+    journal would state that layout. So state the type and its holders together:
+    `struct Inner { int x; int z; }; struct Outer { struct Inner inner; int y; };` with `replace: true`. A replace that
+    keeps the type's length and alignment goes on, as does one of a type held only through a pointer.
   - **A refusal is an answer:** `defined` is false, and `refusal` is `unknown_type`, `fields_overlap`, `past_size`,
     `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
   - **The journal line holds the definition,** so `replay_markup` states it again before any `set_type` line: a rebuilt

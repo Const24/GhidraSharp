@@ -235,8 +235,9 @@ public sealed class StructDefinitionIntegrationTests
         await DefineAsync(bench, "Inner", [new(0, "int", "x")]);
         await DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(8, "int", "y")]);
         await SetTypeAsync(bench, TableAt, "Outer");
-        // The replace drops Inner's first line, and its last stands after the line of Outer, which holds it.
-        await DefineAsync(bench, "Inner", [new(0, "int", "x"), new(4, "int", "z")], replace: true);
+        // The replace drops Inner's first line, and its last stands after the line of Outer, which holds it. It keeps
+        // Inner's length, so Outer stands as its own line states it.
+        Assert.Equal((true, null), Said(await DefineAsync(bench, "Inner", [new(0, "short", "lo"), new(2, "short", "hi")], replace: true)));
         var outer = await MembersAsync(bench, "Outer");
 
         await bench.RebuildAsync();
@@ -249,7 +250,7 @@ public sealed class StructDefinitionIntegrationTests
 
         Assert.Equal((2, 1), (Bucket(report, "applied")["define_struct"], Bucket(report, "applied")["set_type"]));
         Assert.Empty(Bucket(report, "failed"));
-        Assert.Equal([(0, "int", "x"), (4, "int", "z")], await MembersAsync(bench, "Inner"));
+        Assert.Equal([(0, "short", "lo"), (2, "short", "hi")], await MembersAsync(bench, "Inner"));
         Assert.Equal(outer, await MembersAsync(bench, "Outer"));
         Assert.Equal("Outer", await bench.WithClientAsync(async client => (await client.GetDataAtAsync(TableAt, Ct)).DataType));
     }
@@ -272,6 +273,7 @@ public sealed class StructDefinitionIntegrationTests
         // A tag of another kind than the program's type, and a struct held by value that no one defines, make nothing.
         Assert.Equal((false, "unknown_type"), Said(await DefineAsync(bench, cSource: "struct Other { union Rec6 u; };")));
         Assert.Equal((false, "unsized_type"), Said(await DefineAsync(bench, cSource: "struct Other { struct Missing m; int x; };")));
+        Assert.Equal((false, "unsized_type"), Said(await DefineAsync(bench, cSource: "struct Other { struct Missing m[2]; int x; };")));
         await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Other"));
         Assert.Equal(2, (await TypeLinesAsync(bench)).Count);
     }
@@ -304,51 +306,132 @@ public sealed class StructDefinitionIntegrationTests
         Assert.Equal([("Mode", "Enum", 4, "unchanged")], Types(await DefineAsync(bench, cSource: "enum Mode { M_A = 1, M_B = 2 };")));
         // An enum tag over a program type of another kind makes nothing, as a struct tag does.
         Assert.Equal((false, "unknown_type"), Said(await DefineAsync(bench, cSource: "struct Other { enum Rec6 e; };")));
+        // And an enum tag the program lacks, held by value, has no size of its own: the parser's empty enum took a default
+        // one, and a definition of the enum after it was refused as differing.
+        Assert.Equal((false, "unsized_type"), Said(await DefineAsync(bench, cSource: "struct H7 { enum Nope n; int x; };")));
+        Assert.Equal((false, "unsized_type"), Said(await DefineAsync(bench, cSource: "struct H7 { enum Nope n[2]; int x; };")));
+        await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Nope"));
+        Assert.Equal((true, null), Said(await DefineAsync(bench, cSource: "enum Nope { N_A = 1 };")));
+        // Held through a pointer only, a tag the program lacks is made empty, as C's incomplete type.
+        Assert.Equal(
+            [("Gone", "Structure", "created"), ("H8", "Structure", "created"), ("Nope2", "Enum", "created")],
+            Types(await DefineAsync(bench, cSource: "struct H8 { struct Gone *g; enum Nope2 *e; };")).Select(type => (type.Name, type.Kind, type.Outcome)));
     }
 
-    // A replace that grew a type a struct holds by value, the next field in the way, left the field cut to its old room: a
-    // layout no definition states, so a replay of the journal refused the holder as overlapping and its set_type after it.
-    [Fact]
-    public async Task A_replace_that_leaves_a_holder_no_room_is_refused_and_the_way_round_it_replays_whole()
+    // Each holder of Inner the test below takes: as it is first stated, and as C beside the grown Inner.
+    private static Task<object> FirstHolderAsync(PlacedBench bench, string holder) => holder switch
+    {
+        "Outer" => DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(4, "int", "y")]),
+        "Last" => DefineAsync(bench, "Last", [new(0, "int", "a"), new(4, "Inner", "inner")], size: 8),
+        _ => DefineAsync(bench, cSource: HolderInC(holder)),
+    };
+
+    private static string HolderInC(string holder) => holder switch
+    {
+        "Outer" => "struct Outer { struct Inner inner; int y; };",
+        "Last" => "struct Last { int a; struct Inner inner; };",
+        "Flex" => "struct Flex { struct Inner inner; int n; char d[]; };",
+        _ => "struct Head { struct Inner inner; int n; };",
+    };
+
+    private static Task<string> TypedAtTableAsync(PlacedBench bench) =>
+        bench.WithClientAsync(async client => (await client.GetDataAtAsync(TableAt, Ct)).DataType);
+
+    // A replace that changed a type a struct holds by value left Ghidra to lay the holder out again by itself: a field cut
+    // at the next one, a struct grown past the size its line states, a packed struct laid out around the type. No line
+    // states that layout, so a replay refused the holder, and the set_type of it after. Room is no longer asked: the holder
+    // is stated in the call that changes the type, and that call's line makes both.
+    [Theory]
+    [InlineData("Outer")] // unpacked, the next field in the way
+    [InlineData("Last")] // unpacked, the type its last field, and a size stated
+    [InlineData("Flex")] // packed, a zero-length member after the type
+    [InlineData("Head")] // packed, its name before the type's, so it is written first
+    public async Task A_replace_that_changes_a_held_types_length_is_refused_until_the_holder_is_stated_beside_it_and_then_replays_whole(string holder)
     {
         await using var bench = Bench();
         await bench.OpenAsync();
         await DefineAsync(bench, "Inner", [new(0, "int", "x")]);
-        await DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(4, "int", "y")]);
-        await SetTypeAsync(bench, TableAt, "Outer");
-        StructFieldEntry[] grown = [new(0, "int", "x"), new(4, "int", "z")];
+        Assert.Equal((true, null), Said(await FirstHolderAsync(bench, holder)));
+        await SetTypeAsync(bench, TableAt, holder);
+        var stood = await MembersAsync(bench, holder);
 
-        var tight = await DefineAsync(bench, "Inner", grown, replace: true);
+        var alone = await DefineAsync(bench, "Inner", [new(0, "int", "x"), new(4, "int", "z")], replace: true);
 
-        Assert.Equal((false, "no_room"), Said(tight));
-        Assert.Contains("Outer holds Inner inner at 0 in 4 bytes, and it would be 8", (string)ToolReply.Field(tight, "reason")!, StringComparison.Ordinal);
+        Assert.Equal((false, "holder_not_stated"), Said(alone));
+        Assert.Contains($"{holder} holds Inner as inner at ", (string)ToolReply.Field(alone, "reason")!, StringComparison.Ordinal);
         Assert.Equal([(0, "int", "x")], await MembersAsync(bench, "Inner"));
-        Assert.Equal([(0, "Inner", "inner"), (4, "int", "y")], await MembersAsync(bench, "Outer"));
+        Assert.Equal(stood, await MembersAsync(bench, holder));
         Assert.Equal(2, (await TypeLinesAsync(bench)).Count);
 
-        // The way round in one call: the holder stated again with room, beside the type. The other, the holder first, is the
-        // journal of the test above.
-        var both = await DefineAsync(bench, cSource: "struct Inner { int x; int z; };\nstruct Outer { struct Inner inner; int y; };", replace: true);
+        var both = await DefineAsync(bench, cSource: "struct Inner { int x; int z; };\n" + HolderInC(holder), replace: true);
 
         Assert.Equal((true, null), Said(both));
-        Assert.Equal([("Inner", "Structure", 8, "replaced"), ("Outer", "Structure", 12, "replaced")], Types(both));
-        Assert.Equal([(0, "Inner", "inner"), (8, "int", "y")], await MembersAsync(bench, "Outer"));
-
-        // Outer now stands packed, as C source lays a struct out: a type it holds grows, and it lays itself out again, as its
-        // line does on a replay.
-        StructFieldEntry[] grownAgain = [.. grown, new(8, "int", "w")];
-        Assert.Equal((true, null), Said(await DefineAsync(bench, "Inner", grownAgain, replace: true)));
-        var outer = await MembersAsync(bench, "Outer");
-        Assert.Equal([(0, "Inner", "inner"), (12, "int", "y")], outer);
+        Assert.Equal(["replaced", "replaced"], Types(both).Select(type => type.Outcome));
+        var live = await MembersAsync(bench, holder);
+        var typed = await TypedAtTableAsync(bench);
+        Assert.Equal(holder, typed);
 
         await bench.RebuildAsync();
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        Assert.Empty(Bucket(dry, "failed"));
         var report = await bench.ReplayAsync();
 
         Assert.Empty(Bucket(report, "failed"));
-        Assert.Equal((2, 1), (Bucket(report, "applied")["define_struct"], Bucket(report, "applied")["set_type"]));
-        Assert.Equal([(0, "int", "x"), (4, "int", "z"), (8, "int", "w")], await MembersAsync(bench, "Inner"));
-        Assert.Equal(outer, await MembersAsync(bench, "Outer"));
-        Assert.Equal("Outer", await bench.WithClientAsync(async client => (await client.GetDataAtAsync(TableAt, Ct)).DataType));
+        Assert.Equal((1, 1), (Bucket(report, "applied")["define_struct"], Bucket(report, "applied")["set_type"]));
+        Assert.Equal([(0, "int", "x"), (4, "int", "z")], await MembersAsync(bench, "Inner"));
+        Assert.Equal(live, await MembersAsync(bench, holder));
+        Assert.Equal(typed, await TypedAtTableAsync(bench));
+    }
+
+    // What a holder's layout is made of decides which replace reaches it: every holder's is made of the type's length, a
+    // packed one's of its alignment too, and a pointer's of neither.
+    [Fact]
+    public async Task A_replace_no_holders_layout_reads_goes_on_and_one_names_each_holder_it_reaches_in_turn()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        static string Reason(object reply) => (string)ToolReply.Field(reply, "reason")!;
+
+        // The same length: the packed holder lays out as it stood.
+        await DefineAsync(bench, "Inner", [new(0, "int", "x")]);
+        await DefineAsync(bench, cSource: "struct Flex { struct Inner inner; int n; char d[]; };");
+        var flex = await MembersAsync(bench, "Flex");
+        Assert.Equal((true, null), Said(await DefineAsync(bench, "Inner", [new(0, "short", "lo"), new(2, "short", "hi")], replace: true)));
+        Assert.Equal(flex, await MembersAsync(bench, "Flex"));
+
+        // Held through a pointer only, a type grows and nothing holding it changes.
+        await DefineAsync(bench, "Lone", [new(0, "int", "x")]);
+        await DefineAsync(bench, "Pointing", [new(0, "Lone *", "lone")]);
+        Assert.Equal((true, null), Said(await DefineAsync(bench, "Lone", [new(0, "int", "x"), new(4, "int", "z")], replace: true)));
+
+        // From C, Al takes an int's alignment; by fields, none. An unpacked holder keeps its fields where they stand, and a
+        // packed one would move them.
+        await DefineAsync(bench, cSource: "struct Al { int v; };");
+        await DefineAsync(bench, "Unpacked", [new(0, "char", "c"), new(4, "Al", "al")]);
+        Assert.Equal((true, null), Said(await DefineAsync(bench, "Al", [new(0, "char[4]", "raw")], replace: true)));
+        Assert.Equal((true, null), Said(await DefineAsync(bench, cSource: "struct Al { int v; };", replace: true)));
+        await DefineAsync(bench, cSource: "struct Packed { char c; struct Al al; };");
+        var moved = await DefineAsync(bench, "Al", [new(0, "char[4]", "raw")], replace: true);
+        Assert.Equal((false, "holder_not_stated"), Said(moved));
+        Assert.Contains("Packed holds Al as al at 4", Reason(moved), StringComparison.Ordinal);
+        Assert.DoesNotContain("Unpacked", Reason(moved), StringComparison.Ordinal);
+
+        // A holder of a holder is named in turn, and once the first is stated the rule asks the same of it.
+        await DefineAsync(bench, "Core", [new(0, "int", "x")]);
+        await DefineAsync(bench, cSource: "struct Mid { struct Core core; int m; };");
+        await DefineAsync(bench, "Big", [new(0, "Mid", "mid"), new(8, "int", "b")]);
+        const string GrownCore = "struct Core { int x; int z; };\nstruct Mid { struct Core core; int m; };";
+        var deep = await DefineAsync(bench, "Core", [new(0, "int", "x"), new(4, "int", "z")], replace: true);
+        Assert.Equal((false, "holder_not_stated"), Said(deep));
+        Assert.Contains("Mid holds Core as core at 0, and in turn Big holds Mid as mid at 0", Reason(deep), StringComparison.Ordinal);
+        var twoOfThree = await DefineAsync(bench, cSource: GrownCore, replace: true);
+        Assert.Equal((false, "holder_not_stated"), Said(twoOfThree));
+        Assert.Contains("Mid goes from 8 bytes to 12, and Big holds Mid as mid at 0", Reason(twoOfThree), StringComparison.Ordinal);
+        Assert.DoesNotContain("holds Core", Reason(twoOfThree), StringComparison.Ordinal);
+        Assert.Equal(
+            (true, null),
+            Said(await DefineAsync(bench, cSource: GrownCore + "\nstruct Big { struct Mid mid; int b; };", replace: true)));
+        Assert.Equal([(0, "Mid", "mid"), (12, "int", "b")], await MembersAsync(bench, "Big"));
     }
 
     [Fact]
@@ -357,12 +440,13 @@ public sealed class StructDefinitionIntegrationTests
         await using var bench = Bench();
         await bench.OpenAsync();
         await DefineAsync(bench, cSource: "struct Pair { char tag; int value; };\nstruct Holder { struct Pair first; short last; };");
-        var replaced = await DefineAsync(bench, cSource: "struct Pair { char tag; short value; };\nstruct Extra { struct Pair only; };", replace: true);
-        Assert.Equal([("Extra", "Structure", 4, "created"), ("Pair", "Structure", 4, "replaced")], Types(replaced));
+        // Pair keeps its length and alignment, so Holder, which holds it and is not stated here, stands as it did.
+        var replaced = await DefineAsync(bench, cSource: "struct Pair { short tag; int value; };\nstruct Extra { struct Pair only; };", replace: true);
+        Assert.Equal([("Extra", "Structure", 8, "created"), ("Pair", "Structure", 8, "replaced")], Types(replaced));
         // Extra holds the one Pair there is: the stated layout did not come in beside the standing one under another name.
         Assert.Equal(["Pair"], await bench.WithClientAsync(async client => (await client.ListDataTypesAsync("Pair", Ct)).Select(type => type.Name).ToList()));
         var holder = await MembersAsync(bench, "Holder");
-        Assert.Equal([(0, "Pair", "first"), (4, "short", "last")], holder);
+        Assert.Equal([(0, "Pair", "first"), (8, "short", "last")], holder);
 
         // The program holds what the two lines made together, which the first line's own text no longer says.
         var standing = await bench.ReplayAsync();
@@ -376,7 +460,7 @@ public sealed class StructDefinitionIntegrationTests
 
         Assert.Equal(2, Bucket(rebuilt, "applied")["define_struct"]);
         Assert.Empty(Bucket(rebuilt, "conflict"));
-        Assert.Equal([(0, "char", "tag"), (2, "short", "value")], await MembersAsync(bench, "Pair"));
+        Assert.Equal([(0, "short", "tag"), (4, "int", "value")], await MembersAsync(bench, "Pair"));
         Assert.Equal(holder, await MembersAsync(bench, "Holder"));
         Assert.Equal(2, Bucket(await bench.ReplayAsync(), "existing")["define_struct"]);
     }

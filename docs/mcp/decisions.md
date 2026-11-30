@@ -4270,15 +4270,27 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   constant names the program's type of that name and kind as it stands. The parser makes an empty type of its own for
   it, which compared with the program's was refused as `differs`, and on a replace emptied it. A placeholder is told by
   what the parser made, an empty struct, union or enum, which C cannot declare, and not by the text, where a tag and a
-  brace in a comment read as a definition. A tag over a program type of another kind is `unknown_type`.
-- **A replace a holder has no room for is refused as `no_room`.** A struct that holds the type by value and is not
-  packed keeps each field where it stands, so a type grown past its field's room, up to the next field or the struct's
-  end, stays cut to it: a layout no line states, which a rebuilt store refused as `fields_overlap`, and the `set_type` of
-  the holder after it as `unresolved_type`. The refusal names each holder, field and length. A packed holder, as
-  `cSource` makes one, lays itself out again around the grown type, as its line does on a replay. The way round is
-  the holder stated again with room first, or the holder and the type in one `cSource`, each a layout a line states.
-  Rejected: writing the replace and reporting the cut holder, since the journal would keep a layout no replay can
-  make; and growing an unpacked holder, which moves every field after it, a change no one stated.
+  brace in a comment read as a definition. A tag over a program type of another kind is `unknown_type`. A tag the
+  program lacks, held by value, is `unsized_type`: a struct or union has no members to lay out, and an enum's size is
+  its definition's, where the parser's empty enum took a default and a definition after it was refused as `differs`.
+  Held only through a pointer, such a tag is made as an empty type of that name, C's incomplete type.
+- **A replace that changes a holder is refused as `holder_not_stated` unless it states the holder too.** Ghidra lays
+  out again by itself each struct or union that holds a replaced type by value: an unpacked one grows the field or
+  cuts it at the next one, and grows past a size its line states when the type is its last field; a packed one moves
+  what follows. No line states that layout, so a rebuilt store refused the holder, as `fields_overlap` or `past_size`,
+  and the `set_type` of it after as `unresolved_type`. Which holders a replace reaches is told by what their layout is
+  made of: every holder's is made of the type's length, a packed one's of its alignment too, an unpacked one's
+  alignment being its own, and a pointer's of neither, through typedefs and arrays alike. A replace that changes either
+  for a holder the same `cSource` does not state is refused, naming each such holder and field, and the holders of
+  those in turn; the way round is the type and its holders in one `cSource`, whose line makes them all on a replay,
+  and a holder stated there is judged by the same rule. A replace that keeps the type's length and alignment, or of a
+  type nothing holds by value, goes on.
+  - Rejected: computing whether each holder has room, by Ghidra's own resize run on copies of the holders. Each round
+    of it met a layout it read wrong: a zero-length member, whose type has a length its field has not, refused every
+    replace under it with no way round, and a last field grown past a stated size passed. A rule on what a layout is
+    made of holds by construction, and asks no layout of Ghidra's to be read right.
+  - Rejected: writing the replace and reporting the changed holder, since the journal would keep a layout no replay
+    can make.
 - **Rejected: recording the struct as a script.** Scripts are not replayed. **Rejected: a `set_type` that takes the
   struct inline.** The type would be made again at each address, and a second table of the same records would get a
   second type.
@@ -4287,7 +4299,9 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
 - **What holds it:** `StructDefinitionIntegrationTests`, on an SH-2 image with a reader of one word of a table of
   six-byte records: the decompiler reads `[1].b` once the table is typed, a wiped store gets the type and the
   `set_type` back, a layout the journal never held is a conflict, an enum tag and a commented tag leave the program's
-  types as they stand, and a replace with no room for a holder is refused while the way round replays whole.
+  types as they stand, an enum tag the program lacks is refused, a replace that changes a held type's length is refused
+  for four holders, unpacked with the next field in the way, unpacked with a stated size, packed with a zero-length
+  member and packed, while the way round replays each whole, and a replace no holder's layout reads goes on.
   `MarkupFoldTests` holds the fold.
 
 ## D-A2-9 — an import and a decode take context register values, which D128 had rejected
