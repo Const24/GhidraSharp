@@ -4326,11 +4326,11 @@ the three VLE instructions. No typed verb could say so.
   the field's width, a range holding none of the program's memory and two entries for one register that overlap each
   refuse the import, and an unknown name lists the fields the language has. An entry for a range stands over one for
   everywhere, in any order of stating. One spelling for a field keeps one placement from being two imports.
-- **A value is read wider than the wire takes it,** as a 128-bit whole number, and refused below zero or past 64 bits by
+- **A value is read wider than the wire takes it,** as a signed 128-bit number, and refused below zero or past 64 bits by
   its entry, before a server starts. Read as a signed 64-bit value, one past 2^63-1 failed in the deserializer, naming a
   type and a JSON path and no entry, though the wire carries values up to 2^64-1. The deserializer still reads digits
-  only: `1e3`, `1.0` and a number past 128 bits fail there as before, naming the JSON path, and the value's description
-  says to write digits. Not built: reading those forms too, since no measured call wrote one and a wrong form fails loud.
+  only: `1e3`, `1.0` and 2^127 or more, past a signed 128-bit value, fail there as before, naming the JSON path, and
+  the value's description says to write digits. Not built: reading those, as no measured call wrote one and they fail loud.
 - **`context` on `decode`** reads the bytes under the stated values for that call, over what the program records or,
   under a `languageId`, over what that language starts with, and writes nothing. It is how a bit is checked against the
   bytes before an import is made with it, and what `decoded_by_variants` cannot say: a set that a context bit names

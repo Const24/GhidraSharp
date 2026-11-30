@@ -432,9 +432,10 @@ public sealed class ToolsListTests
     }
 
     // A context value past 2^63-1 failed in the deserializer, naming a type and a JSON path, before any refusal of ours ran.
-    // Written with a fraction or an exponent, or past 128 bits, a number still fails there, as the value's description says.
+    // Written with a fraction or an exponent, or past a signed 128-bit value, a number still fails there, as the value's
+    // description says.
     [Fact]
-    public async Task A_context_value_in_digits_binds_up_to_128_bits_and_one_the_wire_cannot_carry_is_refused_by_its_entry()
+    public async Task A_context_value_in_digits_binds_as_a_signed_128_bit_number_and_one_the_wire_cannot_carry_is_refused_by_its_entry()
     {
         await using var client = await StartAsync();
         var decode = (await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == "decode");
@@ -468,6 +469,17 @@ public sealed class ToolsListTests
         {
             Assert.Contains("context entry 'vle': value 18446744073709551616 is past 64 bits", await CalledWithAsync(tool, "18446744073709551616"), StringComparison.Ordinal);
             Assert.Contains("context entry 'vle': value -1 is below zero", await CalledWithAsync(tool, "-1"), StringComparison.Ordinal);
+            // The bound the description and the decision state: 2^127-1 reaches the entry, and 2^127 and 1e3 do not.
+            Assert.Contains(
+                "context entry 'vle': value 170141183460469231731687303715884105727 is past 64 bits",
+                await CalledWithAsync(tool, "170141183460469231731687303715884105727"),
+                StringComparison.Ordinal);
+            foreach (var unread in new[] { "170141183460469231731687303715884105728", "1e3", "1.0" })
+            {
+                var said = await CalledWithAsync(tool, unread);
+                Assert.Contains("$[0].value", said, StringComparison.Ordinal);
+                Assert.DoesNotContain("context entry", said, StringComparison.Ordinal);
+            }
         }
     }
 

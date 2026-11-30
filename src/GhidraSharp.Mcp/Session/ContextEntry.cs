@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// The field's value. Wider than the wire's unsigned 64 bits, so that a value below zero or past them reaches the refusal
 /// that names the entry, where a narrower type fails in the deserializer before any code here runs. The deserializer
 /// still refuses, naming the JSON path and no entry, a number written with a fraction or an exponent, <c>1.0</c> or
-/// <c>1e3</c>, and one past 128 bits.
+/// <c>1e3</c>, and one past a signed 128-bit value, 2^127 and above.
 /// </param>
 /// <param name="Start">Where the value starts to hold, hex, or <c>null</c> with <paramref name="End"/> for everywhere.</param>
 /// <param name="End">The last address it holds at, hex.</param>
