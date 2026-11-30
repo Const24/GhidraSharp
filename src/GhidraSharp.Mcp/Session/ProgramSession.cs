@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification =
     "Its write turn and closing token hold no timer and no wait handle, and disposing them would race the end of a script its caller left, which can outlive the session.")]
-public sealed class ProgramSession
+public sealed partial class ProgramSession
 {
     /// <summary>
     /// The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that
@@ -29,6 +29,12 @@ public sealed class ProgramSession
     /// <summary>The id of the <paramref name="number"/>th separate copy this server took of the program a store key names.</summary>
     internal static string CopyIdFor(string key, int number) =>
         IdFor(key) + "_copy" + number.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Whether <paramref name="text"/> has the shape <see cref="IdFor"/> and <see cref="CopyIdFor"/> give.</summary>
+    internal static bool IsProgramId(string text) => ProgramIdShape().IsMatch(text);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^prog_[0-9a-f]{16}(-[0-9a-f]{8})?(_copy[0-9]+)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex ProgramIdShape();
 
     /// <summary>Whether this session is a copy opened beside the program's own session, under an id of its own.</summary>
     internal bool IsSeparateCopy => Snapshot is not null && ProgramId != IdFor(StoreKey);

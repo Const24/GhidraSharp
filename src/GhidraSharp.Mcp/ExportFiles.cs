@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>
 /// Where a tool writes what is too large for a reply. Only under the host's own export folder, by program and kind, never at a
 /// path the caller names: a caller steered by a program's own content could otherwise overwrite any file the user can (D136).
-/// Each call of a whole program's export writes files of its own, named by the time they were written, and replaces none
-/// (D169); a range of bytes is written to a file named by the range it holds (D180).
+/// Each call writes files of its own, named by the time they were written, and replaces none, and what these tools wrote
+/// ages out (D169, D196).
 /// </summary>
 internal static partial class ExportFiles
 {
@@ -53,31 +54,11 @@ internal static partial class ExportFiles
             {
                 foreach (var (_, content) in files)
                 {
-                    var temp = Path.Combine(Directory, $"{kind}.{Guid.NewGuid():N}.partial");
+                    var temp = TempFor(kind);
                     temps.Add(temp);
                     await File.WriteAllTextAsync(temp, content, ct).ConfigureAwait(false);
                 }
-                var at = (Clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
-                // The first file takes the name: two calls ending in one millisecond, of two servers sharing the folder
-                // too, would otherwise share it, and the later one takes the next.
-                for (var named = at; ; named = named.AddMilliseconds(1))
-                {
-                    var paths = files.Select(f => Path.Combine(Directory, $"{kind}-{Stamp(named)}{f.Extension}")).ToList();
-                    try
-                    {
-                        File.Move(temps[0], paths[0], overwrite: false);
-                    }
-                    catch (IOException) when (File.Exists(paths[0]) && File.Exists(temps[0]))
-                    {
-                        continue;
-                    }
-                    for (var i = 1; i < paths.Count; i++)
-                    {
-                        // Under a name this call owns, so what is there is what a call killed between its moves left.
-                        File.Move(temps[i], paths[i], overwrite: true);
-                    }
-                    return new Written(paths, named, RemoveOlder(at, paths));
-                }
+                return Place(kind, [.. temps.Zip(files, (temp, file) => (temp, file.Extension))]);
             }
             finally
             {
@@ -88,8 +69,43 @@ internal static partial class ExportFiles
             }
         }
 
+        /// <summary>
+        /// Where a call writes a file of <paramref name="kind"/> before <see cref="Place"/> names it: beside its place, under
+        /// a name a write ages as what a cut-off call left.
+        /// </summary>
+        internal string TempFor(string kind) => Path.Combine(Directory, $"{kind}.{Guid.NewGuid():N}.partial");
+
+        /// <summary>
+        /// Moves one call's files, each written whole at its <c>Temp</c>, to <c>&lt;kind&gt;-&lt;UTC time&gt;&lt;extension&gt;</c>
+        /// under one time, replacing none, and deletes the exports of every program that are older than <see cref="Kept"/>.
+        /// </summary>
+        internal Written Place(string kind, IReadOnlyList<(string Temp, string Extension)> files)
+        {
+            var at = (Clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+            // The first file takes the name: two calls ending in one millisecond, of two servers sharing the folder too, would
+            // otherwise share it, and the later one takes the next.
+            for (var named = at; ; named = named.AddMilliseconds(1))
+            {
+                var paths = files.Select(f => Path.Combine(Directory, $"{kind}-{Stamp(named)}{f.Extension}")).ToList();
+                try
+                {
+                    File.Move(files[0].Temp, paths[0], overwrite: false);
+                }
+                catch (IOException) when (File.Exists(paths[0]) && File.Exists(files[0].Temp))
+                {
+                    continue;
+                }
+                for (var i = 1; i < paths.Count; i++)
+                {
+                    // Under a name this call owns, so what is there is what a call killed between its moves left.
+                    File.Move(files[i].Temp, paths[i], overwrite: true);
+                }
+                return new Written(paths, named, RemoveOlder(at, paths));
+            }
+        }
+
         // In every program's folder, since a program exported once and never again would keep its files for good; and only
-        // files this server named, by the shape of the name: what a user put in a folder is the user's.
+        // the names these tools write, in the folders they write them in: what a user put there is the user's.
         private int RemoveOlder(DateTime now, IReadOnlyList<string> written)
         {
             var removed = 0;
@@ -115,11 +131,12 @@ internal static partial class ExportFiles
             return removed;
         }
 
+        // The folders FolderFor makes, which a program_id names: any other is a user's, whatever it holds.
         private IEnumerable<DirectoryInfo> ProgramFolders()
         {
             try
             {
-                return [.. new DirectoryInfo(ExportDir).EnumerateDirectories()];
+                return [.. new DirectoryInfo(ExportDir).EnumerateDirectories().Where(d => ProgramSession.IsProgramId(d.Name))];
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -143,9 +160,12 @@ internal static partial class ExportFiles
 
     private static string Stamp(DateTime utc) => utc.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
 
-    // The second half is the one name per kind that builds before D169 rewrote, and what such a build cut off left.
+    // What these tools write, and what a call cut off left; then the one name per kind that builds before D169 rewrote, and
+    // what such a build cut off left. A range's address is any text FileName leaves.
     [GeneratedRegex(
-        @"^([a-z]+(-\d{8}T\d{9}Z\.[a-z.]+|\.[0-9a-f]{32}\.partial)|(fingerprints\.tsv|decompiled\.c|decompiled\.failures\.tsv)(\.[0-9a-f]{32}\.partial)?)$",
+        @"^((fingerprints-\d{8}T\d{9}Z\.tsv|decompiled-\d{8}T\d{9}Z\.(c|failures\.tsv)|bytes_.+_\d+-\d{8}T\d{9}Z\.bin)" +
+        @"|(fingerprints|decompiled|bytes)\.[0-9a-f]{32}\.partial" +
+        @"|(fingerprints\.tsv|decompiled\.c|decompiled\.failures\.tsv)(\.[0-9a-f]{32}\.partial)?)$",
         RegexOptions.CultureInvariant)]
     private static partial Regex OwnName();
 

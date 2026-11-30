@@ -808,9 +808,11 @@ below says what an older server answers, it is one that reports this client's wi
   beside it, and replies with their paths and counts. It is not declared read-only. Other calls on the program are answered
   while it runs, and an edit made meanwhile shows only in the functions decompiled after it. Each call writes files of its
   own, named by `written_at`. ([D136, D146, D153, D169](docs/mcp/decisions.md))
-- **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
-  No call replaces a file there, so a reader holding an earlier export costs the next call nothing, and a write deletes
-  the exports of every program there older than seven days. ([D136, D169, D174](docs/mcp/decisions.md))
+- **`--export-dir`** names the folder those two and `read_bytes` with `toFile` write in, a folder per program; by default
+  `exports` under `--data-dir`. No call replaces a file there, so a reader holding an earlier export costs the next call
+  nothing, and a write deletes the exports of every program there older than seven days. It deletes only the names these
+  three tools write, in the folders a `program_id` names: a folder or a file of your own there stays.
+  ([D136, D169, D174, D196](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
@@ -852,11 +854,12 @@ below says what an older server answers, it is one that reports this client's wi
   `sha256`,** the hash of the bytes its reply holds, **and `range_sha256`** where it was asked for more than a reply
   holds: the hash of the whole range asked for, with `range_length`, so a range of any length compares by its hash with
   nothing written. **It takes `toFile`:** the raw bytes, with no 8192-byte ceiling, go
-  to `bytes_<address>_<length>.bin` in the program's export folder, and the reply gives the path and hash instead of a
-  dump. A range read again is the same file, and one another tool holds open is answered as it is where it holds the
-  same bytes. As it can write that file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does
-  not: a host that runs only read-only tools in some mode does not call it there.
-  ([D180, D190](docs/mcp/decisions.md))
+  to `bytes_<address>_<length>-<UTC time>.bin` in the program's export folder, and the reply gives the path, the hash and
+  `written_at` instead of a dump. Each call writes a file of its own, so a range read again is another file and the one
+  another tool holds open never changes under it, and the file ages out with the other exports. As it can write that
+  file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does not: a host that runs only
+  read-only tools in some mode does not call it there.
+  ([D180, D190, D196](docs/mcp/decisions.md))
 - **`clear_data`** is a new tool: it takes a type off bytes. The defined data at or around `address`, or with `start` and
   `end` every item that starts from `start` through `end` and the one that holds `start`, goes back to undefined bytes,
   and the reply names each item with its type and length. An instruction there refuses the call with nothing cleared

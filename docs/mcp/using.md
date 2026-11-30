@@ -356,10 +356,11 @@ A few are worth knowing about before you need them:
   range ends at its block's end; the compare then stops with `stopped_by` `end_of_memory`, `ended_in` says whose range
   ended, `first`, `other` or `both`, and `equal` is left out unless a difference was already found. A range that starts
   where no bytes are is refused, and the refusal names which. `read_bytes` with `toFile` writes the raw bytes, as many
-  as asked for, to `bytes_<address>_<length>.bin` in the program's export folder and replies with the path and hash
-  instead of a dump, for a tool outside this server; the length in the name is decimal, and a colon in an address is
-  written `_`. A range read again is the same file: where another tool holds it open, the reply names the file that is
-  there when it holds the same bytes, and the call is refused with the path when it does not (D180).
+  as asked for, to `bytes_<address>_<length>-<UTC time>.bin` in the program's export folder and replies with the path,
+  the hash and the time as `written_at` instead of a dump, for a tool outside this server; the length in the name is
+  decimal, and a colon in an address is written `_`. Each call writes a file of its own, so a range read again is
+  another file and the one another tool holds open never changes under it, and the file ages out with the other
+  exports below (D180, D196).
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
   `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, a UTF name with or without its hyphen, with `utf-16` or
   `utf16` alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
@@ -414,9 +415,10 @@ A few are worth knowing about before you need them:
 - **`decompile_all` and `function_fingerprints` with `toFile`** — write a whole program's C, or a row per function, to a file
   in the server's export folder and reply with its path: a folder per program, and a file of its own for each call, named
   by kind and by the UTC time it was written, `fingerprints-20260102T030405006Z.tsv`, which the reply gives as `written_at`.
-  No call replaces a file, so a reader with an earlier export open keeps it and costs the next call nothing. A write deletes
-  the exports of every program there older than seven days and says how many under `older_exports_removed`: copy what you
-  want kept (D174).
+  No call replaces a file, so a reader with an earlier export open keeps it and costs the next call nothing. A write by
+  these two or by `read_bytes` with `toFile` deletes the exports of every program there older than seven days and says how
+  many under `older_exports_removed`: copy what you want kept. It deletes only the names these three tools write, in the
+  folders a program_id names, so a folder or a file of your own there stays (D174, D196).
   The caller names no path, so a program's own content cannot steer a write anywhere else (D136, D169). `decompile_all`
   lists the functions the C lacks, with the reason, in a `.failures.tsv` beside it under the same time.
 - **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the

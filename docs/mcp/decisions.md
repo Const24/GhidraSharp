@@ -5007,3 +5007,47 @@ for what a start still refuses, and says which it is.
   named with the separator, the `decompiler` check at the last length that runs and the first that does not, an
   argfile by wildcard and one in the ANSI code page, and an open refused for its launch folder;
   `McpOptionsTests` for the flag; `ToolPackageTests`, for `ok` on a tool installed under such a folder.
+
+## D196 — every file under the export folder is named by its time and ages out, and the walk takes only these tools' own
+
+**Accepted (supersedes D180's naming of a range's file, "one range read again is the same file", and its bullet "A file
+a reader holds is answered, not replaced"; amends D169's bullets "No call replaces a file" and "A write deletes" and
+D174's two on what goes, which now take a range's file in and say where they look; D136's folder and its refusal of a
+caller's path stand, as do D180's `_` for what a file name cannot hold and its hints).** Two rules stood side by side in
+the export folder. A whole program's export wrote a file of its own for each call, and the file aged out (D169, D174). A
+range of `read_bytes` went to one name per range, was replaced in place, and never aged, since the walk took only the
+names D169 gives: a range handed out in a burst stayed for good, and a range read again replaced the file under the tool
+it was handed to, or, where that tool held it, was answered by it only while its bytes still matched. And the walk took
+more than these tools' own. It listed every folder under the export folder and any lowercase kind before a time: a probe
+put eight-day-old `decompiled.c`, `fingerprints.tsv`, `summary-20261101T000000000Z.txt` and `readme.md` in
+`exports/my-own-notes/`, and one `function_fingerprints` call deleted all but `readme.md`. D174 had said that a program
+folder is one level down and that the names that go are the server's own, and `Destructive` false rests on both.
+
+- **A range's file is `bytes_<address>_<length>-<UTC time>.bin`:** the range a caller finds it by, then the time as D169
+  writes it, which the reply gives as `written_at`. It is written beside and moved into place as every export is,
+  refuses a name that is taken, and takes the next millisecond then. One range read twice is two files, and neither
+  changes under the tool it was handed to, so no reply has to read what a held file holds.
+- **It ages with the rest.** A write by any of the three tools deletes the exports older than seven days, a range's
+  files among them, and `read_bytes` with `toFile` answers `older_exports_removed` as the other two do.
+- **The walk looks only in folders a program_id names:** `prog_` and sixteen hex digits, with an import's tag and a
+  copy's number where the id has them, as `FolderFor` makes them. Any other folder under the export folder is a user's,
+  whatever it holds.
+- **The names that go are the ones these tools write:** `fingerprints-<time>.tsv`, `decompiled-<time>.c`,
+  `decompiled-<time>.failures.tsv` and `bytes_<address>_<length>-<time>.bin`, the `.partial` file a cut-off call of each
+  kind left, and the one-name files of builds before D169 with theirs. A kind or an extension these tools never give
+  stays, in a program's folder too.
+- **A range's file of the old shape does not age.** `bytes_<address>_<length>.bin` came only from builds of this
+  release before it was published, and stays until its user deletes it.
+- **`Destructive` stays false, and now holds:** what goes is these tools' own answers, in the folders they write them
+  in, past the age each description states. `Idempotent` stays as D169 has it: a repeated call writes one more file and
+  changes neither the program nor its project.
+- **Rejected: keeping D180's one name per range.** A caller still finds a range's file by the range, with the time
+  after it. One range read twice being one file was the price of a name that could be replaced, and Windows replaces no
+  file the tool it was handed to holds open.
+- **What holds it:** `ByteRangesTests` names a range's file by the range and a still clock's time, writes one range
+  twice in one millisecond with the first file held open and reads two whole files and both times, and ages range files
+  of two address spellings, a cut-off call's file and another program's export beside a recent one, and reads the
+  count; `WholeProgramToolsTests` writes beside a folder of notes that holds the old names, a name of a kind and a time,
+  and a readme, and beside a kind and an extension these tools never give in the program's own folder, and finds them
+  all; and ages the folders of an import's tagged id and of two copies' ids; `AddressSpaceEdgeTests` writes a range's
+  file where addresses count words.

@@ -126,7 +126,8 @@ public sealed class AddressSpaceEdgeTests
         Assert.Equal(1L, ToolReply.Field(compared, "differing_bytes"));
         // A colon is no part of a file name, so the address's own becomes an underscore.
         var path = (string)ToolReply.Field(written, "path")!;
-        Assert.Equal(Path.Combine(bench.Options.ExportDir, other.ProgramId, "bytes_code_0000_9000.bin"), path);
+        Assert.Equal(Path.Combine(bench.Options.ExportDir, other.ProgramId), Path.GetDirectoryName(path));
+        Assert.Matches(@"^bytes_code_0000_9000-\d{8}T\d{9}Z\.bin$", Path.GetFileName(path));
         Assert.Equal(rebuilt[..Length], await File.ReadAllBytesAsync(path, Ct));
         Assert.Equal(ToolReply.Field(compared, "other_sha256"), ToolReply.Field(written, "sha256"));
     }

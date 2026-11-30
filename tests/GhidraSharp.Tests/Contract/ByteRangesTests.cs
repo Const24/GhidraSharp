@@ -4,7 +4,6 @@ using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
-using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -22,6 +21,19 @@ public sealed class ByteRangesTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private McpOptions Options => new() { ExportDir = _exports, StoreDir = _exports, JournalDir = _exports };
+
+    private static readonly DateTimeOffset Now = new(2026, 1, 2, 3, 4, 5, 6, TimeSpan.Zero);
+
+    // A program_id of the shape the server gives, whose folder a write ages.
+    private const string ProgramId = "prog_0123456789abcdef";
+
+    private sealed class ClockAt(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    // The program's export folder as FolderFor makes it, on a clock that stands still.
+    private ExportFiles.Folder Exports() => ExportFiles.FolderFor(Options, ProgramId) with { Clock = new ClockAt(Now) };
 
     public void Dispose()
     {
@@ -183,15 +195,16 @@ public sealed class ByteRangesTests : IDisposable
 
         var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => ByteRanges.CompareAsync(server.Client, "0x1000", server.Client, "0x9000", 16, Ct));
+        var exports = Exports();
         var toFile = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => ByteRanges.ToFileAsync(server.Client, _exports, "0x9000", 16, Ct));
+            () => ByteRanges.ToFileAsync(server.Client, exports, "0x9000", 16, Ct));
 
         Assert.Contains("the other range starts at 00009000, which holds no bytes to read", refused.Message, StringComparison.Ordinal);
         Assert.Contains("memory_map", refused.Message, StringComparison.Ordinal);
         // The server's own words stay, after the way on.
         Assert.Contains("bad address", refused.Message, StringComparison.Ordinal);
         Assert.Contains("the range starts at 00009000", toFile.Message, StringComparison.Ordinal);
-        Assert.Empty(Directory.GetFiles(_exports));
+        Assert.Empty(Directory.GetFiles(exports.Directory));
     }
 
     // 1000 and 0x1000 are one address, which the text of the two does not show and the server's spelling does.
@@ -285,23 +298,24 @@ public sealed class ByteRangesTests : IDisposable
         Assert.Equal("bytes_code_0000_a_b_16.bin", ExportFiles.FileName("bytes_code:0000/a\\b_16.bin"));
 
     [Fact]
-    public async Task ToFile_writes_the_whole_range_past_a_replys_ceiling_to_a_file_named_by_it()
+    public async Task ToFile_writes_the_whole_range_past_a_replys_ceiling_to_a_file_named_by_it_and_the_time()
     {
         var image = Image(20_000);
         await using var server = await FakeServer.StartAsync(new MemoryFake(Base, image));
-        var folder = ExportFiles.FolderFor(Options, "prog_1").Directory;
+        var exports = Exports();
 
-        var reply = await ByteRanges.ToFileAsync(server.Client, folder, "0x1010", 15_000, Ct);
+        var reply = await ByteRanges.ToFileAsync(server.Client, exports, "0x1010", 15_000, Ct);
 
         var path = (string)ToolReply.Field(reply, "path")!;
-        Assert.Equal(Path.Combine(_exports, "prog_1", "bytes_00001010_15000.bin"), path);
+        Assert.Equal(Path.Combine(_exports, ProgramId, "bytes_00001010_15000-20260102T030405006Z.bin"), path);
+        Assert.Equal(Now.UtcDateTime, ToolReply.Field(reply, "written_at"));
         var written = await File.ReadAllBytesAsync(path, Ct);
         Assert.Equal(image.AsSpan(0x10, 15_000).ToArray(), written);
         Assert.Equal(Sha(written), ToolReply.Field(reply, "sha256"));
         Assert.Equal((15_000L, "00004aa8"), (ToolReply.Field(reply, "length"), ToolReply.Field(reply, "next_address")));
         Assert.Null(ToolReply.Field(reply, "stopped_by"));
         // Nothing half-written stays beside it.
-        Assert.Equal([path], Directory.GetFiles(folder));
+        Assert.Equal([path], Directory.GetFiles(exports.Directory));
     }
 
     [Fact]
@@ -309,44 +323,74 @@ public sealed class ByteRangesTests : IDisposable
     {
         var image = Image(500);
         await using var server = await FakeServer.StartAsync(new MemoryFake(Base, image));
-        var folder = ExportFiles.FolderFor(Options, "prog_1").Directory;
+        var exports = Exports();
 
-        var reply = await ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 9_000, Ct);
+        var reply = await ByteRanges.ToFileAsync(server.Client, exports, "0x1000", 9_000, Ct);
 
-        Assert.Equal(Path.Combine(folder, "bytes_00001000_500.bin"), ToolReply.Field(reply, "path"));
+        var path = Path.Combine(exports.Directory, "bytes_00001000_500-20260102T030405006Z.bin");
+        Assert.Equal(path, ToolReply.Field(reply, "path"));
         Assert.Equal(("end_of_memory", 500L, 9_000), (ToolReply.Field(reply, "stopped_by"), ToolReply.Field(reply, "length"), ToolReply.Field(reply, "requested_length")));
-        Assert.Equal(image, await File.ReadAllBytesAsync(Path.Combine(folder, "bytes_00001000_500.bin"), Ct));
+        Assert.Equal(image, await File.ReadAllBytesAsync(path, Ct));
     }
 
-    // A range goes to a file for another tool, which then holds it open, and Windows replaces no file that is held. The
-    // range read again is the same bytes, so the file that is there answers; one that holds other bytes is refused by name.
+    // A range goes to a file for another tool, which then holds it open, and Windows replaces no file that is held: a range
+    // read again goes to a file of its own, and the one handed out never changes under its reader.
     [Fact]
-    public async Task ToFile_onto_a_file_a_reader_holds_answers_it_where_it_holds_the_range_and_refuses_where_it_does_not()
+    public async Task ToFile_of_one_range_twice_writes_two_files_and_one_a_reader_holds_costs_the_second_nothing()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "a file held open is replaced where the system allows it");
-        await using var server = await FakeServer.StartAsync(new MemoryFake(Base, Image(4_000)));
-        var folder = ExportFiles.FolderFor(Options, "prog_1").Directory;
-        var first = await ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 3_000, Ct);
+        var image = Image(4_000);
+        await using var server = await FakeServer.StartAsync(new MemoryFake(Base, image));
+        var exports = Exports();
+        var first = await ByteRanges.ToFileAsync(server.Client, exports, "0x1000", 3_000, Ct);
         var path = (string)ToolReply.Field(first, "path")!;
 
         object again;
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            again = await ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 3_000, Ct);
+            again = await ByteRanges.ToFileAsync(server.Client, exports, "0x1000", 3_000, Ct);
         }
-        Assert.Equal((path, ToolReply.Field(first, "sha256")), (ToolReply.Field(again, "path"), ToolReply.Field(again, "sha256")));
 
-        var other = new byte[3_000];
-        await File.WriteAllBytesAsync(path, other, Ct);
-        McpException refused;
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            refused = await Assert.ThrowsAsync<McpException>(() => ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 3_000, Ct));
-        }
-        Assert.Contains(path, refused.Message, StringComparison.Ordinal);
-        Assert.Equal(other, await File.ReadAllBytesAsync(path, Ct));
-        // Neither call left its own copy beside the file.
-        Assert.Equal([path], Directory.GetFiles(folder));
+        // The same millisecond, so the second call takes the next name, and says the time that name holds.
+        var second = (string)ToolReply.Field(again, "path")!;
+        Assert.Equal(Path.Combine(exports.Directory, "bytes_00001000_3000-20260102T030405007Z.bin"), second);
+        Assert.Equal(Now.UtcDateTime.AddMilliseconds(1), ToolReply.Field(again, "written_at"));
+        Assert.Equal(ToolReply.Field(first, "sha256"), ToolReply.Field(again, "sha256"));
+        Assert.Equal(image.AsSpan(0, 3_000).ToArray(), await File.ReadAllBytesAsync(path, Ct));
+        Assert.Equal(image.AsSpan(0, 3_000).ToArray(), await File.ReadAllBytesAsync(second, Ct));
+        Assert.Equal([path, second], Directory.GetFiles(exports.Directory).Order(StringComparer.Ordinal));
+    }
+
+    // A range's file is an export as any other: one written once and never again would otherwise stay for good.
+    [Fact]
+    public async Task A_range_file_past_its_age_goes_at_the_next_write_and_a_range_write_ages_the_other_exports()
+    {
+        await using var server = await FakeServer.StartAsync(new MemoryFake(Base, Image(64)));
+        var exports = Exports();
+        var old = Aged(exports.Directory, "bytes_00001000_16-20251225T030405006Z.bin", days: 8);
+        var oldInASpace = Aged(exports.Directory, "bytes_ram_.._00001000_16-20251225T030405006Z.bin", days: 8);
+        var cutOff = Aged(exports.Directory, $"bytes.{Guid.NewGuid():N}.partial", days: 8);
+        var recent = Aged(exports.Directory, "bytes_00001000_16-20251227T030405006Z.bin", days: 6);
+        var other = Directory.CreateDirectory(Path.Combine(_exports, "prog_fedcba9876543210")).FullName;
+        var othersOld = Aged(other, "fingerprints-20251225T030405006Z.tsv", days: 8);
+
+        var reply = await ByteRanges.ToFileAsync(server.Client, exports, "0x1000", 16, Ct);
+
+        Assert.False(File.Exists(old));
+        Assert.False(File.Exists(oldInASpace));
+        Assert.False(File.Exists(cutOff));
+        Assert.False(File.Exists(othersOld));
+        Assert.True(File.Exists(recent));
+        Assert.True(File.Exists((string)ToolReply.Field(reply, "path")!));
+        // The three exports: a file a cut-off call left is not one.
+        Assert.Equal(3, ToolReply.Field(reply, "older_exports_removed"));
+    }
+
+    private static string Aged(string folder, string name, int days)
+    {
+        var path = Path.Combine(folder, name);
+        File.WriteAllText(path, name);
+        File.SetLastWriteTimeUtc(path, Now.UtcDateTime.AddDays(-days));
+        return path;
     }
 
     // A program_id comes from content, and so does the spelling of an address: neither may steer the write (D136). The export
@@ -360,12 +404,12 @@ public sealed class ByteRangesTests : IDisposable
         await using var server = await FakeServer.StartAsync(new MemoryFake(Base, Image(64), spelledAs: "ram:../{0:x8}"));
         var exports = Path.Combine(_exports, "a", "b");
         var id = programId == "<rooted>" ? Path.Combine(_exports, "rooted") : programId;
-        var folder = ExportFiles.FolderFor(new McpOptions { ExportDir = exports, StoreDir = _exports, JournalDir = _exports }, id).Directory;
+        var folder = ExportFiles.FolderFor(new McpOptions { ExportDir = exports, StoreDir = _exports, JournalDir = _exports }, id);
 
         var reply = await ByteRanges.ToFileAsync(server.Client, folder, "0x1000", 16, Ct);
 
         var path = Path.GetFullPath((string)ToolReply.Field(reply, "path")!);
-        Assert.Equal("bytes_ram_.._00001000_16.bin", Path.GetFileName(path));
+        Assert.Matches(@"^bytes_ram_\.\._00001000_16-\d{8}T\d{9}Z\.bin$", Path.GetFileName(path));
         // One folder under the export folder, and the file in it.
         Assert.Equal(exports, Path.GetDirectoryName(Path.GetDirectoryName(path)));
     }

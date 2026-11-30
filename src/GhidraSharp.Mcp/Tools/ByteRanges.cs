@@ -4,8 +4,9 @@ using ModelContextProtocol;
 namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>
-/// Whole byte ranges that never pass through a reply: two compared in place, and one written to a file (D180). Both walk in
-/// chunks from the address the server gives after each, since a count added to an address is wrong where addresses count words.
+/// Whole byte ranges that never pass through a reply: two compared in place, and one written to a file (D180, D196). Both
+/// walk in chunks from the address the server gives after each, since a count added to an address is wrong where addresses
+/// count words.
 /// </summary>
 internal static class ByteRanges
 {
@@ -147,14 +148,14 @@ internal static class ByteRanges
     }
 
     /// <summary>
-    /// Writes <paramref name="length"/> bytes from <paramref name="address"/> to a file named by the range under
-    /// <paramref name="folder"/>, fewer where memory ends, and answers what it wrote.
+    /// Writes <paramref name="length"/> bytes from <paramref name="address"/>, fewer where memory ends, to a file of this
+    /// call's own in <paramref name="folder"/>, named by the range it holds and the time, and answers what it wrote.
     /// </summary>
-    internal static async Task<object> ToFileAsync(GhidraClient client, string folder, string address, int length, CancellationToken ct)
+    internal static async Task<object> ToFileAsync(GhidraClient client, ExportFiles.Folder folder, string address, int length, CancellationToken ct)
     {
         var from = (await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).Address;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var temp = Path.Combine(folder, $"bytes.{Guid.NewGuid():N}.partial");
+        var temp = folder.TempFor("bytes");
         long written = 0;
         var next = from;
         try
@@ -176,26 +177,10 @@ internal static class ByteRanges
                     }
                 }
             }
-            // By the range it holds, so two callers reading two ranges write two files, and one range read twice is one file
-            // with the same bytes. An address can hold a colon, which a file name cannot.
-            var path = Path.Combine(folder, ExportFiles.FileName($"bytes_{from}_{written}.bin"));
-            var sha256 = Convert.ToHexStringLower(hash.GetHashAndReset());
-            try
-            {
-                File.Move(temp, path, overwrite: true);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // A file another process holds open is not replaced on Windows, and the tool this range was handed to holds it.
-                // The range read again is the same bytes, so a file that holds them already is the answer.
-                if (!await HoldsAsync(path, sha256, ct).ConfigureAwait(false))
-                {
-                    throw new McpException(
-                        $"{path} could not be replaced: {e.Message} A file another process holds open cannot be, and this one does " +
-                        "not hold the bytes the range has now. Close it there and call again; this call left nothing beside it.",
-                        e);
-                }
-            }
+            // By the range it holds, which a caller finds it by, and by the time as every export is: one range read twice is
+            // two files, and neither changes under the tool it was handed to. An address can hold a colon, which a file name
+            // cannot.
+            var placed = folder.Place(ExportFiles.FileName($"bytes_{from}_{written}"), [(temp, ".bin")]);
             return new
             {
                 address = from,
@@ -203,30 +188,16 @@ internal static class ByteRanges
                 requested_length = length,
                 stopped_by = written < length ? "end_of_memory" : null,
                 next_address = next,
-                sha256,
-                path,
+                sha256 = Convert.ToHexStringLower(hash.GetHashAndReset()),
+                path = placed.Paths[0],
+                written_at = placed.AtUtc,
+                older_exports_removed = placed.OlderRemoved,
                 notice = written < length ? $"readable memory ended after {written} bytes, and the file holds those." : null,
             };
         }
         finally
         {
             File.Delete(temp);
-        }
-    }
-
-    private static async Task<bool> HoldsAsync(string path, string sha256, CancellationToken ct)
-    {
-        try
-        {
-            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            await using (file.ConfigureAwait(false))
-            {
-                return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)) == sha256;
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
         }
     }
 

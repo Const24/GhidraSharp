@@ -1,5 +1,6 @@
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Payload;
+using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
@@ -8,7 +9,7 @@ namespace Const24.GhidraSharp.Tests.Contract;
 
 /// <summary>
 /// <c>function_fingerprints</c> and <c>decompile_all</c>: a row for every function, a file that says what it lacks, and a
-/// file of its own for each call (D136, D169).
+/// file of its own for each call (D136, D169, D196).
 /// </summary>
 public sealed class WholeProgramToolsTests : IDisposable
 {
@@ -206,6 +207,49 @@ public sealed class WholeProgramToolsTests : IDisposable
         Assert.True(File.Exists(oneNameRecent));
         Assert.True(File.Exists(atTheTop));
         Assert.Equal(3, ToolReply.Field(reply, "older_exports_removed"));
+    }
+
+    // A folder no program_id names is a user's, and so is a name these tools never write, wherever it is: the shape of a
+    // kind and a time alone took a user's summary, and the old names in a folder of notes.
+    [Fact]
+    public async Task A_write_leaves_a_folder_no_program_id_names_and_a_name_these_tools_never_write()
+    {
+        await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
+        var notes = Directory.CreateDirectory(Path.Combine(_folder, "my-own-notes")).FullName;
+        var users = new[]
+        {
+            Aged("decompiled.c", days: 8, notes),
+            Aged("fingerprints.tsv", days: 8, notes),
+            Aged("fingerprints-20251225T030405006Z.tsv", days: 8, notes),
+            Aged("summary-20251225T030405006Z.txt", days: 8, notes),
+            Aged("readme.md", days: 8, notes),
+            // In the program's own folder: a kind and an extension these tools never give.
+            Aged("summary-20251225T030405006Z.txt", days: 8),
+            Aged("fingerprints-20251225T030405006Z.csv", days: 8),
+            Aged($"summary.{Guid.NewGuid():N}.partial", days: 8),
+        };
+
+        var reply = await GraphTools.FingerprintsToFileAsync(server.Client, Exports(), Ct);
+
+        Assert.All(users, path => Assert.True(File.Exists(path), path));
+        Assert.Equal(0, ToolReply.Field(reply, "older_exports_removed"));
+    }
+
+    // The walk knows a program's folder by the shape of its id, so an id of an import after the first, or of a copy, whose
+    // folder it did not know would keep its exports for good.
+    [Fact]
+    public async Task A_write_ages_the_folder_of_every_id_the_server_gives()
+    {
+        await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
+        var options = new McpOptions { ExportDir = _folder, StoreDir = Path.Combine(_folder, "store"), JournalDir = Path.Combine(_folder, "journal") };
+        var key = new string('a', 64) + "-94ebd35e";
+        var ids = new[] { ProgramSession.IdFor(key), ProgramSession.CopyIdFor(key, 12), ProgramSession.CopyIdFor(new string('b', 64), 1) };
+        var old = ids.Select(id => Aged("decompiled-20251225T030405006Z.c", days: 8, ExportFiles.FolderFor(options, id).Directory)).ToList();
+
+        var reply = await GraphTools.FingerprintsToFileAsync(server.Client, Exports(), Ct);
+
+        Assert.All(old, path => Assert.False(File.Exists(path), path));
+        Assert.Equal(ids.Length, ToolReply.Field(reply, "older_exports_removed"));
     }
 
     private string Aged(string name, int days, string? folder = null)

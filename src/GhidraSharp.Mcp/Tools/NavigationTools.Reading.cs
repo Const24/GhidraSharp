@@ -148,9 +148,10 @@ public sealed partial class NavigationTools
         "more than a reply holds, range_sha256 is the SHA-256 of the whole range asked for and range_length how many bytes " +
         "that is, fewer where memory ends, so a range of any length compares by its hash with nothing written; " +
         "compare_bytes names where two differ. With toFile the bytes go to a file under the server's export folder " +
-        "instead, as many as asked for with no ceiling but a block's end, named by the range it holds, " +
-        "bytes_<address>_<length>.bin, and the reply gives its path and sha256 and no dump: the way to hand a range " +
-        "to another tool whole. Writing that file is the one thing here that is not a read.")]
+        "instead, as many as asked for with no ceiling but a block's end, named by the range it holds and the time, " +
+        "bytes_<address>_<length>-<UTC time>.bin, and the reply gives its path, sha256 and written_at and no dump: the " +
+        "way to hand a range to another tool whole. Each call writes a file of its own and replaces none; the exports of " +
+        "any program older than 7 days are deleted then. Writing that file is the one thing here that is not a read.")]
     public static async Task<object> ReadBytes(
         SessionManager sessions,
         McpOptions options,
@@ -166,7 +167,7 @@ public sealed partial class NavigationTools
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         return toFile
-            ? await ByteRanges.ToFileAsync(lease.Session.Client, ExportFiles.FolderFor(options, programId).Directory, address, length, ct).ConfigureAwait(false)
+            ? await ByteRanges.ToFileAsync(lease.Session.Client, ExportFiles.FolderFor(options, programId), address, length, ct).ConfigureAwait(false)
             : await ReadBytesOf(lease.Session.Client, address, length, ct).ConfigureAwait(false);
     }
 
