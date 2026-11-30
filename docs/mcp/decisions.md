@@ -4337,3 +4337,17 @@ Decided beside them:
   that left the half-written file opened as the save before, with 40 names where the killed save would have made 80, and
   replay made 80; one fell between `.import` and the name and opened whole, `asImported` too; two fell before `.import`
   and were imported again; none left a second import.
+
+## D-B1-8 — the binary of an entry stored earlier is kept once an open by path has its program, not before
+
+**Accepted (amends D-B1-3's bullet on an entry stored before it; B52 stands).** D-B1-3 gave such an entry its binary "at
+the first open by path", and the code kept it as the path was hashed, before the open began. An open the server then
+refused had already written into the store. The open B52 refuses for an older server left a binary beside the cached
+project it leaves as it was, and `OlderServerStartTests`, which reads the store file by file, failed.
+
+- **The binary is kept once the open has its program:** a project opened, a program open already joined, or a `snapshot`,
+  `separateCopy` or `asImported` copy made. An open that is refused, whatever refuses it, leaves the store as it was.
+- **Still the first open by path, and still of a program open already.** The file is the one the caller named, and the
+  copy is kept only if it hashes to the sha the open hashed it to.
+- **What holds it:** `OlderServerStartTests` reads the same store files before and after an open refused for the server;
+  `KeptBinaryTests` reads `binary_kept` after an open by path of an entry that had none.

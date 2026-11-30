@@ -102,6 +102,7 @@ public sealed partial class SessionManager
             {
                 session.InheritUntoldDeath(carried);
             }
+            KeepBinaryInHand(sha, shaOrPath);
             return session;
         }
     }
@@ -174,8 +175,10 @@ public sealed partial class SessionManager
             }
             try
             {
-                return await start.WaitAsync(ct).ConfigureAwait(false)
+                var copy = await start.WaitAsync(ct).ConfigureAwait(false)
                     ?? throw new McpException("the server is shutting down; the copy was not opened");
+                KeepBinaryInHand(sha, shaOrPath);
+                return copy;
             }
             catch (PlacementTakenException)
             {

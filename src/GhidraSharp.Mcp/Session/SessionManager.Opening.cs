@@ -162,6 +162,7 @@ public sealed partial class SessionManager
             }
             // open_program means "have it ready", so bring a suspended one back before answering.
             await EnsureResidentAsync(session, ct).ConfigureAwait(false);
+            KeepBinaryInHand(sha, shaOrPath);
             return new Opened(session, madeWritable);
         }
     }
@@ -301,19 +302,23 @@ public sealed partial class SessionManager
         }
     }
 
+    // An entry stored before the store kept binaries gets its own at the first open with the file in hand, so a later
+    // placement of the sha needs no path (D-B1-3). Once the open has its program, a program open already too, and not
+    // before: an open that is refused leaves the store as it was (D-B1-8).
+    private void KeepBinaryInHand(string sha, string shaOrPath)
+    {
+        if (File.Exists(shaOrPath))
+        {
+            _ = store.KeepBinary(sha, Path.GetFullPath(shaOrPath));
+        }
+    }
+
     private (string Sha, string SourcePath) ResolveInput(string shaOrPath)
     {
         if (File.Exists(shaOrPath))
         {
             var full = Path.GetFullPath(shaOrPath);
-            var hashed = PersistStore.Sha256OfFile(full);
-            // An entry stored before the store kept binaries gets its own at the first open with the file in hand, so a
-            // later placement of the sha needs no path (D-B1-3). A binary not imported yet is kept once its import is.
-            if (store.IsImportFinished(hashed) || store.OtherImportKeys(hashed).Any(store.IsImportFinished))
-            {
-                _ = store.KeepBinary(hashed, full);
-            }
-            return (hashed, full);
+            return (PersistStore.Sha256OfFile(full), full);
         }
         // A folder and a mistyped path both used to read "neither a file nor a sha", which sent a caller to check a
         // spelling that was right.
