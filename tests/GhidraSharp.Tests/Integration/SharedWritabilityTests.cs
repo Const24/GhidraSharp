@@ -101,6 +101,12 @@ public sealed class SharedWritabilityTests
         Assert.Contains("expectReadOnly", notice, StringComparison.Ordinal);
         var lines = await shared.Journal.ReadAsync((string)ToolReply.Field(reader, "sha")!, Ct);
         Assert.Contains(lines, l => l.Kind == "run_script");
+
+        // One that never compiled is journaled too, and its error alone told this caller nothing of the change.
+        var neverStarted = await Assert.ThrowsAsync<McpException>(() => shared.ScriptAsync(IdOf(reader), "int n = notDeclaredAnywhere;"));
+        Assert.Contains("made it writable at", neverStarted.Message, StringComparison.Ordinal);
+        Assert.Contains("never started and changed nothing", neverStarted.Message, StringComparison.Ordinal);
+        Assert.Equal(2, (await shared.Journal.ReadAsync((string)ToolReply.Field(reader, "sha")!, Ct)).Count(l => l.Kind == "run_script"));
     }
 
     [Fact]
