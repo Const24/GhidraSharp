@@ -28,6 +28,12 @@ internal sealed record ProjectSnapshot(string Folder, string OfProject, DateTime
     /// <summary>Whether the copy is of the program as its import left it, rather than as it was last saved.</summary>
     internal bool AsImported { get; init; }
 
+    /// <summary>
+    /// For a <c>snapshot</c>, whether another process held the project as the copy was taken, which is where an edit with
+    /// no save after it can still be: <c>null</c> where that could not be told, and for any other copy.
+    /// </summary>
+    internal bool? HeldByAnotherProcess { get; init; }
+
     /// <summary>The copy's own <c>.gpr</c>, which is what its JVM opens.</summary>
     internal string GprPath => Path.Combine(Folder, PersistStore.ProjectName + ".gpr");
 

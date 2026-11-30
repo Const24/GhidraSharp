@@ -63,11 +63,15 @@ internal sealed record MarkupSummary(
     /// </summary>
     /// <param name="ParentId">The program_id of the program the copy was taken of.</param>
     /// <param name="AsImported">The copy is of the program as its import left it, rather than as last saved.</param>
-    /// <param name="HeldByAnotherProcess">
-    /// The copy is a snapshot of a project another process holds, under the program_id the project would have here: on
-    /// this server that id is the copy, so what lives in a session lives in the holder.
+    /// <param name="Snapshot">
+    /// The copy is a snapshot, under the program_id the project would have here: on this server that id is the copy, so
+    /// what lives in a session can live only in a process that holds the project.
     /// </param>
-    internal sealed record CopyOf(string ParentId, bool AsImported, bool HeldByAnotherProcess = false);
+    /// <param name="HeldByAnotherProcess">
+    /// For a snapshot, whether another process held the project as the copy was taken; <c>null</c> where that could not
+    /// be told.
+    /// </param>
+    internal sealed record CopyOf(string ParentId, bool AsImported, bool Snapshot = false, bool? HeldByAnotherProcess = null);
 
     /// <summary>What the journal alone says.</summary>
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries) => Of(entries, null, []);
@@ -249,9 +253,16 @@ internal sealed record MarkupSummary(
             note.Append(" This program is a copy of '").Append(copy.ParentId)
                 .Append("' as its import left it: the counts are of that program's project, and none of the edits, script runs or analyses counted are in this copy.");
         }
-        else if (copy is { HeldByAnotherProcess: true })
+        else if (copy is { Snapshot: true })
         {
-            note.Append(" This program is a copy of its project as last saved, which another process holds open: the counts are of that project, and the copy holds the edits, script runs and analyses a save reached before it was taken.");
+            note.Append(" This program is a copy of its project as last saved, ")
+                .Append(copy.HeldByAnotherProcess switch
+                {
+                    true => "which another process holds open",
+                    false => "which no process held open as it was taken",
+                    null => "taken where this server could not tell whether another process held it open",
+                })
+                .Append(": the counts are of that project, and the copy holds the edits, script runs and analyses a save reached before it was taken.");
         }
         else if (copy is not null)
         {
@@ -296,9 +307,15 @@ internal sealed record MarkupSummary(
                 note,
                 copy is null
                     ? "Edits with no save after them, gone unless list_programs shows unsaved_changes on this program"
-                    : copy.HeldByAnotherProcess
-                        ? $"Edits with no save after them, which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{copy.ParentId}'"
-                        : $"Edits with no save after them, which this copy does not hold: they are alive only while list_programs shows unsaved_changes on '{copy.ParentId}'",
+                    : !copy.Snapshot
+                        ? $"Edits with no save after them, which this copy does not hold: they are alive only while list_programs shows unsaved_changes on '{copy.ParentId}'"
+                        : copy.HeldByAnotherProcess switch
+                        {
+                            true => $"Edits with no save after them, which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
+                            // No process holds them, and this server's own session would have been returned in place of a copy.
+                            false => "Edits with no save after them, which this copy does not hold: no process held the project as the copy was taken, so they are gone",
+                            null => $"Edits with no save after them, which this copy does not hold: they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
+                        },
                 unsaved);
         }
         if (lost > 0)

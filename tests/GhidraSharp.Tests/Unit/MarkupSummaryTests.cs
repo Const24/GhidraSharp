@@ -110,12 +110,36 @@ public sealed class MarkupSummaryTests
 
         // A snapshot has its parent's own program_id, so list_programs on that id here is the copy: the edit lives in the
         // process holding the project.
-        var snapshot = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, HeldByAnotherProcess: true)).Note;
+        var snapshot = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true, HeldByAnotherProcess: true)).Note;
         Assert.Contains(
             "which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on 'prog_parent': 1.",
             snapshot,
             StringComparison.Ordinal);
         Assert.Contains("a copy of its project as last saved, which another process holds open", snapshot, StringComparison.Ordinal);
+    }
+
+    // A snapshot is taken whoever holds the project, nobody too: then no process has the edit, and the line that sent its
+    // reader to one named a holder that did not exist.
+    [Fact]
+    public void A_snapshot_no_process_held_says_its_unsaved_edit_is_gone_and_one_it_could_not_tell_says_if()
+    {
+        IReadOnlyList<MarkupEntry> entries = [Line("import"), Line("writable_open"), Edit("rename")];
+
+        var unheld = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true, HeldByAnotherProcess: false)).Note;
+        var untold = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true)).Note;
+
+        Assert.Contains("a copy of its project as last saved, which no process held open as it was taken", unheld, StringComparison.Ordinal);
+        Assert.Contains(
+            "Edits with no save after them, which this copy does not hold: no process held the project as the copy was taken, so they are gone: 1.",
+            unheld,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("another process holds", unheld, StringComparison.Ordinal);
+        Assert.DoesNotContain("the process that holds", unheld, StringComparison.Ordinal);
+        Assert.Contains("taken where this server could not tell whether another process held it open", untold, StringComparison.Ordinal);
+        Assert.Contains(
+            "they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on 'prog_parent': 1.",
+            untold,
+            StringComparison.Ordinal);
     }
 
     [Fact]

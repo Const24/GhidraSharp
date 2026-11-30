@@ -125,6 +125,25 @@ public sealed class HeldProjectTests
             StringComparison.Ordinal);
     }
 
+    // A snapshot is taken whoever holds the project, nobody too, and the note sent its reader to a holder that did not
+    // exist for an edit that went with the JVM it was made in.
+    [Fact]
+    public async Task A_snapshot_no_process_holds_says_its_edit_with_no_save_after_it_is_gone()
+    {
+        await using var two = await TwoServers.StartAsync("ghs_held_none_");
+        var opened = await ProgramTools.OpenProgram(two.Holder, two.HolderJournal, two.Image, true, X86Image.Language, X86Image.Base, ct: Ct);
+        var id = (string)ToolReply.Field(opened, "program_id")!;
+        await AnnotationTools.Rename(two.Holder, two.HolderJournal, id, "0x" + X86Image.ReturnsOne, "never_saved", Ct);
+        await two.Holder.CloseAsync(id, force: true, Ct);
+
+        var copy = await ProgramTools.OpenProgram(two.Other, two.OtherJournal, two.Image, snapshot: true, ct: Ct);
+
+        var note = (string)ToolReply.Field(ToolReply.Field(copy, "prior_markup")!, "note")!;
+        Assert.Contains("a copy of its project as last saved, which no process held open as it was taken", note, StringComparison.Ordinal);
+        Assert.Contains("no process held the project as the copy was taken, so they are gone: 1.", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("the process that holds the project", note, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_snapshot_of_an_entry_whose_name_marker_went_opens_its_copy_by_the_binarys_hash()
     {

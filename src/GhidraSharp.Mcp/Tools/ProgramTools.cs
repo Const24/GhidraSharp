@@ -210,7 +210,8 @@ public sealed class ProgramTools
                     ProgramSession.IdFor(s.StoreKey),
                     readAs.AsImported,
                     // A snapshot has the program_id the project would; separateCopy and asImported take one of their own.
-                    HeldByAnotherProcess: s.ProgramId == ProgramSession.IdFor(s.StoreKey))
+                    Snapshot: s.ProgramId == ProgramSession.IdFor(s.StoreKey),
+                    HeldByAnotherProcess: readAs.HeldByAnotherProcess)
                 : null);
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
         // before the lease, which would refuse this call to say the same thing.

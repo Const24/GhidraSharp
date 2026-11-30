@@ -5051,3 +5051,33 @@ folder is one level down and that the names that go are the server's own, and `D
   and a readme, and beside a kind and an extension these tools never give in the program's own folder, and finds them
   all; and ages the folders of an import's tagged id and of two copies' ids; `AddressSpaceEdgeTests` writes a range's
   file where addresses count words.
+
+## D197 — a snapshot's `prior_markup` says whether another process held the project as the copy was taken
+
+**Accepted (amends D167's bullet "A copy's `prior_markup` is worded against the program it was taken of", on a
+snapshot; D99's snapshot and its return of a session this server has open stand).** D167 sent a copy's reader to the
+id whose `list_programs` row shows the edits no save followed. On a snapshot that id is the copy's own on its server,
+so the line was then worded for every snapshot as edits "alive only in the process that holds the project", and the
+`note` said that another process holds it open. A snapshot is also taken of a project no process holds: one whose
+holder closed it with `force: true` or was killed, and a reader sent to that holder looks for a process that is not
+there, for edits that are gone.
+
+- **The server looks at Ghidra's lock as it copies.** Under the import lock and before the files are copied, it tries
+  the byte-range lock on `<project>.lock~`, which a holder keeps for as long as it runs and the system lets go of when
+  it dies, and lets go at once. It waits for nothing and deletes nothing: a snapshot is a read of the project.
+- **Three answers, three wordings.** Held: the `note` says another process holds the project open, and the unsaved
+  line says those edits are alive only in that process, while its `list_programs` shows `unsaved_changes` on the id.
+  Not held, which is no lock file or one nobody locks: the `note` says no process held the project open as the copy
+  was taken, and the unsaved line says those edits are gone. Not told, on macOS, where .NET takes no byte-range lock,
+  or where the file cannot be opened: the `note` says so, and the edits are alive only in a process that holds the
+  project, if one does.
+- **The answer is of the moment the copy was taken,** and the wording says so: a process that opens the project after
+  is not seen, and one that closes it after leaves the copy's line as it was.
+- **Rejected: one conditional wording on every snapshot.** It needs no look, but sends the reader of a project nobody
+  holds to look for a holder, where one look answers it on Windows and Linux.
+- **Rejected: the look an open runs before it takes a project.** It waits for a holder that is starting and deletes a
+  lock it finds abandoned, which a read must not do.
+- **What holds it:** `MarkupSummaryTests` reads the note and the unsaved line of a snapshot held, not held and not
+  told; `ProjectHolderTests` reads a lock file nobody locks as no holder and finds it kept, and, on Windows, a lock
+  another handle holds as one and none once it is let go; `HeldProjectTests` snapshots a project a server holds with
+  an unsaved rename, and one whose holder closed it with `force: true` after a rename, and reads that its edit is gone.

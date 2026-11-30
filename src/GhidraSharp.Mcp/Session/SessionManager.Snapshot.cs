@@ -248,9 +248,15 @@ public sealed partial class SessionManager
                     throw new PlacementTakenException();
                 }
                 markedName = store.ReadProgramName(key);
+                // Looked at before the copy: a process that takes the project after it opens what was saved, and holds none
+                // of the edits that were never saved.
+                var held = copyId is null ? ProjectHolder.HeldNow(store.DirectoryFor(key)) : null;
                 copy = asImported
                     ? TakeAsImported(key, ct)
-                    : ProjectSnapshot.Take(store.SnapshotsDirectory, store.DirectoryFor(key), PersistStore.Sha256OfKey(key), ct);
+                    : ProjectSnapshot.Take(store.SnapshotsDirectory, store.DirectoryFor(key), PersistStore.Sha256OfKey(key), ct) with
+                    {
+                        HeldByAnotherProcess = held,
+                    };
             }
 
             GhidraServer? server = null;
