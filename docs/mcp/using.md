@@ -447,8 +447,15 @@ A few are worth knowing about before you need them:
   field's type, names the program's type of that name and kind as it stands, and is not declared. One the program lacks
   is refused as `unsized_type` where a field holds it by value, or a typedef names it as an enum or an array of it, and
   made empty, as C's incomplete type, where only a pointer, or a typedef of the struct or union itself, does.
+  - **A later definition of that tag completes it** without `replace`, as C completes a forward declaration: `struct Node
+    { struct Leaf *leaf; };` makes `Leaf` empty, and `struct Leaf { int a; };` after it is `completed`. Completing gives
+    the type a length, as a replace does, so a struct or union holding it by value takes `holder_not_stated` below, and
+    data already of it, through a typedef or an array too, is refused as `differs`, naming that data, unless `replace:
+    true` lays it out again. One reached only through pointers completes. An empty type made any other way, by an import
+    or a script, or one with fields or constants, still takes `replace`.
   - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
-    the call is refused as `differs`, and `stood` gives the layout that stands; `replace: true` gives the type the stated
+    the call is refused as `differs`, its `reason` naming what differs, the sizes, the first field or the first of an
+    enum's constants, and `stood` gives the layout that stands; `replace: true` gives the type the stated
     layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
     length, as `data_at` shows.
   - **A struct or union that holds the type** by value is stated with it. A replace that changes the type's length, or

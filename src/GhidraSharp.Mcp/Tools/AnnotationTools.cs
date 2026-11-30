@@ -416,7 +416,8 @@ public sealed partial class AnnotationTools
         "field's end. Or by cSource, C declarations read by Ghidra's C parser against the program's own types, with no " +
         "preprocessor: every struct, union, enum and typedef they declare is made, laid out and padded as the " +
         "program's compiler would. A name that stands with the same layout is unchanged and nothing is written. One that " +
-        "stands with another layout is refused as differs, with the layout that stands in stood, unless replace is " +
+        "stands with another layout is refused as differs, its reason naming what differs, sizes, fields or an enum's " +
+        "constants, and stood giving the layout that stands, unless replace is " +
         "true: then the type takes the stated layout and data already of that type follows it, but data that cannot " +
         "grow, the bytes after it being taken, keeps its old length, as data_at shows. A replace that changes the " +
         "length of a type a struct or union holds by value, or the alignment of one a packed one holds, is refused as " +
@@ -425,9 +426,14 @@ public sealed partial class AnnotationTools
         "of a type nothing holds by value. In cSource, struct, union or enum with a " +
         "name and no body names the program's type of that name as it stands. One the program lacks is refused as " +
         "unsized_type where it is held by value or in an array, or is an enum a typedef names; through a pointer, or as " +
-        "the struct or union a typedef names, it is made empty, as C's incomplete type. Every type a call names " +
+        "the struct or union a typedef names, it is made empty, as C's incomplete type. A later definition of that " +
+        "tag completes it without replace, as C completes a forward declaration, its outcome completed. Completing " +
+        "changes its length as a replace would, so a struct or union holding it by value is refused as " +
+        "holder_not_stated in the same way, and data already of it is refused as differs unless replace is true, " +
+        "which lays that data out again. An empty type made any other way, or one with fields or constants, still " +
+        "takes replace. Every type a call names " +
         "is made or none is. The reply has defined, types with a row for each, {name, path, kind, size, outcome}, " +
-        "outcome being created, unchanged, replaced or differs, and where nothing was written a refusal, one of " +
+        "outcome being created, unchanged, completed, replaced or differs, and where nothing was written a refusal, one of " +
         "name_refused, unknown_type, unsized_type, bad_size, bad_offset, bad_field, fields_overlap, past_size, empty, " +
         "parse_failed, nothing_defined, differs, holder_not_stated, with reason in words. Journaled as a line of its own, which replay_markup states again where the " +
         "journal wrote it among the set_type lines, so a rebuilt store makes each type as this call made it, before the " +

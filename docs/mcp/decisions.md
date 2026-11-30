@@ -4357,3 +4357,44 @@ the three VLE instructions. No typed verb could say so.
   one branch and with it three VLE instructions, as another import beside the first; a range holds where stated alone;
   each refusal leaves nothing in the store; an ELF takes the bit as a raw image does; a wiped store comes back under the
   journal's context. `ImportTagTests` holds a tag written before the field.
+
+## D-A2-10 — a later `define_struct` completes C's incomplete type that one made, without replace
+
+**Accepted (builds on D-A2-8, which made the empty type and treated it as any type that stands).** D-A2-8 makes an
+empty type for a tag the program lacks where C would leave it incomplete: named through a pointer, or as the struct or
+union a typedef names. C completes such a type where it is defined. Here its definition after was a change of layout
+like any other, refused as `differs` unless `replace` was true, so stating a linked structure in two calls took a
+replace of a type nothing had laid out, and a `replace: true` written for that would also pass a real change.
+
+- **Completed, not replaced.** An empty struct, union or enum this tool made for such a tag, and a definition of the
+  same tag and kind, is `completed`, with no `replace` asked. Such a type is told by its description, set when it is
+  made, which says what it is to a reader of the program in Ghidra too, and cleared when it is completed. Emptiness
+  alone does not tell it: an empty type an import, a script or another tool made is the program's own, and filling it
+  in still takes `replace`, as does any type with fields or constants.
+- **A completion is a change of length, and D-A2-8's holder rule holds it.** Ghidra lets a struct or union hold the
+  empty type by value, as a field of no length, by fields, through a struct tag of the standing type or through a
+  typedef, and lays that holder out again when the type gets a length. A completion whose holders the same `cSource`
+  does not state is refused as `holder_not_stated`, naming each holder and field; one reached only through pointers
+  completes.
+- **Data of the type is refused as `differs`, naming the data, unless `replace` is true.** `set_type` places the empty
+  type on data, through a typedef or an array too, one byte long or one byte an element, and completing the type lays
+  that data out again, which is what `replace` asks for. With it the type is completed and the data follows, as on
+  any replace. The data is looked for only where a definition would complete a type, and the reason names the first
+  eight and says when there are more.
+  - Rejected: `holder_not_stated` for data of the type. Its way round is to state the holder in the same `cSource`,
+    and data cannot be stated there.
+- **A `differs` names what differs, for each type that does.** The reason named the two sizes alone: it said nothing
+  where the sizes were equal, as of two enums whose constants differ, and nothing of why an empty type made otherwise
+  differs from its definition. It now names the kind, the sizes, the packing or alignment, and the first field or
+  constant that is not the same, or the type a typedef names; `stood` still gives the whole layout that stands.
+- **On a replay the completing line is a `define_struct` line like any other** and keeps its place in the journal
+  (D-A2-8): the line before it that names the tag makes the empty type again on a rebuilt store, and the completing
+  line completes it there. One that was taken over data, with `replace`, finds the empty type standing as an earlier
+  line stated it, and is applied with `replace` as a replace is.
+- **What holds it:** `StructDefinitionIntegrationTests`. A tag named through a pointer is completed as a struct and as
+  an enum, and one a typedef named by fields, the description cleared and a later layout `differs` again. A struct
+  holding the empty type by value is `holder_not_stated`, naming the field, and stated with it the completion goes on.
+  Data of a typedef of it is `differs`, naming the data, and with `replace` the type is completed and the data follows.
+  An empty type a script made still takes `replace`, and `differs` names a field, an enum's constant and the sizes. A
+  journal that makes a type empty and completes it, and one that types data with it and then completes it with
+  `replace`, each replay whole on a rebuilt store, dry and wet, and then write nothing.

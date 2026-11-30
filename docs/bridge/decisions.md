@@ -1430,3 +1430,28 @@ names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-
   `createProject_passes_the_plan_to_the_engine_and_the_report_back` and
   `decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop`, and
   `WireRevisionTests` for the pinned proto.
+
+## B-A2-6 — `DefineStruct` completes an empty type it made for a tag, and a `differs` names what differs
+
+**Accepted.** B-A2-4 compared every type the call states with what stands, so the empty type it made for a tag the
+program lacked, C's incomplete type, took `replace` to receive its own definition (D-A2-10 in `docs/mcp/decisions.md`).
+
+- **The empty type says what it is.** Where a tag of `c_source` names no type the program has and the parse's empty
+  type is kept, as C's incomplete type, its description is set to say so before it is written. Ghidra keeps a
+  description with the type, so a later call, another client and a rebuilt store's replay of the same line read it the
+  same way, and a reader of the program in Ghidra sees it. An empty type that came any other way has no such
+  description.
+- **`completed` beside `created`, `unchanged`, `replaced` and `differs`.** A standing struct, union or enum with no
+  component or constant and that description, and a stated type of the same name and kind, is `completed`: it is
+  resolved with the replace handler, which keeps the standing type and gives it the stated layout, and the description
+  is cleared. Under `replace` it is `completed` too, as the row says what stood: nothing.
+- **A completion is held to the holder rule of a replace.** An empty struct or union is held as a component of no
+  length, so a completion changes the length of each holder; one the call does not state is `holder_not_stated`, the
+  reason saying the type is completed from no length.
+- **Data of it is found by walking the program's defined data,** through typedefs and arrays, only where a type would
+  be completed without `replace`. Data found refuses the call as `differs`, naming at most eight of them and saying
+  when there were more; the walk ends there.
+- **The reason of a `differs` compares the two layouts.** For each type that differs it names the kind, or the sizes,
+  then packing or alignment where the standing type has components, then the first component, constant or named type
+  that is not the same, as it stands and as stated. `stood` keeps the whole layout.
+- **What holds it:** `StructDefinitionIntegrationTests`, and `RefusalCodesTests` for the lists of codes.

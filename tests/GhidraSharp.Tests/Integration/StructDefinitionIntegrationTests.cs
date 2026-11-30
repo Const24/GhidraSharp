@@ -277,6 +277,17 @@ public sealed class StructDefinitionIntegrationTests
                 await SetTypeAsync(bench, NextToTable, "int");
                 await AcceptedAsync(DefineAsync(bench, "A", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true));
                 return ["A", "B"];
+            case "completed":
+                await AcceptedAsync(DefineAsync(bench, cSource: "struct H8 { struct Gone *g; int n; };"));
+                await SetTypeAsync(bench, TableAt, "H8");
+                await AcceptedAsync(DefineAsync(bench, cSource: "struct Gone { int a; short b; };"));
+                await SetTypeAsync(bench, NextToTable, "Gone");
+                return ["Gone", "H8"];
+            case "completed_over_data":
+                await AcceptedAsync(DefineAsync(bench, cSource: "typedef struct Opaque Handle;"));
+                await SetTypeAsync(bench, TableAt, "Handle");
+                await AcceptedAsync(DefineAsync(bench, cSource: "struct Opaque { int a; short b; };", replace: true));
+                return ["Opaque"];
             case "shrunk":
                 await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")]));
                 await AcceptedAsync(DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")], replace: true));
@@ -319,6 +330,8 @@ public sealed class StructDefinitionIntegrationTests
     [InlineData("unjournaled")] // a set_type line before any line that states its type
     [InlineData("retyped")] // a place typed before others and again after a replace grows the type the others hold
     [InlineData("named")] // a type line naming an earlier type through a pointer, before a replace of that type
+    [InlineData("completed")] // a tag named through a pointer, then completed without replace, and data of it after
+    [InlineData("completed_over_data")] // a tag named by a typedef set on data, then completed with replace
     public async Task A_sequence_taken_live_replays_whole_on_a_rebuilt_store_dry_and_wet_and_then_writes_nothing(string sequence)
     {
         await using var bench = Bench();
@@ -412,6 +425,118 @@ public sealed class StructDefinitionIntegrationTests
         Assert.Equal(
             [("Handle", "TypeDef", "created"), ("Opaque", "Structure", "created")],
             Types(await DefineAsync(bench, cSource: "typedef struct Opaque Handle;")).Select(type => (type.Name, type.Kind, type.Outcome)));
+    }
+
+    private static Task<string> DescriptionAsync(PlacedBench bench, string path) =>
+        RunScriptAsync(bench, "Describe", $$"""
+            import ghidra.app.script.GhidraScript;
+
+            public class Describe extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    print("[" + currentProgram.getDataTypeManager().getDataType("{{path}}").getDescription() + "]");
+                }
+            }
+            """);
+
+    private static async Task<string> RunScriptAsync(PlacedBench bench, string className, string source)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(bench.Image)!, "script-" + className + "-" + Guid.NewGuid().ToString("N"))).FullName;
+        var path = Path.Combine(folder, className + ".java");
+        await File.WriteAllTextAsync(path, source, Ct);
+        return await bench.WithClientAsync(async client => (await client.RunScriptAsync(path, ct: Ct)).Stdout);
+    }
+
+    // A tag named through a pointer or a typedef before any definition was made empty, as C's incomplete type, and its
+    // definition after was refused as differs unless replace was asked for, as if a layout stood that it would take.
+    [Fact]
+    public async Task A_type_made_empty_for_a_tag_named_before_its_definition_is_completed_by_it_without_replace()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, cSource: "struct H8 { struct Gone *g; enum Nope2 *e; }; typedef struct Opaque Handle;");
+
+        Assert.Equal("[C's incomplete type: named before any definition, which define_struct completes]", (await DescriptionAsync(bench, "/Gone")).Trim());
+
+        var gone = await DefineAsync(bench, cSource: "struct Gone { int a; };");
+
+        Assert.Equal((true, null), Said(gone));
+        Assert.Equal([("Gone", "Structure", 4, "completed")], Types(gone));
+        Assert.Equal([(0, "int", "a")], await MembersAsync(bench, "Gone"));
+        Assert.Equal([(0, "Gone *", "g"), (4, "Nope2 *", "e")], await MembersAsync(bench, "H8"));
+        Assert.Equal("[]", (await DescriptionAsync(bench, "/Gone")).Trim());
+        // An enum, and a struct a typedef named, by its fields.
+        Assert.Equal([("Nope2", "Enum", 4, "completed")], Types(await DefineAsync(bench, cSource: "enum Nope2 { Q = 1 };")));
+        Assert.Equal(
+            [("Q", 1L)],
+            await bench.WithClientAsync(async client => (await client.GetDataTypeAsync("Nope2", Ct)).EnumConstants.Select(c => (c.Name, c.Value)).ToList()));
+        Assert.Equal([("Opaque", "Structure", 6, "completed")], Types(await DefineAsync(bench, "Opaque", [new(0, "int", "a"), new(4, "short", "b")])));
+        // Once it has a layout, another is a replace, as for any type.
+        Assert.Equal((false, "differs"), Said(await DefineAsync(bench, cSource: "struct Gone { int a; int b; };")));
+        Assert.Equal(4, (await TypeLinesAsync(bench)).Count);
+    }
+
+    // Completing a type is a change of its length: a struct that holds it by value is laid out again, as by a replace,
+    // and data of it reads as something else.
+    [Fact]
+    public async Task A_type_completed_where_a_struct_or_data_holds_it_by_value_takes_its_holders_or_replace()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, cSource: "typedef struct Opaque Handle; typedef struct Data7 D7;");
+        await DefineAsync(bench, "Y", [new(0, "Opaque", "o"), new(4, "int", "n")]);
+
+        var held = await DefineAsync(bench, cSource: "struct Opaque { int a; short b; };");
+
+        Assert.Equal((false, "holder_not_stated"), Said(held));
+        Assert.Contains("Opaque is completed from no length to 8 bytes, and Y holds Opaque as o at 0", (string)ToolReply.Field(held, "reason")!, StringComparison.Ordinal);
+        var withHolder = await DefineAsync(bench, cSource: "struct Opaque { int a; short b; }; struct Y { struct Opaque o; int n; };", replace: true);
+        Assert.Equal((true, null), Said(withHolder));
+        Assert.Equal([("Opaque", "Structure", 8, "completed"), ("Y", "Structure", 12, "replaced")], Types(withHolder));
+
+        await SetTypeAsync(bench, TableAt, "D7");
+        var ofData = await DefineAsync(bench, cSource: "struct Data7 { int a; };");
+
+        Assert.Equal((false, "differs"), Said(ofData));
+        Assert.Contains("data is of it, D7 at 000020a0", (string)ToolReply.Field(ofData, "reason")!, StringComparison.Ordinal);
+        Assert.Equal([("Data7", "Structure", 4, "completed")], Types(await DefineAsync(bench, cSource: "struct Data7 { int a; };", replace: true)));
+        Assert.Equal("D7 of 4", await bench.WithClientAsync(async client => { var data = await client.GetDataAtAsync(TableAt, Ct); return $"{data.DataType} of {data.Length}"; }));
+    }
+
+    // Only a type this tool made empty is completed so: an empty one the program had otherwise, and a type with fields or
+    // constants, still take replace. A differs refusal named the two sizes alone, and said nothing where they were equal.
+    [Fact]
+    public async Task An_empty_type_made_otherwise_still_takes_replace_and_differs_names_what_differs()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await RunScriptAsync(bench, "MakeEmpty", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.data.DataTypeConflictHandler;
+            import ghidra.program.model.data.StructureDataType;
+
+            public class MakeEmpty extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    currentProgram.getDataTypeManager().addDataType(new StructureDataType("Pre", 0), DataTypeConflictHandler.DEFAULT_HANDLER);
+                }
+            }
+            """);
+
+        var pre = await DefineAsync(bench, cSource: "struct Pre { int a; };");
+
+        Assert.Equal((false, "differs"), Said(pre));
+        Assert.Contains("Pre (1 bytes as it stands, 4 as stated; no field as it stands, field 0 int a as stated)", (string)ToolReply.Field(pre, "reason")!, StringComparison.Ordinal);
+        Assert.Equal([("Pre", "Structure", 4, "replaced")], Types(await DefineAsync(bench, cSource: "struct Pre { int a; };", replace: true)));
+
+        await DefineAsync(bench, cSource: "enum Mode { M_A = 1, M_B = 2 };");
+        var mode = await DefineAsync(bench, cSource: "enum Mode { M_A = 1, M_B = 3 };");
+
+        Assert.Equal((false, "differs"), Said(mode));
+        Assert.Contains("Mode (constant M_B=2 as it stands, constant M_B=3 as stated)", (string)ToolReply.Field(mode, "reason")!, StringComparison.Ordinal);
+        Assert.Equal((true, null), Said(await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")])));
+        Assert.Contains(
+            "Rec (8 bytes as it stands, 6 as stated; field 4 int b as it stands, field 4 short b as stated)",
+            (string)ToolReply.Field(await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "short", "b")]), "reason")!,
+            StringComparison.Ordinal);
     }
 
     // Each holder of Inner the test below takes: as it is first stated, and as C beside the grown Inner.

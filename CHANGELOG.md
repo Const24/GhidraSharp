@@ -631,15 +631,18 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
   offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
   and a table of records could be typed only one field at a time. A name that stands with another layout is refused as
-  `differs` unless `replace` is true. A replace that changes the length of a type a struct or union holds by value, or
-  the alignment of one a packed one holds, is refused as `holder_not_stated`, naming each holder, unless the same
-  `cSource` states the holders too: state the type and its holders together. In `cSource`, a tag with no body, such as
-  `enum Mode` as a field's type, names the program's type as it stands, and one the program lacks is refused as
-  `unsized_type` where a field holds it by value, or a typedef names it as an enum or an array of it. The definition is
-  journaled as a `define_struct` line, a new kind, and `replay_markup` states the type lines among the `set_type` lines
-  in the journal's order, so a rebuilt store makes each type as it was made, before the data that names it; the replay
-  report counts `define_struct` in its buckets.
-  ([D-A2-8](docs/mcp/decisions.md))
+  `differs` unless `replace` is true, and the reason names what differs: the sizes, a field or an enum's constant. A
+  replace that changes the length of a type a struct or union holds by value, or the alignment of one a packed one
+  holds, is refused as `holder_not_stated`, naming each holder, unless the same `cSource` states the holders too: state
+  the type and its holders together. In `cSource`, a tag with no body, such as `enum Mode` as a field's type, names the
+  program's type as it stands, and one the program lacks is refused as `unsized_type` where a field holds it by value,
+  or a typedef names it as an enum or an array of it. Through a pointer, or as the struct a typedef names, it is made
+  empty, as C's incomplete type, and a later definition of that tag completes it without `replace`, as C completes a
+  forward declaration: the outcome is `completed`. A struct holding it by value takes `holder_not_stated`, as a replace
+  does, and data already of it takes `replace`. The definition is journaled as a `define_struct` line, a new kind, and
+  `replay_markup` states the type lines among the `set_type` lines in the journal's order, so a rebuilt store makes each
+  type as it was made, before the data that names it; the replay report counts `define_struct` in its buckets.
+  ([D-A2-8, D-A2-10](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and

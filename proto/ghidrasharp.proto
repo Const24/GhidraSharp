@@ -1387,7 +1387,10 @@ message DefinedType {
   string path = 2;     // the category path and name, as ListDataTypes gives it
   string kind = 3;     // as ListDataTypes: Structure, Union, Enum, TypeDef
   uint32 size = 4;     // in bytes
-  string outcome = 5;  // created, unchanged (the same layout stood), replaced, or differs (another layout stands)
+  // created, unchanged (the same layout stood), completed (it stood empty, made by a definition that named its tag
+  // before any definition, as C's incomplete type, and took the stated layout, which takes no replace unless data is of
+  // it), replaced, or differs (another layout stands)
+  string outcome = 5;
   string stood = 6;    // on replaced and differs: the layout that stood under the name, in words for a reader
 }
 
@@ -1398,12 +1401,13 @@ message DefineStructReply {
   // Empty when every type stands as stated; else one of name_refused, unknown_type, unsized_type, bad_size, bad_offset,
   // bad_field, fields_overlap, past_size, empty, parse_failed, nothing_defined, differs,
   // holder_not_stated; nothing was written.
-  // holder_not_stated: a replace changes the length of a type a struct or union holds by value, or the alignment of one a
-  // packed one holds, and the call does not state that holder beside it.
+  // holder_not_stated: a replace, or the completion of C's incomplete type, changes the length of a type a struct or
+  // union holds by value, or the alignment of one a packed one holds, and the call does not state that holder beside it.
+  // On differs, reason names what differs: sizes, fields or an enum's constants.
   string refusal = 3;
   string reason = 4;
   repeated DefinedType defined_types = 5;  // empty after a refusal other than differs
-  bool changed = 6;    // a type was made or replaced: the program is not what it was
+  bool changed = 6;    // a type was made, completed or replaced: the program is not what it was
 }
 
 message DefinePointedFunctionsRequest {

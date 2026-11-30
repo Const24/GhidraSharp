@@ -161,9 +161,10 @@ public sealed record DefineStructOutcome
     /// <c>unknown_type</c>, <c>unsized_type</c>, <c>bad_size</c>, <c>bad_offset</c>, <c>bad_field</c>,
     /// <c>fields_overlap</c>, <c>past_size</c>, <c>empty</c>, <c>parse_failed</c>, <c>nothing_defined</c>,
     /// <c>holder_not_stated</c> or <c>differs</c>. The last means a type of that name stands with another layout and
-    /// replacing was not asked for; <c>holder_not_stated</c>, that the replace changes the length of a type a struct or
-    /// union holds by value, or the alignment of one a packed struct or union holds, and the call does not state that holder
-    /// beside it: Ghidra would lay the holder out again by itself, in a layout no definition states.
+    /// replacing was not asked for, and <see cref="Reason"/> names what differs; <c>holder_not_stated</c>, that the replace,
+    /// or the completion of C's incomplete type, changes the length of a type a struct or union holds by value, or the
+    /// alignment of one a packed struct or union holds, and the call does not state that holder beside it: Ghidra would lay
+    /// the holder out again by itself, in a layout no definition states.
     /// </summary>
     public string? Refusal { get; init; }
 
@@ -173,7 +174,7 @@ public sealed record DefineStructOutcome
     /// <summary>One row for each type the definition names; empty after a refusal other than <c>differs</c>.</summary>
     public required IReadOnlyList<DefinedType> Types { get; init; }
 
-    /// <summary>A type was made or replaced: the program is not what it was.</summary>
+    /// <summary>A type was made, completed or replaced: the program is not what it was.</summary>
     public bool Changed { get; init; }
 }
 
@@ -193,8 +194,9 @@ public sealed record DefinedType
     public required int Size { get; init; }
 
     /// <summary>
-    /// <c>created</c>, <c>unchanged</c> (the same layout stood), <c>replaced</c>, or <c>differs</c> (another layout
-    /// stands, and stays).
+    /// <c>created</c>, <c>unchanged</c> (the same layout stood), <c>completed</c> (it stood empty, made by a definition
+    /// that named its tag before any definition, as C's incomplete type, and took the stated layout, which takes no
+    /// replace unless data is of it), <c>replaced</c>, or <c>differs</c> (another layout stands, and stays).
     /// </summary>
     public required string Outcome { get; init; }
 
