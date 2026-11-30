@@ -234,4 +234,27 @@ public sealed class PersistStoreKeptTests
         Assert.Equal(kept, damaged);
         Assert.Null(store.KeptBinaryPath(sha));
     }
+
+    [Fact]
+    public void A_binary_a_killed_server_left_half_copied_goes_at_a_later_keep_though_a_whole_one_is_kept_by_then()
+    {
+        var store = NewStore();
+        var binary = Path.Combine(store.BaseDirectory, "image.bin");
+        File.WriteAllText(binary, "the bytes an import read");
+        var sha = PersistStore.Sha256OfFile(binary);
+        Assert.Null(store.KeepBinary(sha, binary));
+        var beside = Path.GetDirectoryName(store.KeptBinaryPath(sha))!;
+        var abandoned = Path.Combine(beside, ".copying.4242.0123");
+        File.WriteAllText(abandoned, "the bytes an import");
+        File.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddHours(-2));
+        // Another server's copy under way now is not abandoned.
+        var underWay = Path.Combine(beside, ".copying.4343.4567");
+        File.WriteAllText(underWay, "the bytes");
+
+        Assert.Null(store.KeepBinary(sha, binary));
+
+        Assert.False(File.Exists(abandoned));
+        Assert.True(File.Exists(underWay));
+        Assert.Equal("image.bin", Path.GetFileName(store.KeptBinaryPath(sha)));
+    }
 }

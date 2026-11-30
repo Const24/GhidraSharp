@@ -80,16 +80,21 @@ public sealed partial class PersistStore
     /// </summary>
     internal string? KeepBinary(string sha256, string sourcePath)
     {
+        var dir = BinaryDirectoryFor(sha256);
+        // Before the look below: a server killed while it copied leaves its part beside the whole copy a later open keeps,
+        // and once one is kept no later keep gets past the look.
+        if (Directory.Exists(dir))
+        {
+            SweepAbandonedCopies(dir);
+        }
         if (KeptBinaryPath(sha256) is not null)
         {
             return null;
         }
-        var dir = BinaryDirectoryFor(sha256);
         var temp = Path.Combine(dir, $"{CopyingPrefix}{Environment.ProcessId}.{Guid.NewGuid():N}");
         try
         {
             Directory.CreateDirectory(dir);
-            SweepAbandonedCopies(dir);
             File.Copy(sourcePath, temp);
             // The file can have changed since it was hashed for the key: what is kept must be what the sha names.
             if (!string.Equals(Sha256OfFile(temp), sha256, StringComparison.Ordinal))
@@ -111,12 +116,19 @@ public sealed partial class PersistStore
 
     private static void SweepAbandonedCopies(string dir)
     {
-        foreach (var file in Directory.EnumerateFiles(dir, CopyingPrefix + "*"))
+        try
         {
-            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > AbandonedCopyAge)
+            foreach (var file in Directory.EnumerateFiles(dir, CopyingPrefix + "*"))
             {
-                TryDeleteFile(file);
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > AbandonedCopyAge)
+                {
+                    TryDeleteFile(file);
+                }
             }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A later keep sweeps what this one could not list.
         }
     }
 
