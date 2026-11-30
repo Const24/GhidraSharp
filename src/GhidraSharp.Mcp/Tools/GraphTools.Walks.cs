@@ -28,8 +28,8 @@ public sealed partial class GraphTools
         "on the last page. The sweep stops once a page is full, so total, the runs from start to the end of the range, " +
         "comes only with complete true, when the sweep reached that end. countAll sweeps on past the page: total then " +
         "counts the runs from start up to stopped_at, where the sweep stopped having read as much as one call reads. " +
-        "stopped_at lies past next_start, and a count goes on from it. survey_program carries that count for the whole " +
-        "program as undefined_code_runs.")]
+        "stopped_at lies at or past next_start, past it once a page has filled: take the pages from next_start, and a " +
+        "count goes on from stopped_at. survey_program carries that count for the whole program as undefined_code_runs.")]
     public static async Task<object> FindUndefinedCode(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -96,7 +96,7 @@ public sealed partial class GraphTools
                (page.Complete
                    ? ""
                    : $" The sweep read as much as one call reads and stopped at {page.StoppedAt}: the count is of the runs below it, " +
-                     "and find_undefined_code with that as start goes on from there."),
+                     "and find_undefined_code with that as start lists the runs from there, and with countAll counts them."),
     };
 
     // A hundred rows in each list, sampled, come to about what a host shows whole (D131); the wire takes a thousand.
