@@ -159,8 +159,10 @@ public sealed record DefineStructOutcome
     /// <summary>
     /// Why nothing was written, or <c>null</c> when every type stands as stated: <c>name_refused</c>,
     /// <c>unknown_type</c>, <c>unsized_type</c>, <c>bad_size</c>, <c>bad_offset</c>, <c>bad_field</c>,
-    /// <c>fields_overlap</c>, <c>past_size</c>, <c>empty</c>, <c>parse_failed</c>, <c>nothing_defined</c> or
-    /// <c>differs</c>. The last means a type of that name stands with another layout and replacing was not asked for.
+    /// <c>fields_overlap</c>, <c>past_size</c>, <c>empty</c>, <c>parse_failed</c>, <c>nothing_defined</c>,
+    /// <c>no_room</c> or <c>differs</c>. The last means a type of that name stands with another layout and replacing was
+    /// not asked for; <c>no_room</c>, that replacing would leave a struct that holds the type by value, and is not packed,
+    /// with a field shorter than the type, as Ghidra keeps one where the next field leaves it no room to grow.
     /// </summary>
     public string? Refusal { get; init; }
 

@@ -442,11 +442,16 @@ A few are worth knowing about before you need them:
   struct by `name` and `fields`, each `{offset, type, name}` with the type spelled as `set_type` spells one, or by
   `cSource`, C declarations read by Ghidra's C parser against the program's own types. Fields stand where stated and the
   bytes between them stay undefined; C source is laid out and padded as the program's compiler would, and makes every
-  struct, union, enum and typedef it declares, or none of them.
+  struct, union, enum and typedef it declares, or none of them. A tag with no body, `struct Rec6` or `enum Mode` as a
+  field's type, names the program's type of that name and kind as it stands, and is not declared.
   - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
     the call is refused as `differs`, and `stood` gives the layout that stands; `replace: true` gives the type the stated
     layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
     length, as `data_at` shows.
+  - **A struct that holds the type** by value grows with it where it can. One stated by `fields` keeps each field where it
+    stands, and where the next field leaves the grown type no room the replace is refused as `no_room`, naming the holder:
+    state the holder again with room first, or the holder and the type together in one `cSource`. A struct from C source
+    is laid out again around the grown type.
   - **A refusal is an answer:** `defined` is false, and `refusal` is `unknown_type`, `fields_overlap`, `past_size`,
     `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
   - **The journal line holds the definition,** so `replay_markup` states it again before any `set_type` line: a rebuilt

@@ -1369,11 +1369,19 @@ stood yet.
   its offset, overlaps and a field past `size` are refused, since Ghidra's `replaceAtOffset` takes them silently, and
   the gaps stay undefined. `c_source` goes to Ghidra's `CParser` in a stand-alone type manager that has the program's
   data organization and the program's types to look names up in, so nothing reaches the program while the source may
-  still fail. What the source only names is the program's own and is not a row.
+  still fail. What the source only names is the program's own and is not a row. The parser, given types to look names
+  up in, never looks up a tag there: `struct A` with no body becomes an empty struct of its own, and `enum A` an empty
+  enum. Every empty struct, union or enum the parse leaves is such a placeholder, and where the program has a type of
+  that name and kind, `replaceDataType` puts it in the placeholder's place before anything is compared.
 - **Compared by `isEquivalent` with what stands at the same path.** `created`, `unchanged`, `replaced` or `differs` for
   each type. A `differs` with `replace` unset refuses the whole call and writes nothing; with `replace`, the type is
   resolved with Ghidra's replace handler, which keeps the standing type and gives it the stated layout, so data of that
   type follows. `stood` gives the layout another one had, in words, because after a replace nothing else holds it.
+- **A replace is first run on copies of the holders.** Ghidra's unpacked structure keeps a grown component cut to the
+  room it had and logs a warning, nothing more. So before a replace writes, the structs that hold a replaced type by
+  value, through typedefs and arrays and not through a pointer, are found with `getParents`, copied into a stand-alone
+  manager of the program's data organization, and given the stated types with the replace handler. A copy left with a
+  component shorter than its type is `no_room`, naming it; a packed holder lays itself out again and passes.
 - **A refusal is a reply,** as on `DefineFunction`: `refusal` and `reason`, with `success` true. Stating both forms fails
   the call.
 - **`check_only`** runs all of it but the write. A caller that must decide between a replace and leaving a type alone

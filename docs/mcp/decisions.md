@@ -4266,6 +4266,19 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
 - **The replay rule is the edits' rule.** Each standing as stated is `existing`; a type that is absent, or stands as an
   earlier line of the journal stated it, is `applied`; a layout no line stated is a `conflict` that `onConflict`
   settles, and the layout a kept journal displaces goes to a line with the `replay` actor.
+- **A tag with no body names the program's type.** In `cSource`, `struct A`, `union A` or `enum A` with no member or
+  constant names the program's type of that name and kind as it stands. The parser makes an empty type of its own for
+  it, which compared with the program's was refused as `differs`, and on a replace emptied it. A placeholder is told by
+  what the parser made, an empty struct, union or enum, which C cannot declare, and not by the text, where a tag and a
+  brace in a comment read as a definition. A tag over a program type of another kind is `unknown_type`.
+- **A replace a holder has no room for is refused as `no_room`.** A struct that holds the type by value and is not
+  packed keeps each field where it stands, so a type grown past its field's room, up to the next field or the struct's
+  end, stays cut to it: a layout no line states, which a rebuilt store refused as `fields_overlap`, and the `set_type` of
+  the holder after it as `unresolved_type`. The refusal names each holder, field and length. A packed holder, as
+  `cSource` makes one, lays itself out again around the grown type, as its line does on a replay. The way round is
+  the holder stated again with room first, or the holder and the type in one `cSource`, each a layout a line states.
+  Rejected: writing the replace and reporting the cut holder, since the journal would keep a layout no replay can
+  make; and growing an unpacked holder, which moves every field after it, a change no one stated.
 - **Rejected: recording the struct as a script.** Scripts are not replayed. **Rejected: a `set_type` that takes the
   struct inline.** The type would be made again at each address, and a second table of the same records would get a
   second type.
@@ -4273,7 +4286,9 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   and a replace states the whole struct.
 - **What holds it:** `StructDefinitionIntegrationTests`, on an SH-2 image with a reader of one word of a table of
   six-byte records: the decompiler reads `[1].b` once the table is typed, a wiped store gets the type and the
-  `set_type` back, and a layout the journal never held is a conflict. `MarkupFoldTests` holds the fold.
+  `set_type` back, a layout the journal never held is a conflict, an enum tag and a commented tag leave the program's
+  types as they stand, and a replace with no room for a holder is refused while the way round replays whole.
+  `MarkupFoldTests` holds the fold.
 
 ## D-A2-9 — an import and a decode take context register values, which D128 had rejected
 

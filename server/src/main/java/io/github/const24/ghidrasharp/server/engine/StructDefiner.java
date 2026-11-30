@@ -1,6 +1,7 @@
 package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.app.util.cparser.C.CParser;
+import ghidra.program.model.data.Array;
 import ghidra.program.model.data.CategoryPath;
 import ghidra.program.model.data.Composite;
 import ghidra.program.model.data.DataType;
@@ -9,6 +10,7 @@ import ghidra.program.model.data.DataTypeConflictHandler;
 import ghidra.program.model.data.DataTypeDependencyException;
 import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.DataUtilities;
+import ghidra.program.model.data.Enum;
 import ghidra.program.model.data.StandAloneDataTypeManager;
 import ghidra.program.model.data.Structure;
 import ghidra.program.model.data.StructureDataType;
@@ -18,14 +20,17 @@ import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DefineStructResu
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DefinedType;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.StructFieldSpec;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 
 /**
  * A struct stated field by field, or the types C source declares, made in a program's data types. Every type is built
@@ -156,7 +161,7 @@ final class StructDefiner {
             return Built.refused("parse_failed", String.valueOf(parser.getParseMessages()).trim());
         }
         Set<String> undefinedTags = new TreeSet<>();
-        Built unresolved = programsOwnTags(scratch, types, cSource, undefinedTags);
+        Built unresolved = programsOwnTags(scratch, types, undefinedTags);
         if (unresolved != null) {
             return unresolved;
         }
@@ -177,7 +182,8 @@ final class StructDefiner {
             }
         }
         if (declared.isEmpty()) {
-            return Built.refused("nothing_defined", "the source declares no struct, union, enum or typedef");
+            return Built.refused("nothing_defined", "the source declares no struct, union, enum or typedef, and one written "
+                    + "with no member or constant only names a type");
         }
         // A kept type takes the layout it stands with before anything is compared, and what the source declared around
         // it is laid out again around that.
@@ -197,26 +203,33 @@ final class StructDefiner {
         return new Built(built, "", "");
     }
 
-    // The parser reads a struct or union the source names by its tag (struct A, struct A *) and never defines as an
-    // empty packed composite of its own, which would be compared with the program's A, refused as differing, and on a
-    // replace would empty it. Where the program has a type of that kind and name, the placeholder becomes the program's
-    // type, and what the source declared holds that instead; where it has none, the placeholder stands as C's incomplete
-    // type, and its path goes to undefinedTags. The parser marks no placeholder as such, so the source's text says which
-    // empty composite is one: a tag the source never writes with a body.
-    private static Built programsOwnTags(DataTypeManager scratch, DataTypeManager types, String cSource, Set<String> undefinedTags) {
-        List<Composite> placeholders = new ArrayList<>();
-        scratch.getAllComposites().forEachRemaining(composite -> {
-            if (composite.getNumComponents() == 0 && !definedWithABody(cSource, composite)) {
-                placeholders.add(composite);
+    // The parser reads a struct, union or enum the source names by its tag (struct A, struct A *, enum E) and never
+    // defines as one of its own with no member or constant, which would be compared with the program's A, refused as
+    // differing, and on a replace would empty it. Where the program has a type of that kind and name, it stands in for
+    // the placeholder, and what the source declared holds it instead; where it has none, a struct or union stands as C's
+    // incomplete type, its path in undefinedTags. A placeholder is told by what the parser made, not by the source's text,
+    // which comments and strings defeat: C has no struct or union without a member and no enum without a constant, and an
+    // empty body, which Ghidra's grammar takes for a struct or union but not for an enum, states no layout either.
+    private static Built programsOwnTags(DataTypeManager scratch, DataTypeManager types, Set<String> undefinedTags) {
+        List<DataType> placeholders = new ArrayList<>();
+        scratch.getAllDataTypes().forEachRemaining(type -> {
+            if ((type instanceof Composite composite && composite.getNumComponents() == 0)
+                    || (type instanceof Enum constants && constants.getCount() == 0)) {
+                placeholders.add(type);
             }
         });
-        for (Composite placeholder : placeholders) {
+        for (DataType placeholder : placeholders) {
             DataType standing = types.getDataType(placeholder.getCategoryPath(), placeholder.getName());
             if (standing == null) {
-                undefinedTags.add(placeholder.getPathName());
+                if (placeholder instanceof Composite) {
+                    undefinedTags.add(placeholder.getPathName());
+                }
                 continue;
             }
-            if (!(standing instanceof Composite) || (standing instanceof Structure) != (placeholder instanceof Structure)) {
+            boolean sameKind = placeholder instanceof Enum
+                    ? standing instanceof Enum
+                    : standing instanceof Composite && (standing instanceof Structure) == (placeholder instanceof Structure);
+            if (!sameKind) {
                 return Built.refused("unknown_type", "the source names " + tagOf(placeholder) + " " + placeholder.getName()
                         + ", and the program's " + placeholder.getName() + " is a " + GhidraLibraryEngine.kindOf(standing)
                         + "; name it without the tag, or define it in the source");
@@ -229,10 +242,6 @@ final class StructDefiner {
             }
         }
         return null;
-    }
-
-    private static boolean definedWithABody(String cSource, Composite composite) {
-        return Pattern.compile("\\b" + tagOf(composite) + "\\s+" + Pattern.quote(composite.getName()) + "\\s*\\{").matcher(cSource).find();
     }
 
     // A declared type holding, by value and not through a pointer, a struct or union no one defines has no layout.
@@ -255,8 +264,8 @@ final class StructDefiner {
         return null;
     }
 
-    private static String tagOf(Composite composite) {
-        return composite instanceof Structure ? "struct" : "union";
+    private static String tagOf(DataType type) {
+        return type instanceof Enum ? "enum" : type instanceof Structure ? "struct" : "union";
     }
 
     private static final int MOST_PARTS = 64;
@@ -271,7 +280,7 @@ final class StructDefiner {
                 String name = component.getFieldName() == null ? component.getDefaultFieldName() : component.getFieldName();
                 parts.add(component.getOffset() + " " + component.getDataType().getDisplayName() + " " + name);
             }
-        } else if (type instanceof ghidra.program.model.data.Enum constants) {
+        } else if (type instanceof Enum constants) {
             for (String name : constants.getNames()) {
                 parts.add(name + "=" + constants.getValue(name));
             }
@@ -281,6 +290,70 @@ final class StructDefiner {
         String more = parts.size() > MOST_PARTS ? " and " + (parts.size() - MOST_PARTS) + " more" : "";
         return GhidraLibraryEngine.kindOf(type) + " of " + type.getLength() + " bytes"
                 + (parts.isEmpty() ? "" : ": " + String.join(", ", parts.subList(0, Math.min(parts.size(), MOST_PARTS))) + more);
+    }
+
+    // A struct that holds a type by value, and not packed, keeps each field where it stands: a type grown past the bytes
+    // the field has, the next field's or the struct's end, stays cut to them (Ghidra's StructureDB.dataTypeSizeChanged),
+    // a layout no definition states, so neither the program nor a replay of the journal could read the holder again. Which
+    // holders that leaves is answered by Ghidra's own resize, run on copies of them in a manager of their own: the program's
+    // holders are found from each replaced type through what holds it by value, and the stated types are given to the
+    // copies with the handler the write uses. Null where every holder has room.
+    private static String holdersWithNoRoom(DataTypeManager types, List<DataType> wanted) {
+        Map<String, DataType> holders = new LinkedHashMap<>();
+        Deque<DataType> walk = new ArrayDeque<>();
+        for (DataType type : wanted) {
+            DataType standing = types.getDataType(type.getCategoryPath(), type.getName());
+            if (standing != null && !standing.isEquivalent(type)) {
+                walk.add(standing);
+            }
+        }
+        Set<String> seen = new HashSet<>();
+        while (!walk.isEmpty()) {
+            DataType held = walk.pop();
+            if (!seen.add(held.getPathName())) {
+                continue;
+            }
+            // A pointer's size does not follow what it points at; a typedef's and an array's do, and a holder's may.
+            for (DataType parent : held.getParents()) {
+                if (parent instanceof Composite) {
+                    holders.putIfAbsent(parent.getPathName(), parent);
+                    walk.add(parent);
+                } else if (parent instanceof TypeDef || parent instanceof Array) {
+                    walk.add(parent);
+                }
+            }
+        }
+        if (holders.isEmpty()) {
+            return null;
+        }
+        StandAloneDataTypeManager trial = new StandAloneDataTypeManager("define_struct room", types.getDataOrganization());
+        int tx = trial.startTransaction("room");
+        try {
+            for (DataType holder : holders.values()) {
+                trial.resolve(holder, DataTypeConflictHandler.DEFAULT_HANDLER);
+            }
+            for (DataType type : wanted) {
+                trial.resolve(type, DataTypeConflictHandler.REPLACE_HANDLER);
+            }
+            List<String> cut = new ArrayList<>();
+            for (DataType holder : holders.values()) {
+                if (!(trial.getDataType(holder.getDataTypePath()) instanceof Structure copy)) {
+                    continue;
+                }
+                for (DataTypeComponent component : copy.getDefinedComponents()) {
+                    int needed = component.getDataType().getLength();
+                    if (!component.isBitFieldComponent() && needed > component.getLength()) {
+                        String field = component.getFieldName() == null ? component.getDefaultFieldName() : component.getFieldName();
+                        cut.add(holder.getName() + " holds " + component.getDataType().getDisplayName() + " " + field + " at "
+                                + component.getOffset() + " in " + component.getLength() + " bytes, and it would be " + needed);
+                    }
+                }
+            }
+            return cut.isEmpty() ? null : String.join("; ", cut);
+        } finally {
+            trial.endTransaction(tx, true);
+            trial.close();
+        }
     }
 
     private static DefineStructResult place(DataTypeManager types, List<DataType> wanted, boolean replace, boolean checkOnly) {
@@ -303,6 +376,13 @@ final class StructDefiner {
             }
         }
         boolean refused = !replace && !differing.isEmpty();
+        if (replace && !differing.isEmpty()) {
+            String noRoom = holdersWithNoRoom(types, wanted);
+            if (noRoom != null) {
+                return refused(Built.refused("no_room", "a struct that holds a replaced type has no room for its stated layout: "
+                        + noRoom + "; state the holder again with room first, or the holder and the type together in one cSource"));
+            }
+        }
         List<DefinedType> rows = new ArrayList<>();
         for (int i = 0; i < wanted.size(); i++) {
             DataType type = wanted.get(i);

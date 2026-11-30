@@ -276,6 +276,81 @@ public sealed class StructDefinitionIntegrationTests
         Assert.Equal(2, (await TypeLinesAsync(bench)).Count);
     }
 
+    // An enum named by its tag was read as an empty enum of the source's own, and a tag written with a brace in a comment
+    // as a definition of it: each was refused as differs, and the replace that refusal named emptied the program's type.
+    [Fact]
+    public async Task C_source_names_a_program_enum_by_its_tag_and_a_tag_with_a_brace_in_a_comment_defines_nothing()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec6", ThreeShorts);
+
+        var commented = await DefineAsync(bench, cSource: "/* struct Rec6 { */ struct H5 { struct Rec6 *p; };");
+
+        Assert.Equal((true, null), Said(commented));
+        Assert.Equal([("H5", "Structure", 4, "created")], Types(commented));
+        Assert.Equal([(0, "short", "a"), (2, "short", "b"), (4, "short", "c")], await MembersAsync(bench, "Rec6"));
+
+        await DefineAsync(bench, cSource: "enum Mode { M_A = 1, M_B = 2 };");
+        var byEnumTag = await DefineAsync(bench, cSource: "struct H2 { enum Mode m; int x; };");
+
+        Assert.Equal((true, null), Said(byEnumTag));
+        Assert.Equal([("H2", "Structure", 8, "created")], Types(byEnumTag));
+        Assert.Equal([(0, "Mode", "m"), (4, "int", "x")], await MembersAsync(bench, "H2"));
+        Assert.Equal(
+            [("H2", "Structure", 8, "unchanged")],
+            Types(await DefineAsync(bench, cSource: "struct H2 { enum Mode m; int x; };", replace: true)));
+        // The enum stands with its constants, a replace that named it too: stated again, it is the same.
+        Assert.Equal([("Mode", "Enum", 4, "unchanged")], Types(await DefineAsync(bench, cSource: "enum Mode { M_A = 1, M_B = 2 };")));
+        // An enum tag over a program type of another kind makes nothing, as a struct tag does.
+        Assert.Equal((false, "unknown_type"), Said(await DefineAsync(bench, cSource: "struct Other { enum Rec6 e; };")));
+    }
+
+    // A replace that grew a type a struct holds by value, the next field in the way, left the field cut to its old room: a
+    // layout no definition states, so a replay of the journal refused the holder as overlapping and its set_type after it.
+    [Fact]
+    public async Task A_replace_that_leaves_a_holder_no_room_is_refused_and_the_way_round_it_replays_whole()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Inner", [new(0, "int", "x")]);
+        await DefineAsync(bench, "Outer", [new(0, "Inner", "inner"), new(4, "int", "y")]);
+        await SetTypeAsync(bench, TableAt, "Outer");
+        StructFieldEntry[] grown = [new(0, "int", "x"), new(4, "int", "z")];
+
+        var tight = await DefineAsync(bench, "Inner", grown, replace: true);
+
+        Assert.Equal((false, "no_room"), Said(tight));
+        Assert.Contains("Outer holds Inner inner at 0 in 4 bytes, and it would be 8", (string)ToolReply.Field(tight, "reason")!, StringComparison.Ordinal);
+        Assert.Equal([(0, "int", "x")], await MembersAsync(bench, "Inner"));
+        Assert.Equal([(0, "Inner", "inner"), (4, "int", "y")], await MembersAsync(bench, "Outer"));
+        Assert.Equal(2, (await TypeLinesAsync(bench)).Count);
+
+        // The way round in one call: the holder stated again with room, beside the type. The other, the holder first, is the
+        // journal of the test above.
+        var both = await DefineAsync(bench, cSource: "struct Inner { int x; int z; };\nstruct Outer { struct Inner inner; int y; };", replace: true);
+
+        Assert.Equal((true, null), Said(both));
+        Assert.Equal([("Inner", "Structure", 8, "replaced"), ("Outer", "Structure", 12, "replaced")], Types(both));
+        Assert.Equal([(0, "Inner", "inner"), (8, "int", "y")], await MembersAsync(bench, "Outer"));
+
+        // Outer now stands packed, as C source lays a struct out: a type it holds grows, and it lays itself out again, as its
+        // line does on a replay.
+        StructFieldEntry[] grownAgain = [.. grown, new(8, "int", "w")];
+        Assert.Equal((true, null), Said(await DefineAsync(bench, "Inner", grownAgain, replace: true)));
+        var outer = await MembersAsync(bench, "Outer");
+        Assert.Equal([(0, "Inner", "inner"), (12, "int", "y")], outer);
+
+        await bench.RebuildAsync();
+        var report = await bench.ReplayAsync();
+
+        Assert.Empty(Bucket(report, "failed"));
+        Assert.Equal((2, 1), (Bucket(report, "applied")["define_struct"], Bucket(report, "applied")["set_type"]));
+        Assert.Equal([(0, "int", "x"), (4, "int", "z"), (8, "int", "w")], await MembersAsync(bench, "Inner"));
+        Assert.Equal(outer, await MembersAsync(bench, "Outer"));
+        Assert.Equal("Outer", await bench.WithClientAsync(async client => (await client.GetDataAtAsync(TableAt, Ct)).DataType));
+    }
+
     [Fact]
     public async Task A_source_one_of_whose_types_a_later_line_replaced_is_stated_again_around_the_later_layout()
     {

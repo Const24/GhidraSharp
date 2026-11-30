@@ -418,11 +418,14 @@ public sealed partial class AnnotationTools
         "program's compiler would. A name that stands with the same layout is unchanged and nothing is written. One that " +
         "stands with another layout is refused as differs, with the layout that stands in stood, unless replace is " +
         "true: then the type takes the stated layout and data already of that type follows it, but data that cannot " +
-        "grow, the bytes after it being taken, keeps its old length, as data_at shows. Every type a call names " +
+        "grow, the bytes after it being taken, keeps its old length, as data_at shows. A replace that would leave a " +
+        "struct holding the type by value with no room for it, its next field in the way, is refused as no_room, naming " +
+        "the holder: state the holder again with room first, or both in one cSource. In cSource, struct, union or enum " +
+        "with a name and no body names the program's type of that name as it stands. Every type a call names " +
         "is made or none is. The reply has defined, types with a row for each, {name, path, kind, size, outcome}, " +
         "outcome being created, unchanged, replaced or differs, and where nothing was written a refusal, one of " +
         "name_refused, unknown_type, unsized_type, bad_size, bad_offset, bad_field, fields_overlap, past_size, empty, " +
-        "parse_failed, nothing_defined, differs, with reason in words. Journaled as a line of its own, which replay_markup states again before any " +
+        "parse_failed, nothing_defined, differs, no_room, with reason in words. Journaled as a line of its own, which replay_markup states again before any " +
         "set_type line, so a rebuilt store gets the type back before the data that names it. Needs a writable program.")]
     public static async Task<object> DefineStruct(
         SessionManager sessions,

@@ -623,13 +623,17 @@ below says what an older server answers, it is one that reports this client's wi
   beside the first, and an import made without it keeps its id and its folder. `open_program`, `list_programs` and
   `list_store` give it back, the journal's import line keeps it, and a wiped store is imported again under it. On
   `decode` it holds for that call and writes nothing. A register the context has no field of is refused, and the
-  refusal lists the fields; a value past the field's width is refused naming the width. ([D-A2-9](docs/mcp/decisions.md))
+  refusal lists the fields; a value past the field's width is refused naming the width, and one below zero or past 64
+  bits names its entry before a server starts. ([D-A2-9](docs/mcp/decisions.md))
 - **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
   offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
   and a table of records could be typed only one field at a time. A name that stands with another layout is refused as
-  `differs` unless `replace` is true. The definition is journaled as a `define_struct` line, a new kind, and
-  `replay_markup` states it again before the `set_type` lines, so a rebuilt store gets the type back before the data
-  that names it; the replay report counts `define_struct` in its buckets. ([D-A2-8](docs/mcp/decisions.md))
+  `differs` unless `replace` is true, and a replace that would leave a struct holding the type by value with no room for
+  it, its next field in the way, is refused as `no_room`, naming the holder. In `cSource`, a tag with no body, such as
+  `enum Mode` as a field's type, names the program's type as it stands. The definition is journaled as a
+  `define_struct` line, a new kind, and `replay_markup` states it again before the `set_type` lines, so a rebuilt store
+  gets the type back before the data that names it; the replay report counts `define_struct` in its buckets.
+  ([D-A2-8](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
