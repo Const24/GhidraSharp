@@ -573,6 +573,15 @@ public sealed class StructDefinitionIntegrationTests
         Assert.Contains("data is of it, D7 at 000020a0", (string)ToolReply.Field(ofData, "reason")!, StringComparison.Ordinal);
         Assert.Equal([("Data7", "Structure", 4, "completed")], Types(await DefineAsync(bench, cSource: "struct Data7 { int a; };", replace: true)));
         Assert.Equal("D7 of 4", await bench.WithClientAsync(async client => { var data = await client.GetDataAtAsync(TableAt, Ct); return $"{data.DataType} of {data.Length}"; }));
+
+        // Ghidra gives an empty struct a length of 1, so a completion to one byte keeps that length, and its holder is
+        // laid out again all the same: Y4 held Op1 as a field of no length.
+        await DefineAsync(bench, cSource: "typedef struct Op1 O1T;");
+        await DefineAsync(bench, "Y4", [new(0, "Op1", "o"), new(4, "int", "n")]);
+        var oneByte = await DefineAsync(bench, cSource: "struct Op1 { char c; };");
+
+        Assert.Equal((false, "holder_not_stated"), Said(oneByte));
+        Assert.Contains("Op1 is completed from no length to 1 bytes, and Y4 holds Op1 as o at 0", (string)ToolReply.Field(oneByte, "reason")!, StringComparison.Ordinal);
     }
 
     // Only a type this tool made empty is completed so: an empty one the program had otherwise, and a type with fields or
