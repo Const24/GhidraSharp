@@ -12,8 +12,8 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 public sealed class ProgramTools
 {
     private const string HeadIsATableNote =
-        "most of the words at this entry are addresses inside the image outside them, of more than one value, as the head of " +
-        "a table of addresses such as a vector table is: a lead, whatever decoded says, since a language with a dense " +
+        "most of the words at this entry are addresses inside the image outside them, of more than one value, as at the head of " +
+        "a table of addresses such as a vector table: a lead, whatever decoded says, since a language with a dense " +
         "encoding decodes a table too. If it is one, state entryPoint, one of the table's targets, or give the table to " +
         "seedFile as a pointers row.";
 
