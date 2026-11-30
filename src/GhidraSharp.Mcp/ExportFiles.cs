@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Mcp;
 /// </summary>
 internal static partial class ExportFiles
 {
-    /// <summary>How long an export stays once written: an older one is deleted when the program's next export is written.</summary>
+    /// <summary>How long an export stays once written: an older one is deleted when any program's next export is written.</summary>
     internal static readonly TimeSpan Kept = TimeSpan.FromDays(7);
 
     /// <summary>The folder a program's exports go to, created.</summary>
@@ -20,20 +20,21 @@ internal static partial class ExportFiles
         var folder = string.Concat(programId.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var directory = Path.Combine(options.ExportDir, folder);
         Directory.CreateDirectory(directory);
-        return new Folder(directory);
+        return new Folder(options.ExportDir, directory);
     }
 
     /// <summary>What one call wrote: its files in the order asked, when, and how many older exports went.</summary>
     internal sealed record Written(IReadOnlyList<string> Paths, DateTime AtUtc, int OlderRemoved);
 
     /// <summary>One program's export folder.</summary>
+    /// <param name="ExportDir">The export folder it is in, whose every program folder a write ages.</param>
     /// <param name="Directory">The folder, which exists.</param>
     /// <param name="Clock">The time a file is named and aged by; the system's when null.</param>
-    internal sealed record Folder(string Directory, TimeProvider? Clock = null)
+    internal sealed record Folder(string ExportDir, string Directory, TimeProvider? Clock = null)
     {
         /// <summary>
         /// Writes one call's files, each as <c>&lt;kind&gt;-&lt;UTC time&gt;&lt;extension&gt;</c> under one time, and deletes the
-        /// exports here that are older than <see cref="Kept"/>. Each is written beside its place and moved there, so a call cut
+        /// exports of every program that are older than <see cref="Kept"/>. Each is written beside its place and moved there, so a call cut
         /// off leaves no short file that reads as whole, and no file is replaced: a reader holding an earlier export keeps
         /// it, and loses no pass of this one.
         /// </summary>
@@ -80,11 +81,12 @@ internal static partial class ExportFiles
             }
         }
 
-        // Only files this class named, by the shape of the name: what a user put in the folder is the user's.
+        // In every program's folder, since a program exported once and never again would keep its files for good; and only
+        // files this server named, by the shape of the name: what a user put in a folder is the user's.
         private int RemoveOlder(DateTime now, IReadOnlyList<string> written)
         {
             var removed = 0;
-            foreach (var file in new DirectoryInfo(Directory).EnumerateFiles())
+            foreach (var file in ProgramFolders().SelectMany(FilesOf))
             {
                 if (!OwnName().IsMatch(file.Name) || written.Contains(file.FullName, StringComparer.OrdinalIgnoreCase))
                 {
@@ -105,11 +107,39 @@ internal static partial class ExportFiles
             }
             return removed;
         }
+
+        private IEnumerable<DirectoryInfo> ProgramFolders()
+        {
+            try
+            {
+                return [.. new DirectoryInfo(ExportDir).EnumerateDirectories()];
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return [new DirectoryInfo(Directory)];
+            }
+        }
+
+        private static IEnumerable<FileInfo> FilesOf(DirectoryInfo folder)
+        {
+            try
+            {
+                return [.. folder.EnumerateFiles()];
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Another server deleted it, or a user's folder this one may not list.
+                return [];
+            }
+        }
     }
 
     private static string Stamp(DateTime utc) => utc.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
 
-    [GeneratedRegex(@"^[a-z]+(-\d{8}T\d{9}Z\.[a-z.]+|\.[0-9a-f]{32}\.partial)$", RegexOptions.CultureInvariant)]
+    // The second half is the one name per kind that builds before D-B1-4 rewrote, and what such a build cut off left.
+    [GeneratedRegex(
+        @"^([a-z]+(-\d{8}T\d{9}Z\.[a-z.]+|\.[0-9a-f]{32}\.partial)|(fingerprints\.tsv|decompiled\.c|decompiled\.failures\.tsv)(\.[0-9a-f]{32}\.partial)?)$",
+        RegexOptions.CultureInvariant)]
     private static partial Regex OwnName();
 
     /// <summary>A field of a tab-separated row: a tab or a line break in a name would split it.</summary>

@@ -87,8 +87,8 @@ public sealed class CodeTools
         "Decompile every function this program defines into one C file under the server's export folder, and reply with its " +
         "path and counts rather than the text. Each function is headed by a line '// -- fn @<entry>  <signature> --'. Those " +
         "the decompiler failed on are rows of a tab-separated file beside it, with the reason; the reply names the first " +
-        "few. Each call writes files of its own, named by written_at, and replaces none; this program's exports older than 7 " +
-        "days are deleted then. A large program takes minutes to hours. Other calls on it are answered " +
+        "few. Each call writes files of its own, named by written_at, and replaces none; the exports of any program older " +
+        "than 7 days are deleted then. A large program takes minutes to hours. Other calls on it are answered " +
         "meanwhile, each after the function then being decompiled, and an edit made meanwhile shows only in the functions " +
         "decompiled after it.")]
     public static async Task<object> DecompileAll(

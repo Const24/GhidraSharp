@@ -731,7 +731,7 @@ below says what an older server answers, it is one that reports this client's wi
   own, named by `written_at`. ([D136, D146, D153, D-B1-4](docs/mcp/decisions.md))
 - **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
   No call replaces a file there, so a reader holding an earlier export costs the next call nothing, and a write deletes
-  that program's exports older than seven days. ([D136, D-B1-4](docs/mcp/decisions.md))
+  the exports of every program there older than seven days. ([D136, D-B1-4, D-B1-9](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads

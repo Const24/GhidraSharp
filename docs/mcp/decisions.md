@@ -4351,3 +4351,24 @@ project it leaves as it was, and `OlderServerStartTests`, which reads the store 
   copy is kept only if it hashes to the sha the open hashed it to.
 - **What holds it:** `OlderServerStartTests` reads the same store files before and after an open refused for the server;
   `KeptBinaryTests` reads `binary_kept` after an open by path of an entry that had none.
+
+## D-B1-9 — a write ages the exports of every program, and the one-name files of earlier builds
+
+**Accepted (amends D-B1-4's bullet on what a write deletes; the rest of D-B1-4 stands).** D-B1-4 had a write delete only
+the writing program's exports. A program exported in a burst and never again then kept every file for good, where before
+its folder held one file per kind: a `decompile_all` of a large program is tens of MB a call. The one name per kind that
+builds before D-B1-4 rewrote did not have the new shape, so no write ever deleted it either.
+
+- **A write deletes the exports older than seven days in every program's folder** under the export folder, and
+  `older_exports_removed` counts them all. A program folder is one level down; what lies at the export folder's top is no
+  program's, and stays.
+- **The names that go are the server's own:** the shape D-B1-4 gives, the `.partial` files a cut-off call left, and
+  `fingerprints.tsv`, `decompiled.c` and `decompiled.failures.tsv` with their `.partial` files, the names builds before
+  D-B1-4 wrote. Whatever else a user put in a folder stays.
+- **`Destructive` stays false:** what goes is still these tools' own answers, past the age each description states, only
+  of any program now.
+- **Rejected: a sweep at the server's start.** A server that never exports leaves the folder as it found it, and a host
+  that starts many servers would walk the folder at each start for nothing.
+- **What holds it:** `WholeProgramToolsTests` ages an export of another program, the one-name files of both kinds, one a
+  cut-off earlier build left, a recent one of each, and a file at the export folder's top, and reads which went and the
+  count.

@@ -79,7 +79,7 @@ public sealed partial class GraphTools
         [Description("The program_id to query.")] string programId,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
-        [Description("Write every function's row to a file under the server's export folder and reply with its path, instead of a page. Each call writes a file of its own and replaces none; this program's exports older than 7 days are deleted then.")] bool toFile = false,
+        [Description("Write every function's row to a file under the server's export folder and reply with its path, instead of a page. Each call writes a file of its own and replaces none; the exports of any program older than 7 days are deleted then.")] bool toFile = false,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);

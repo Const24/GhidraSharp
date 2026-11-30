@@ -18,6 +18,9 @@ public sealed class WholeProgramToolsTests : IDisposable
 
     private readonly string _folder = Directory.CreateTempSubdirectory("ghidrasharp-exports-").FullName;
 
+    // The folder of the program the tests export, in the export folder as FolderFor makes it.
+    private string Program => Directory.CreateDirectory(Path.Combine(_folder, "prog_0123456789abcdef")).FullName;
+
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     private sealed class ClockAt(DateTimeOffset now) : TimeProvider
@@ -25,7 +28,7 @@ public sealed class WholeProgramToolsTests : IDisposable
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private ExportFiles.Folder Exports() => new(_folder, new ClockAt(Now));
+    private ExportFiles.Folder Exports() => new(_folder, Program, new ClockAt(Now));
 
     private static string PathIn(object reply, string field = "path") => (string)ToolReply.Field(reply, field)!;
 
@@ -75,7 +78,7 @@ public sealed class WholeProgramToolsTests : IDisposable
         Assert.Equal(ToolReply.Field(one, "code_hash"), fields[4]);
         Assert.Equal("helper", fields[7]);
         Assert.Equal(1, ToolReply.Field(reply, "functions"));
-        Assert.Empty(Directory.GetFiles(_folder, "*.partial"));
+        Assert.Empty(Directory.GetFiles(Program, "*.partial"));
     }
 
     // Rows are split back into names to match two releases, and a C++ name has commas of its own. No Ghidra name holds a space.
@@ -149,7 +152,7 @@ public sealed class WholeProgramToolsTests : IDisposable
         using var text = new StreamReader(reader);
         Assert.Equal(2, (await text.ReadToEndAsync(Ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
         Assert.Equal(0, ToolReply.Field(second, "older_exports_removed"));
-        Assert.Empty(Directory.GetFiles(_folder, "*.partial"));
+        Assert.Empty(Directory.GetFiles(Program, "*.partial"));
     }
 
     [Fact]
@@ -177,9 +180,37 @@ public sealed class WholeProgramToolsTests : IDisposable
         Assert.Equal(2, ToolReply.Field(reply, "older_exports_removed"));
     }
 
-    private string Aged(string name, int days)
+    // A program exported in a burst and never again, and the one name per kind that builds before each call had a file of
+    // its own rewrote: neither would ever go if only the writing program's own exports aged.
+    [Fact]
+    public async Task A_write_ages_the_exports_of_every_program_and_the_one_name_files_of_earlier_builds()
     {
-        var path = Path.Combine(_folder, name);
+        await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "prog_fedcba9876543210")).FullName;
+        var othersOld = Aged("decompiled-20251225T030405006Z.c", days: 8, other);
+        var othersRecent = Aged("fingerprints-20251230T030405006Z.tsv", days: 3, other);
+        var oneName = Aged("fingerprints.tsv", days: 8);
+        var othersOneName = Aged("decompiled.failures.tsv", days: 8, other);
+        var oneNameCutOff = Aged($"decompiled.c.{Guid.NewGuid():N}.partial", days: 8, other);
+        var oneNameRecent = Aged("decompiled.c", days: 2, other);
+        // The export folder itself holds no program's exports, so what is there is a user's.
+        var atTheTop = Aged("fingerprints-20251225T030405006Z.tsv", days: 8, _folder);
+
+        var reply = await GraphTools.FingerprintsToFileAsync(server.Client, Exports(), Ct);
+
+        Assert.False(File.Exists(othersOld));
+        Assert.False(File.Exists(oneName));
+        Assert.False(File.Exists(othersOneName));
+        Assert.False(File.Exists(oneNameCutOff));
+        Assert.True(File.Exists(othersRecent));
+        Assert.True(File.Exists(oneNameRecent));
+        Assert.True(File.Exists(atTheTop));
+        Assert.Equal(3, ToolReply.Field(reply, "older_exports_removed"));
+    }
+
+    private string Aged(string name, int days, string? folder = null)
+    {
+        var path = Path.Combine(folder ?? Program, name);
         File.WriteAllText(path, name);
         File.SetLastWriteTimeUtc(path, Now.UtcDateTime.AddDays(-days));
         return path;

@@ -363,7 +363,8 @@ A few are worth knowing about before you need them:
   in the server's export folder and reply with its path: a folder per program, and a file of its own for each call, named
   by kind and by the UTC time it was written, `fingerprints-20260102T030405006Z.tsv`, which the reply gives as `written_at`.
   No call replaces a file, so a reader with an earlier export open keeps it and costs the next call nothing. A write deletes
-  that program's exports older than seven days and says how many under `older_exports_removed`: copy what you want kept.
+  the exports of every program there older than seven days and says how many under `older_exports_removed`: copy what you
+  want kept (D-B1-9).
   The caller names no path, so a program's own content cannot steer a write anywhere else (D136, D-B1-4). `decompile_all`
   lists the functions the C lacks, with the reason, in a `.failures.tsv` beside it under the same time.
 - **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the
