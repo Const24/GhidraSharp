@@ -60,8 +60,8 @@ final class UndefinedCodeSweep {
 
     /**
      * The runs of a range in address order, at most {@code limit} of them as rows, and how many the sweep found from
-     * the range's start to where it ended: at the first run past a full page, or, counting them all, at the end of the
-     * range or of what one call reads.
+     * the range's start to where it ended: at the end of the range, at the first run past a full page when it does not
+     * count them all, or where it has read as much as one call reads.
      */
     static UndefinedCodeResult sweep(Program program, AddressSetView range, int floor, int limit, boolean countAll) throws Exception {
         UndefinedCodeSweep sweep = new UndefinedCodeSweep(program, floor);

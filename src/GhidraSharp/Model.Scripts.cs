@@ -235,8 +235,8 @@ public sealed record UndefinedCodePage
     public required int Total { get; init; }
 
     /// <summary>
-    /// False when the sweep stopped short of the end of its range: at the first run past a full page, or, counting
-    /// every run or with a page not yet full, having read as many instructions as one call reads.
+    /// False when the sweep stopped short of the end of its range: at the first run past a full page when not counting
+    /// every run, or having read as many instructions as one call reads, a page full or not.
     /// </summary>
     public required bool Complete { get; init; }
 

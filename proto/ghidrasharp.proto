@@ -891,8 +891,8 @@ message UndefinedCodeReply {
   // How many runs the sweep found from start to stopped_at, or to the end of the range when complete; the ones in
   // runs are among them.
   uint32 total = 5;
-  // False when the sweep stopped short of the end of the range: at the first run past a full page, or, with
-  // count_all or a page not yet full, having read as many instructions as one call reads.
+  // False when the sweep stopped short of the end of the range: at the first run past a full page without count_all,
+  // or having read as many instructions as one call reads, a page full or not.
   bool complete = 6;
   // Where a sweep that is not complete stopped: no run at or above it is in total. With count_all it lies past
   // next_start when the sweep met a run past the page, and a count goes on from here while the pages go on from

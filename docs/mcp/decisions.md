@@ -4165,15 +4165,16 @@ a script that decoded every gap.
   that a run can start in data that decodes ahead of the code, and the tool writes nothing: `decode` reads a run and
   `define_function` makes it a function.
 - **Bounded, and it says when it stopped short.** `start` and `end`, the end included, bound the sweep; a page is at most 1000
-  runs, 100 when not said, and `next_start` is the run the next page begins with. One call reads two million instructions at
-  most. A walk gives up after 4096 instructions with no end, and the places a failed walk passed are not walked from again,
-  so a run inside a longer straight line than that can be missed; the notice of an empty reply says a shorter run, or one
-  behind a word that does not decode, is not reported.
-- **A full page ends the sweep, and `countAll` counts.** A sweep that pages stops at the first run past its page, so a page
-  costs what its runs cost to find, and `total` comes only with `complete` true, when the sweep reached the end of the
-  range. Counting to the end on every page, as the tool first did, took every page of a large image to the call's budget:
-  review measured 107 pages of one image at 454 s. `countAll` asks for the count: the sweep reads on past the page, to the
-  end of the range or to its budget.
+  runs, 100 when not said, and `next_start` is where the next page begins. One call reads two million instructions at most,
+  and a sweep that spends them before it meets a run past its page gives where it stopped as `next_start`, which need not
+  start a run. A walk gives up after 4096 instructions with no end, and the places a failed walk passed are not walked
+  from again, so a run inside a longer straight line than that can be missed; the notice of an empty reply says a shorter
+  run, or one behind a word that does not decode, is not reported.
+- **A full page ends the sweep, and `countAll` counts.** A sweep that pages stops at the first run past its page, or at its
+  budget when it meets none, so a page costs what its runs and the next cost to find, the call's budget at most, and `total`
+  comes only with `complete` true, when the sweep reached the end of the range. Counting to the end on every page, as the
+  tool first did, took every page of a large image to the call's budget: review measured 107 pages of one image at 454 s.
+  `countAll` asks for the count: the sweep reads on past the page, to the end of the range or to its budget.
 - **Where a sweep stopped is `stopped_at`, apart from `next_start`.** A counting sweep that meets a run past its page and then
   spends its budget stops megabytes past that run. The reply first gave `next_start` as where it stopped and said `total`
   counts up to there, which was false wherever the sweep met one, and a count taken on from `next_start` counted the runs

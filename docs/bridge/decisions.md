@@ -1292,7 +1292,8 @@ walk reads what it read before, and what it gained is bounded where it is not th
   refused with the list.
 - **`FindUndefinedCode`:** `{start, end, min_instructions, limit, count_all}` in,
   `{runs, next_start, total, complete, stopped_at}` out, an `UndefinedCodeRun` per row,
-  `{address, length, instructions, ends_with}`. Without `count_all` the sweep stops at the first run past a full page.
+  `{address, length, instructions, ends_with}`. Without `count_all` the sweep stops at the first run past a full page, or at
+  its budget before it meets one, and `next_start` is where it stopped, which need not start a run.
 - **`GetInstructionCensus`:** `{start, end, language_id, walk, value_bits, limit}` in; out, the language and walk it read
   under, the counts, `mnemonics` and `variant_only` as `CensusMnemonic` rows, `{mnemonic, count, samples}`, and
   `value_ranges` as `CensusValueRange` rows, `{start, end, loads, samples}`, each sample a `CensusLoad`,

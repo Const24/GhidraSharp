@@ -25,12 +25,13 @@ public sealed partial class GraphTools
         "return, jump, computed_jump, or call for a call that does not return. It is a lead, not a verdict: on a " +
         "processor whose every word is an instruction, data decodes this way too, so raise minInstructions there. Fill, one " +
         "value repeated over 16 bytes or more, is never a run. Paginated by next_start: pass it as start, and it is null " +
-        "on the last page. The sweep stops once a page is full, so total, the runs from start to the end of the range, " +
-        "comes only with complete true, when the sweep reached that end. countAll sweeps on past the page: total then " +
-        "counts the runs from start up to stopped_at, where the sweep stopped having read as much as one call reads. " +
-        "stopped_at lies at or past next_start, past it when the sweep met a run past the page: take the pages from " +
-        "next_start, and a count goes on from stopped_at. survey_program carries that count for the whole program as " +
-        "undefined_code_runs.")]
+        "on the last page. A full page ends the sweep at the first run past it, which is next_start; a sweep that reads " +
+        "as much as one call reads before it meets one stops there, and next_start is that place, which need not start a " +
+        "run. So total, the runs from start to the end of the range, comes only with complete true, when the sweep " +
+        "reached that end. countAll sweeps on past the page: total then counts the runs from start up to stopped_at, " +
+        "where the sweep stopped having read as much as one call reads. stopped_at lies at or past next_start, past it " +
+        "when the sweep met a run past the page: take the pages from next_start, and a count goes on from stopped_at. " +
+        "survey_program carries that count for the whole program as undefined_code_runs.")]
     public static async Task<object> FindUndefinedCode(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -64,7 +65,7 @@ public sealed partial class GraphTools
         // A thousand runs are past what a host shows whole (D131), so the page ends where its size does.
         var budget = SizeCut.RowsChars;
         var kept = SizeCut.Fitting(rows, ref budget);
-        // Without countAll the sweep stopped at the first run off the page, and where it stopped is next_start.
+        // Without countAll, where the sweep stopped is next_start: the first run off the page, or where its budget ran out.
         var stoppedAt = countAll && !page.Complete ? page.StoppedAt : null;
         return new
         {

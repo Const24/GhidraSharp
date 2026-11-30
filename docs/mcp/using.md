@@ -252,11 +252,12 @@ jump or a call that does not return. `find_undefined_code` lists them a page at 
 every word is an instruction, so raise the floor there. Fill is never a run. A program with no instruction at all is read at the
 width its language's instructions decode to, two bytes on SuperH and four on ARM, and not at the alignment the language declares.
 
-A full page ends the sweep: `next_start` is the first run past the page, and `total`, the runs from `start` to the end of the
-range, comes only with `complete` true, when the sweep reached that end. A page also ends where its size would pass what a host
-shows whole. `countAll` sweeps on past the page to count the runs, two million instructions at most in one call, which takes
-seconds: `complete` false then comes with `stopped_at`, where the sweep stopped, and `total` counts the runs from `start` up to
-there. `stopped_at` lies at or past `next_start`, past it when the sweep met a run past the page, so take the next page from
+A full page ends the sweep at the first run past it, which is `next_start`; a sweep that reads as much as one call reads before
+it meets one stops there, and `next_start` is that place, which need not start a run. `total`, the runs from `start` to the end
+of the range, comes only with `complete` true, when the sweep reached that end. A page also ends where its size would pass what
+a host shows whole. `countAll` sweeps on past the page to count the runs, two million instructions at most in one call, which
+takes seconds: `complete` false then comes with `stopped_at`, where the sweep stopped, and `total` counts the runs from `start`
+up to there. `stopped_at` lies at or past `next_start`, past it when the sweep met a run past the page, so take the next page from
 `next_start` and go on counting from `stopped_at`. `survey_program` counts this way once in every call, and its `undefined_code`
 says `complete` false and `stopped_at` when the count is of a part of the program, a count of 0 included.
 
