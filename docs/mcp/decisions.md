@@ -4070,7 +4070,8 @@ plan, and `memory_map` reports the flag for every block.
   proto's `MemoryRange`, and part of the placement an import is found by.
 - **Unset and `false` are one plan.** The canonical form leaves the field out unless it is true, so a plan stated
   before the field existed keeps its text, its tag and its store entry, and `volatile: false` reopens that import
-  rather than making a third. `ImportTagTests` holds a tag hashed from the 0.7.x text.
+  rather than making a third. `ImportTagTests` holds a tag hashed from the text a 0.8.0 candidate's store wrote, before
+  `volatile` and `context` existed.
 - **Only ever set.** A range the plan carves or makes starts out not volatile, and a plan cannot name a block the
   processor's definition made, so there is no flag to clear.
 - **Not built: volatility of one data item.** A mutability setting on a defined datum does the same for one register,
@@ -4086,8 +4087,15 @@ made the old way. `open_program` refuses one of those, and the refusal names the
 - **Told by the program, not by a version.** The server compares each block of the processor's definition with where
   the definition places it and reports the ones that sit exactly one image base away (`displaced_blocks` in the open
   reply). A candidate of 0.8.0 imported the old way as much as 0.7.x did, and an `.import` record's server version
-  cannot tell them apart; the blocks can. An import under a language that places no blocks, or at base 0, has nothing
-  displaced and opens as it always did.
+  cannot tell them apart; the blocks can. An import at base 0, or under a language that places no blocks and names no
+  entry points, has nothing displaced and opens as it always did.
+- **Entry points too, under a language that places no blocks.** The old move took the processor's entry points along
+  and left their labels, pinned outside any block of the processor's, where the definition has them. So under ARM and
+  every other language whose definition names entry points, the old import's analysis started at the image's words one
+  base away, and an import under the same key now starts elsewhere (B-A2-1): reusing the entry would answer with what the
+  key no longer makes. The server reports each entry point of the definition that sits one base away while none sits
+  where the definition has it (`displaced_entry_points`), which no import made since leaves, and `open_program` refuses
+  such an entry the same way, naming the entry point and the way to start analysis at the image's words again.
 - **A refusal, and the key stays.** Rejected: a new key for raw imports with a base. It would move every such import
   to a new `program_id`, markup and journal, the many under languages with no blocks of their own among them, to
   mark the few that are wrong. Rejected too: opening it with a notice. Every answer about the processor's own
@@ -4163,8 +4171,10 @@ listing and hash them itself, per function.
 - **Named for what it hashes.** `bytes_hash` would read as the body's bytes, pool and padding included, and a function
   whose pool holds another address would then differ from its copy. The prefix names the recipe, as `v2:` does for
   the text, so a recorded value says which rule made it.
-- **A column of the file, right after `code_hash`.** The file and the record are new in this release, so no reader
-  holds a column by its place yet. A function with no instructions has neither hash.
+- **A column of the file, right after `code_hash`.** The file and the record are new since 0.7.x, so no released
+  reader holds a column by its place. One that does shifts by a column after `code_hash`: this repository's batch test
+  did until it read the columns by the header's names, and a reader of a 0.8.0 candidate's file would. A function with
+  no instructions has neither hash.
 - **Equal means the same instruction bytes and nothing more.** Code that moved hashes equal only where no instruction
   encodes a distance that changed or an absolute address. Unequal says the bytes differ somewhere, not where.
 - **Rejected: a flag that turns masking off in `code_hash`.** One column would then mean two things, and a recorded
@@ -4241,8 +4251,14 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   is refused as `differs`, with the standing layout in `stood`, unless `replace` is true: data may already be of the
   type, and a replace changes what that data reads as. A call makes every type it names or none.
 - **A line of its own kind, `define_struct`,** holding the definition as stated and `types`, the paths it made. It is an
-  edit in every count, and `old` holds the layout a replace took. `replay_markup` states the type lines first, in the
-  journal's order, then the edits: a `set_type` line is then checked against a program that has its type.
+  edit in every count, and `old` holds the layout a replace took. `replay_markup` states the type lines first, then the
+  edits: a `set_type` line is then checked against a program that has its type.
+- **A type line goes after the lines that state a type it names.** A replace supersedes the type's first line, so its
+  last can stand after the line of a struct that holds it, and in the journal's order a rebuilt store refused that struct
+  as naming a type it lacks, and the `set_type` of it after, until a second pass. A line names a type when the type's
+  name is a word of its fields' types or its source and the line does not state it itself; otherwise, and among lines
+  that name each other, the journal's order holds. A dry run writes no type, so a line that names one a type line of the
+  same replay makes is counted as `applied` unchecked, and the note says how many were.
 - **Only a type's last definition is stated.** A line whose every type a later line states is superseded. A line of C
   source with one type stated later stays for its others, and is laid out around the layout that stands for that type
   (B-A2-4), so that a program holding what the two lines made together reads as `existing` and a second replay writes

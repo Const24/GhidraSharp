@@ -1286,15 +1286,25 @@ true peripheral address was refused as overlapping something else, and nothing i
 - **Rejected: the raw loader's own base option with the image base left at 0.** It places the blocks right, and the
   program then reports base 0. The base in every reply, in the store's record and in a script's
   `currentProgram.getImageBase()` is the stated one, and stays so.
+- **The processor's entry points stay with its labels.** The definition's entry points (ARM's vectors, Reset at `4` on
+  Cortex-M) are made again at the processor's addresses with their labels, as Ghidra's own raw load at that base makes
+  them, under a language that places no blocks too. Where the image has no bytes there, analysis does not start from
+  them: a Cortex-M image at `0x08000000` is no longer analyzed from its vector slots. Rejected: entry points that follow
+  the image, as the old move left them. Their labels stayed at the processor's addresses, so the program named one place
+  and started at another, and the rule would differ from Ghidra's own for the same placement. A caller whose image starts
+  with its vectors says so, with `entry_point`, a `code` seed, or a `pointers` seed over the table.
 - **A container's import is unchanged.** A loader that read a container placed everything in one layout, and a
   stated base moves that layout as one.
 - **An older import is reported, not repaired.** `OpenProgramReply.displaced_blocks` lists each block of the
   definition that sits exactly one image base from where the definition places it, on a raw program whose base is not
   0. The definition says where a block goes only by making it, so the engine makes the blocks in a program nothing
   keeps and reads their starts. The client gives it as `ProgramInfo.DisplacedBlocks` and leaves the choice to the
-  caller; the MCP server refuses such a program (D-A2-2).
+  caller; the MCP server refuses such a program (D-A2-2). `displaced_entry_points` does the same for the
+  definition's entry points, as `ProgramInfo.DisplacedEntryPoints`: one that sits a base away where none sits at the
+  definition's address, which only the old move leaves, since an import now makes each at the definition's address.
 - **What holds it:** `ImportPlanIntegrationTests` compares the processor's blocks of an import at base 0 with one at
-  `0x80000000`, block by block, and the label of a timer register.
+  `0x80000000`, block by block, and the label of a timer register, and reads Cortex-M's entry points of an import at
+  `0x08000000`, and the refusal of one whose base moved them.
 
 ## B-A2-2 — `GetFlowBody` follows a function's body from an address without making the function
 
@@ -1385,7 +1395,9 @@ names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-
 
 - **One message, `ContextValue`,** on both requests: `register`, `value`, and `start` and `end`, both empty for
   everywhere the program has memory. The value is `uint64` and is read as unsigned, so a field wider than 64 bits
-  takes only the values that fit in them.
+  takes only the values that fit in them. The widest field of Ghidra 12.2's languages is 32 bits (Hexagon's
+  `packetBits`), so the MCP server's signed 64-bit value, 0 to 2^63-1, holds every value a field takes, and its
+  description says that range.
 - **Checked against the language before any is used.** The register must be a field of the context register under its
   own name, and not the context register itself, which would set every field at once. A value
   past the field's width, a range stated by one bound, an end before its start, and two entries for one field that

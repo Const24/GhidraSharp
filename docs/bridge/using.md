@@ -64,8 +64,10 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
 
 - **The base moves the image and nothing else.** Blocks and labels the language's definition places, such as a
   microcontroller's peripheral registers, stay at the processor's addresses, and one the image lies over is not made:
-  `ImportReport.Warnings` names it. A program imported by a server before 0.8.0 has them moved with the base, and
-  `ProgramInfo.DisplacedBlocks` lists them on every open; import such a program again.
+  `ImportReport.Warnings` names it. So do its entry points, ARM's vectors among them, and analysis does not start at an
+  image's first words unless `entryPoint` or a seed says so. A program imported by a server before this fix, 0.8.0's
+  candidates among them, has them moved with the base, and `ProgramInfo.DisplacedBlocks` and
+  `ProgramInfo.DisplacedEntryPoints` list them on every open; import such a program again.
 - **Read-only code** lets the decompiler read a literal pool or a jump table as constants; a raw import's one block is
   writable, where it will not.
 - **`Volatile`** marks bytes that change without the program writing them, as a peripheral register's do. Without it
@@ -85,7 +87,7 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   instruction stands is refused. It is for an instruction set that a bit of the context names and no language starts
   in, as PowerPC's `vle` under a VLE language. `DecodeInstructionsAsync(address, context: ...)` reads the bytes under
   the same values and writes nothing, on the program's language or another. A name the language's context register has
-  no field of, or a value past the field's width, fails either call, and the message lists the fields.
+  no field of fails either call, and the message lists the fields; a value past the field's width fails it naming the width.
 - **A struct the program does not have** is made with `DefineStructAsync(name, fields)`, each field a
   `StructField(offset, type, name)`, or with `DefineTypesFromSourceAsync(cSource)`, which makes every type C declarations
   declare; `ApplyDataTypeAsync` then takes the name, and `Name[16]` for an array of it. A definition that cannot be made

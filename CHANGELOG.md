@@ -325,13 +325,22 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
   against the schema too. The reply's `encoding` is one of the first four: `ascii`, not `us-ascii`; `utf-16le`, not `utf-16`;
   `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118, D160](docs/mcp/decisions.md))
-- **Re-import a raw image that was opened with a `baseAddress` under a language whose definition places memory blocks.**
-  Until this release the base moved those blocks and the labels in them with the image (Fixed, below), and the store keeps the
-  programs imported that way. `open_program` now refuses such an import, naming a block, where it is and where the processor
-  has it, and the folder to move out of the store; the next open with the same placement imports it afresh under the same
-  `program_id`, and `replay_markup` puts the journal's edits back. Only an import that has a displaced block is refused: one
-  under a language that places none, SuperH and PowerPC among them, opens as before. A library reads the same from
-  `ProgramInfo.DisplacedBlocks`, and is not refused. ([D-A2-2](docs/mcp/decisions.md), [B-A2-1](docs/bridge/decisions.md))
+- **Re-import a raw image that was opened with a `baseAddress` under a language whose definition places memory blocks or
+  names entry points.** Until this release the base moved those blocks, the labels in them and the processor's entry points
+  with the image (Fixed, below), and the store keeps the programs imported that way. `open_program` now refuses such an
+  import, naming a block or an entry point, where it is and where the processor has it, and the folder to move out of the
+  store; the next open with the same placement imports it afresh under the same `program_id`, and `replay_markup` puts the
+  journal's edits back. Entry points are named by ARM's languages (Cortex-M's vectors and the classic ones), AArch64, AVR,
+  the 68HC05, 68HC08, HCS08 and HCS12 families, M16C, MSP430, PIC, SPARC V9, V850, Z80, the 6502, 8048, 8085 and MCS-96
+  among others, so their raw imports with a base are refused too. Only an import that has a displaced block or entry point
+  is refused: one under a language that places and names neither, SuperH and PowerPC among them, opens as before. A library
+  reads the same from `ProgramInfo.DisplacedBlocks` and `ProgramInfo.DisplacedEntryPoints`, and is not refused.
+  ([D-A2-2](docs/mcp/decisions.md), [B-A2-1](docs/bridge/decisions.md))
+- **Under those languages analysis of a raw image at a base no longer starts at the image's first words.** The processor's
+  entry points now stay where the processor has them, as Ghidra's own raw import at that base leaves them, so a Cortex-M
+  image at `0x08000000` is no longer analyzed from its vector slots, which the old move put its entry points on. Where the
+  image's own words are where code starts, say so: `entryPoint`, `code` rows in `seedFile` for code, and a `pointers` row for
+  a vector table, or `define_pointed_functions` on the open program. ([B-A2-1](docs/bridge/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -345,9 +354,11 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **Every new line ends with `source_revision`,** the commit the server that wrote it was built from, 40 hexadecimal digits, or
   null where its build read none. A `markup_history` row has it too; a line from 0.7.x has none.
   ([D164](docs/mcp/decisions.md))
-- **New kinds:** `set_type` and `define_function` edits, `script_result`, `import`, `writable_open`, `save_attempt`, `save`,
-  `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`. [`docs/mcp/architecture.md`](docs/mcp/architecture.md)
-  lists each kind's fields.
+- **New kinds:** `set_type`, `define_function` and `define_struct` edits, `script_result`, `import`, `writable_open`,
+  `save_attempt`, `save`, `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`.
+  [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries
+  `instruction_set_bit` when the address's low bit named the instruction set, and an `import` line's `placement` carries
+  `context` when the import stated context register values.
 - **A script's source is not in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal, and `markup_history` with
   `includeScriptSource` returns the text.
 - **`markup_history` rows have `kind`, not `tool` and `action`,** with a kind's own fields beside the common ones; a format 1 edit
@@ -397,15 +408,16 @@ below says what an older server answers, it is one that reports this client's wi
   program has memory. An import sets them after the memory plan and before the first instruction is decoded; a decode
   reads the bytes under them, over what the program records or the named language starts with, and writes nothing. No
   language Ghidra ships starts with PowerPC's `vle` bit set, so a VLE image decoded as plain PowerPC under every one of
-  them, and only a script could set the bit. A name the context register has no field of, or a value past the field's
-  width, fails the call and lists the fields. `DecodeInstructionsAsync` gained the parameter before `ct`, so a call
+  them, and only a script could set the bit. A name the context register has no field of fails the call and lists the
+  fields, and a value past the field's width fails it naming the width. `DecodeInstructionsAsync` gained the parameter before `ct`, so a call
   that passes the token by position names it now. ([B-A2-5](docs/bridge/decisions.md))
 - **`DefineStructAsync` and `DefineTypesFromSourceAsync`** make data types on the open program: a struct from fields at
   stated offsets, or every struct, union, enum and typedef that C declarations declare, read by Ghidra's C parser.
   `ApplyDataTypeAsync` took a type by name only, so a struct the program lacked could be made only by a script. A
   definition that cannot be made is a `Refusal` on the outcome and writes nothing; a name standing with another layout
   is `differs` unless `replace` is set, which gives it the stated layout with its data following; `checkOnly` writes
-  nothing. ([B-A2-4](docs/bridge/decisions.md))
+  nothing; `keepStanding` names the types of a source stated again that keep the layout they stand with, as after one
+  was replaced. ([B-A2-4](docs/bridge/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
@@ -481,7 +493,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`GetFlowBodyAsync`** follows the code from an address no function holds by the rule Ghidra makes a function's body with,
   and writes nothing: the body's ranges and size, its instructions, the functions it calls, how many instructions it decoded
   because the listing had none there, and where decoding stopped. `CodeFingerprint.Of` takes that `FlowBody`, and refuses
-  one cut at `maxInstructions`. ([B-A2-2](docs/bridge/decisions.md))
+  one cut at `maxInstructions`. Code that only jumps away is followed through its jump, where `DefineFunctionAsync` makes
+  a thunk of it. ([B-A2-2](docs/bridge/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
   counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
   masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
@@ -609,8 +622,8 @@ below says what an older server answers, it is one that reports this client's wi
   import it is set before anything is decoded and is part of the import's identity, so stating it opens another import
   beside the first, and an import made without it keeps its id and its folder. `open_program`, `list_programs` and
   `list_store` give it back, the journal's import line keeps it, and a wiped store is imported again under it. On
-  `decode` it holds for that call and writes nothing. A register the context has no field of, or a value past the
-  field's width, is refused, and the refusal lists the fields. ([D-A2-9](docs/mcp/decisions.md))
+  `decode` it holds for that call and writes nothing. A register the context has no field of is refused, and the
+  refusal lists the fields; a value past the field's width is refused naming the width. ([D-A2-9](docs/mcp/decisions.md))
 - **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
   offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
   and a table of records could be typed only one field at a time. A name that stands with another layout is refused as
@@ -969,9 +982,9 @@ below says what an older server answers, it is one that reports this client's wi
   `baseAddress`, and `open_program` with one, moved every block of the default address space by the base, the blocks a
   language's definition places among them: under `tricore:LE:32:tc29x` at base `0x80000000` the timer registers the processor
   has at `f0000000` sat at `70000000` with their labels, so a peripheral access resolved to another block's names or to no
-  block. The image's block now goes to the base and the processor's blocks and labels stay; one the image lies over is not
-  made, and the import's warnings say so. The reported base is still the stated one. A program imported before the fix is not
-  repaired: import it again (What you have to change, above). ([B-A2-1](docs/bridge/decisions.md))
+  block. The image's block now goes to the base and the processor's blocks, labels and entry points stay; one the image lies
+  over is not made, and the import's warnings say so. The reported base is still the stated one. A program imported before
+  the fix is not repaired: import it again (What you have to change, above). ([B-A2-1](docs/bridge/decisions.md))
 
 ### Under the hood
 

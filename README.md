@@ -107,8 +107,8 @@ unless its line names the client's methods in parentheses after the RPC.
 - `OpenProgram` — open an analyzed project's program by its name, its path, or the SHA-256 of the file it was
   imported from (looked for only once the project's lock is taken); or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analyzed and saved; takes
-  `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions and a volatile
-  mark, analyzer switches and code, function and pointer-table seeds, reporting what became of each
+  `baseAddress`/`entryPoint` for a headerless image, a plan of memory ranges with permissions and a volatile mark,
+  context register values, analyzer switches and code, function and pointer-table seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from; asked to
   compare, it says for each what the other languages of its processor decode that it does not
@@ -170,6 +170,10 @@ unless its line names the client's methods in parentheses after the RPC.
   reads the bytes at an address as a type with nothing written
 - `ListDataItems` — the defined data in an address range, or its bytes read one after another as a type
 - `GetDataType` — a named struct/union/enum's full member layout
+- `DefineStruct` (`DefineStructAsync`, `DefineTypesFromSourceAsync`) — make a struct from fields at stated offsets, or
+  every type C declarations declare, so that `ApplyDataType` can name it, in memory until `SaveProgram` as the writes
+  below are; a name that stands with another layout is refused unless replacing is asked for, and the reply has a row
+  for each type or why none was made
 
 ### Writing findings back
 
@@ -178,7 +182,7 @@ that `CreateProject` left open or that was opened with `writable: true`. On a pr
 with no project, a write still succeeds and shows in later reads; the save is what fails, and the writes are gone
 when the program closes. `RenameSymbol`, `SetComment` and `SetBookmark` return the value they replaced,
 `CreateLabel` returns nothing, `DefineFunction` the function or why it was refused, `DefinePointedFunctions` a row for
-each pointer, `DefineStruct` a row for each type or why none was made, and `Analyze` the counts.
+each pointer, and `Analyze` the counts.
 `GetComments`, `ListComments` and `GetBookmarks` only read.
 
 - `RenameSymbol` (`RenameSymbolAtAsync`, `RenameSymbolByNameAsync`) — name a function, label or global
@@ -187,9 +191,6 @@ each pointer, `DefineStruct` a row for each type or why none was made, and `Anal
   language that keeps its instruction set in the low bit (ARM's Thumb) is the even one decoded under that set
 - `DefinePointedFunctions` — read a table of code pointers at an address and make a function where each leads, by the
   rule an import's pointer-table seed is read by
-- `DefineStruct` (`DefineStructAsync`, `DefineTypesFromSourceAsync`) — make a struct from fields at stated offsets, or
-  every type C declarations declare, so that `ApplyDataType` can name it; a name that stands with another layout is
-  refused unless replacing is asked for
 - `Analyze` — run auto-analysis again over the program or one range, with analyzers switched for that run alone,
   counting functions and instructions before and after
 - `SetComment` / `GetComments` — comments, all five Ghidra types

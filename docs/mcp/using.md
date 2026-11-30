@@ -173,9 +173,10 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 `list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not
 `sh2`). The base matters as much as the processor: at the loader's default of 0 the image's own
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
-the base unless `entryPoint` says otherwise, and a raw block is marked executable. Blocks the processor's definition places,
-such as a microcontroller's peripheral registers, stay at the processor's addresses whatever the base; one the image lies over
-is not made, and `import.warnings` says so.
+the base unless `entryPoint` says otherwise, and a raw block is marked executable. Blocks, labels and entry points the processor's
+definition places, such as a microcontroller's peripheral registers or ARM's vectors, stay at the processor's addresses whatever
+the base; a block the image lies over is not made, and `import.warnings` says so. A vector table the image holds is read where a
+`pointers` row of `seedFile` names it, or `define_pointed_functions` reads it after the import.
 
 The language variant matters too. Under a language that lacks an instruction the image uses, decoding stops at the first one, and the
 code behind it is never reached. `list_languages` with a `filter` says, for each language it matches, what each other language
@@ -198,7 +199,7 @@ Four more things only you can know, all part of the import's identity, so one th
     volatile, every read of the range and every write to it stays in the C.
   - **Marking code `rx` is what exposes a second loss, and `volatile` cures that one too.** Once the pool that holds a register's
     address is a constant, a write to that register from a function that never returns is dropped, since nothing reads it back: a
-    routine that feeds a register for ever decompiles to an empty loop. With the register's range volatile the write is kept.
+    routine that feeds a register forever decompiles to an empty loop. With the register's range volatile the write is kept.
   - `memory_map` says `volatile` on each block.
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
@@ -234,8 +235,8 @@ Four more things only you can know, all part of the import's identity, so one th
     it for a table; `survey_program`'s `decoded_by_variants` names variants to try. State `context` where none does.
   - **A register is a field of the context register in the language's own spelling,** `vle` and not `VLE`. Any other name,
     a register that is no part of the context among them, refuses the import, and the refusal lists the fields the language
-    has. So does a value past the field's width, a range with no memory in it, and two entries for one register that
-    overlap. An entry for a range stands over one for everywhere.
+    has. A value past the field's width refuses it too, and that refusal names the width; so do a range with no memory in it
+    and two entries for one register that overlap. An entry for a range stands over one for everywhere.
   - **It works on a container too:** an ELF the loader left in one set imports in the other with the bit stated.
   - `open_program`, `list_programs` and `list_store` give the `context` an import was made with, and a wiped store is
     imported again under the one on the journal's import line.
@@ -444,12 +445,14 @@ A few are worth knowing about before you need them:
   struct, union, enum and typedef it declares, or none of them.
   - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
     the call is refused as `differs`, and `stood` gives the layout that stands; `replace: true` gives the type the stated
-    layout, and data already of that type follows it.
+    layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
+    length, as `data_at` shows.
   - **A refusal is an answer:** `defined` is false, and `refusal` is `unknown_type`, `fields_overlap`, `past_size`,
     `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
   - **The journal line holds the definition,** so `replay_markup` states it again before any `set_type` line: a rebuilt
-    store gets the type back before the data that names it. Only a type's last definition is stated, and a `set_type` of
-    `Rec6[16]` then lands as it did.
+    store gets the type back before the data that names it. Only a type's last definition is stated, after the lines of
+    the types it names, and a `set_type` of `Rec6[16]` then lands as it did. A dry run counts a line that names a type the
+    replay makes as `applied` unchecked, as the type is not there to check it against, and its note says how many.
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
