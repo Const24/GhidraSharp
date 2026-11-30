@@ -161,6 +161,7 @@ public sealed class ReplaySweepIntegrationTests
         "R4 A0 I8 R8 A0", // Rec held short through an array of it, then typed again
         "R8 TD I8 Y0 R12 Y0", // Rec held short through a typedef of it, then typed again
         "R8 H R12", // a replace refused, as it would lay out again a struct that holds Rec and is not stated
+        "R4 I4 A0 T0", // Rec's array, then Rec at one place: the fold keeps only Rec, so the int the array took stays
     ];
 
     public static TheoryData<string> NamedRows => [.. Named];
@@ -278,7 +279,7 @@ public sealed class ReplaySweepIntegrationTests
             {
                 yield return string.Join(' ', sequence);
             }
-            if (n == length)
+            if (n >= length)
             {
                 yield break;
             }
@@ -310,7 +311,7 @@ public sealed class ReplaySweepIntegrationTests
             {
                 typedTwice.Add(string.Join(' ', sequence));
             }
-            if (sequence.Count == Math.Max(held, retyped))
+            if (sequence.Count >= Math.Max(held, retyped))
             {
                 return;
             }
