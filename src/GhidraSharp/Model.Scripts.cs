@@ -242,8 +242,8 @@ public sealed record UndefinedCodePage
 
     /// <summary>
     /// Where a sweep that is not <see cref="Complete"/> stopped: no run at or above it is in <see cref="Total"/>.
-    /// Counting every run, it lies past <see cref="NextStart"/> once a page has filled, and a count goes on from
-    /// here while the pages go on from <see cref="NextStart"/>. <c>null</c> when the sweep is complete.
+    /// Counting every run, it lies past <see cref="NextStart"/> when the sweep met a run past the page, and a count
+    /// goes on from here while the pages go on from <see cref="NextStart"/>. <c>null</c> when the sweep is complete.
     /// </summary>
     public string? StoppedAt { get; init; }
 }

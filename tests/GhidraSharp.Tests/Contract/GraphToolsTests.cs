@@ -319,7 +319,7 @@ public sealed class GraphToolsTests
     }
 
     // The fake stands for a sweep that read as much as one call reads: next_start was given as where it stopped, and
-    // "total counts the runs up to there" was false wherever the page filled first (D-A1-3).
+    // "total counts the runs up to there" was false wherever the sweep met a run past the page (D-A1-3).
     [Fact]
     public async Task A_sweep_that_stopped_short_says_where_it_stopped_apart_from_where_the_next_page_starts()
     {

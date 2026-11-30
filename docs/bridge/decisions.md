@@ -1303,7 +1303,7 @@ walk reads what it read before, and what it gained is bounded where it is not th
   number below one.
 - **Where a walk stopped is on the wire, never inferred.** `next_start` is empty at the end of the range, and the client
   gives null for it. `FindUndefinedCode` has `complete` beside it, because its `next_start` also pages rows of a sweep that
-  did reach the end, and `stopped_at`, because a sweep that counts on past its page stops far from where the next page
+  did reach the end, and `stopped_at`, because a sweep that counts on past a run off its page stops far from where the next page
   starts: `total` counts the runs from `start` up to `stopped_at`, which is empty when the sweep reached the end. The census
   has only its budget to stop it, and the site list only its page.
 - **The limits are the server's.** A page is at most 1000 rows, a sweep or a census reads two million instructions in one

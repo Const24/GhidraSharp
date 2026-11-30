@@ -377,8 +377,8 @@ public sealed class FlowWalkImageTests
         Assert.Equal(4, armCensus.Alignment);
     }
 
-    // A sweep that fills its page and then reads on to its budget stopped megabytes past next_start, and said next_start
-    // was where it stopped: a count taken on from there counted the runs between twice (D-A1-3).
+    // A sweep that meets a run past its page and then reads on to its budget stopped megabytes past next_start, and said
+    // next_start was where it stopped: a count taken on from there counted the runs between twice (D-A1-3).
     [Fact]
     public async Task A_sweep_that_read_as_much_as_one_call_reads_says_where_it_stopped_and_a_count_goes_on_from_there()
     {

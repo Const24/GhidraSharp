@@ -4174,9 +4174,9 @@ a script that decoded every gap.
   range. Counting to the end on every page, as the tool first did, took every page of a large image to the call's budget:
   review measured 107 pages of one image at 454 s. `countAll` asks for the count: the sweep reads on past the page, to the
   end of the range or to its budget.
-- **Where a sweep stopped is `stopped_at`, apart from `next_start`.** A counting sweep that fills its page and then its budget
-  stops megabytes past the first run off the page. The reply first gave `next_start` as where it stopped and said `total`
-  counts up to there, which was false wherever the page filled first, and a count taken on from `next_start` counted the runs
+- **Where a sweep stopped is `stopped_at`, apart from `next_start`.** A counting sweep that meets a run past its page and then
+  spends its budget stops megabytes past that run. The reply first gave `next_start` as where it stopped and said `total`
+  counts up to there, which was false wherever the sweep met one, and a count taken on from `next_start` counted the runs
   between twice. `stopped_at` is where the sweep stopped, `total` counts the runs from `start` up to it, and a count goes on
   from it, while the next page starts at `next_start`. On the wire a paging sweep's `stopped_at` is its `next_start`; the tool
   gives `stopped_at` and a `total` short of the range only for a sweep asked to count.

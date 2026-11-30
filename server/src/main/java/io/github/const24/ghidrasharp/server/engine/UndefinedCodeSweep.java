@@ -80,8 +80,8 @@ final class UndefinedCodeSweep {
             ConstantFill fill = new ConstantFill(sweep.memory);
             while (at != null && at.compareTo(last) <= 0) {
                 if (sweep.read >= BUDGET) {
-                    // Where the sweep stopped is not where the next page starts once a page has filled: said as one,
-                    // the first run off the page passed for the end of a count that ran megabytes past it.
+                    // Where the sweep stopped is not where the next page starts once it met a run past a full page: said
+                    // as one, the first run off the page passed for the end of a count that ran megabytes past it.
                     String here = at.toString();
                     return new UndefinedCodeResult(true, "", rows, nextStart.isEmpty() ? here : nextStart, total, false, here);
                 }

@@ -256,9 +256,9 @@ A full page ends the sweep: `next_start` is the first run past the page, and `to
 range, comes only with `complete` true, when the sweep reached that end. A page also ends where its size would pass what a host
 shows whole. `countAll` sweeps on past the page to count the runs, two million instructions at most in one call, which takes
 seconds: `complete` false then comes with `stopped_at`, where the sweep stopped, and `total` counts the runs from `start` up to
-there. `stopped_at` lies at or past `next_start`, past it once a page has filled, so take the next page from `next_start` and
-go on counting from `stopped_at`. `survey_program` counts this way once in every call, and its `undefined_code` says `complete`
-false and `stopped_at` when the count is of a part of the program, a count of 0 included.
+there. `stopped_at` lies at or past `next_start`, past it when the sweep met a run past the page, so take the next page from
+`next_start` and go on counting from `stopped_at`. `survey_program` counts this way once in every call, and its `undefined_code`
+says `complete` false and `stopped_at` when the count is of a part of the program, a count of 0 included.
 
 `decode` reads what the bytes at an address are without writing: instructions in address order, under the program's language or the
 `languageId` you name, each row saying in `in_listing` whether the listing holds it. `text` reads as the listing writes it, so an

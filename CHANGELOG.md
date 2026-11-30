@@ -405,7 +405,7 @@ below says what an older server answers, it is one that reports this client's wi
 - **`FindUndefinedCodeAsync`** sweeps the executable blocks for runs of undefined bytes that decode from their start to a
   return or a jump, code no flow reached, a page at a time: a full page ends the sweep at `NextStart`. With `countAll` it
   counts on, to the end of the range or to what one call reads, and `Complete` false then comes with `StoppedAt`, where the
-  sweep stopped and `Total` ends, which is not where the next page starts.
+  sweep stopped and `Total` ends, while the next page starts at `NextStart`.
   **`GetInstructionCensusAsync`** counts the instructions of a range by mnemonic, the ones only a language you name reads,
   and the values loaded from addresses the instructions fix, over the listing or over the bytes. Both are leads the server
   walks under a bound, where a script was the only way. ([D-A1-3, D-A1-4](docs/mcp/decisions.md),

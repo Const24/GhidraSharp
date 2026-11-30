@@ -894,8 +894,9 @@ message UndefinedCodeReply {
   // False when the sweep stopped short of the end of the range: at the first run past a full page, or, with
   // count_all or a page not yet full, having read as many instructions as one call reads.
   bool complete = 6;
-  // Where a sweep that is not complete stopped: no run at or above it is in total. With count_all and a full page it
-  // lies past next_start, and a count goes on from here while the pages go on from next_start. Empty when complete.
+  // Where a sweep that is not complete stopped: no run at or above it is in total. With count_all it lies past
+  // next_start when the sweep met a run past the page, and a count goes on from here while the pages go on from
+  // next_start. Empty when complete.
   string stopped_at = 7;
 }
 
