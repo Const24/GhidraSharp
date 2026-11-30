@@ -67,16 +67,29 @@ public sealed record JavaLocation(JavaSource Source, string? Path, string? Versi
 
 /// <summary>
 /// The command line a launch hands java, against what this machine takes (<see cref="GhidraServer.MeasureCommandLine(GhidraServerOptions?)"/>).
-/// Windows takes a command line of 32,767 characters, and java there reads its classpath through the machine's ANSI code
-/// page: a jar under a folder that code page cannot write is one java does not find. Elsewhere neither holds.
+/// Windows takes a command line of 32,767 characters, and java there reads the line, and finds its own runtime, through
+/// the machine's ANSI code page. The classpath is not on the line: a start writes it into a jar's manifest, which java
+/// reads whole, so the line holds java's path, the JVM options and that jar's name. Elsewhere neither limit holds.
 /// </summary>
 /// <param name="Length">Its length in characters, with the java's path and every quote.</param>
 /// <param name="Limit">The most characters the operating system takes, or <c>null</c> where it sets no limit a launch can reach.</param>
 /// <param name="CodePage">The ANSI code page java reads its command line through, or <c>null</c> off Windows.</param>
-/// <param name="UnwritablePath">The first classpath entry, or the argfile, that the code page cannot write; <c>null</c> when
-/// it writes them all, as a machine set to UTF-8 does.</param>
-public sealed record ServerCommandLine(int Length, int? Limit, int? CodePage, string? UnwritablePath)
+/// <param name="UnwritableText">What the code page cannot write, first of: the java's own path; a JVM option, whole, whether
+/// or not it names a file; the path of an argfile that names no classpath, which java reads itself. <c>null</c> when it
+/// writes them all, as a machine set to UTF-8 does.</param>
+public sealed record ServerCommandLine(int Length, int? Limit, int? CodePage, string? UnwritableText)
 {
-    /// <summary>Whether java can take it: within the limit, and every path one the code page writes.</summary>
-    public bool Fits => UnwritablePath is null && (Limit is not { } limit || Length <= limit);
+    /// <summary>Whether java can take it: within the limit, and all of it text the code page writes.</summary>
+    public bool Fits => UnwritableText is null && (Limit is not { } limit || Length <= limit);
 }
+
+/// <summary>
+/// The folder a start runs java in (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>). The command line
+/// names the jar that carries the classpath and no folder, so java runs where that jar is.
+/// </summary>
+/// <param name="Path">The folder by its full path: <see cref="GhidraServerOptions.LaunchDirectory"/>, else
+/// <c>ghidrasharp-launch</c> under the user's local application data; <c>null</c> where no option names one and the user
+/// has no such folder.</param>
+/// <param name="Problem">Why a start cannot run java there, or <c>null</c> when the jar is in the folder: the jar is
+/// not there and could not be written, or the path is longer than Windows starts a process in.</param>
+public sealed record ServerLaunchFolder(string? Path, string? Problem);

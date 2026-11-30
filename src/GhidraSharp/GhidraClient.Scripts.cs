@@ -21,7 +21,7 @@ public sealed partial class GhidraClient
     public async Task<ScriptOutput> RunScriptAsync(string scriptPath, IEnumerable<string>? args = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scriptPath);
-        var request = new RunScriptRequest { ScriptPath = scriptPath };
+        var request = new RunScriptRequest { ScriptPath = OnDisk(scriptPath) };
         if (args is not null)
         {
             request.Args.AddRange(args);

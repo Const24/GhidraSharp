@@ -276,7 +276,7 @@ process's environment gives, since a client may start the server with only part 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
 the root, and the store, the journal and the export folder default under it; `--store-dir`, `--journal-dir`, `--export-dir`,
 `--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
-`--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override individually. The export folder
+`--server-dir` / `--argfile` / `--ghidra`, `--java`, `--launch-dir`, `--dangerously-allow-scripts` override individually. The export folder
 holds what `decompile_all`, `function_fingerprints` and `read_bytes` with `toFile` write, a folder per program, a file
 per call of the first two and per range of the third, and like the store it is rebuilt by asking again (D136, D-B1-4,
 D-B2-3).

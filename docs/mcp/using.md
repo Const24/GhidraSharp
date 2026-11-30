@@ -49,6 +49,7 @@ it is started again.
 | `--argfile`                   | in place of `--server-dir`, for a source build or a copy you published                               |
 | `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                               |
 | `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`        |
+| `--launch-dir`                | the folder each JVM runs in, in place of `ghidrasharp-launch` in the user's local application data   |
 | `--data-dir`                  | root for everything below; each can be set individually                                              |
 | `--store-dir`                 | the cache of analyzed projects                                                                       |
 | `--journal-dir`               | the markup journal. **Not** regenerable — keep it                                                    |
@@ -123,12 +124,24 @@ an update or an uninstall of the tool, or a cleaned packages folder, can take th
 running, and the cure is the tool's, to install the version again or restart the server so that the host starts the
 one installed now (D-B2-8).
 
-On Windows java reads its command line through the machine's ANSI code page, and the line names every jar of the
-server and of Ghidra by its whole path. So a tool installed under a user profile whose name that code page cannot
-write, or a Ghidra install under a very long path, cannot start its server: `server_info`'s `command_line` check
-fails with the path or the length, and its remedy says what to move, which for the tool's own server is the tool,
-with `dotnet tool install --tool-path <folder>` and a folder named in plain ASCII. A start refuses the same before
-it runs java ([B53](../bridge/decisions.md)).
+On Windows java reads its command line through the machine's ANSI code page. The jars of the server and of Ghidra
+are not on that line, so a tool installed under a user profile whose name that code page cannot write starts, and
+so does one pointed at a Ghidra install under a path of up to 204 characters. Past that Windows cannot run
+Ghidra's decompiler, and the `decompiler` and `launch` checks of `server_info` fail with the length. What is on
+the line is java's own path, which java finds its runtime through: a JDK under a folder that code page cannot
+write does not start, the `command_line` check fails with its path, and the remedy is a JDK under a folder named
+in plain ASCII, with `--java` or `JAVA_HOME` pointed at it. A start refuses the same before it runs java
+([B53, B-D-1](../bridge/decisions.md)).
+
+Two names no start takes, on any system: a server or a Ghidra under a folder whose name holds the character that
+parts a classpath, `;` on Windows and `:` elsewhere, and a Ghidra under a path that holds `!`. The `launch` check
+fails with the path, and so does an open.
+
+The server runs in a folder of the start's own, `ghidrasharp-launch` under the user's local application data,
+where a start keeps the small jar that carries the classpath. `--launch-dir` names another, for a user whose own
+cannot be written or lies deeper than the 258 characters Windows starts a process in, which the `launch` check
+says. A JVM that crashes leaves its `hs_err_pid` log there, and a script resolves a relative path there, to read
+or to write, one among the `args` of `run_script` included: hand a script full paths.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is
@@ -171,12 +184,11 @@ publish time:
 
 - **Its paths are absolute**, so a moved folder fails with `Could not find or load main class`.
 - **Its Ghidra jars are the ones `GHIDRA_INSTALL_DIR` named then**, so a new Ghidra needs a new publish.
-- **The java launcher reads it in the ANSI code page, and Gradle writes it in UTF-8**, so a folder path
-  with non-ASCII characters fails the same way.
 
-`--server-dir` builds the classpath at launch, which frees it from the Ghidra jars, and from the code page
-only for characters the code page holds, since the launcher reads its command line in ANSI too. A moved
-folder needs the flag moved with it, as the dll's path does.
+`--server-dir` builds the classpath at launch, which frees it from the Ghidra jars. A moved folder needs the
+flag moved with it, as the dll's path does. Either way the classpath reaches java in a jar's manifest and not
+on its command line, and the tool reads the argfile itself, as UTF-8, so a copy published into a folder named in
+any script starts ([B-D-1](../bridge/decisions.md)).
 
 ## Opening a binary with no header
 

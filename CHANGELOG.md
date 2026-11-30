@@ -53,6 +53,25 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   server sources as they were last committed. Pack with `dotnet pack`: it publishes into a folder of its own, so nothing an
   earlier publish or build left behind reaches the package, and `dotnet msbuild -t:Pack`, which publishes a server with an
   argfile naming this machine's Ghidra into the folder it packs, stops with an error. ([D162, D165](docs/mcp/decisions.md))
+- **The Java server runs in a folder of the start's own, not in your process's working directory.** A start writes a small jar
+  that carries the classpath into `ghidrasharp-launch` under the user's local application data, or into the folder the new
+  `GhidraServerOptions.LaunchDirectory` names, and runs java from that folder. A file a request names means what it did: the
+  client of a started server sends each one by its full path, taken against your working directory. What moved is what java
+  resolves itself: a file a JVM option names relatively, as `-Xlog:gc:file=gc.log` does, the `hs_err_pid` log of a crashed JVM,
+  and a relative path a script reads or writes, one in its arguments among them. `RunScriptAsync` sends a script's arguments
+  as given, so a script handed `in/data.bin` read it from your working directory and now looks for it in that folder. Name
+  such a file by its full path. A start that cannot keep the jar in the folder, which it could not write or whose path is
+  longer than the 258 characters Windows starts a process in, throws `IOException` naming the folder and the option that
+  moves it. A client from `Connect` or `FromChannel` sends paths as given, as before, so one you connect to a
+  server you started yourself now names a relative path in that folder: use the server's own `Client`, or send full paths.
+  ([B-D-1](docs/bridge/decisions.md))
+- **The server prints one more line, and a start waits for it.** Started with its classpath in that jar, the server prints
+  `[GhidraSharpServer] classpath from <name>.jar: <n> entries` before the line that says it listens, having written the jar's
+  classpath into `java.class.path`, where Ghidra looks for its classes. A start that reads the second line without the first
+  throws `GhidraServerTooOldException`. That is a server from before 0.8.0, which this release refuses by its wire anyway
+  (The client, below), and a main class of your own that a start runs from an argfile: have it do both, as `LaunchClassPath`
+  in the server does.
+  ([B-D-1](docs/bridge/decisions.md))
 
 #### The client
 
@@ -64,11 +83,21 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   Use the server of the client's version, which the `Const24.GhidraSharp.Server` package of that version carries.
   `PingAsync` still answers, so `ServerInfo.ServerVersion` can be read from the refused server. A server newer than the client is taken.
   ([B52](docs/bridge/decisions.md))
-- **On Windows a start refuses a command line java would not take, before it runs java.** A server or a Ghidra install under
-  a folder the machine's ANSI code page cannot write, and a classpath that makes the line longer than 32,766 characters, throw
-  `InvalidOperationException` naming the path, or the length, and what to move. The first used to fail as a server that exited
-  before listening, on java's `Could not find or load main class`; the second as `Win32Exception` with error 206.
-  `GhidraServer.MeasureCommandLine` answers the same with no process started. ([B53](docs/bridge/decisions.md))
+- **On Windows a start refuses a command line java would not take, before it runs java.** The jars are no longer on that
+  line (What is new, below), and what is left can still not fit it: a java under a folder the machine's ANSI code page cannot
+  write, a JVM option holding a character that code page lacks, from `JvmArgs` or an argfile, and options that make the line
+  longer than 32,766 characters throw `InvalidOperationException` naming the text, or the length, and what to change. The
+  first used to fail as a server that exited before listening, on java's `could not find java.dll`; the second reached java as
+  another text; the third failed as `Win32Exception` with error 206. `GhidraServer.MeasureCommandLine` answers the same with
+  no process started. ([B53, B-D-1](docs/bridge/decisions.md))
+- **A start refuses three launches that java would run and Ghidra could not work from, before it runs java.** A server or a
+  Ghidra under a folder whose name holds the character that parts a classpath, `;` on Windows and `:` elsewhere, where Ghidra
+  finds none of its classes; a Ghidra install under a path that holds `!`, which Ghidra's own launchers refuse and where it
+  finds no language; and on Windows a Ghidra install whose path is longer than 204 characters, which puts its decompiler past
+  the 259 characters Windows starts a program by, so that no program opens. Each throws `InvalidOperationException` naming the
+  path and where to move it, from `GhidraServer.StartAsync` and from `MeasureCommandLine`. The first failed in 0.7.x on java's
+  `Could not find or load main class`, and the third as `Win32Exception` with error 206, long before that length.
+  ([B-D-1](docs/bridge/decisions.md))
 - **On a client from `Connect` or `FromChannel`, the first call other than `PingAsync` waits at most two minutes for the server
   to say which wire it speaks,** and then fails with a `GhidraException`. A server someone else started loads Ghidra under its
   first `Ping`: where that takes longer, await `PingAsync` first, which waits as long as its token allows, and the call after it
@@ -373,6 +402,24 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 A released server older than this client is refused at its first call but `PingAsync` (The client, above), so where an item
 below says what an older server answers, it is one that reports this client's wire but lacks part of it, as a custom server can.
 
+- **A start from the client takes a server and a Ghidra install under folders it could not.** On Windows 0.7.x named every
+  jar on java's command line, which java reads through the machine's ANSI code page and Windows cuts at 32,767 characters: a
+  server or a Ghidra under a folder that code page cannot write, as a user profile named in another script, failed with
+  `Could not find or load main class`, and a Ghidra path of about a hundred characters failed with `Win32Exception` 206.
+  `GhidraServer.StartAsync` now carries the classpath in a jar's manifest, and both start: under a folder named in any
+  script, and with a Ghidra install under a path of up to 204 characters, past which Windows cannot run Ghidra's decompiler.
+  What a start still refuses, and now says, is under The client, above. A server you run yourself, by the launchers in the
+  server package or by `java @file`, still names its jars on the line and fails from such folders as before.
+  ([B-D-1](docs/bridge/decisions.md))
+- **`GhidraServerOptions.LaunchDirectory`** names the folder java runs in and a start keeps its jar in, for a user whose
+  local application data cannot be written or lies too deep. `GhidraServer.PrepareLaunchFolder` answers which folder a start
+  would use and what is wrong with it, as a `ServerLaunchFolder`, and `GhidraServer.LocateClassPath` the classpath a launch
+  carries, an argfile's read as a start reads it; neither starts a process. ([B-D-1](docs/bridge/decisions.md))
+- **An argfile is read by the client, as UTF-8,** so `GhidraServerOptions.ArgFile` can name jars under any folder: the
+  classpath it gives by `-cp`, `-classpath` or `--class-path` goes into that jar, and its other arguments go to java in their
+  order, parted as the java launcher parts them. A file saved in the machine's ANSI code page, which is how java itself read
+  one, is still read so, and Gradle's `writeServerArgs` writes UTF-8. A file that names no classpath is handed to java as
+  `@file`, as before. ([B-D-1](docs/bridge/decisions.md))
 - **`DescribeAddressAsync`** returns the memory block and the function holding an address, where having neither is an answer.
   ([D60](docs/mcp/decisions.md))
 - **`ReadMemoryAsync`** returns the bytes and `NextAddress`, the address just past them, which is where to go on: adding a byte
@@ -625,10 +672,28 @@ below says what an older server answers, it is one that reports this client's wi
 - **A `--server-dir` or `--argfile` naming a server that is gone is told what to do with the flag:** point it at one that
   exists, or, where a server sits beside the dll, leave it out. `server_info`'s `server` check says so, and so does the open
   that fails on it. ([D162](docs/mcp/decisions.md))
-- **`server_info` gains the `command_line` check on Windows,** which fails a launch java would not take: a server or a Ghidra
-  install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
-  tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
-  the line says the same. ([B53](docs/bridge/decisions.md))
+- **The tool starts its server from under any user profile, and with Ghidra under a long path.** A tool installed under a
+  profile whose name the machine's ANSI code page cannot write, or pointed at a Ghidra under a path of about a hundred
+  characters, could not start its server on Windows in 0.7.x. A Ghidra install under a path of up to 204 characters now
+  serves there: past that Windows cannot run Ghidra's decompiler, whatever starts the server.
+  ([B-D-1](docs/bridge/decisions.md))
+- **`server_info` gains the `command_line` check on Windows,** which fails what a start still cannot run: a java under a
+  folder the machine's ANSI code page cannot write, an `--argfile` whose own options that code page cannot write or
+  Windows cannot carry, and an `--argfile` that names no classpath and lies under such a folder itself. Its remedy says what
+  to change or point where, and an open that fails on the line says the same.
+  ([B53](docs/bridge/decisions.md), [D-D-1](docs/mcp/decisions.md))
+- **`server_info` gains the `launch` check, and `--launch-dir` names the folder each JVM runs in.** The check fails what a
+  start refuses before it runs java, beyond the line: a server or a Ghidra under a folder named with the classpath's
+  separator, a Ghidra under a path that holds `!` or too long for Windows to run its decompiler, and a launch folder that
+  cannot be written or lies too deep for Windows to start a process in. That folder is `ghidrasharp-launch` under the user's
+  local application data, and the remedy for it is `--launch-dir`, which an open refused for the folder ends with too. The
+  `decompiler` check now fails a decompiler that exists at a path Windows cannot run, where it read `ok`.
+  ([B-D-1](docs/bridge/decisions.md), [D-D-1](docs/mcp/decisions.md))
+- **`server_info` reads an `--argfile` as a start does:** a `folder/*` entry as that folder's jars, and a file saved in the
+  machine's ANSI code page through it. Its `server_wire` check called such a server older than the tool, and it started.
+  ([D-D-1](docs/mcp/decisions.md))
+- **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
+  in Gradle, which was handed the folder on its command line. ([B-D-1](docs/bridge/decisions.md))
 - **`tools/list` lists 50 tools, 49 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 89 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.

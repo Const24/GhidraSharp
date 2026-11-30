@@ -13,11 +13,12 @@ public sealed partial class GhidraServer
 
     /// <summary>
     /// The command line a launch with these options would hand java, and what on this machine would keep java from
-    /// taking it (<see cref="ServerCommandLine"/>). Starts nothing. A start asks the same and refuses with
-    /// <see cref="InvalidOperationException"/>, where java would otherwise exit saying it cannot find its main class.
+    /// taking it (<see cref="ServerCommandLine"/>). Starts nothing and writes nothing. A start asks the same and refuses
+    /// with <see cref="InvalidOperationException"/>, where java would otherwise fail in words that name no cause.
     /// </summary>
     /// <param name="options">The options a launch would be given.</param>
-    /// <exception cref="InvalidOperationException">No server is found, as at a start.</exception>
+    /// <exception cref="InvalidOperationException">No server is found, or the launch is one a start refuses for a path of
+    /// the server or of Ghidra, as at a start.</exception>
     /// <exception cref="IOException">The server or the Ghidra install named does not exist, as at a start.</exception>
     public static ServerCommandLine MeasureCommandLine(GhidraServerOptions? options = null)
     {
@@ -40,30 +41,35 @@ public sealed partial class GhidraServer
         string? unwritable = null;
         if (codePage != Utf8CodePage && OperatingSystem.IsWindows())
         {
-            foreach (var path in PathsJavaReads(args))
+            // Java's own path first: java finds its runtime by it, read as the rest of the line is.
+            foreach (var text in args.Prepend(fileName))
             {
-                if (!CanWrite(codePage, path))
+                if (!CanWrite(codePage, text))
                 {
-                    unwritable = path;
+                    unwritable = text;
                     break;
                 }
             }
         }
-        return new ServerCommandLine(length, WindowsCommandLineLimit, codePage, unwritable);
+        // An argfile java reads itself is named by its path.
+        return new ServerCommandLine(length, WindowsCommandLineLimit, codePage, unwritable?.TrimStart('@'));
     }
 
-    internal static string CommandLineRefusal(ServerCommandLine line) => line.UnwritablePath is { } path
-        ? $"java would not find the server's classes: '{path}' is on its command line, and this machine's ANSI code page " +
-          $"({line.CodePage}) cannot write that path, which is how java on Windows reads its classpath. Put the server and Ghidra " +
-          "under folders whose names that code page writes, such as plain ASCII."
-        : $"The java command line would be {line.Length} characters, and Windows takes {line.Limit}: the classpath names every " +
-          "jar of the server and of Ghidra by its whole path. Put Ghidra, or the server, under a shorter path.";
-
-    // The classpath's entries and an argfile: the paths java itself opens, which it reads as ANSI text.
-    private static IEnumerable<string> PathsJavaReads(IReadOnlyList<string> args) => args.SelectMany<string, string>((arg, i) =>
-        arg.StartsWith('@') ? [arg[1..]]
-        : i > 0 && args[i - 1] == "-cp" ? arg.Split(Path.PathSeparator)
-        : []);
+    /// <param name="line">A line that does not fit.</param>
+    /// <param name="java">The java the line starts with, which tells java's own path from an argument.</param>
+    internal static string CommandLineRefusal(ServerCommandLine line, string java) =>
+        line.UnwritableText is not { } text
+            ? $"The java command line would be {line.Length} characters, and Windows takes {line.Limit}. The jars of the server and of " +
+              "Ghidra are not on it, so what fills it is the JVM options: give fewer or shorter ones, in GhidraServerOptions.JvmArgs or the argfile."
+        : text == java
+            ? $"java would not start: this machine's ANSI code page ({line.CodePage}) cannot write its path, '{text}', and java on Windows " +
+              "finds its own runtime through that code page, so it would exit saying it could not find java.dll. Use a JDK under a folder " +
+              "whose name that code page writes, such as plain ASCII: point JAVA_HOME or GhidraServerOptions.JavaExe at it."
+            : $"java would not read '{text}' as it is written: it is on java's command line, and this machine's ANSI code page ({line.CodePage}) " +
+              "cannot write it, which is how java on Windows reads that line. The jars of the server and of Ghidra are not named there: this " +
+              "is a JVM option, from GhidraServerOptions.JvmArgs or the argfile, or the path of an argfile that names no classpath. Change " +
+              "the option to text that code page writes, such as plain ASCII; where what it cannot write is the name of a file, the " +
+              "argfile's own among them, move that file under a folder whose name the code page writes.";
 
     // As System.Diagnostics.Process writes it for a ProcessStartInfo.ArgumentList: the file name in quotes, then each
     // argument after a space, quoted where it holds a space or a quote, with the backslashes before a quote doubled.

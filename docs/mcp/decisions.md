@@ -4964,3 +4964,46 @@ at the right instruction and naming a place of the source. The pass held the pla
   and a conflict after a line by hand, a line with no slot or no line; another text a conflict; the journal line.
   `TransferIntegrationTests` carries two citing comments between two real builds, and writes over a comment an earlier pass
   wrote while keeping the same text put back by hand.
+
+## D-D-1 — `command_line` reads what is still on the line
+
+**Accepted (supersedes in B53, for this tool: that the `command_line` check fails a server or a Ghidra under such
+a folder or a long path, and its remedy "which of the two roots to move").** A start carries the jars of the
+server and of Ghidra in a jar's manifest ([B-D-1](../bridge/decisions.md)), so the two failures `server_info`'s
+`command_line` check was added for, a tool under a profile the machine's ANSI code page cannot write and a Ghidra
+under a path too long for the line, are starts that work, and the check reads `ok` for them. It stays, on Windows,
+for what a start still refuses, and says which it is.
+
+- **The java.** A JDK under a folder the code page cannot write does not find its own runtime: `failed`, naming
+  the java's path, with the remedy to use a JDK under a folder that code page writes and point `--java` or
+  `JAVA_HOME` at it.
+- **What an argfile leaves on the line.** An option in the `--argfile` file that the code page cannot write, a
+  path in it for one, or the argfile's own path where the file names no classpath and java reads it itself:
+  `failed`, naming that text. An option need not name a file, so the remedy is to change the option, to move a
+  file where a file's name is what the code page cannot write, or to leave `--argfile` out where a server is
+  beside the dll. The tool passes java no option of its own that names a path.
+- **The length.** Only an argfile's options can now fill the 32,766 characters: `failed` with both numbers, and
+  the remedy is fewer or shorter options.
+- **`ok` says why:** the two numbers, the code page, and that the jars of the server and of Ghidra are not on the
+  line wherever they are. An open that fails on the line still ends with the check's remedy.
+- **The `launch` check, on every system,** reads what a start settles before java runs beyond the line, so that
+  no check list reads `ok` over a start that is refused. It asks the client as a start does
+  (`GhidraServer.PrepareLaunchFolder`): a refusal for a path Ghidra cannot work from, the classpath's separator
+  or `!` in it or a Ghidra too deep for Windows to run its decompiler, is `failed` in the client's own words,
+  which name the path and where to move it; a launch folder that cannot be written, or lies deeper than Windows
+  starts a process in, is `failed` with the folder, what chose it and the remedy `--launch-dir`, the flag that
+  names `GhidraServerOptions.LaunchDirectory`. Asked so, a jar missing from the folder is written by the check as
+  a start would write it. `unknown` where there is no launch, and no check where an argfile names no classpath
+  and java reads it itself. An open refused for the folder ends with the check's remedy, and one refused for a
+  path carries the client's words, which say where to move it.
+- **The `decompiler` check reads the path's length too.** A `decompile.exe` that exists at a path of 260
+  characters or more is one Windows cannot run: `failed`, with the longest install path that works.
+- **The checks read an argfile through the client** (`GhidraServer.LocateClassPath`), so a `folder/*` entry and a
+  file saved in the ANSI code page read here as they start: `server_wire` called both older than the tool, and
+  `argfile_ghidra` printed the second's folder as another.
+- **What holds it:** `ServerDiagnosticsTests`, for a server under such a folder that passes, a java under one
+  that fails with its remedy, an argfile's option the code page cannot write and options that overfill the line,
+  each with its remedy, the `launch` check on a folder that cannot be written and on a server under a folder
+  named with the separator, the `decompiler` check at the last length that runs and the first that does not, an
+  argfile by wildcard and one in the ANSI code page, and an open refused for its launch folder;
+  `McpOptionsTests` for the flag; `ToolPackageTests`, for `ok` on a tool installed under such a folder.

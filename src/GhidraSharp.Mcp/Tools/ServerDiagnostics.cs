@@ -32,6 +32,10 @@ internal static class ServerDiagnostics
         {
             checks.Add(CommandLine(options.ToServerOptions()));
         }
+        if (Launch(options.ToServerOptions()) is { } launch)
+        {
+            checks.Add(launch);
+        }
         if (ArgFileGhidra(options, install) is { } argFile)
         {
             checks.Add(argFile);
@@ -259,10 +263,20 @@ internal static class ServerDiagnostics
         {
             return new Check(name, Unknown, $"Ghidra ships no folder this can name for {RuntimeInformation.OSDescription} on {RuntimeInformation.OSArchitecture}.");
         }
-        var path = Path.Combine(install, "Ghidra", "Features", "Decompiler", "os", $"{os}_{arch}", OperatingSystem.IsWindows() ? "decompile.exe" : "decompile");
-        return File.Exists(path)
-            ? new Check(name, Ok, path)
-            : new Check(name, Failed, $"{path} does not exist, so programs open and nothing decompiles.", "A release build carries it for its platforms; otherwise build it with Ghidra's support/buildNatives.");
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(install));
+        var path = Path.Combine(root, "Ghidra", "Features", "Decompiler", "os", $"{os}_{arch}", OperatingSystem.IsWindows() ? "decompile.exe" : "decompile");
+        if (!File.Exists(path))
+        {
+            return new Check(name, Failed, $"{path} does not exist, so programs open and nothing decompiles.", "A release build carries it for its platforms; otherwise build it with Ghidra's support/buildNatives.");
+        }
+        // The file is there and Windows will not run it: a program's path takes MAX_PATH characters with the terminator
+        // among them, whatever the machine's long-path setting, and Ghidra then says the decompiler is not found.
+        const int windowsProgramPathLimit = 259;
+        return OperatingSystem.IsWindows() && path.Length > windowsProgramPathLimit
+            ? new Check(name, Failed,
+                $"{path} is {path.Length} characters, and Windows starts no program whose path is longer than {windowsProgramPathLimit}: Ghidra would say the decompiler is not found, and no program would open.",
+                $"Point --ghidra or GHIDRA_INSTALL_DIR at an install under a path of at most {root.Length - (path.Length - windowsProgramPathLimit)} characters.")
+            : new Check(name, Ok, path);
     }
 
     private static Check Server(GhidraServerOptions options)
@@ -303,9 +317,60 @@ internal static class ServerDiagnostics
     internal static string? CommandLineRefused(GhidraServerOptions server) =>
         OperatingSystem.IsWindows() && CommandLine(server) is { Status: Failed } refused ? refused.Remedy : null;
 
-    // Java on Windows reads its classpath through the ANSI code page, and the tool's own server sits under the user's
-    // profile by default, so a profile name outside that code page is a server java cannot find; and Windows takes a
-    // command line of 32,767 characters, which the classpath spends a jar at a time (B53).
+    /// <summary>
+    /// Whether a start is refused before java runs, for its command line or for the launch check's reasons, and what to
+    /// change where the refusal's own words do not say it in this server's flags. A refused start ran no server, so
+    /// there is none to name.
+    /// </summary>
+    internal static (bool Refused, string? Remedy) StartRefused(GhidraServerOptions server) =>
+        CommandLineRefused(server) is { } move ? (true, move)
+        : Launch(server) is { Status: Failed } launch ? (true, launch.Remedy)
+        : (false, null);
+
+    // What a start settles before java runs, beyond the line: the paths Ghidra cannot work from, which the client
+    // refuses in words that say what to move, and the folder java runs in, where the jar that carries the classpath
+    // has to be (B-D-1). Asked as a start asks, so a jar missing from that folder is written here as it would be there.
+    private static Check? Launch(GhidraServerOptions options)
+    {
+        const string name = "launch";
+        if (GhidraServer.Locate(options).Path is null)
+        {
+            return new Check(name, Unknown, "There is no launch to prepare: no server is found, as its own check says.");
+        }
+        ServerLaunchFolder? folder;
+        try
+        {
+            folder = GhidraServer.PrepareLaunchFolder(options);
+        }
+        catch (IOException)
+        {
+            return new Check(name, Unknown, "There is no launch to prepare: the server or the Ghidra install is missing, as its own check says.");
+        }
+        catch (InvalidOperationException refusal)
+        {
+            // The client's words name the path and where to move it, and a path is not this server's flag to name.
+            return new Check(name, Failed, $"A start is refused before java runs. {refusal.Message}");
+        }
+        if (folder is null)
+        {
+            // An argfile that names no classpath: java reads it itself, from the folder this process runs in.
+            return null;
+        }
+        var where = folder.Path is null
+            ? "ghidrasharp-launch under the user's local application data"
+            : $"{folder.Path}, {(string.IsNullOrWhiteSpace(options.LaunchDirectory) ? "the default under the user's local application data" : "from --launch-dir")}";
+        return folder.Problem is null
+            ? new Check(name, Ok, $"java runs in {where}, which holds the jar that carries its classpath")
+            : new Check(name, Failed,
+                $"A start runs java in {where}, where it keeps the jar that carries the classpath, and cannot: {folder.Problem.TrimEnd('.')}.",
+                "Point --launch-dir at a folder this user can write and no other user can" +
+                (OperatingSystem.IsWindows() ? ", with a path of at most 258 characters." : "."));
+    }
+
+    // Java on Windows reads its command line, and finds its own runtime, through the ANSI code page, and Windows takes a
+    // line of 32,767 characters. A start keeps the jars of the server and of Ghidra off the line, in the manifest of a
+    // jar, so a tool under a profile named outside the code page starts: what can still fail is the java's own path, and
+    // what an argfile puts on the line (B53, B-D-1).
     [SupportedOSPlatform("windows")]
     private static Check CommandLine(GhidraServerOptions options)
     {
@@ -317,37 +382,28 @@ internal static class ServerDiagnostics
         }
         catch (Exception e) when (e is IOException or InvalidOperationException)
         {
-            return new Check(name, Unknown, "There is no launch to measure: the server or the Ghidra install is missing, as its own check says.");
+            return new Check(name, Unknown, "There is no launch to measure: the server or the Ghidra install is missing, as its own check says, or a start refuses its path, as the launch check says.");
         }
         var measured = $"{line.Length} of the {line.Limit} characters Windows takes";
-        if (line.UnwritablePath is { } path)
+        if (line.UnwritableText is { } text)
         {
-            var server = GhidraServer.Locate(options);
-            var inServer = server.Path is { } folder && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
-            return new Check(name, Failed,
-                $"'{path}' is on java's command line, and this machine's ANSI code page ({line.CodePage}) cannot write that path: java reads " +
-                "its classpath through it, and would exit saying it cannot find its main class.",
-                !inServer
-                    ? "Put the Ghidra install under a folder whose name that code page writes, such as plain ASCII, and point --ghidra or GHIDRA_INSTALL_DIR at it."
-                    : server.Source == ServerSource.BesideApp
-                        ? "Put this tool under such a folder, plain ASCII for one: install it with 'dotnet tool install --tool-path <folder>', or " +
-                          "set NUGET_PACKAGES to one for 'dotnet tool execute'. Or copy the ghidrasharp-server folder beside this dll to one and " +
-                          "pass --server-dir, again at each update."
-                        : $"Put that server under a folder whose name that code page writes, such as plain ASCII, and point {Flag(server.Source)} at it.");
+            return text == GhidraServer.LocateJava(options).Path
+                ? new Check(name, Failed,
+                    $"The java a start runs is '{text}', and this machine's ANSI code page ({line.CodePage}) cannot write that path: java finds " +
+                    "its own runtime through it, and would exit saying it could not find java.dll.",
+                    "Use a JDK under a folder whose name that code page writes, such as plain ASCII, and point --java or JAVA_HOME at it.")
+                : new Check(name, Failed,
+                    $"'{text}' is on java's command line, and this machine's ANSI code page ({line.CodePage}) cannot write it: java reads the " +
+                    "line through it, and would read another text. The jars of the server and of Ghidra are not on the line, so this is from the " +
+                    "argfile: an option in it, or the argfile's own path where it names no classpath.",
+                    "Change that option to text the code page writes, such as plain ASCII; where what it cannot write is the name of a file, the " +
+                    "argfile's own among them, put that file under a folder whose name the code page writes. Or leave --argfile out where a server is beside this dll.");
         }
         return line.Fits
-            ? new Check(name, Ok, $"{measured}, and code page {line.CodePage} writes every path on it")
+            ? new Check(name, Ok, $"{measured}, and code page {line.CodePage} writes all of it; the jars of the server and of Ghidra are not on the line, wherever they are")
             : new Check(name, Failed,
-                $"{measured}: Windows would refuse to start java. The classpath names every jar of the server and of Ghidra by its whole path.",
-                "Put the Ghidra install under a shorter path: each character of it is spent once for every jar Ghidra has, well over a hundred.");
-
-        static string Flag(ServerSource source) => source switch
-        {
-            ServerSource.ArgFileOption => "--argfile",
-            ServerSource.EnvironmentVariable => "GHIDRASHARP_SERVER_DIR",
-            ServerSource.ServerDirectoryOption or ServerSource.BesideApp or ServerSource.NotFound => "--server-dir",
-            _ => throw new ArgumentOutOfRangeException(nameof(source)),
-        };
+                $"{measured}: Windows would refuse to start java. The jars of the server and of Ghidra are not on the line, so what fills it is the argfile's options.",
+                "Give the argfile fewer options, or shorter ones.");
     }
 
     internal const string WireRevisionResource = "wire-revision";
@@ -361,7 +417,7 @@ internal static class ServerDiagnostics
         var entries = server switch
         {
             { Path: null } => null,
-            { Source: ServerSource.ArgFileOption } => File.Exists(server.Path) ? ArgFileEntries(server.Path) : null,
+            { Source: ServerSource.ArgFileOption } => File.Exists(server.Path) ? ArgFileEntries(options.ToServerOptions(), server.Path) : null,
             _ => Directory.Exists(Path.Combine(server.Path, "lib")) ? Directory.GetFiles(Path.Combine(server.Path, "lib"), "*.jar").Order(StringComparer.Ordinal) : null,
         };
         if (entries is null)
@@ -425,10 +481,27 @@ internal static class ServerDiagnostics
         }
     }
 
-    private static IEnumerable<string> ArgFileEntries(string argFile) =>
-        File.ReadAllText(argFile)
+    // The classpath as a start reads it out of the argfile, so this and the start read one file one way: as UTF-8, or
+    // through the ANSI code page where it is not, a folder/* entry as that folder's jars, a relative entry against the
+    // folder this process runs in. Where the file names no classpath, or a start refuses the launch, what is left to
+    // read is the file's own text.
+    private static IEnumerable<string> ArgFileEntries(GhidraServerOptions launch, string argFile)
+    {
+        try
+        {
+            if (GhidraServer.LocateClassPath(launch) is { } classPath)
+            {
+                return classPath;
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException)
+        {
+            // Its own check says what a start refuses.
+        }
+        return File.ReadAllText(argFile)
             .Split(['\n', '\r', '"', Path.PathSeparator], StringSplitOptions.RemoveEmptyEntries)
             .Select(e => e.Trim());
+    }
 
     // Ghidra reads its version from the layout and runs the jars on the classpath, so an argfile from another
     // install gives the new version's name to the old version's code. Only an argfile launch has two inputs.
@@ -441,7 +514,7 @@ internal static class ServerDiagnostics
             return null;
         }
         const string frameworkJars = "/Ghidra/Framework/";
-        var root = ArgFileEntries(options.ArgFile)
+        var root = ArgFileEntries(options.ToServerOptions(), options.ArgFile)
             .Select(e => e.Replace('\\', '/'))
             .Where(e => e.Contains(frameworkJars, StringComparison.Ordinal))
             .Select(e => e[..e.IndexOf(frameworkJars, StringComparison.Ordinal)])
