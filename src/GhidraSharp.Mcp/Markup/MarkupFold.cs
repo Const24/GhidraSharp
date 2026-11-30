@@ -15,6 +15,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="ImportBase">The image base of the import the last line was written under, where a line says.</param>
 /// <param name="Timestamp">When the last line was written.</param>
 /// <param name="SlotContested">On a format 1 comment: a later comment here names a slot and does not say it replaced this text, so nothing says which slot this held or whether it still stands.</param>
+/// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -26,7 +27,8 @@ internal sealed record FoldedEdit(
     IReadOnlyList<string> HeldEarlier,
     string? ImportBase,
     string? Timestamp,
-    bool SlotContested = false);
+    bool SlotContested = false,
+    bool TookCode = false);
 
 /// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
 /// <param name="Timestamp">When it ran.</param>
@@ -61,7 +63,8 @@ internal static partial class MarkupFold
     public static JournalFold Of(IReadOnlyList<MarkupEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
+        // A null value is a format 1 comment a later line replaced, or a type a later type took: its entry stays so that the
+        // order below holds.
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         var scripts = new List<RecordedScript>();
         int records = 0, damaged = 0, superseded = 0, analyses = 0;
@@ -131,11 +134,28 @@ internal static partial class MarkupFold
                     places[functionKey] = function with { Wanted = null };
                 }
 
+                // A type that took a type starting elsewhere left nothing of that one, and its line names where: the journal's
+                // line for that place no longer says what stands there. Kept, it would come back on a rebuild once a later
+                // line here replaces this type with one that does not reach that far, as a clear does (D-B2-9).
+                if (entry.Kind == MarkupEntry.SetTypeKind)
+                {
+                    foreach (var taken in TypesTakenElsewhere(entry.Old, address))
+                    {
+                        var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null);
+                        if (places.TryGetValue(takenKey, out var there) && there is not null)
+                        {
+                            superseded++;
+                            places[takenKey] = null;
+                        }
+                    }
+                }
+
                 var wanted = entry.Kind == MarkupEntry.DefineFunctionKind && entry.New is { } name && GhidraChoseIt(name, address)
                     ? null
                     : entry.New;
                 places[key] = new FoldedEdit(
-                    entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp);
+                    entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
+                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction");
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
             {
@@ -216,6 +236,28 @@ internal static partial class MarkupFold
             }
         }
     }
+
+    // What a set_type line says it took reads "word at 2054, byte at 2058 and 3 more": a type's name, and where it started
+    // when that was not the line's own address, printed without its space. Past the first few the line names no place.
+    private static IEnumerable<string> TypesTakenElsewhere(string? old, string address)
+    {
+        if (string.IsNullOrEmpty(old))
+        {
+            yield break;
+        }
+        var space = address[..(address.LastIndexOf(':') + 1)];
+        foreach (var part in old.Split(", "))
+        {
+            var at = TakenAt().Match(part);
+            if (at.Success && AddressForm.Normalize(at.Groups["address"].Value) is { } taken)
+            {
+                yield return space + taken;
+            }
+        }
+    }
+
+    [GeneratedRegex(@" at (?<address>[0-9A-Fa-f]+(?:\.[0-9A-Fa-f]+)?)(?: and \d+ more)?$")]
+    private static partial Regex TakenAt();
 
     private static ulong Offset(string address)
     {

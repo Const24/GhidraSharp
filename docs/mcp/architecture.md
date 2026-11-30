@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 45 tools over one binary at a time, 46 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 49 tools over one binary at a time, 50 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -203,27 +203,29 @@ destructive, not idempotent and open world (D159). A tool is `ReadOnly` when a c
 account, at its worst over its options. Such a read can still make the server write its record of an open made earlier: a read of a
 program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the project and, for a
 program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for a JVM found dead.
-Three that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
-under the export folder (D146), and `server_info` creates the store and journal folders where they are missing and writes
-and deletes a probe file in each, so a host that calls only read-only tools in some mode does not call it there. Those
-three and `open_program` are not `Destructive`: an export replaces no file, and deletes only what those two tools wrote
-for the same program more than seven days before (D-B1-4). The markup tools, `save_program`, `close_program` and
-`run_script` are `Destructive`. A call with the same arguments again changes nothing more in a program or its project for
-every tool but `open_program`, `analyze` and `run_script`, which are not `Idempotent`; a repeated export writes one more
-file. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and nothing
-else.
+Four that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
+under the export folder (D146), `read_bytes` writes one there when given `toFile` (D-B2-3), and `server_info` creates the
+store and journal folders where they are missing and writes and deletes a probe file in each, so a host that calls only
+read-only tools in some mode does not call it there. Those four and `open_program` are not `Destructive`: a whole
+program's export replaces no file, and deletes only what those two tools wrote for the same program more than seven days
+before (D-B1-4), and `read_bytes` replaces only the file it wrote for the same range of the same program before
+(D-B2-3). The markup tools, `save_program`, `close_program` and `run_script` are `Destructive`. A call with the same
+arguments again changes nothing more in a program or its project for every tool but `open_program`, `analyze` and
+`run_script`, which are not `Idempotent`; a repeated export writes one more file. `run_script` alone is `OpenWorld`:
+every other tool reaches this machine's files and a JVM on loopback and nothing else.
 
 The tools, by group:
 
 - **Program**: `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`,
   `verify_image`, `server_info`
 - **Navigate**: `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`,
-  `find_values`, `read_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`, `decode`
+  `find_values`, `read_bytes`, `compare_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`,
+  `decode`, `list_comments`, `list_bookmarks`
 - **Read code**: `decompile`, `decompile_all`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `call_arguments`, `field_access`, `anchors`, `function_fingerprint`,
   `function_fingerprints`, `survey_program`
-- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `markup_history`, `replay_markup`,
-  `transfer_markup`
+- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `clear_data`, `markup_history`,
+  `replay_markup`, `transfer_markup`
 - **Gated**: `run_script`
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is
@@ -275,8 +277,9 @@ Flags only, parsed in `McpOptions` — no config file, no environment-variable l
 the root, and the store, the journal and the export folder default under it; `--store-dir`, `--journal-dir`, `--export-dir`,
 `--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
 `--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override individually. The export folder
-holds what `decompile_all` and `function_fingerprints` write, a folder per program and a file per call, and like the store
-it is rebuilt by asking again (D136, D-B1-4).
+holds what `decompile_all`, `function_fingerprints` and `read_bytes` with `toFile` write, a folder per program, a file
+per call of the first two and per range of the third, and like the store it is rebuilt by asking again (D136, D-B1-4,
+D-B2-3).
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
 in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the

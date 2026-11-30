@@ -216,6 +216,37 @@ public sealed class CodeToolsTests
         }
     }
 
+    // decompile named define_function alone, which a read-only caller cannot use, while its own asEntry reads the
+    // code; a tool with no asEntry must not name one.
+    [Theory]
+    [InlineData("instruction", NoFunctionFake.Asked, true)]
+    [InlineData("instruction", "00003ffe", true)]
+    [InlineData("undefined", NoFunctionFake.Asked, true)]
+    [InlineData("data", NoFunctionFake.Asked, false)]
+    [InlineData("", "", false)]
+    public async Task A_refusal_names_asEntry_only_from_the_tool_that_takes_it_and_only_over_what_it_reads(string unit, string start, bool codeMayBeThere)
+    {
+        await using var server = await FakeServer.StartAsync(new NoFunctionFake(new DescribeAddressReply
+        {
+            Success = true,
+            Address = NoFunctionFake.Asked,
+            MemoryBlock = unit.Length == 0 ? "" : ".text",
+            CodeUnit = unit,
+            CodeUnitStart = start,
+        }));
+
+        var reads = Reads(server.Client, "0x4000");
+        for (var i = 0; i < reads.Length; i++)
+        {
+            var refused = await Assert.ThrowsAsync<McpException>(reads[i]);
+            var decompile = i == 1;
+            // At the address the code unit starts at, which inside an instruction is not the one asked about: asEntry there fails.
+            Assert.Equal(decompile && codeMayBeThere, refused.Message.Contains($"asEntry: true at {start} ", StringComparison.Ordinal));
+            Assert.Equal(decompile && codeMayBeThere, refused.Message.Contains("asEntry: true", StringComparison.Ordinal));
+            Assert.Equal(codeMayBeThere, refused.Message.Contains("define_function", StringComparison.Ordinal));
+        }
+    }
+
     // What the engine said is the better answer wherever the address does not settle it.
     [Theory]
     [InlineData(false, "")]

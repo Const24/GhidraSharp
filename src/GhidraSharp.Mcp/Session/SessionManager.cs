@@ -268,7 +268,13 @@ public sealed partial class SessionManager(
         }
         catch (Exception e) when (e is not (OperationCanceledException or McpException) && WhatAStartLacked(e) is { } more)
         {
-            throw new McpException($"{e.Message}\n{more}", e);
+            // The client refuses a start that found no server in a library user's words, its package and its options.
+            // This process is the tool, so the tool user's fix leads there and the client's words follow it (D-B2-8).
+            throw new McpException(
+                e is InvalidOperationException && ServerDiagnostics.NoServerLocated(serverOptions)
+                    ? $"{more}\nFor a program built on the client library instead: {e.Message}"
+                    : $"{e.Message}\n{more}",
+                e);
         }
     }
 

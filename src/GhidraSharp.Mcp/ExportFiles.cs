@@ -6,7 +6,8 @@ namespace Const24.GhidraSharp.Mcp;
 /// <summary>
 /// Where a tool writes what is too large for a reply. Only under the host's own export folder, by program and kind, never at a
 /// path the caller names: a caller steered by a program's own content could otherwise overwrite any file the user can (D136).
-/// Each call writes files of its own, named by the time they were written, and replaces none (D-B1-4).
+/// Each call of a whole program's export writes files of its own, named by the time they were written, and replaces none
+/// (D-B1-4); a range of bytes is written to a file named by the range it holds (D-B2-3).
 /// </summary>
 internal static partial class ExportFiles
 {
@@ -17,11 +18,17 @@ internal static partial class ExportFiles
     internal static Folder FolderFor(McpOptions options, string programId)
     {
         // A program_id comes from content, and this keeps it a file name whatever it holds.
-        var folder = string.Concat(programId.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-        var directory = Path.Combine(options.ExportDir, folder);
+        var directory = Path.Combine(options.ExportDir, FileName(programId));
         Directory.CreateDirectory(directory);
         return new Folder(options.ExportDir, directory);
     }
+
+    /// <summary>
+    /// <paramref name="text"/> as one file name, whatever it holds: a separator or a colon in it becomes an underscore, on
+    /// every platform, so a range's file has one name wherever the server runs.
+    /// </summary>
+    internal static string FileName(string text) =>
+        string.Concat(text.Select(c => c is ':' or '/' or '\\' || Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
     /// <summary>What one call wrote: its files in the order asked, when, and how many older exports went.</summary>
     internal sealed record Written(IReadOnlyList<string> Paths, DateTime AtUtc, int OlderRemoved);

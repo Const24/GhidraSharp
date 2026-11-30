@@ -34,6 +34,15 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 `JAVA_HOME`, else as the first java on `PATH`. An MCP client may hand the server neither variable: see
 [a client that passes on only part of your environment](#a-client-that-passes-on-only-part-of-your-environment).
 
+A host entry can also run the tool with no install, through `dotnet tool execute Const24.GhidraSharp.Mcp@<version>` or
+`dnx`: the SDK unpacks the package into the NuGet packages folder at a version's first start. First starts of one
+version at the same time race in that unpacking, and the ones that lose exit at once, with "being used by another
+process" or "Settings file 'DotnetToolSettings.xml' was not found in the package": of 4 started together on a fresh
+folder, 2 died in one run and 3 in the next, and none did on a folder unpacked beforehand. So where a host starts
+several sessions together, unpack a new version once first, as `dotnet tool execute Const24.GhidraSharp.Mcp@<version>
+-- --help` does, and start the sessions after it. A start that lost the race left the folder whole, and comes up when
+it is started again.
+
 | flag                          |                                                                                                      |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `--server-dir`                | another server than the one beside the dll: a `ghidrasharp-server/` folder, which then wins over it  |
@@ -43,7 +52,7 @@ and the 64-bit JDK your Ghidra requires (25 for 12.2 and later, 21 or later for 
 | `--data-dir`                  | root for everything below; each can be set individually                                              |
 | `--store-dir`                 | the cache of analyzed projects                                                                       |
 | `--journal-dir`               | the markup journal. **Not** regenerable — keep it                                                    |
-| `--export-dir`                | where `decompile_all` and `function_fingerprints` write their files, a folder per program            |
+| `--export-dir`                | where `decompile_all`, `function_fingerprints` and `read_bytes` `toFile` write, a folder per program |
 | `--source-dir`                | a content-addressed tree of source binaries, so `open_program(sha)` can find one                     |
 | `--max-open`                  | how many programs hold a JVM at once (default 4)                                                     |
 | `--call-limit-seconds`        | how long a program's JVM may answer nothing to a call before it is killed, default 1800, 0 for never |
@@ -109,7 +118,10 @@ the two variables neither a flag nor the server's environment gives. A server ol
 its start, and the refusal names the server's folder or argfile and what chose it; `server_info`'s `server_wire`
 check says the same with no start, from the `wire-revision` file in the server's jar or class folders. In an
 installed tool the server beside the dll is never that one: an older server is one a flag or
-`GHIDRASHARP_SERVER_DIR` names.
+`GHIDRASHARP_SERVER_DIR` names. A start that finds no server at all names the folder beside the dll it looked in:
+an update or an uninstall of the tool, or a cleaned packages folder, can take that folder from under a server that is
+running, and the cure is the tool's, to install the version again or restart the server so that the host starts the
+one installed now (D-B2-8).
 
 On Windows java reads its command line through the machine's ANSI code page, and the line names every jar of the
 server and of Ghidra by its whole path. So a tool installed under a user profile whose name that code page cannot
@@ -295,12 +307,13 @@ back reopens the program rather than importing a copy.
 - **program**: `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store`
   `verify_image` `server_info`
 - **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
-  `find_values` `read_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
+  `find_values` `read_bytes` `compare_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
+  `list_comments` `list_bookmarks`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `call_arguments` `field_access` `anchors` `function_fingerprint`
   `function_fingerprints`
-- **mark up**: `rename` `comment` `bookmark` `set_type` `define_function` `analyze` `markup_history` `replay_markup`
-  `transfer_markup`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `clear_data` `define_function` `analyze` `markup_history`
+  `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -321,6 +334,20 @@ A few are worth knowing about before you need them:
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
   the same function in another release, where a recompile changes the text anyway.
+- **`read_bytes` and `compare_bytes`** — a reply holds at most 8192 bytes, and a range larger than that never needs to
+  pass through one. `read_bytes` gives the `sha256` of the bytes it returns and, asked for more than a reply holds,
+  `range_sha256`, the hash of the whole range asked for, with `range_length`, the bytes that hash covers, fewer where
+  memory ends first: a range of any length compares by its hash with nothing written. `compare_bytes` compares two
+  ranges of one length, at two places of one program or in two programs, and answers `equal`, the SHA-256 of each side,
+  `differing_bytes` and the first 64 runs that differ, each with its address on both sides: two builds of an image
+  compare in one call. Two programs each hold a program slot while it reads, so that takes `--max-open` 2 or more. A
+  range ends at its block's end; the compare then stops with `stopped_by` `end_of_memory`, `ended_in` says whose range
+  ended, `first`, `other` or `both`, and `equal` is left out unless a difference was already found. A range that starts
+  where no bytes are is refused, and the refusal names which. `read_bytes` with `toFile` writes the raw bytes, as many
+  as asked for, to `bytes_<address>_<length>.bin` in the program's export folder and replies with the path and hash
+  instead of a dump, for a tool outside this server; the length in the name is decimal, and a colon in an address is
+  written `_`. A range read again is the same file: where another tool holds it open, the reply names the file that is
+  there when it holds the same bytes, and the call is refused with the path when it does not (D-B2-3).
 - **`read_string`** — decoded, so text is never transcribed from a hexdump by eye. Its `encoding` names are
   `find_bytes`'s: `ascii`, `utf-8`, `utf-16le` and `utf-16be`, a UTF name with or without its hyphen, with `utf-16` or
   `utf16` alone read as `utf-16le`. The reply names the encoding the same way, so it can go to `find_bytes` as it is.
@@ -330,7 +357,13 @@ A few are worth knowing about before you need them:
   types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. With `end`, `address` and `end`
   bound a range, and `to` or `from` gives every reference into it or made from it, the reference graph of a region in
   one call. That reply holds at most `limit` rows and goes on from `next_start` and `next_offset`, passed as `address`
-  and `offset`: a page can end inside one address's references, as on a function's entry with many callers.
+  and `offset`: a page can end inside one address's references, as on a function's entry with many callers. A row
+  names the function that holds its `to` as well, in `to_function` and `to_function_entry`. With `end` and `byFunction`
+  the range comes as one row per function that holds a `from`: its `references`, counted apart as `calls`, with
+  `tail_calls` among them, `jumps`, `data` and `other`, and its first 5 `sites`; `outside_functions` is the same row
+  for the sources no function holds, such as pointers in data. A call reads at most 50,000 references: past that the
+  reply says `partial`, counts every address before `next_start` whole, and a call from `next_start` counts the rest
+  (D-B2-6).
 - **`list_data`** — the data items of a range, each row as `data_at` gives it. Without `asType` it lists what the
   program defines; with one it reads the bytes one item after another as that type, writing nothing. A pointer's row
   names in `pointer_target_function` the function whose body holds the target, as `data_at` does, so a table of method
@@ -396,7 +429,20 @@ A few are worth knowing about before you need them:
   under a 32-bit index, with no base and the table's address as its `offset`.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
-  `define_function` makes a function where code is.
+  `define_function` makes a function where code is, on a program opened writable; `decompile`'s refusal names its own
+  `asEntry` first, which reads that code with nothing written.
+- **`decompile`, and what its C leaves out** — the decompiler drops a write to a register that nothing it follows reads
+  afterwards, and a processor's status register is the usual one. Code that raises the interrupt mask, does its work and
+  puts the mask back decompiles to the work alone, and the saved mask can read as a return value, so a critical section
+  cannot be read from the C. The instructions are in the listing all the same: `listing` prints them,
+  `instruction_detail` shows the write in `pcode`, and `find_bytes` with a pattern of nibbles finds the instructions
+  of one encoding, as `4? 0E` with `alignment` 2 finds SuperH's `ldc rN,sr`, data that looks like them included:
+  `in_function` tells the two apart.
+- **`decompile`, and the base of a table** — the base the C prints is the constant the code holds, which can be the
+  table less a folded offset: a reader that indexes from 1 names an address one element before the table, and still
+  does once the table is typed. A high address with no data defined prints as a negative constant, `param_1 + -0x7f00`
+  for a table at `ffff8100`, which reads as an offset and is the base; `set_type` on the table turns a reader that
+  indexes it plainly into the array's name, with a field where the type is a structure.
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
   `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes
@@ -407,11 +453,37 @@ A few are worth knowing about before you need them:
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding
   left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
-  and no journal line holds it, so `replay_markup` does not put it back (D119).
+  and no journal line holds it, so `replay_markup` does not put it back (D119). A jump is followed where a call is not:
+  a jump into code no function holds takes that code into the body, so a routine the new function ends by jumping to, a
+  tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
+  `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
+  defining the target first keeps it out, and `analyze` splits it off too (D-B2-5).
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
   line it writes is not replayed: after `replay_markup` put code back, call `analyze` (D138).
+- **`clear_data`** — takes a type off bytes: the defined data at or around `address` goes back to undefined bytes, whole,
+  an array or a structure from inside it too. With `start` and `end`, in place of `address`, it clears every item that
+  starts from `start` through `end` and the one that holds `start`, and an item that starts in the range goes whole,
+  past `end` too. It clears data only: an instruction there refuses the call with nothing cleared, unless
+  `includeInstructions` is true. `set_type` with the type `undefined` clears one item the same way and does not refuse
+  an instruction, which then leaves its function's listing. A call clears at most 1000 items and 1000 instructions,
+  and a range that holds more is refused with where to split it. Each item or instruction cleared is a `set_type` line
+  to `undefined` in the journal, at its start, so `replay_markup` clears it again on a program imported anew, the
+  instruction analysis decoded there again too, with no conflict (D-B2-4, D-B2-10, D-B2-11).
+- **`clear_data` on a processor with delay slots** — Ghidra clears a branch and the instruction in its delay slot
+  together. The slot goes with its branch where the call named the branch alone, or a range that ends on it:
+  `instructions_cleared` counts it and `delay_slots_cleared` names it. A clear that would start in a slot would take
+  the branch before it, which the call did not name, so it is refused: start at the branch.
+- **`list_comments` and `list_bookmarks`** — what the program holds now, read back. `list_comments` gives the commented
+  addresses of the whole program, of `start` through `end`, or the one `address`, each with the text of every slot it
+  has and the function that holds it; `decompile`'s C, and `function`'s decompilation with it, carries the pre
+  comments and the one plate comment at a function's entry, and no other reply carries any, so the eol comment
+  `comment` writes by default reads back here. `list_bookmarks` gives the bookmarks at
+  one address, of every type: the note `bookmark` wrote, and the Error bookmark Ghidra left where `define_function`'s
+  `decoding_stopped` points, or on the instruction that flowed there where that place is outside memory. It lists no range, so
+  the address comes from another reply. Both read what is in the program whoever wrote it; `markup_history` has the
+  edits made through this server (D-B2-7).
 - **`listing` and `instruction_detail` on a processor with delay slots** — an instruction in the slot after a branch prints
   with a leading underscore, `_mov.l` for `mov.l`, so a count by mnemonic strips it. The branch's own `pcode` holds the slot's
   operations too, so a count over both counts the slot twice. A nop's `pcode` can be a `COPY` of a register onto itself, as
@@ -426,6 +498,16 @@ which speaks for the edits since that last line. Together they separate edits th
 that did not, and from those whose save was cut off with no word of how it ended. `markup_history` reads it, and `includeScriptSource` adds
 a script's text. No tool rewrites it;
 reverting is a human operation on the file.
+
+`markup_history` pages the journal oldest first, and `newestFirst` pages it from the last line back, which is where a caller
+resuming work starts. `kinds` keeps the lines of those kinds, `since` and `until` those written between two UTC instants, both
+included and given as a line's `ts` prints one, and `fromProgram` those `transfer_markup` wrote from one source, named by its
+`program_id` or by the `from_program` such a line gives. A date alone is its whole day, from its first instant as `since` and
+through its last as `until`, so one date as both keeps that day. `total` then counts the lines kept, and `unfiltered_total` the
+journal. A filtered page is not the journal: the `import`, `writable_open`, `save_attempt` and `save` lines around an edit are
+what say whether it reached the project, and any filter can leave them out, one by kind or source always and a bound in time
+where they lie outside it, so read the journal unfiltered, or those kinds too over a span wide enough to hold them, before
+calling an edit saved or lost (D-B2-2, D-B2-12).
 
 An edit or a save that landed when the journal could not take its line, on a read-only or full volume or with another process
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be

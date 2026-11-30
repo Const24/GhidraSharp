@@ -66,10 +66,14 @@ public sealed partial class AnnotationTools
     [Description(
         "Decode code at an address and make a function there, for code analysis did not reach. Decoding follows " +
         "the flow from that address and nothing is re-analyzed, so what the new function calls is decoded but not " +
-        "made a function: define those too, or run analyze. Decoding also stops where the flow meets a word that does not decode, " +
+        "made a function: define those too, or run analyze. A jump is followed where a call is not: one into code no function " +
+        "holds takes that code into the body, so a routine this one ends by jumping to, a tail call, is absorbed. body then has " +
+        "more than one range and notice names where each further one starts; define_function there takes it out again, with " +
+        "carved_from naming this function, and defining the target first, or analyze, does the same. " +
+        "Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
-        "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program. decoding_stopped " +
-        "is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
+        "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program, where list_bookmarks " +
+        "reads it. decoding_stopped is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
         "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was, " +
         "except after not_a_function: Ghidra refused the function once the code was decoded, and that code stays, " +
@@ -159,6 +163,7 @@ public sealed partial class AnnotationTools
             s.NoteEdit();
             notice = await RecordAsync(
                 () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
+            notice = Joined(AbsorbedByJump(outcome), notice);
         }
         else if (DecodedBeforeRefusing(outcome))
         {
@@ -180,6 +185,22 @@ public sealed partial class AnnotationTools
             notice,
         };
     }
+
+    // Ghidra follows a jump into code no function holds and stops at a call, so a body in more than one range is the usual
+    // mark of a tail-called routine taken in. The ranges are named, not judged: a function can be split for other reasons.
+    internal static string? AbsorbedByJump(DefineFunctionOutcome outcome)
+    {
+        var elsewhere = outcome.Body.Where(r => r.Start != outcome.Entry).Select(r => r.Start).ToList();
+        return elsewhere.Count == 0 || outcome.Body.Count < 2
+            ? null
+            : $"The body is {outcome.Body.Count} ranges. A jump into code no function holds is followed into the body, so a range " +
+              $"that starts elsewhere than the entry can be another routine, one this function ends by jumping to: {string.Join(", ", elsewhere)}. " +
+              $"If one is, define_function at its start takes it out of this function, with carved_from naming {outcome.Entry}, and " +
+              "analyze splits it off too.";
+    }
+
+    private static string? Joined(string? first, string? second) =>
+        first is null ? second : second is null ? first : $"{first} {second}";
 
     // Which symbol the caller meant, as an address — so the journal records where the edit landed and
     // not whatever spelling reached the tool. "abcd0000" is both a valid address and a legal name, and
@@ -286,7 +307,10 @@ public sealed partial class AnnotationTools
     }
 
     [McpServerTool(Name = "set_type", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Apply a named data type at an address (by name or path). Journaled; needs a writable program.")]
+    [Description(
+        "Apply a named data type at an address (by name or path). The type takes its whole length there and clears what stood on " +
+        "those bytes, data or an instruction; the reply says what that was. To take a type off without placing one, clear_data, " +
+        "which refuses an instruction. Journaled; needs a writable program.")]
     public static async Task<string> SetType(
         SessionManager sessions,
         MarkupJournal journal,
@@ -461,20 +485,33 @@ public sealed partial class AnnotationTools
         "save between it and the next writable_open is lost, and one below the last save may be. A save_attempt " +
         "with no save after it was sent and may have landed, so the edits above it are unknown. A row with " +
         "v:1 comes from an earlier format: " +
-        "old_captured:false there means the replaced value was not recorded, not that nothing was there.")]
+        "old_captured:false there means the replaced value was not recorded, not that nothing was there. " +
+        "kinds, since, until and fromProgram each keep only the rows they match, and together only the rows all of them " +
+        "match; total then counts the rows kept and unfiltered_total the whole journal. A filtered view is not the " +
+        "journal: whether an edit reached the project is said by the import, writable_open, save_attempt and save rows " +
+        "around it, and any filter can drop them, one by kind or source always and a bound in time where they lie outside " +
+        "it. So read the journal unfiltered, or those kinds too over a span wide enough to hold them, before calling an " +
+        "edit saved or lost. newestFirst pages from the last row back.")]
     public static async Task<object> MarkupHistory(
         SessionManager sessions,
         MarkupJournal journal,
         [Description("The program_id to query.")] string programId,
         [Description("Also return each stored script's text on its run_script row.")] bool includeScriptSource = false,
-        [Description("Row offset to start the page at.")] int offset = 0,
+        [Description("Row offset to start the page at, counted in the rows kept and in the order asked for.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
+        [Description("Only rows of these kinds, as [\"rename\", \"comment\"]; omitted, every kind."), HistoryFilter.Kinds] string[]? kinds = null,
+        [Description("Only rows written at or after this UTC instant, as a row's ts prints it: 2026-01-31T12:00:00Z. A date alone, 2026-01-31, is from that day's first instant. A row with no ts is left out.")] string? since = null,
+        [Description("Only rows written at or before this UTC instant, as a row's ts prints it. A date alone is through that day's last instant, so one date as since and until keeps that day. A row with no ts is left out.")] string? until = null,
+        [Description("Only the rows transfer_markup wrote from this program: its program_id, or the source such a row names.")] string? fromProgram = null,
+        [Description("The newest row first; false, the default, is oldest first.")] bool newestFirst = false,
         CancellationToken ct = default)
     {
+        // Before any session is touched: a mistyped kind must not pay for bringing a suspended program back.
+        var filter = HistoryFilter.Parse(kinds, since, until, fromProgram);
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var s = lease.Session;
         var all = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
-        var page = Paginate.Of(all, offset, limit);
+        var page = HistoryPage(all, filter, newestFirst, offset, limit);
         var rows = new List<MarkupEntry>(page.Items.Count);
         foreach (var row in page.Items)
         {
@@ -485,6 +522,14 @@ public sealed partial class AnnotationTools
                 : replied);
         }
         return page with { Items = rows };
+    }
+
+    /// <summary>The page of a journal a filter and an order leave, with the journal's own count beside the filtered one (D-B2-2).</summary>
+    internal static Page<MarkupEntry> HistoryPage(IReadOnlyList<MarkupEntry> all, HistoryFilter filter, bool newestFirst, int offset, int limit)
+    {
+        var kept = filter.Filters ? all.Where(filter.Keeps) : all;
+        var ordered = (newestFirst ? kept.Reverse() : kept).ToList();
+        return Paginate.Of(ordered, offset, limit) with { UnfilteredTotal = filter.Filters ? all.Count : null };
     }
 
     // The journal keeps the field names its lines were written with, engineVersion and scriptPath among them and fileOffset

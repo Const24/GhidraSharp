@@ -4440,3 +4440,346 @@ almost nothing rather than failing, so the one value that differs between such i
   `placement_taken` on the same open stated by hand, the base alone under a call that states the language and an empty
   plan, and no note on another import of the first image. `ToolsListTests` reads `placementFrom`, `asImported` and
   `expectReadOnly` in the schema.
+
+## D-B2-1 — a refusal at code no function holds names the refusing tool's own `asEntry`
+
+**Accepted (extends D104 and D127).** `decompile` at an address in code no function holds, or in undefined bytes,
+refused with `define_function` as the only way on. `define_function` needs a program opened writable, and `decompile`
+itself reads that code with `asEntry`, on a program opened read-only too (D127). A field check counted six such
+refusals, and in one the caller went to `asEntry` only after the hint had sent it to a tool it could not use. A hint
+that leaves out the nearer way is a wrong hint.
+
+- **The tool's own option comes first.** Where the refusing tool takes `asEntry`, its refusal names `asEntry: true` with
+  the address before `define_function`, and says `define_function` needs a writable program. It does so over an
+  instruction, the inside of one and undefined bytes, the three places code can be; defined data and an address in no
+  memory keep their own words.
+- **Only where the tool has one.** `function`, `function_fingerprint`, `call_graph`, `call_arguments` and `field_access`
+  take no `asEntry`, and their refusals stay as D104 left them: a refusal that named another tool's option would read
+  as this tool's. Each tool that gains the option names it from the same place, `CodeTools.NoFunctionHolds`.
+- **What holds it:** `CodeToolsTests` reads each refusal through `decompile` and through three tools with no `asEntry`.
+
+## D-B2-2 — `markup_history` filters by kind, time and source, and says how much it left out
+
+**Accepted.** `markup_history` took a page size and nothing else. Three edits and one save made seven lines, since an
+import, each writable open and each save attempt write one too, so bookkeeping outnumbers edits, and the newest lines
+sat on the last page, which a caller reached only after a first call gave `total`.
+
+- **In the host, before the page is cut.** The journal is read whole in the host already, so the filter costs no wire
+  change. `total`, `has_more` and `next_offset` speak of the lines kept, and an `offset` counts in them.
+- **`kinds`, an array whose entries the schema lists.** The values are every kind a line can have, the ones this
+  server only reads among them, and an unknown one is refused with the list. The SDK writes an option's allowed values
+  on the option itself, which for an array refuses every array, so the tool list moves them onto the entries.
+- **`since` and `until`, UTC instants, both included,** compared with a line's `ts`, so a value copied from a line
+  keeps that line. An instant with no offset is read as UTC and a date alone as that day's first instant; anything else
+  is refused with the form a line prints. A line with no `ts`, as a damaged one can be, is in no span of time.
+- **`fromProgram` is matched against `from_program`,** the one field of a line that names another program (D149). A
+  line holds the source's store key and a caller holds a `program_id`, which is made from that key, so the option takes
+  either, and a separate copy's id names its parent's source.
+- **`newestFirst`,** since the tail is what a resuming caller wants and what the paging hid.
+- **`unfiltered_total` beside `total`, on a filtered reply only,** so a filtered page is not read as the journal, and
+  the description says what a filter by kind or source drops: the `import`, `writable_open`, `save_attempt` and `save`
+  lines that decide whether an edit reached the project (D49). Rejected: keeping those lines in every filtered
+  view, which would make `kinds` mean something other than what it says.
+- **What holds it:** `MarkupHistoryFilterTests` filters a journal whose lines are written with instants of their own,
+  and holds the filter's kinds to those the journal's source writes; `ToolsListTests` reads the entries' values.
+
+## D-B2-3 — `compare_bytes`, and a `read_bytes` range as a hash or a file
+
+**Accepted (extends D136, narrows D159 for `read_bytes`).** A reply of `read_bytes` holds at most 8192 bytes, and no tool
+took two programs for bytes, so comparing a range of two builds meant carrying it through the caller's context, page by
+page, and a hand transcription on that route lost 40 bytes. `verify_image` compares a raw import with its own source file
+and nothing else.
+
+- **`compare_bytes`, composed in the host.** The client reads memory in pieces and says where the bytes after each start,
+  so the walk needs no new RPC: two ranges of one length, read a chunk at a time on each side, hashed and compared as
+  they come, with nothing kept but the runs.
+- **`address`, `length`, `otherProgramId`, `otherAddress`.** A range of bytes is a place and a count, as `read_bytes`
+  takes it, and not `start` and `end`: where addresses count words only the server can turn two addresses into a count
+  (B16, B17). The second place is named by its role. Left out, the other program is the first one and the other address
+  the first one's, the usual case of two imports of two builds; both left out compares a range with itself and is
+  refused.
+- **Each run's address comes from the server on each side,** as `verify_image`'s does, never from a number added to the
+  start. The first 64 runs are named and `more_differences` says there are further ones; `differing_bytes` counts every
+  byte that differs, named or not.
+- **A range ends at its block's end.** A read returns short there, and the next chunk's read is refused outright where
+  memory ended on a chunk's edge; both are an end, with `stopped_by` `end_of_memory` and `length` the bytes compared.
+  `equal` then speaks for the range asked for: false once a difference is found, and left out when none was and the rest
+  was never read, since equal so far is not equal.
+- **`read_bytes` answers `sha256` of the bytes its reply holds,** not of what was asked for: a caller checks a hash
+  against the bytes it has, and two ranges within a reply's ceiling compare by it alone.
+- **`read_bytes` takes `toFile`,** for a tool outside this server: the raw bytes, as many as asked for, written beside
+  and moved into place as D136's files are, in the program's export folder. The file is named by the range it holds,
+  `bytes_<address>_<length>.bin`, with the address as the server prints it and the length written, so two callers
+  reading two ranges write two files, and one range read again is the same file with the same bytes. A fixed name per
+  kind, D136's rule for a whole program's export, would have every caller rewrite one file. The caller still names no
+  path, and a character a file name cannot hold, the colon of an address in a named space among them, becomes `_`.
+- **A file a reader holds is answered, not replaced.** Windows replaces no file another process holds open, and the
+  tool a range was handed to holds it. The range read again is the same bytes, so where the file that is there has this
+  call's hash the reply names it as if written now. Where it holds other bytes the call is refused with the path: a
+  reply that named that file would say it holds this range. Rejected: a name of its own for each call. A caller finds
+  a range's file by the range, and one range read twice would be two files.
+- **`read_bytes` is no longer declared read-only.** A tool that can write a file under `--export-dir` is not (D146), and
+  a hint cannot depend on an option. Rejected: a second verb for the file, which would keep `read_bytes` read-only. It
+  would split one read in two for the sake of the hint, and D146 already settled the same shape on
+  `function_fingerprints`.
+- **What holds it:** `ByteRangesTests` compares the memory of servers written in the test, two builds that differ in 40
+  bytes among them, holds the file to the export folder whatever the program id and the address spell, and writes
+  onto a file held open; `AddressSpaceEdgeTests` compares and writes where addresses count words, through the tools
+  and past a reply's ceiling.
+
+## D-B2-4 — `clear_data` clears defined data only, and journals each item as `set_type` to `undefined`
+
+**Accepted (extends D22 and D159).** The one way to take a type off bytes was `set_type` with the type `undefined`,
+which no description named: a caller found it by guessing, paid one call per item, and the same call on an instruction
+cleared it, leaving a function whose listing starts past its entry.
+
+- **A verb of its own, composed in the host.** `clear_data` asks what is at the address, lists the data items of the
+  range, reads the instructions in it, and then places `undefined` on each unit it found, all through RPCs that exist.
+  One server call for a range would be a new RPC and a wire revision, which a clear does not need.
+- **`address`, and `end` included.** Without `end` it clears the item at or around the address. With it, every item that
+  starts in the range and the one that holds the range's first address; an item goes whole, past `end` too, since half
+  an array is not a thing a program holds.
+- **Data only, unless asked.** An instruction at the address or in the range refuses the call, and every refusal comes
+  before the first write, so a refused call leaves the program as it was. `includeInstructions` clears the code too.
+  `set_type` keeps its behavior, and its description now says that a type takes its length whatever stands there.
+- **At most 1000 items and 1000 instructions a call,** each being a write and a journal line. A range that holds more is
+  refused with the address to split it at, never cleared in part: a caller reads `cleared` as the range it asked for.
+- **Each item is one `set_type` line to `undefined`, at the item's start.** The line that typed the item is at that
+  address, so the journal's fold reads one place and keeps the later line, and `replay_markup`, `transfer_markup` and
+  `markup_history` learn no new kind. The line holds the type it took, which makes finding that type on a project
+  built again no conflict: analysis types the same bytes at every import, and the replayed line clears them again.
+  Rejected: a `clear_data` kind, which every reader of the journal would have to learn, an older server among them.
+- **A journal that refuses a line stops the clear there (D22).** What a clear took is in no other record, so nothing
+  more is cleared without its line, and the notice says how many of the items found still stand.
+- **Its hints are a markup tool's:** not read-only, destructive, idempotent, closed world.
+- **What holds it:** `ClearDataTests` clears an array from its start and from inside, a range of three items, a range
+  with code in it and a range past the ceiling, on an image written in the test; `ReplayIntegrationTests` clears an item
+  analysis typed, builds the project again and replays.
+
+## D-B2-5 — `define_function` names the ranges a jump took into the body
+
+**Accepted (extends D68 and D93).** Ghidra's function command follows a jump into code no function holds and stops at a call.
+So a routine that the new function ends by jumping to, a tail call, becomes part of its body, and neither the
+description nor the reply said so: a caller read a function of two routines as one, or took the second range in `body`
+for a defect.
+
+- **Words, in the description and `using.md`:** a jump is followed where a call is not, the routine jumped to is
+  absorbed, and three things take it out or keep it out: `define_function` at its start afterwards, which answers
+  `carved_from`; defining the target first; and `analyze`.
+- **A notice when `body` has more than one range.** It gives the count and the start of each range that does not start
+  at the entry, as places to define if they are routines of their own. It names and does not judge: a body is in
+  several ranges for other reasons too, and only the reader of the code knows which this is.
+- **Nothing is split by the tool.** Carving every further range out would make functions of blocks that one function
+  jumps between, and the caller has the verb that does it where it is right.
+- **Rejected: stopping the flow at a jump out of the first range.** That needs the server's command changed, and a
+  forward jump over a literal pool inside one routine looks the same from the outside.
+- **What holds it:** `TailCallBodyTests`, on an SH-2 image written in the test, defines a routine that calls one
+  routine and jumps to another: two ranges and the notice, with the routine called outside it; `carved_from` and one
+  range after defining the target; one range and no notice with the target defined first; and one range each after
+  `analyze`.
+
+## D-B2-6 — `xrefs` groups a range's references by function, under a stated ceiling
+
+**Accepted (extends D101).** A ranged `xrefs` answers one row per reference, each with its `from_function`. For the
+picture of a region, which functions refer into it and how often, a caller paged every row into its context and counted
+there.
+
+- **`byFunction`, with `end` only.** The host walks every page of the client's range call and answers one row per
+  function whose body holds a `from`: `function`, `function_entry`, `references`, and that count apart as `calls`, with
+  `tail_calls` among them, `jumps`, `data` and `other`, each reference counted once, a call first. Without `end` the
+  option is refused: one address's rows would read as the grouping that was asked for.
+- **The first 5 sites of each function,** with `from`, `to`, the function at `to` and the type, and `more_sites` where
+  there are more. The count says how many; a flat `xrefs` over the function's own range lists the rest.
+- **`outside_functions` is a row of its own,** for sources in no function, as pointers in data are. It is not among
+  `items`, so `total` counts functions.
+- **Rows come in the order the walk first meets each function,** which is by target for `to` and by source for `from`,
+  and `offset` and `limit` page them. Sorting by count would be a second opinion about what matters.
+- **A ceiling of 50,000 references a call, stated in the description.** Past it the reply says `partial` and
+  `next_start`, and counts whole addresses only: the references read into the address the walk stopped in go back, so
+  a call from `next_start` counts none twice. A function with references on both sides is in both replies. One address
+  with more references than the ceiling is refused, with the flat call that pages it. No call is unbounded: the walk
+  holds every reference it read until it has grouped them.
+- **`to_function` and `to_function_entry` on every row,** the flat range's and the one address's too, from the function
+  index the reply already pays for. A `from` range is then grouped by the function referenced without a call per row.
+- **No RPC.** The server's range call and the host's function index give all of it, so nothing on the wire changed.
+- **What holds it:** `ReferencesImageTests` compares the grouped reply with the flat rows of the same range grouped in
+  the test, reads the sources in data under `outside_functions`, walks a range past a ceiling passed in small and
+  refuses an address above it, and reads `to_function` on flat rows; `NavigationToolsTests` holds the refusal without
+  `end`.
+
+## D-B2-7 — `list_comments` and `list_bookmarks` read stored markup back
+
+**Accepted.** `comment` and `bookmark` write, and no tool read either back: a comment showed only where `decompile`
+prints it, as a plate or pre comment in the C, and a bookmark nowhere, though `define_function`'s description sends the
+caller to the Error bookmark decoding left. `markup_history` is the journal of edits made through this server, which is
+another thing: analysis, a script and the importer write markup too, and an edit can be journaled and not in the
+program.
+
+- **Both read the program, through calls the client has.** `list_comments` is the client's paged list of commented
+  addresses; `list_bookmarks` is its read of the bookmarks at one address. Neither is a new RPC.
+- **`list_comments` takes one `address`, or `start` and `end`, or none for the whole program.** A row is an address
+  with the text of each slot it has, `eol`, `pre`, `post`, `plate` and `repeatable`, an empty slot left out, and the
+  function whose body holds the address, named from the function index only when the page has a row (D101). It pages
+  by `next_start`, as the other range tools do. `address` with `start` or `end` is refused: a caller who gave both
+  meant something by each.
+- **A comment is found at the very address it was set at.** One set on the second byte of an instruction is not at the
+  instruction's start, and the empty reply's `absence` says so.
+- **`list_bookmarks` reads one address, every type.** Each row has `type`, `category` and `text`. An empty reply says
+  the address as the server read it and whether it is in memory. Where decoding stopped outside memory the Error
+  bookmark is on the instruction that flowed there, which the description says.
+- **Not built here: bookmarks over a range or the whole program.** The server has no call that enumerates bookmarks,
+  and one per address of a range is a call per byte. A range needs an RPC, which is a wire change for the wave's
+  second phase; `start` and `end` join `address` then, and the tool's name already fits.
+- **Their hints are a read's:** read-only, not destructive, idempotent, closed world.
+- **What holds it:** `MarkupReadbackTests` reads back comments written into three slots at three addresses over the
+  whole program, a range in two pages and one address, and reads back a note, the Error bookmark where decoding
+  stopped inside memory and the one before the place where it stopped outside.
+
+## D-B2-8 — a start that finds no server leads with the tool user's fix
+
+**Accepted (extends D162).** The tool starts its Java server from the folder beside its dll. Where that
+folder is gone and nothing else names a server, the client refuses the start in a library user's words: install the
+server package, or set an option. The host put those first and its own line after them, so a tool user read a fix
+that is not theirs before the one that is.
+
+- **The tool's line comes first there.** It names the folder beside the dll that holds no server, and what else was
+  looked at: no flag or variable names another, or `GHIDRASHARP_SERVER_DIR` names a folder with no `lib`.
+- **It says how the folder goes.** The installed tool and a published copy start with a server in that folder, so for
+  them none there means it went away since: an update or an uninstall of the tool, or a cleaned packages folder, can
+  take it from under a running server.
+- **The fix is the tool's:** install this version again, or restart the server so that the host starts the version
+  installed now; then `--server-dir` at a server of this version, for a build run from its output folder, which never
+  had one beside it.
+- **The client's words stay, last,** after "For a program built on the client library instead:". The client's own
+  message does not change: a program built on the library reads it alone, and there it is the right one.
+- **Only this failure is reordered.** Every other failed start keeps the client's message first, which says what java
+  did, and the host's lines after it.
+- **What holds it:** `ServerDiagnosticsTests` starts a session with no server beside the test's dll and none named,
+  and reads the order of the four parts; a second test reads the variable's case.
+
+## D-B2-9 — the journal's fold drops a type that another type's line took
+
+**Accepted (extends D87).** A `set_type` line names what its type took: the type at its own address, and each type
+that started elsewhere in its range, as `word at 00002054`. The fold kept one entry per address and read nothing of
+that, so the line that typed 2054 stayed the journal's word on 2054 after an array from 2050 took it. While the array
+stood D87 hid that, since of two journal types that overlap the later one stands. Once a later line at 2050 replaced
+the array with a type that does not reach 2054, as a clear does, a replay on a project built again put the word back,
+on bytes that hold nothing in the program the journal was written on.
+
+- **The taker's line supersedes the place it took.** Each place a `set_type` line's `old` names, other than the line's
+  own address, loses its `set_type` entry in the fold, and `superseded` counts it. A later line at that place is a new
+  entry and stands, and takes the taker's in turn where it says so.
+- **Read from the line.** The fold has no program to ask. `old` is the server's own text of what the write took, each
+  part `<type> at <address>` with the address as the server prints it, read in the line's own address space.
+- **Past what a line names, nothing is dropped.** The server names the first 8 types a write took and counts the rest,
+  `and 3 more`. The places of the rest keep their entries, as every place did before this. A line that lists every
+  place it took needs a field of its own, which is a wire change for the wave's second phase.
+- **What holds it:** `MarkupFoldTests` folds a word, an array that took it and a clear of the array, with a line in
+  another address space that must stay; `ReplayIntegrationTests` writes the three through the tools, builds the
+  project again, and reads both places undefined after the replay.
+
+## D-B2-10 — a replayed clear: bytes that hold nothing are `existing`, and the code a clear took is its own past
+
+**Accepted (changes D-B2-4's line on replay, extends D87).** D-B2-4 has `replay_markup` clear again what `clear_data`
+cleared. Two cases did not hold.
+
+- **Bytes that already hold nothing are what a clear's line wants.** The replay compared a line's type with the data at
+  its address, found none, and applied `undefined` again: counted `applied`, written, and left as an unsaved edit at
+  every pass, on the project the line was written on too. A second replay did not write nothing. The line is now
+  `existing` where the preview says the write would displace nothing.
+- **The instruction a clear took is the journal's own past.** A clear made with `includeInstructions` writes a line whose
+  `displaced` is `instruction`. Analysis decodes that code again at every import, so on a project built again the
+  replay met an instruction and reported `instruction_in_range`, under `keep_program` for good: the clear never came
+  back. Where the line says it took an instruction, and the instruction found starts at the line's own address, that
+  is no conflict under either answer, as finding the type a clear took is none (D-B2-4).
+- **Only that.** A line that took data and finds code, or code that starts somewhere else, is a program that differs
+  from the journal's, and stays a conflict.
+- **What holds it:** `ReplayIntegrationTests` clears data, replays on the same project, builds it again and replays
+  twice, reading `existing` and no unsaved edit after the second; and clears a function's first instruction, builds
+  the project again and replays under each `onConflict`, with no conflict row and the code gone. `MarkupFoldTests`
+  holds the fold to the line's `displaced`.
+
+## D-B2-11 — `clear_data` names a range by `start` and `end`, and says what a delay slot took
+
+**Accepted (changes D-B2-4's `address` and `end`).** D-B2-4 gave `clear_data` an `address` and an optional `end`, with
+`address` meaning an item in one call and a range's first address in the next.
+
+- **`address` alone, or `start` and `end`.** A new verb takes the surface's naming rule: a place is `address`, a range
+  is `start` and `end` with `end` included, as `list_comments` has it. `address` with either of the others is refused,
+  and so is one of `start` and `end` without the other, before a session is touched.
+- **A branch and its delay slot go together, and the reply says so.** Ghidra clears a branch and the instruction in
+  its delay slot as one, whichever of them the call named. A slot past what the call named therefore went uncounted
+  and unnamed. Now `instructions_cleared` counts it, `delay_slots_cleared` names it, and `notice` says why. A slot
+  inside the range is counted once and gets no line: nothing was written at it, and the branch's line replays both.
+- **A clear that would start in a slot is refused.** It would take the branch before it, which is below what the call
+  named, and every refusal still comes before the first write. The refusal says to start at the branch. A slot is
+  told by the underscore the listing puts before its mnemonic, the one sign of it a reply carries.
+- **The refusal over code names a way that works.** A range that starts in code cannot be ended before that code, so
+  there the refusal says to start past it; the advice to end the range earlier stays for code further on.
+- **What holds it:** `ClearDataTests` clears a return alone, a range that ends on it and a range that holds its slot,
+  on an image written in the test, refuses a clear from the slot with nothing written, and refuses each call that
+  names its scope twice or by half.
+
+## D-B2-12 — `markup_history`: a date alone as `until` is that day through its end, and any filter can drop a save
+
+**Accepted (changes two lines of D-B2-2).**
+
+- **A date alone is its whole day.** D-B2-2 read a date alone as that day's first instant, for `since` and `until`
+  alike, so `until` a day kept none of that day's lines, and one date as both kept nothing. As `since` a date is still
+  its first instant; as `until` it is its last. An instant stays an instant.
+- **Any filter can leave out the lines that say whether an edit was saved.** D-B2-2's description named a filter by
+  kind or source. A bound in time drops the `import`, `writable_open`, `save_attempt` and `save` lines too, where they
+  lie outside it, and an edit read alone inside a span says nothing of the save after it. The description now says so,
+  and sends a caller to the journal unfiltered, or to those kinds over a span wide enough to hold them.
+- **What holds it:** `MarkupHistoryFilterTests` reads a day's lines with that day as `until`, as both bounds, and with
+  the day before and the day after.
+
+## D-B2-13 — `compare_bytes` names the range that ended by its role and refuses what it cannot answer
+
+**Accepted (extends D-B2-3, and adds to its line on what `read_bytes` hashes).**
+
+- **`ended_in`: `first`, `other` or `both`.** The notice named the range that ended by its address, and two programs
+  compared at one address have two ranges at that address. The reply now has the field, and the notice names the
+  range by the option that gave it.
+- **One place spelled two ways is a range compared with itself.** `1000` and `0x1000` in one program passed the check
+  D-B2-3 describes, which compared the options' text. The check now also runs on the addresses as the server spells
+  them.
+- **Two programs need two program slots.** Each side holds its program while the compare reads. With `--max-open` 1
+  the second program never comes beside the first, and the refusal a full pool gives, to save or close a program,
+  names the other side of the compare. The call is refused first, with the option to raise, as `transfer_markup`
+  refuses.
+- **A range that starts where no bytes are is a refusal that says which.** The server's failure came through alone,
+  with an address and no word of which range it was or where to look. The first read of each range now refuses with
+  the range's role, `memory_map`, and the server's words after them. `read_bytes` with `toFile` does the same.
+  Reads past the first still end the range, as D-B2-3 has it.
+- **`read_bytes` answers `range_sha256` and `range_length`** where it was asked for more than a reply holds: the hash
+  of the whole range asked for, read on in the host, and the bytes it covers, fewer where memory ends first.
+  D-B2-3's `sha256` stays the hash of the bytes in the reply. A range longer than a reply then compares by its hash
+  with no file written and no second program.
+- **A file's name is the same on every platform.** D-B2-3 turns a character a file name cannot hold into `_`, which
+  off Windows left the colon of an address in a named space and a backslash as they were. Both, and a slash, are
+  now replaced by name.
+- **What holds it:** `ByteRangesTests` compares ranges that end on each side and on both, one place in two spellings,
+  two programs on a server with one slot, and a range from an address with no memory; reads a range of several
+  replies and of more than memory holds for its hash; and names a file from text with a colon and both separators,
+  which on Windows a revert does not turn red, a colon being no character of a file name there.
+
+## D-B2-14 — four lines of D-B2-1, D-B2-6, D-B2-7 and D-B2-8 put right
+
+**Accepted.** Each is a sentence of a reply or a description that was false, or that left a caller to work out what
+it meant.
+
+- **D-B2-1: `asEntry` is named at the address that takes it.** For an address inside an instruction, `decompile`'s
+  refusal named `asEntry` at "the address that code starts at", and the call it sends a caller to needs the address
+  itself. The refusal now gives the instruction's start.
+- **D-B2-6: the call from `next_start` can be the one that is refused.** A partial reply said a call from `next_start`
+  counts the rest. Where that address alone has more references than a call reads, that call is refused, as D-B2-6
+  decided; the notice and the description now say it.
+- **D-B2-7: which comments the decompiled C carries.** The description of `list_comments` said `decompile`'s C carries
+  the plate and pre comments. It carries the pre comments and one plate comment, the one at the function's entry,
+  and `function`'s decompilation is the same C. A plate comment elsewhere reads back through `list_comments` alone.
+- **D-B2-8: the `server` check gives its remedy in the same order.** `server_info`'s check for a server that is
+  nowhere led with `--server-dir`, after D-B2-8 put the tool user's fix first in a failed start. Both now share the
+  sentence and the order.
+- **What holds it:** `CodeToolsTests` reads the address in the refusal, `ReferencesImageTests` the notice of a partial
+  reply beside the refusal it warns of, and `ServerDiagnosticsTests` the order of the check's remedy.

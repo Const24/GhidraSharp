@@ -34,6 +34,19 @@ public sealed class ToolsListTests
                 .EnumerateArray().Select(v => v.GetInt32()));
     }
 
+    // An array's values are those of each entry: on the array itself the enum would refuse every array a caller sends.
+    [Fact]
+    public async Task An_option_that_takes_several_values_advertises_them_on_its_entries()
+    {
+        var kinds = Properties((await ToolsAsync()).Single(t => t.Name == "markup_history")).GetProperty("kinds");
+
+        Assert.False(kinds.TryGetProperty("enum", out _), kinds.GetRawText());
+        Assert.Equal("string", kinds.GetProperty("items").GetProperty("type").GetString());
+        Assert.Equal(
+            Const24.GhidraSharp.Mcp.Markup.HistoryFilter.KnownKinds,
+            kinds.GetProperty("items").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+    }
+
     // The four names a reply gives, then the other spellings the descriptions name for them.
     private static readonly string[] EncodingSpellings =
         ["ascii", "utf-8", "utf-16le", "utf-16be", "utf8", "utf16le", "utf16be", "utf-16", "utf16"];
@@ -148,12 +161,12 @@ public sealed class ToolsListTests
     // and the test below then says which counts and lists in the docs still name the old set.
     private static readonly string[] Listed =
     [
-        "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "close_program", "comment", "data_at", "data_type",
-        "decode", "decompile", "decompile_all", "define_function", "exports", "field_access", "find_bytes", "find_strings",
+        "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "clear_data", "close_program", "comment", "compare_bytes", "data_at",
+        "data_type", "decode", "decompile", "decompile_all", "define_function", "exports", "field_access", "find_bytes", "find_strings",
         "find_values", "function", "function_fingerprint", "function_fingerprints", "imports", "instruction_detail",
-        "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing", "markup_history",
-        "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources", "save_program",
-        "server_info", "set_type", "survey_program", "transfer_markup", "verify_image", "xrefs",
+        "list_bookmarks", "list_comments", "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols",
+        "listing", "markup_history", "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources",
+        "save_program", "server_info", "set_type", "survey_program", "transfer_markup", "verify_image", "xrefs",
     ];
 
     // A gated capability is not listed at all when it is off (Program.cs), so a refusal is not all that keeps it away.
@@ -193,8 +206,10 @@ public sealed class ToolsListTests
         ["bookmark"] = new(false, true, true, false),
         ["call_arguments"] = Reads,
         ["call_graph"] = Reads,
+        ["clear_data"] = new(false, true, true, false),
         ["close_program"] = new(false, true, true, false),
         ["comment"] = new(false, true, true, false),
+        ["compare_bytes"] = Reads,
         ["data_at"] = Reads,
         ["data_type"] = Reads,
         ["decode"] = Reads,
@@ -211,6 +226,8 @@ public sealed class ToolsListTests
         ["function_fingerprints"] = new(false, false, true, false),
         ["imports"] = Reads,
         ["instruction_detail"] = Reads,
+        ["list_bookmarks"] = Reads,
+        ["list_comments"] = Reads,
         ["list_data"] = Reads,
         ["list_functions"] = Reads,
         ["list_languages"] = Reads,
@@ -221,7 +238,7 @@ public sealed class ToolsListTests
         ["markup_history"] = Reads,
         ["memory_map"] = Reads,
         ["open_program"] = new(false, false, false, false),
-        ["read_bytes"] = Reads,
+        ["read_bytes"] = new(false, false, true, false),
         ["read_string"] = Reads,
         ["rename"] = new(false, true, true, false),
         ["replay_markup"] = new(false, true, true, false),
@@ -279,6 +296,29 @@ public sealed class ToolsListTests
         Assert.True(section.Success, "docs/mcp/using.md has no list under '## The tools'");
         var named = Regex.Matches(section.Groups[1].Value, "`([a-z_]+)`").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal);
         Assert.Equal(Listed.Append("run_script").Order(StringComparer.Ordinal), named);
+    }
+
+    // The changelog told a user of 0.7 that a server lists 46 tools in about 75 KB, beside 49 in 85: three docs were held
+    // to the list, and not the one a user reads before an update.
+    [Fact]
+    public async Task The_changelog_says_how_many_tools_a_server_lists_and_how_large_the_list_is()
+    {
+        var root = RepoLayout.Root;
+        Prerequisite.Require(root is not null, "needs this checkout's docs, beside the source this test was built from");
+        var said = Regex.Match(
+            File.ReadAllText(Path.Combine(root!, "CHANGELOG.md")),
+            @"`tools/list` lists (\d+) tools, (\d+) without `--dangerously-allow-scripts`,\*\* where 0\.7\.0 listed 31 and 30, and its result grows\s+from about 20 KB of JSON to about (\d+) KB");
+        Assert.True(said.Success, "CHANGELOG.md has no line on what tools/list lists");
+        static int Number(Group group) => int.Parse(group.Value, System.Globalization.CultureInfo.InvariantCulture);
+
+        var tools = await ToolsAsync("--dangerously-allow-scripts");
+        // The result as the wire carries it: each tool, a comma between two, inside {"tools":[ and ]}.
+        var bytes = tools.Sum(t => JsonSerializer.SerializeToUtf8Bytes(t.ProtocolTool, ModelContextProtocol.McpJsonUtilities.DefaultOptions).Length)
+            + tools.Count - 1 + """{"tools":[]}""".Length;
+
+        Assert.Equal((Listed.Length + 1, Listed.Length), (Number(said.Groups[1]), Number(said.Groups[2])));
+        // About: a description reworded moves the size by less than this, and a tool added by more.
+        Assert.InRange(bytes / 1000.0, Number(said.Groups[3]) - 2.5, Number(said.Groups[3]) + 2.5);
     }
 
     // architecture.md kept its count right through four new tools and named none of them: a count holds no list.

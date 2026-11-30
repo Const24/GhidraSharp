@@ -100,6 +100,9 @@ public sealed class ServerDiagnosticsTests
 
         Assert.DoesNotContain("for the one beside this dll", wire.Remedy, StringComparison.Ordinal);
         Assert.Equal(ServerDiagnostics.Failed, server.Status);
+        // In the order a failed start gives: the folder --server-dir would be pointed at first is the one that went away.
+        var toolsFix = server.Remedy!.IndexOf("Install this version of the tool again", StringComparison.Ordinal);
+        Assert.True(toolsFix >= 0 && toolsFix < server.Remedy.IndexOf("--server-dir", StringComparison.Ordinal), server.Remedy);
         Assert.Equal(ServerDiagnostics.Failed, gone.Status);
         Assert.All((string[])[wire.Remedy!, server.Remedy!, gone.Remedy!, start], text =>
         {
@@ -271,6 +274,46 @@ public sealed class ServerDiagnosticsTests
 
         Assert.Contains($"{options.ServerDir}, from --server-dir, does not exist.", failed.Message, StringComparison.Ordinal);
         Assert.Contains("Point --server-dir at", failed.Message, StringComparison.Ordinal);
+    }
+
+    // The folder beside an installed tool's dll goes with an update or an uninstall of the tool, under a server that is
+    // running. Its user has a tool to install again, and no package to add and no option to set.
+    [Fact]
+    public async Task A_start_that_finds_no_server_gives_the_tool_users_fix_before_the_library_users()
+    {
+        var beside = Path.Combine(AppContext.BaseDirectory, "ghidrasharp-server");
+        Assert.False(Directory.Exists(beside), "the test needs no server beside its dll");
+        using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", null);
+        var root = Directory.CreateTempSubdirectory("ghs_no_server_").FullName;
+        var options = new McpOptions
+        {
+            StoreDir = Path.Combine(root, "store"),
+            JournalDir = Path.Combine(root, "journal"),
+            JavaExe = FakeJava.ExitingWith(3),
+        };
+        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
+            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+
+        var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
+
+        int At(string text) => failed.Message.IndexOf(text, StringComparison.Ordinal);
+        Assert.Equal(0, At($"This tool has no Java server to start: {beside} holds none"));
+        Assert.True(At("Install this version of the tool again") > 0, failed.Message);
+        Assert.True(At("Or point --server-dir at") > At("Install this version of the tool again"), failed.Message);
+        // The client's own words, for a program built on the library, come last and are marked as that.
+        Assert.True(At("For a program built on the client library instead: No GhidraSharpServer found.") > At("Or point --server-dir at"), failed.Message);
+        Assert.True(At("Const24.GhidraSharp.Server package") > At("For a program built on the client library instead"), failed.Message);
+    }
+
+    [Fact]
+    public void A_start_that_finds_no_server_names_a_variable_that_points_at_no_server()
+    {
+        var empty = Directory.CreateTempSubdirectory("ghs_no_lib_").FullName;
+        using var env = new EnvVarScope("GHIDRASHARP_SERVER_DIR", empty);
+
+        var start = ServerDiagnostics.ServerStarted(new GhidraServerOptions(), knownOlder: false);
+
+        Assert.Contains($"GHIDRASHARP_SERVER_DIR names {empty}, which holds no lib folder", start, StringComparison.Ordinal);
     }
 
     [Fact]

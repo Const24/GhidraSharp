@@ -629,9 +629,15 @@ below says what an older server answers, it is one that reports this client's wi
   install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
   tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
   the line says the same. ([B53](docs/bridge/decisions.md))
-- **`tools/list` lists 46 tools, 45 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
-  from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+- **`tools/list` lists 50 tools, 49 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+  from about 20 KB of JSON to about 89 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
+- **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
+  `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
+  race there: unpack a new version once before a host starts several sessions together. The C of `decompile` leaves out
+  a write to a register nothing later reads, a status register's interrupt mask among them, and `find_bytes`, `listing`
+  and `instruction_detail` show those instructions. And the base of a table in the C can be the table less a folded
+  offset, or a negative constant where a high address has no data defined.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
   `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
 - **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the
@@ -757,6 +763,68 @@ below says what an older server answers, it is one that reports this client's wi
 - **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
   has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
   and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
+- **`markup_history` takes `kinds`, `since`, `until`, `fromProgram` and `newestFirst`.** The first four keep only the journal
+  lines of those kinds, written between two UTC instants, both included, or written by `transfer_markup` from one program;
+  a date alone is its whole day, from its first instant as `since` and through its last as `until`.
+  `total` then counts the lines kept and `unfiltered_total` the whole journal. `newestFirst` pages from the last line back.
+  Any filter can leave out the `import`, `writable_open`, `save_attempt` and `save` lines that say whether an edit reached
+  the project, one by kind or source always and a bound in time where they lie outside it, so read the journal unfiltered,
+  or those kinds too over a span wide enough to hold them, before calling an edit saved or lost.
+  ([D-B2-2, D-B2-12](docs/mcp/decisions.md))
+- **`compare_bytes`** is a new tool: two byte ranges of one length, in one program or two, compared where they are. It
+  answers `equal`, the SHA-256 of each side, `differing_bytes` and the first 64 runs that differ, each with its offset and
+  its address on both sides, and stops at a block's end with `stopped_by` `end_of_memory` and `ended_in`, which says
+  whose range ended: `first`, `other` or `both`. Two programs each hold a program slot while it reads, so comparing two
+  takes `--max-open` 2 or more, and a server with one slot refuses the call with that. A range that starts where no
+  bytes are is refused, with which range it is and `memory_map` to look in. **`read_bytes` answers
+  `sha256`,** the hash of the bytes its reply holds, **and `range_sha256`** where it was asked for more than a reply
+  holds: the hash of the whole range asked for, with `range_length`, so a range of any length compares by its hash with
+  nothing written. **It takes `toFile`:** the raw bytes, with no 8192-byte ceiling, go
+  to `bytes_<address>_<length>.bin` in the program's export folder, and the reply gives the path and hash instead of a
+  dump. A range read again is the same file, and one another tool holds open is answered as it is where it holds the
+  same bytes. As it can write that file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does
+  not: a host that runs only read-only tools in some mode does not call it there.
+  ([D-B2-3, D-B2-13](docs/mcp/decisions.md))
+- **`clear_data`** is a new tool: it takes a type off bytes. The defined data at or around `address`, or with `start` and
+  `end` every item that starts from `start` through `end` and the one that holds `start`, goes back to undefined bytes,
+  and the reply names each item with its type and length. An instruction there refuses the call with nothing cleared
+  unless `includeInstructions` is true. On a processor with delay slots a branch and the instruction in its slot go
+  together, as Ghidra clears them: the reply counts the slot and names it in `delay_slots_cleared` where the call did
+  not, and a clear that would start in a slot is refused. `set_type` with the type `undefined`, the only way until now,
+  clears an instruction without asking, and its description now says what it clears. Each item or instruction cleared
+  is journaled as a `set_type` line to `undefined`, so `replay_markup` clears it again, with no conflict over the code
+  analysis decodes again at an import, and the journal gains no kind.
+  ([D-B2-4, D-B2-10, D-B2-11](docs/mcp/decisions.md))
+- **A type that another type took does not come back on a replay.** A `set_type` line names each type its own took, and
+  the journal's fold now drops the line of a type taken that way: an array placed over a word and cleared later leaves
+  neither on a project built again, where a replay put the word back. A line names the first 8 types it took, and
+  only those are dropped. ([D-B2-9](docs/mcp/decisions.md))
+- **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
+  `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
+  ([D-B2-10](docs/mcp/decisions.md))
+- **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
+  holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
+  second range in `body`, and `notice` names where each further range starts and how to take it out,
+  `define_function` at that start or `analyze`, as the description says. ([D-B2-5](docs/mcp/decisions.md))
+- **`xrefs` takes `byFunction` with a range, and names the function at the `to` end.** With `end` and `byFunction` the
+  references of a region come as one row per function that holds a source, with its `references`, `calls`,
+  `tail_calls`, `jumps`, `data` and `other` counts and its first 5 `sites`, and `outside_functions` for the sources no
+  function holds, so a caller does not count that from pages of rows. One call reads at most 50,000
+  references and says `partial` and `next_start` past that; one address with more is refused, with the flat call that
+  pages its references. Every `xrefs` row carries `to_function` and `to_function_entry` beside `from_function`.
+  ([D-B2-6](docs/mcp/decisions.md))
+- **`list_comments` and `list_bookmarks`** are new tools, and read-only: the comments a program stores, over the whole
+  program, a range or one address, each row with the text of every slot the address has and the function that holds it;
+  and the bookmarks at an address, of every type, the Error bookmark decoding left among them. Until now a comment was
+  written and never read back except where `decompile` printed it, and a bookmark not at all.
+  ([D-B2-7](docs/mcp/decisions.md))
+- **A start that finds no Java server says what a user of the tool does about it.** The tool carries its server in a
+  folder beside its dll, and an update, an uninstall or a cleaned packages folder can take that folder from under a
+  running server. The error of `open_program`, and of any call that starts a JVM, then opens with the folder that holds
+  no server, says how it can have gone, and gives the fix: install the version again or restart the server, or point
+  `--server-dir` at a server of this version. The client library's words, a package to install and an option to set,
+  follow, marked as for a program built on the client, and `server_info`'s `server` check gives its remedy in the same
+  order. ([D-B2-8](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to
@@ -869,7 +937,8 @@ below says what an older server answers, it is one that reports this client's wi
   out a null, so it read like a match whose function was left out. Each match now says `in_function`.
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
   no function found`. They now refuse with what is there: an instruction no function covers, or the one the address is inside,
-  defined data, undefined bytes, or no memory, and point at `define_function` where code is. ([D104](docs/mcp/decisions.md))
+  defined data, undefined bytes, or no memory, and point at `define_function` where code is; `decompile` names its own
+  `asEntry` first, which reads that code on a program opened read-only too. ([D104, D-B2-1](docs/mcp/decisions.md))
 - `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes on, past
   undefined bytes nothing disassembled, read as code at the address asked for. ([D105](docs/mcp/decisions.md))
 - `data_at` at an address no item starts at said only that no data item starts there, even where `function` had sent the caller
