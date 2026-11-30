@@ -144,7 +144,9 @@ public sealed partial class NavigationTools
         "hex_omitted true. A read gives at most 8192 bytes, and stopped_by says why it came back short of " +
         "requested_length: length_ceiling, or end_of_memory at a block boundary. next_address is where the bytes " +
         "after these start: read on from there, as adding length to address is wrong where addresses count words. " +
-        "sha256 is the SHA-256 of the bytes this reply holds, so two ranges compare by it without their bytes, and " +
+        "sha256 is the SHA-256 of the bytes this reply holds, so two ranges compare by it without their bytes. Asked for " +
+        "more than a reply holds, range_sha256 is the SHA-256 of the whole range asked for and range_length how many bytes " +
+        "that is, fewer where memory ends, so a range of any length compares by its hash with nothing written; " +
         "compare_bytes names where two differ. With toFile the bytes go to a file under the server's export folder " +
         "instead, as many as asked for with no ceiling but a block's end, named by the range it holds, " +
         "bytes_<address>_<length>.bin, and the reply gives its path and sha256 and no dump: the way to hand a range " +
@@ -176,7 +178,9 @@ public sealed partial class NavigationTools
         "bytes differing_bytes still counts. Give otherProgramId for a second program, otherAddress for a second place, " +
         "or both; left out, each is the first one's. A range ends at its block's end: the compare then stops there with " +
         "stopped_by end_of_memory, length says how many bytes it compared, and equal is left out unless a difference " +
-        "was already found, since the rest was not read. Reads only, so it works on programs opened read-only.")]
+        "was already found, since the rest was not read; ended_in says whose range ended, first, other or both. Two " +
+        "programs each hold a program slot for the compare, so that needs --max-open 2 or more. Reads only, so it works " +
+        "on programs opened read-only.")]
     public static async Task<object> CompareBytes(
         SessionManager sessions,
         [Description("The program_id that holds the first range.")] string programId,
@@ -193,9 +197,15 @@ public sealed partial class NavigationTools
         var sameProgram = string.IsNullOrWhiteSpace(otherProgramId) || otherProgramId == programId;
         if (sameProgram && (string.IsNullOrWhiteSpace(otherAddress) || otherAddress == address))
         {
+            throw new McpException(ByteRanges.ComparesWithItself);
+        }
+        if (!sameProgram && sessions.MaxOpen < 2)
+        {
+            // Said here, as transfer_markup says it: the refusal a full pool gives advises saving or closing a program, and
+            // the one in the way is the other side of this compare.
             throw new McpException(
-                "that compares a range with itself: give otherProgramId for the same place in another program, otherAddress for " +
-                "another place in this one, or both");
+                $"compare_bytes across two programs needs two program slots, one for each while it reads, and --max-open is {sessions.MaxOpen}; " +
+                "start the server with --max-open 2 or more");
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         using var otherLease = sameProgram ? null : await sessions.LeaseAsync(otherProgramId!, ct).ConfigureAwait(false);
@@ -211,10 +221,16 @@ public sealed partial class NavigationTools
         var bytes = read.Bytes;
         var stoppedBy = bytes.Length < asked ? "end_of_memory" : asked < length ? "length_ceiling" : null;
         var hexFits = bytes.Length <= MaxHexBytes;
+        // The range asked for, hashed past what the reply holds, so that a long range compares by its hash with no file written.
+        var range = stoppedBy == "length_ceiling"
+            ? await ByteRanges.HashOnAsync(client, bytes, read.NextAddress, (long)length - bytes.Length, ct).ConfigureAwait(false)
+            : ((string Sha256, long Length)?)null;
         var stopNotice = stoppedBy switch
         {
             "end_of_memory" => $"readable memory ended after {bytes.Length} bytes.",
-            "length_ceiling" => $"one read gives at most {MaxReadBytes} bytes; read on from next_address.",
+            "length_ceiling" =>
+                $"one read gives at most {MaxReadBytes} bytes; read on from next_address. range_sha256 is of the {range!.Value.Length} bytes " +
+                (range.Value.Length < length ? $"that memory holds of the {length} asked for." : "asked for."),
             _ => null,
         };
         var hexNotice = hexFits
@@ -228,6 +244,8 @@ public sealed partial class NavigationTools
             stopped_by = stoppedBy,
             next_address = read.NextAddress,
             sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+            range_sha256 = range?.Sha256,
+            range_length = range?.Length,
             dump = HexDump(bytes),
             hex = hexFits ? Convert.ToHexString(bytes) : null,
             hex_omitted = hexFits ? (bool?)null : true,

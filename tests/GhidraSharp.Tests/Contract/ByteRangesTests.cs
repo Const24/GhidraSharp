@@ -94,10 +94,10 @@ public sealed class ByteRangesTests : IDisposable
 
     // Equal so far is not equal: the bytes past the block's end were asked about and never read.
     [Theory]
-    [InlineData(300, 400, "the range at 00001000")]
-    [InlineData(400, 300, "the range at 00008000")]
-    [InlineData(300, 300, "both ranges")]
-    public async Task A_range_that_runs_past_its_memory_stops_there_and_says_how_far_it_compared(int mine, int theirs, string ended)
+    [InlineData(300, 400, "first", "the first range (programId's, at 00001000)")]
+    [InlineData(400, 300, "other", "the other range (otherProgramId's, at 00008000)")]
+    [InlineData(300, 300, "both", "both ranges")]
+    public async Task A_range_that_runs_past_its_memory_stops_there_and_says_how_far_it_compared(int mine, int theirs, string endedIn, string ended)
     {
         var image = Image(400);
         await using var one = await FakeServer.StartAsync(new MemoryFake(Base, image[..mine]));
@@ -109,6 +109,8 @@ public sealed class ByteRangesTests : IDisposable
         Assert.Equal((300L, 1_000L), (ToolReply.Field(reply, "length"), ToolReply.Field(reply, "requested_length")));
         Assert.Null(ToolReply.Field(reply, "equal"));
         Assert.Equal(Sha(image.AsSpan(0, 300)), ToolReply.Field(reply, "sha256"));
+        // By its role: two programs compared at one address have two ranges that start at one address.
+        Assert.Equal(endedIn, ToolReply.Field(reply, "ended_in"));
         Assert.Contains($"ended in {ended} after 300 of 1000 bytes", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
     }
 
@@ -175,14 +177,57 @@ public sealed class ByteRangesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_first_address_with_no_memory_is_the_servers_failure_and_not_an_empty_compare()
+    public async Task A_first_address_with_no_memory_is_a_refusal_that_names_the_side_and_memory_map_and_not_an_empty_compare()
     {
         await using var server = await FakeServer.StartAsync(new MemoryFake(Base, Image(64)));
 
-        var refused = await Assert.ThrowsAsync<GhidraException>(
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => ByteRanges.CompareAsync(server.Client, "0x1000", server.Client, "0x9000", 16, Ct));
+        var toFile = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => ByteRanges.ToFileAsync(server.Client, _exports, "0x9000", 16, Ct));
 
+        Assert.Contains("the other range starts at 00009000, which holds no bytes to read", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("memory_map", refused.Message, StringComparison.Ordinal);
+        // The server's own words stay, after the way on.
         Assert.Contains("bad address", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("the range starts at 00009000", toFile.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(_exports));
+    }
+
+    // 1000 and 0x1000 are one address, which the text of the two does not show and the server's spelling does.
+    [Fact]
+    public async Task One_place_spelled_two_ways_in_one_program_is_a_range_compared_with_itself()
+    {
+        await using var server = await FakeServer.StartAsync(new MemoryFake(Base, Image(64)));
+        await using var other = await FakeServer.StartAsync(new MemoryFake(Base, Image(64)));
+
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => ByteRanges.CompareAsync(server.Client, "1000", server.Client, "0x1000", 16, Ct));
+        var twoPrograms = await ByteRanges.CompareAsync(server.Client, "1000", other.Client, "0x1000", 16, Ct);
+
+        Assert.Equal(ByteRanges.ComparesWithItself, refused.Message);
+        Assert.Equal(true, ToolReply.Field(twoPrograms, "equal"));
+    }
+
+    // Both programs hold a slot while the compare reads, and with one slot the second never comes beside the first: the
+    // refusal a full pool gives, to save or close a program, would send the caller to close the other side of its compare.
+    [Fact]
+    public async Task Two_programs_on_one_program_slot_are_refused_by_the_number_of_slots()
+    {
+        using var journal = new Const24.GhidraSharp.Mcp.Markup.MarkupJournal(Path.Combine(_exports, "journal"));
+        await using var sessions = new Const24.GhidraSharp.Mcp.Session.SessionManager(
+            1, new GhidraServerOptions(), new Const24.GhidraSharp.Mcp.Session.PersistStore(Path.Combine(_exports, "store")),
+            new Const24.GhidraSharp.Mcp.Session.DirectoryProgramResolver(_exports), journal);
+
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => NavigationTools.CompareBytes(sessions, "prog_1", "0x1000", 16, "prog_2", ct: Ct));
+        // One program takes one slot: this gets past the count, to the program that is not open.
+        var oneProgram = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => NavigationTools.CompareBytes(sessions, "prog_1", "0x1000", 16, otherAddress: "0x2000", ct: Ct));
+
+        Assert.Contains("needs two program slots", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("--max-open is 1", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("--max-open", oneProgram.Message, StringComparison.Ordinal);
     }
 
     // Before any session is touched: left out, the second place is the first one, and equal would say nothing.
@@ -212,6 +257,32 @@ public sealed class ByteRangesTests : IDisposable
         // Of what came back, not of what was asked for: the reply's own bytes are what a caller can check it against.
         Assert.Equal(Sha(image.AsSpan(0, NavigationTools.MaxReadBytes)), ToolReply.Field(capped, "sha256"));
     }
+
+    // The hash of the range a caller asked for, with no file written, where the range is longer than a reply.
+    [Fact]
+    public async Task Read_bytes_asked_for_more_than_a_reply_holds_answers_the_sha256_of_the_whole_range_too()
+    {
+        // Longer than one read of the server, so the walk goes on from the address each read gives.
+        var image = Image(200_000);
+        await using var server = await FakeServer.StartAsync(new MemoryFake(Base, image));
+
+        var whole = await NavigationTools.ReadBytesOf(server.Client, "0x1000", 300, Ct);
+        var capped = await NavigationTools.ReadBytesOf(server.Client, "0x1000", 150_000, Ct);
+        var pastMemory = await NavigationTools.ReadBytesOf(server.Client, "0x1000", 500_000, Ct);
+
+        Assert.Equal((null, null), (ToolReply.Field(whole, "range_sha256"), ToolReply.Field(whole, "range_length")));
+        Assert.Equal((Sha(image.AsSpan(0, 150_000)), 150_000L), (ToolReply.Field(capped, "range_sha256"), ToolReply.Field(capped, "range_length")));
+        Assert.Equal(Sha(image.AsSpan(0, NavigationTools.MaxReadBytes)), ToolReply.Field(capped, "sha256"));
+        // Memory ends before the range does: the hash is of what there is, and range_length says how much.
+        Assert.Equal((Sha(image), 200_000L), (ToolReply.Field(pastMemory, "range_sha256"), ToolReply.Field(pastMemory, "range_length")));
+        Assert.Contains("200000 bytes that memory holds of the 500000 asked for", (string)ToolReply.Field(pastMemory, "notice")!, StringComparison.Ordinal);
+    }
+
+    // On every platform: off Windows a colon is a legal character of a file name, and the name must not depend on where
+    // the server runs.
+    [Fact]
+    public void A_range_file_is_named_with_an_underscore_for_a_colon_and_for_either_separator() =>
+        Assert.Equal("bytes_code_0000_a_b_16.bin", ExportFiles.FileName("bytes_code:0000/a\\b_16.bin"));
 
     [Fact]
     public async Task ToFile_writes_the_whole_range_past_a_replys_ceiling_to_a_file_named_by_it()

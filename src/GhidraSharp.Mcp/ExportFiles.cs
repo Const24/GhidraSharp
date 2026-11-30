@@ -19,9 +19,12 @@ internal static class ExportFiles
         return directory;
     }
 
-    /// <summary><paramref name="text"/> as one file name, whatever it holds: a separator or a colon in it becomes an underscore.</summary>
+    /// <summary>
+    /// <paramref name="text"/> as one file name, whatever it holds: a separator or a colon in it becomes an underscore, on
+    /// every platform, so a range's file has one name wherever the server runs.
+    /// </summary>
     internal static string FileName(string text) =>
-        string.Concat(text.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        string.Concat(text.Select(c => c is ':' or '/' or '\\' || Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
     /// <summary>
     /// Writes beside the file and then moves it there, so a call cut off leaves the last whole file rather than a short one that
