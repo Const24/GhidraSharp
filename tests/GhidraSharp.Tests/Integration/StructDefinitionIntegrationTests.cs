@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Correctness;
 using ModelContextProtocol;
@@ -388,6 +389,42 @@ public sealed class StructDefinitionIntegrationTests
         // The way out it names: Rec typed again takes its twelve bytes, the int with them.
         Assert.StartsWith("type applied", await SetTypeAsync(bench, TableAt, "Rec"), StringComparison.Ordinal);
         Assert.StartsWith("0x20a0: Rec of 12\n", await StandingAsync(bench, []), StringComparison.Ordinal);
+    }
+
+    // The place at 0x20a8 is typed before a replace that grows the type of the data before it, and again after, as a server
+    // before the refusal above let a caller do after a read. Folded to its last line, the place stood empty when the replace
+    // came, Rec took the int's bytes, and the later line cleared Rec with nothing failed.
+    [Theory]
+    [InlineData("int")]
+    [InlineData("short")]
+    public async Task A_place_typed_on_both_sides_of_a_replace_replays_its_line_before_the_replace_and_loses_no_data(string later)
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await SetTypeAsync(bench, NextToTable, "int");
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true);
+        // The line such a server wrote for the call.
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, NextToTable, "/" + later, "data", "int", later);
+
+        await bench.RebuildAsync();
+        var report = await bench.ReplayAsync();
+
+        Assert.Equal(HeldShort, await StandingAsync(bench, []));
+        Assert.Empty(Bucket(report, "conflict"));
+        if (later == "int")
+        {
+            Assert.Empty(Bucket(report, "failed"));
+            Assert.Equal(1, Bucket(report, "existing")["set_type"]);
+        }
+        else
+        {
+            Assert.Equal(1, Bucket(report, "failed")["set_type"]);
+            var row = Assert.Single(((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items);
+            Assert.Contains("Rec at 000020a0 holds 8 of its 12 bytes", row.Detail, StringComparison.Ordinal);
+        }
+        Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
     }
 
     [Fact]

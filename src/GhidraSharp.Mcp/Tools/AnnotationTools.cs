@@ -561,7 +561,8 @@ public sealed partial class AnnotationTools
 
     [McpServerTool(Name = "replay_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
+        "Compare the journal's last word on each place, on a set_type place its last before each define_struct line too, " +
+        "with what this program holds and, with dryRun false, write " +
         "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
         "rename, comment, bookmark. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +

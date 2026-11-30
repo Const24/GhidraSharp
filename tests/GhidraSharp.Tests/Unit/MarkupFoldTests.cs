@@ -185,6 +185,40 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(2, Assert.Single(fold.Edits).Line);
     }
 
+    // A type line can change a length, and data it lays out again grows as far as what stands after it then lets it, so a
+    // set_type place keeps its last line before each type line, and only lines with no type line between them fold.
+    [Fact]
+    public async Task A_set_type_place_folds_only_between_two_type_lines()
+    {
+        var fold = await FoldAsync(
+            Struct("Rec", "int"),
+            SetType("20", "Rec"),
+            SetType("28", "int"),
+            SetType("28", "short"),
+            Struct("Rec", "short"),
+            SetType("28", "int"),
+            SetType("28", "char"),
+            SetType("30", "int"),
+            SetType("30", "short"),
+            Rename("20", null, "a"),
+            Rename("20", "a", "b"));
+
+        Assert.Equal(
+            [("set_type", "20", "Rec", 1), ("set_type", "28", "short", 3), ("set_type", "28", "char", 6), ("set_type", "30", "short", 8), ("rename", "20", "b", 10)],
+            fold.Edits.Select(edit => (edit.Kind, edit.Address, edit.Wanted, edit.Line)));
+        // The lines at 2, 5, 7 and 9, each with a later line at its place and no type line between, and the type line at 0.
+        Assert.Equal(5, fold.Superseded);
+        Assert.Equal(
+            fold.Entries,
+            fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
+        var kept = fold.Edits[1];
+        Assert.Equal(["int"], kept.HeldEarlier);
+        Assert.Equal(["/int", "/char"], kept.WantedLater!);
+        var last = fold.Edits[2];
+        Assert.Equal(["int", "short"], last.HeldEarlier);
+        Assert.Null(last.WantedLater);
+    }
+
     [Fact]
     public async Task A_source_line_stays_while_a_type_of_it_has_no_later_line_and_says_which_of_them_have()
     {

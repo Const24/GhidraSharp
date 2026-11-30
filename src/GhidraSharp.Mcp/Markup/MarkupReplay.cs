@@ -116,7 +116,8 @@ internal sealed class MarkupReplay(
     // Each type the journal places, spelled as the engine names it where it stands, with the journal line that placed it last.
     private readonly Dictionary<string, int> _journalTypes = fold.Edits
         .Where(edit => edit.Kind == MarkupEntry.SetTypeKind)
-        .ToDictionary(TypeAt, edit => edit.Line);
+        .GroupBy(TypeAt)
+        .ToDictionary(placed => placed.Key, placed => placed.Max(edit => edit.Line));
     private int _scriptsMentioningChange;
     // The types a dry run's define_struct lines would make, by name. Nothing is written, so a line that names one finds
     // no such type to be checked against, and is counted by what writing would do, unchecked.
@@ -538,7 +539,7 @@ internal sealed class MarkupReplay(
         // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds.
         var current = data.Defined && !data.DataType.StartsWith("undefined", StringComparison.Ordinal) ? data.DataType : null;
         var standing = ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)]);
-        if (standing == Standing.Existing)
+        if (standing == Standing.Existing || (current is not null && edit.WantedLater?.Select(TypeName).Contains(current) == true))
         {
             Count(Existing, edit);
             return;

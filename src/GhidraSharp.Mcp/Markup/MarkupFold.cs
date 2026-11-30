@@ -18,6 +18,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="InstructionSetBit">On a define_function: the function was decoded under the instruction set its address's low bit named, and is made again by giving the address with the bit.</param>
 /// <param name="SlotContested">On a format 1 comment: a later comment here names a slot and does not say it replaced this text, so nothing says which slot this held or whether it still stands.</param>
 /// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
+/// <param name="WantedLater">On a set_type a type line divides from the place's later lines: the types those later lines name. A place holding one of these is past this line.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -31,7 +32,8 @@ internal sealed record FoldedEdit(
     string? Timestamp,
     bool SlotContested = false,
     bool InstructionSetBit = false,
-    int Line = 0);
+    int Line = 0,
+    IReadOnlyList<string>? WantedLater = null);
 
 /// <summary>A struct as stated field by field, or the C source that declares one or more types: what a define_struct line holds.</summary>
 /// <param name="Name">The struct's name, where it is stated by fields.</param>
@@ -124,13 +126,13 @@ internal sealed record FoldedType(
 internal sealed record RecordedScript(string? Timestamp, string? Source, string? FormatOneText, string? Outcome);
 
 /// <summary>A journal folded into intent, with every line accounted for.</summary>
-/// <param name="Edits">One per place, in the order a replay writes them.</param>
+/// <param name="Edits">One per place, and for a set_type place one more for each type line between its lines, in the order a replay writes them.</param>
 /// <param name="Types">Every type definition, in the journal's order, which a replay keeps: each was made live in that order, so each meets there what it met then. The superseded ones too.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
 /// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, and the three counts below.</param>
 /// <param name="Records">Lines that are not intent: imports, saves, script results, corrections, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
-/// <param name="Superseded">Edits a later line at the same place replaced, and type definitions whose every type a later line states again.</param>
+/// <param name="Superseded">Edits a later line at the same place replaced, with no type line between the two on a set_type, and type definitions whose every type a later line states again.</param>
 /// <param name="Analyses">Runs of analysis among the records, which a replay does not run again.</param>
 internal sealed record JournalFold(
     IReadOnlyList<FoldedEdit> Edits,
@@ -153,6 +155,9 @@ internal static partial class MarkupFold
         ArgumentNullException.ThrowIfNull(entries);
         // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
+        // A set_type place's line before a type line, kept for it, and every type a set_type line at each place names.
+        var divided = new List<FoldedEdit>();
+        var typedAt = new Dictionary<string, List<(int Line, string Type)>>(StringComparer.Ordinal);
         var scripts = new List<RecordedScript>();
         var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At, int Line)>();
         int records = 0, damaged = 0, superseded = 0, analyses = 0;
@@ -222,11 +227,24 @@ internal static partial class MarkupFold
                 var held = new List<string>();
                 if (places.TryGetValue(key, out var earlier) && earlier is not null)
                 {
-                    superseded++;
+                    // A type line can change a length, and data it lays out again grows as far as what stands after it
+                    // lets it then: a set_type place's last line before a type line is kept, to replay before it (D-A2-11).
+                    if (entry.Kind == MarkupEntry.SetTypeKind && types.Count > 0 && earlier.Line < types[^1].Line)
+                    {
+                        divided.Add(earlier);
+                    }
+                    else
+                    {
+                        superseded++;
+                    }
                     held.AddRange(earlier.HeldEarlier);
                     Keep(held, earlier.Wanted);
                 }
                 Keep(held, entry.Old);
+                if (entry.Kind == MarkupEntry.SetTypeKind && (entry.Detail("resolved") ?? entry.New) is { Length: > 0 } named)
+                {
+                    (typedAt.TryGetValue(address, out var lines) ? lines : typedAt[address] = []).Add((line, named));
+                }
 
                 // A format 1 comment named no slot, so only this line's old text can tie the two together. Holding that
                 // text proves this slot was its place. Anything else may mean another slot, or a store rebuilt in between.
@@ -288,10 +306,15 @@ internal static partial class MarkupFold
 
         // OrderBy is stable, so within a pass the places keep the order their first lines came in. Functions go highest
         // first because a body stops at the next function's entry, and that entry has to be there by then. A set_type goes
-        // by its last line, the one it replays: the replay states type lines among them by that line, so a place typed
-        // again after a replace waits for the replace without pulling it ahead of the places typed before it.
+        // by the line it replays: the replay states type lines among them by that line, so a place typed again after a
+        // replace waits for the replace without pulling it ahead of the places typed before it. A kept line's place may
+        // hold what a later line there names, as a program that carries its journal does.
         var edits = places.Values
             .OfType<FoldedEdit>()
+            .Concat(divided.Select(edit => edit with
+            {
+                WantedLater = [.. (typedAt.GetValueOrDefault(edit.Address) ?? []).Where(later => later.Line > edit.Line).Select(later => later.Type).Distinct(StringComparer.Ordinal)],
+            }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ThenBy(edit => edit.Kind == MarkupEntry.SetTypeKind ? edit.Line : 0)
