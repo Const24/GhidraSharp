@@ -650,7 +650,9 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
   `detail` says from
   where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
   conflict, and
-  the later of the two lines stands.
+  the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
+  and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
+  again at every import (D187).
 - **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
   step in the order it was written, as they were taken live. A type line every type of which a later line states again is counted
   under `journal.superseded`, and still makes a type the program lacks for the lines after it. A `set_type` line before every line
@@ -661,7 +663,11 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
   stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code. A
   `set_type` line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal
   with no `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took
-  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live.
+  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live. A line written before
+  `length`, by 0.7.0 or a 0.8.0 release candidate, is read with the length its type takes at its place, read from the
+  program before anything is written. Where the program cannot lay that type there, as a type a script made, the line is
+  read by its `old` alone, and a place past what its `old` names, any but its own for 0.7.0 and past the eighth for a
+  release candidate, may come back as the journal's earlier line laid it.
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.
@@ -670,6 +676,8 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
+- **A bookmark from a format 1 line** carries no category: the bookmark of its type at the place that holds its words, in
+  any category, is the one it made, else the one in the empty category, and one written goes in the empty category.
 - **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on
   `Eol`. A later
   comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with

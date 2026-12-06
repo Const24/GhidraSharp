@@ -157,9 +157,9 @@ public sealed class ProgramTools
             "one, without stating the plan again. What this call states wins, field by field, and an empty memoryPlan " +
             "takes no plan. The base comes with the plan, whose ranges are addresses, though a base belongs to each image: " +
             "state baseAddress where this image runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image " +
-            "and are not taken. It is the same import as one stating those values by hand, and the reply says the language, " +
-            "base and plan it has, and under placement_taken which of them were taken, with a note when the base came from " +
-            "another image.")]
+            "and are not taken, nor is context. It is the same import as one stating those values by hand, and the reply " +
+            "says the language, base and plan it has, and under placement_taken which of them were taken, with a note when " +
+            "the base came from another image.")]
         string? placementFrom = null,
         CancellationToken ct = default)
     {

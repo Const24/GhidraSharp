@@ -5471,11 +5471,15 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   at its place: each was taken live on what the lines before it left, and in that order it meets that again. D-A2-8's
   one move stays: a `set_type` line naming a type that no line before it states, and a later line does, waits for the
   first such line.
-- **A `set_type` line says what its clear took.** Its `old` names the data that stood at the place and, with their
-  addresses, at most eight units the clear took that started elsewhere, then a count of the rest; the line now holds
-  `length` too, the bytes of the data it laid. A step's clear takes each place its `old` names with an address and
-  each place of the journal's `set_type` lines inside those bytes. A line without `length`, as an older server wrote
-  one, is read by its `old` alone.
+- **A `set_type` line says what its clear took.** Its `old` names at most eight units the clear took in all, the data
+  that stood at the place among them and the others with their addresses, then a count of the rest; the line now holds
+  `length` too, the bytes of the data it laid, as a `clear_data` line does. A step's clear takes each place its
+  `old` names with an address and each place of the journal's `set_type` lines inside those bytes. A line without
+  `length`, as 0.7.0 and the 0.8.0 release candidates wrote one, is read with the length its type takes at its place,
+  read from the program before anything is written, so a dry run reads it too; where no `define_struct` line of the
+  journal states that type, as a type such a line states may have had another length then, and where the program can
+  read it. Otherwise it is read by its `old` alone. A 0.7.0 line's `old` names only the data that started at its
+  place, so its step's clear also takes the unit of an earlier step that started before the place and reached it.
 - **A line that laid its place's own type again took nothing.** A line whose `old` names only the type it lays, at its
   own place, is a repeat: a server before D-A2-12 wrote one where a read had cached a length the type no longer had.
   It changed nothing a replay writes, so it is counted `existing` and never written.
@@ -5486,11 +5490,17 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   `existing` and nothing written. Otherwise the steps of the held run are `existing` and the rest replay in order, type
   lines with `replace` and each `set_type` through the engine, a value no line of the journal explains being a
   `conflict`, at a place or in the bytes a type takes. All of that is decided before the first write, so a dry run
-  decides the same. A place is compared by the name of its data's type, not by the data's length.
+  decides the same. A place is compared by the name of its data's type, not by the data's length, read as the engine
+  reads it: the type of the data that starts there, `undefined4` among them, and nothing where bytes are bare or the
+  place lies inside data, which is what a clear leaves. `undefined4` gives a size and claims nothing about the bytes,
+  so one no line laid is no `conflict`. Code a clear took where it starts at the line's place is the journal's own
+  past (D187): analysis decodes it again at every import, so the place reads as code, the step replays, and its clear
+  takes the code with no `conflict`.
 - **A journal with no type line folds as before,** one line per place, the place's last: every journal of 0.7.0 is
   one, as is any journal with no `define_struct` line. There D186 supersedes a `set_type` line whose place a later
-  `set_type` line's `old` names, and this extends it to the later line's `length` as above: a place of the journal's
-  `set_type` lines inside the bytes that line laid is superseded too, past the places its `old` names. Kept, it stayed
+  `set_type` line's `old` names, and this extends it to the later line's `length`, its own or the one read as above:
+  a place of the journal's `set_type` lines inside the bytes that line laid is superseded too, past the places its
+  `old` names. Kept, it stayed
   the journal's word on a place that held nothing once the later line laid its data, and came back on a rebuilt store
   once a still later line laid a type that does not reach it.
 - Rejected: the one-line fold, which met the sequence above.
@@ -5505,13 +5515,20 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   did: in `R4 I4 A0 T0` the array's clear took the `int` at 0x20a4, which `Rec` at the same place does not reach, so
   with the array's line folded into `Rec`'s the replay never cleared the `int`. Put back into this design as a control,
   the collapse broke four sequences of the sweep on P2, and passed their controls `R8 I4 A0 T0` and `R4 I8 A0 T0`.
-- **What the sweep showed.** This design holds the five properties of D-A2-13 on each of the 2,506 sequences of its
-  fixed seed and the 151 sequences taken beside them through a refused call, the named rows and the regression list
-  among them. A journal with no type line, which no sequence of the sweep writes, is held by the tests below.
+- **What the sweep showed.** This design holds the six properties of D-A2-13 on each of the 3,887 sequences of its
+  fixed seed and the 132 sequences taken beside them through a refused call, the named rows and the regression list
+  among them. Journals with no type line are among them: sequences of `set_type` and clear letters alone, and the
+  writer tier's. The sweep before this fix broke a property on 477 of those rows, each on a class fixed above: a step
+  leaving `undefined4` or a clear compared by another reading than the place's, `undefined4` a line laid read as a
+  `conflict` where no line is a step, a 0.7.0 line's clear read without the unit before its place or its bookmark
+  without its category, and a line past the eight names with no `length` on the program that carries it.
 - **What holds it:** `MarkupFoldTests`, for the steps, the places each step's clear took and its repeats, and the
   places a later line took in a journal with no type line; `StructDefinitionIntegrationTests`, for sequences taken live
-  and replayed on a rebuilt store, dry and wet; `ReplayIntegrationTests`, for a place a later type took in a journal
-  with no type line, through lines with no `length` and through the tools past the eight names an `old` gives;
+  and replayed on a rebuilt store, dry and wet, and a step leaving `undefined4` or a clear, held on the program that
+  carries it; `ReplayIntegrationTests`, for a place a later type took in a journal with no type line, through lines
+  with no `length` and through the tools past the eight names an `old` gives, with the length read where a line has
+  none, `undefined4` a line laid, code a clear took where lines are steps, and the field journals of 0.7.0, rc.1 and
+  rc.2, and 0.7.0's with a `define_struct` line after it, on the program that carries each and on a rebuilt one;
   `ReplaySweepIntegrationTests`, for the named rows on every run and the sweep behind its switch (D-A2-13).
 
 ## D-A2-12 — `set_type` is refused where its clear would let data held short grow into the place
@@ -5592,9 +5609,9 @@ a length over a small alphabet of calls, taken live, its journal replayed on a s
   and 35 through rc.2's, every letter it had and its names, comments and bookmarks, on one image, wrote the edit lines
   the rewrite writes from this version's, byte for byte but for the time, and left the same data at each place. The
   tier takes every split for 0.7.0, rc.2's that take a clear, and rc.1's that a `define_struct` follows: a candidate's
-  line reads as this version's but for the length a replay reads past the places its `old` names, and in these
-  sequences no line a release had takes a typed place its `old` does not name; where a `define_struct` follows, each
-  line is a step, and the length is read at each.
+  line reads as this version's but for its missing `length`, which a replay reads from the program where no
+  `define_struct` line states its type (D-A2-11), and in these sequences no line a release had takes a typed place its
+  `old` does not name; where a `define_struct` follows, each line is a step, and the length is read at each.
 - **The seed is fixed for done.** The held-reaching sample and the random tier are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later

@@ -660,8 +660,10 @@ below says what an older server answers, it is one that reports this client's wi
   lacks, and a refused line holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped,
   which counts no line after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
   `replayed` count conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store,
-  as it was live. A `set_type` row that fails says `unresolved_type` only where no type has the name, as one a script made
-  is missing from a store rebuilt without it, and `engine_refused` where the engine refused a type it has.
+  as it was live; of a line an earlier version wrote, with no length in it, the length its type takes there is read from
+  the program, and where the program cannot lay that type, a place the line does not name may come back. A `set_type` row
+  that fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store rebuilt
+  without it, and `engine_refused` where the engine refused a type it has.
   ([D84, D86, D87, D119, D120, D-A2-11](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
@@ -996,13 +998,24 @@ below says what an older server answers, it is one that reports this client's wi
   ([D181, D187, D188](docs/mcp/decisions.md))
 - **A type that another type took does not come back on a replay.** A `set_type` line names each type its own took, and
   the journal's fold now drops the line of a type taken that way: an array placed over a word and cleared later leaves
-  neither on a project built again, where a replay put the word back. A line names the first 8 types it took. A line
-  `set_type` writes now also holds `length`, the bytes of the data it laid, so no place the journal typed inside them
-  comes back either; of a line an earlier version wrote, only the 8 named are dropped.
+  neither on a project built again, where a replay put the word back. A line names at most 8 of the types it took, the
+  one at its own place among them. A line `set_type` or `clear_data` writes now also holds `length`, the bytes of the
+  data it laid, so no place the journal typed inside them comes back either; of a line an earlier version wrote, a
+  replay reads that length from the program, and only where it cannot are the named alone dropped.
   ([D186, D-A2-11](docs/mcp/decisions.md))
 - **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
   `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
-  ([D187](docs/mcp/decisions.md))
+  In a journal with a `define_struct` line, whose lines replay in order, the code such a line took where it starts at
+  its place now clears again with no `conflict` too. ([D187, D-A2-11](docs/mcp/decisions.md))
+- **A replay finds `undefined4` a line laid.** Data that gives only a size claims nothing about its bytes: a line that
+  laid it counts `existing`, where it was counted `applied` and written again at every pass, and a line wanting another
+  type still writes over it with no `conflict`. ([D-A2-11](docs/mcp/decisions.md))
+- **A journal an earlier version wrote replays closer to what it left.** A `set_type` line of 0.7.0 or a release
+  candidate holds no `length`, so a replay reads the length its type takes at its place from the program before it
+  writes, and drops the journal's places inside it as for a line that holds one; where lines replay in order, a 0.7.0
+  line's clear, which names only the data that started at its place, also takes an earlier line's data that reached the
+  place from before it; and a 0.7.0 bookmark line, which holds no category, finds its bookmark in any category.
+  ([D-A2-11](docs/mcp/decisions.md))
 - **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,
