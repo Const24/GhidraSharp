@@ -612,8 +612,9 @@ public sealed class ReplayIntegrationTests
 
         var second = await bench.ReplayAsync(dryRun: true, onConflict);
 
+        // The lines hold no length, so the dword's is read from the program, and the ushort's place inside it is superseded.
         Assert.Empty(Rows(second));
-        Assert.Equal(2, Total(second, "existing"));
+        Assert.Equal((0, 1, 1), (Total(second, "applied"), Total(second, "existing"), (int)ToolReply.Field(ToolReply.Field(second, "journal")!, "superseded")!));
     }
 
     // The word the code loads its call target from is typed by analysis at every import, so only the clear's own line
