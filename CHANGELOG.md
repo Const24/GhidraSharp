@@ -996,8 +996,10 @@ below says what an older server answers, it is one that reports this client's wi
   ([D181, D187, D188](docs/mcp/decisions.md))
 - **A type that another type took does not come back on a replay.** A `set_type` line names each type its own took, and
   the journal's fold now drops the line of a type taken that way: an array placed over a word and cleared later leaves
-  neither on a project built again, where a replay put the word back. A line names the first 8 types it took, and
-  only those are dropped. ([D186](docs/mcp/decisions.md))
+  neither on a project built again, where a replay put the word back. A line names the first 8 types it took. A line
+  `set_type` writes now also holds `length`, the bytes of the data it laid, so no place the journal typed inside them
+  comes back either; of a line an earlier version wrote, only the 8 named are dropped.
+  ([D186, D-A2-11](docs/mcp/decisions.md))
 - **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
   `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
   ([D187](docs/mcp/decisions.md))

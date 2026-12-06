@@ -5458,12 +5458,12 @@ replace of a type nothing had laid out, and a `replace: true` written for that w
 
 ## D-A2-11 — in a journal with a type line, each `define_struct` and `set_type` line is a step of its own
 
-**Accepted (amends D-A2-8's fold, which kept a place's last line alone).** The fold kept one line per place, the last,
-which is right while a place's earlier line commutes with every line between it and the later one. A type line that
-changes a length does not: how far data of that type grows on a replace depends on what stands after it then, and what
-a `set_type` clears depends on every type line before it. A place typed before a replace that grows the data before it,
-and typed again after, replayed only after the replace: the replace grew that data over the empty place, the later
-`set_type` cleared it, and the report said `applied` with nothing `failed`.
+**Accepted (amends D-A2-8's fold, which kept a place's last line alone, and extends D186).** The fold kept one line per
+place, the last, which is right while a place's earlier line commutes with every line between it and the later one. A
+type line that changes a length does not: how far data of that type grows on a replace depends on what stands after it
+then, and what a `set_type` clears depends on every type line before it. A place typed before a replace that grows the
+data before it, and typed again after, replayed only after the replace: the replace grew that data over the empty place,
+the later `set_type` cleared it, and the report said `applied` with nothing `failed`.
 
 - **Each line a step.** In a journal holding a `define_struct` line that states a type, the `define_struct` and
   `set_type` lines replay as a journal of their own, line by line in the journal's order, where the `set_type` pass
@@ -5488,9 +5488,10 @@ and typed again after, replayed only after the replace: the replace grew that da
   `conflict`, at a place or in the bytes a type takes. All of that is decided before the first write, so a dry run
   decides the same. A place is compared by the name of its data's type, not by the data's length.
 - **A journal with no type line folds as before,** one line per place, the place's last: every journal of 0.7.0 is
-  one, as is any journal with no `define_struct` line. One more line is superseded there: a `set_type` line whose place
-  a later `set_type` line's clear took, read from that line's `old` and `length` as above. Kept, it stayed the
-  journal's word on a place that held nothing once the later line laid its data, and came back on a rebuilt store
+  one, as is any journal with no `define_struct` line. There D186 supersedes a `set_type` line whose place a later
+  `set_type` line's `old` names, and this extends it to the later line's `length` as above: a place of the journal's
+  `set_type` lines inside the bytes that line laid is superseded too, past the places its `old` names. Kept, it stayed
+  the journal's word on a place that held nothing once the later line laid its data, and came back on a rebuilt store
   once a still later line laid a type that does not reach it.
 - Rejected: the one-line fold, which met the sequence above.
 - Rejected: a place's lines folded between two type lines, the later judged past by its type's name. That fold kept a
