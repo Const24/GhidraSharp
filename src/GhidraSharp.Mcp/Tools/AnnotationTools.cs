@@ -561,10 +561,12 @@ public sealed partial class AnnotationTools
 
     [McpServerTool(Name = "replay_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Compare the journal's last word on each place, on a set_type place its last before each define_struct line too, " +
-        "with what this program holds and, with dryRun false, write " +
+        "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
         "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
-        "rename, comment, bookmark. For a project rebuilt " +
+        "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
+        "step of its own in that order, so data stands as it stood when each type changed; in one without, a set_type " +
+        "line whose data a later set_type took is superseded. A set_type row's reason is unresolved_type only where no " +
+        "type has the name, engine_refused where the engine refused a type it found. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
         "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
