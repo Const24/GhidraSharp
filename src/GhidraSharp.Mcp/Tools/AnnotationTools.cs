@@ -636,7 +636,7 @@ public sealed partial class AnnotationTools
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var history = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
-        var fold = MarkupFold.Of(history);
+        var fold = MarkupFold.Of(history, await MarkupReplay.LengthsReadAsync(s, history, ct).ConfigureAwait(false));
         var baseline = ImportLines.Compare(history);
         var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
         var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);

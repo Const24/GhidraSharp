@@ -78,7 +78,7 @@ public sealed partial class AnnotationTools
                 cleared.Add(item);
             }
             notice = await RecordAsync(
-                () => journal.AppendSetTypeAsync(s.StoreKey, at, applied.ResolvedPath, applied.Displaced, applied.Replaced, Undefined), EditUnrecorded)
+                () => journal.AppendSetTypeAsync(s.StoreKey, at, applied.ResolvedPath, applied.Displaced, applied.Replaced, Undefined, applied.Data.Length), EditUnrecorded)
                 .ConfigureAwait(false);
             if (notice is not null)
             {

@@ -39,6 +39,11 @@ internal sealed partial class MarkupReplay
         {
             holds[edit.Address] = await DataNameAsync(placeOf[edit]).ConfigureAwait(false);
         }
+        // Code a clear took, which analysis decodes again on every import: it stands where the clear left nothing (D187).
+        foreach (var edit in placeOf.Keys.Where(edit => edit.TookCode && holds[edit.Address] is null))
+        {
+            holds[edit.Address] = await CodeStartsAtAsync(placeOf[edit]).ConfigureAwait(false) ? CodeAt : null;
+        }
         foreach (var cleared in placeOf.Keys.SelectMany(edit => edit.ClearedAt ?? []).Where(at => !holds.ContainsKey(at)).ToList())
         {
             holds[cleared] = await DataNameAsync(cleared).ConfigureAwait(false);
@@ -95,7 +100,8 @@ internal sealed partial class MarkupReplay
                 {
                     left[cleared] = null;
                 }
-                left[edit.Address] = TypeName(edit.ResolvedType ?? edit.Wanted!);
+                // A clear leaves nothing starting at its place, as bare bytes read.
+                left[edit.Address] = Clears(edit) ? null : TypeName(edit.ResolvedType ?? edit.Wanted!);
             }
             if (!left.All(place => holds.GetValueOrDefault(place.Key) == place.Value))
             {
@@ -194,7 +200,8 @@ internal sealed partial class MarkupReplay
                 }
                 var wanted = TypeName(edit.ResolvedType ?? edit.Wanted!);
                 var first = seen.Add(edit.Address);
-                if (holds.GetValueOrDefault(edit.Address) is { } current && !Explains(edit.Address, current))
+                // Code, and a size with no claim about what the bytes hold, are no value a line wrote.
+                if (holds.GetValueOrDefault(edit.Address) is { } current && current != CodeAt && !ClaimsNothing(current) && !Explains(edit.Address, current))
                 {
                     // Keeping the journal takes the value once, and the place's later lines meet the journal's own.
                     if (first || !keepJournal)
@@ -393,7 +400,8 @@ internal sealed partial class MarkupReplay
         // Code in the bytes, or data past the place that no line of the journal explains where it stands.
         ReplayRow? InRange(FoldedEdit edit, DataTypePreview taking, string wanted)
         {
-            if (taking.FirstInstruction is { } code)
+            // A clear's own code is the journal's past, as analysis decodes it again on every import (D187).
+            if (taking.FirstInstruction is { } code && !(Clears(edit) && edit.TookCode && AddressForm.Normalize(code) == edit.Address))
             {
                 return ConflictRow(edit, ReplayReason.InstructionInRange, null, wanted) with { Detail = $"keeping the journal clears the code from {code}" };
             }
@@ -486,17 +494,35 @@ internal sealed partial class MarkupReplay
         return where.Address;
     }
 
-    // The type of the data that starts at the address, or null where none does or bare bytes only give a size.
+    // The type of the data that starts at the address, undefined4 among them, or null where none does.
     private async Task<string?> DataNameAsync(string address)
     {
         try
         {
             var data = await _client.GetDataAtAsync(address, ct).ConfigureAwait(false);
-            return data.Defined && !data.DataType.StartsWith("undefined", StringComparison.Ordinal) ? data.DataType : null;
+            return data.Defined ? data.DataType : null;
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
             return null;
         }
     }
+
+    private async Task<bool> CodeStartsAtAsync(string address)
+    {
+        try
+        {
+            var where = await _client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+            return where.CodeUnit == "instruction" && AddressForm.Normalize(where.CodeUnitStart ?? where.Address) == AddressForm.Normalize(address);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            return false;
+        }
+    }
+
+    // What a place holding an instruction reads as, where a clear the journal holds took that code.
+    private const string CodeAt = "<instruction>";
+
+    private static bool Clears(FoldedEdit edit) => TypeName(edit.ResolvedType ?? edit.Wanted!) == Undefined;
 }

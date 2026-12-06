@@ -313,6 +313,62 @@ public sealed class StructDefinitionIntegrationTests
         Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
     }
 
+    // A step leaves undefined4 at a place, a size with no claim, or nothing, a clear, before a replace grows Rec and a later
+    // step takes it. Compared as the place reads, the program carrying the journal holds every step, and so does a store
+    // rebuilt and replayed once. Compared otherwise, the steps from Rec's first line replayed over what the later ones left,
+    // where the grown Rec holds the int's place, and the int's line was refused (D-A2-11).
+    [Theory]
+    [InlineData("undefined4")]
+    [InlineData("undefined")]
+    public async Task A_step_leaving_a_size_with_no_claim_or_nothing_is_held_where_it_stands_and_a_replay_there_writes_nothing(string type)
+    {
+        const string Unclaimed = "0x20b4";
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await SetTypeAsync(bench, Unclaimed, type);
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true);
+        await SetTypeAsync(bench, NextToTable, "int");
+        Task<string> PlacesAsync() => bench.WithClientAsync(async client =>
+        {
+            var standing = new List<string>();
+            foreach (var at in new[] { TableAt, NextToTable, Unclaimed })
+            {
+                var data = await client.GetDataAtAsync(at, Ct);
+                standing.Add($"{at}: {data.DataType} of {data.Length}");
+            }
+            return string.Join("\n", standing);
+        });
+        var live = await PlacesAsync();
+        Assert.Equal($"0x20a0: undefined of 1\n0x20a8: int of 4\n0x20b4: {type} of {(type == "undefined4" ? 4 : 1)}", live);
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var carried = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, ct: Ct);
+            Assert.Empty(Bucket(carried, "failed"));
+            Assert.Empty(Bucket(carried, "conflict"));
+            Assert.Empty(Bucket(carried, "applied"));
+        }
+        Assert.Equal(live, await PlacesAsync());
+
+        await bench.RebuildAsync();
+        if (type == "undefined")
+        {
+            // A size laid outside the journal claims nothing, so the clear's line takes it with no conflict.
+            await bench.WithClientAsync(client => client.ApplyDataTypeAsync(Unclaimed, "undefined4", Ct));
+        }
+        var first = await bench.ReplayAsync();
+
+        Assert.Empty(Bucket(first, "failed"));
+        Assert.Empty(Bucket(first, "conflict"));
+        Assert.Equal(live, await PlacesAsync());
+        var second = await bench.ReplayAsync();
+        Assert.Empty(Bucket(second, "failed"));
+        Assert.Empty(Bucket(second, "applied"));
+        Assert.Equal(live, await PlacesAsync());
+    }
+
     // A type no line makes, as one a script made, is the replay's unresolved_type where type lines replay in the journal's
     // order too, dry and wet alike: not the engine's refusal of a type it has, above.
     [Fact]

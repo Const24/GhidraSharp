@@ -357,9 +357,10 @@ internal sealed partial class MarkupReplay(
         var spelled = edit.Wanted!;
         var wanted = TypeName(edit.ResolvedType ?? spelled);
         var data = await _client.GetDataAtAsync(place, ct).ConfigureAwait(false);
-        // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds.
-        var current = data.Defined && !data.DataType.StartsWith("undefined", StringComparison.Ordinal) ? data.DataType : null;
-        var standing = ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)]);
+        // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds:
+        // the line that laid it finds it, and any other line writes over it.
+        var current = data.Defined ? data.DataType : null;
+        var standing = ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)], ClaimsNothing(current));
         if (standing == Standing.Existing)
         {
             Count(Existing, edit);
@@ -610,8 +611,11 @@ internal sealed partial class MarkupReplay(
     private async Task BookmarkAsync(FoldedEdit edit, string place)
     {
         var present = await _client.GetBookmarksAsync(place, ct).ConfigureAwait(false);
-        var match = present.FirstOrDefault(b => b.Type == edit.BookmarkType && b.Category == edit.Category);
         var wanted = edit.Wanted ?? "";
+        // A format 1 line did not record its category: a bookmark of its type holding its text, in any, is the one it made.
+        var match = edit.Category is null
+            ? present.FirstOrDefault(b => b.Type == edit.BookmarkType && b.Comment == wanted) ?? present.FirstOrDefault(b => b.Type == edit.BookmarkType && b.Category == "")
+            : present.FirstOrDefault(b => b.Type == edit.BookmarkType && b.Category == edit.Category);
         var standing = match is null ? Standing.Apply : ReplayRule.Of(match.Comment, wanted, edit.HeldEarlier);
         if (standing == Standing.Existing)
         {
@@ -725,6 +729,35 @@ internal sealed partial class MarkupReplay(
     private static string TypeName(string type) => type[(type.LastIndexOf('/') + 1)..];
 
     private const string Undefined = "undefined";
+
+    private static bool ClaimsNothing(string? type) => type?.StartsWith(Undefined, StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// The length each type a set_type line from before <c>length</c> lays takes at its place in this program, by line,
+    /// read before anything is written, so a dry run folds as a wet one does. A line whose type or place the program
+    /// cannot read is left out, and is read by its <c>old</c> alone.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<int, int>> LengthsReadAsync(ProgramSession session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)
+    {
+        var lengths = new Dictionary<int, int>();
+        var now = AddressForm.Normalize(session.ImageBase);
+        foreach (var (line, address, type, importBase) in MarkupFold.LinesWithoutLength(entries))
+        {
+            if (importBase is not null && now is not null && importBase != now)
+            {
+                continue;
+            }
+            try
+            {
+                lengths[line] = (await session.Client.ReadDataAsAsync(address, type, ct).ConfigureAwait(false)).Length;
+            }
+            catch (GhidraException e) when (e is not GhidraServerDiedException)
+            {
+                // Read by its old alone, as before lines had a length.
+            }
+        }
+        return lengths;
+    }
 
     private static string TypeAt(FoldedEdit edit) => $"{TypeName(edit.ResolvedType ?? edit.Wanted!)} at {edit.Address}";
 
