@@ -955,6 +955,7 @@ message ApplyDataTypeReply {
   string replaced = 4;
   string resolved = 5;  // the full path of the type that landed, e.g. "/MyStructs/Header"
   string displaced = 6; // what its bytes held: "instruction", "data" or "none"
+  bool unknown_type = 7;  // the refusal is that no type has the name or spelling asked for
 }
 
 message PreviewDataTypeRequest {
@@ -968,6 +969,7 @@ message PreviewDataTypeReply {
   string replaced = 3;           // as on ApplyDataTypeReply
   string displaced = 4;          // as on ApplyDataTypeReply
   string first_instruction = 5;  // the lowest instruction it would clear, wherever in its bytes that starts
+  bool unknown_type = 6;         // as on ApplyDataTypeReply
 }
 
 message CommentsRequest {

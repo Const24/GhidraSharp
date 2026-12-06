@@ -393,7 +393,7 @@ internal sealed class HappyFake : CurrentWireFake
     }
 
     public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(new ApplyDataTypeReply
+        Task.FromResult(request.DataType == "missing" ? new ApplyDataTypeReply { Error = "unknown data type: missing", UnknownType = true } : new ApplyDataTypeReply
         {
             Success = true,
             Data = Data().Data,
@@ -403,7 +403,7 @@ internal sealed class HappyFake : CurrentWireFake
         });
 
     public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(new PreviewDataTypeReply
+        Task.FromResult(request.DataType == "missing" ? new PreviewDataTypeReply { Error = "unknown data type: missing", UnknownType = true } : new PreviewDataTypeReply
         {
             Success = true,
             Replaced = "undefined4",

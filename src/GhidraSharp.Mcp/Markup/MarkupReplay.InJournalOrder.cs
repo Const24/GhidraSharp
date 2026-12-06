@@ -218,7 +218,7 @@ internal sealed partial class MarkupReplay
                 }
                 catch (GhidraException e) when (e is not GhidraServerDiedException)
                 {
-                    refused[edit] = new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = edit.Wanted, Detail = e.Message };
+                    refused[edit] = new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = edit.Wanted, Detail = e.Message };
                 }
             }
             return (rows, refused, unasked);
@@ -374,7 +374,7 @@ internal sealed partial class MarkupReplay
             }
             catch (GhidraException e) when (e is not GhidraServerDiedException)
             {
-                Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+                Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
                 return true;
             }
             NoteWrite();

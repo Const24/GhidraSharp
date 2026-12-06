@@ -1044,18 +1044,38 @@ public interface GhidraEngine {
      * bytes held: "instruction", "data" or "none".
      */
     record ApplyDataTypeResult(
-            boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced) {
+            boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced,
+            boolean unknownType) {
+
+        public ApplyDataTypeResult(
+                boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced) {
+            this(success, data, error, replaced, resolved, displaced, false);
+        }
 
         public static ApplyDataTypeResult failure(String error) {
-            return new ApplyDataTypeResult(false, null, error, "", "", "");
+            return failure(error, false);
+        }
+
+        /** {@code unknownType}: the refusal is that no type has the name or spelling asked for. */
+        public static ApplyDataTypeResult failure(String error, boolean unknownType) {
+            return new ApplyDataTypeResult(false, null, error, "", "", "", unknownType);
         }
     }
 
-    /** See {@link ApplyDataTypeResult} for {@code replaced} and {@code displaced}; {@code firstInstruction} is the lowest one it would clear. */
-    record DataTypePreview(boolean success, String error, String replaced, String displaced, String firstInstruction) {
+    /** See {@link ApplyDataTypeResult} for {@code replaced}, {@code displaced} and {@code unknownType}; {@code firstInstruction} is the lowest one it would clear. */
+    record DataTypePreview(
+            boolean success, String error, String replaced, String displaced, String firstInstruction, boolean unknownType) {
+
+        public DataTypePreview(boolean success, String error, String replaced, String displaced, String firstInstruction) {
+            this(success, error, replaced, displaced, firstInstruction, false);
+        }
 
         public static DataTypePreview failure(String error) {
-            return new DataTypePreview(false, error, "", "", "");
+            return failure(error, false);
+        }
+
+        public static DataTypePreview failure(String error, boolean unknownType) {
+            return new DataTypePreview(false, error, "", "", "", unknownType);
         }
     }
 

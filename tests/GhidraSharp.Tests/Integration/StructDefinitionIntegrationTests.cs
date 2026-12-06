@@ -34,8 +34,8 @@ public sealed class StructDefinitionIntegrationTests
         await bench.WithClientAsync(client => client.DefineFunctionAsync(Reader, ct: Ct));
 
         // The two ways there were to say it: a name the program does not have, and the struct written out in its place.
-        await Assert.ThrowsAsync<GhidraException>(() => SetTypeAsync(bench, TableAt, "Rec6[16]"));
-        await Assert.ThrowsAsync<GhidraException>(() => SetTypeAsync(bench, TableAt, "struct { short a; short b; short c; }[16]"));
+        await Assert.ThrowsAsync<UnknownDataTypeException>(() => SetTypeAsync(bench, TableAt, "Rec6[16]"));
+        await Assert.ThrowsAsync<UnknownDataTypeException>(() => SetTypeAsync(bench, TableAt, "struct { short a; short b; short c; }[16]"));
 
         var made = await DefineAsync(bench, "Rec6", ThreeShorts);
 
@@ -306,9 +306,34 @@ public sealed class StructDefinitionIntegrationTests
         {
             Assert.Equal(1, Bucket(report, "failed")["set_type"]);
             var row = Assert.Single(((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items);
+            // The engine refused a type it has, which no line can make: not the type a script made and a rebuild lacks.
+            Assert.Equal("engine_refused", row.Reason);
             Assert.Contains("Rec at 000020a0 holds 8 of its 12 bytes", row.Detail, StringComparison.Ordinal);
         }
         Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
+    }
+
+    // A type no line makes, as one a script made, is the replay's unresolved_type where type lines replay in the journal's
+    // order too, dry and wet alike: not the engine's refusal of a type it has, above.
+    [Fact]
+    public async Task A_set_type_line_naming_a_type_no_line_makes_is_unresolved_in_a_journal_holding_type_lines()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, PastTable, "/made_by_a_script", "none", null, "made_by_a_script");
+
+        await bench.RebuildAsync();
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        foreach (var report in new[] { dry, wet })
+        {
+            var row = Assert.Single(((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items);
+            Assert.Equal(("failed", "unresolved_type", PastTable[2..]), (row.Outcome, row.Reason, row.Address));
+        }
+        Assert.Equal(1, Bucket(wet, "applied")["set_type"]);
     }
 
     [Fact]

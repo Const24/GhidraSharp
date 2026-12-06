@@ -854,5 +854,18 @@ class GhidraSharpServiceImplTest {
         assertEquals("undefined4", r.getReplaced());
         assertEquals("instruction", r.getDisplaced());
         assertEquals("00003002", r.getFirstInstruction());
+        assertFalse(r.getUnknownType());
+    }
+
+    @Test
+    void a_type_no_name_resolves_is_told_apart_from_the_other_refusals() {
+        ApplyDataTypeReply applied = stub.applyDataType(
+                ApplyDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("missing").build());
+        PreviewDataTypeReply previewed = stub.previewDataType(
+                PreviewDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("missing").build());
+        assertFalse(applied.getSuccess());
+        assertTrue(applied.getUnknownType());
+        assertFalse(previewed.getSuccess());
+        assertTrue(previewed.getUnknownType());
     }
 }

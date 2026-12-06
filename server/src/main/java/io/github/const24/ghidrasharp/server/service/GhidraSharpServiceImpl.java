@@ -808,7 +808,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setError(nullToEmpty(r.error()))
                 .setReplaced(nullToEmpty(r.replaced()))
                 .setResolved(nullToEmpty(r.resolved()))
-                .setDisplaced(nullToEmpty(r.displaced()));
+                .setDisplaced(nullToEmpty(r.displaced()))
+                .setUnknownType(r.unknownType());
         if (r.data() != null) {
             reply.setData(toDataItem(r.data()));
         }
@@ -825,6 +826,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setReplaced(nullToEmpty(r.replaced()))
                 .setDisplaced(nullToEmpty(r.displaced()))
                 .setFirstInstruction(nullToEmpty(r.firstInstruction()))
+                .setUnknownType(r.unknownType())
                 .build());
         responseObserver.onCompleted();
     }

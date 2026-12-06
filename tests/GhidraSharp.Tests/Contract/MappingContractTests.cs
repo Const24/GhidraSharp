@@ -346,6 +346,12 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var preview = await Client.PreviewDataTypeAsync("0x3000", "float", ct);
         Assert.Equal(("undefined4", "instruction", "00003002"), (preview.Replaced, preview.Displaced, preview.FirstInstruction));
 
+        // A type no name resolves is told apart from the engine's other refusals, which stay a plain GhidraException.
+        var notApplied = await Assert.ThrowsAsync<UnknownDataTypeException>(() => Client.ApplyDataTypeAsync("0x3000", "missing", ct));
+        var notPreviewed = await Assert.ThrowsAsync<UnknownDataTypeException>(() => Client.PreviewDataTypeAsync("0x3000", "missing", ct));
+        Assert.Equal(("missing", "missing"), (notApplied.DataType, notPreviewed.DataType));
+        Assert.Contains("unknown data type: missing", notApplied.Message, StringComparison.Ordinal);
+
         var t = Assert.Single(await Client.ListDataTypesAsync(ct: ct));
         Assert.Equal("int", t.Name);
         Assert.Equal("BuiltIn", t.Kind);

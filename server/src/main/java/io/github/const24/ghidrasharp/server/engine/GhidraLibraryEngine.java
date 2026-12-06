@@ -3532,7 +3532,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             synchronized (lock) {
                 DataTypeFit fit = fitToClear(address, dataType);
                 if (fit.refusal() != null) {
-                    return ApplyDataTypeResult.failure(fit.refusal());
+                    return ApplyDataTypeResult.failure(fit.refusal(), fit.unknownType());
                 }
 
                 // What the clear takes is almost always the analyzer's, never the agent's — so unlike a
@@ -3559,7 +3559,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             synchronized (lock) {
                 DataTypeFit fit = fitToClear(address, dataType);
                 if (fit.refusal() != null) {
-                    return DataTypePreview.failure(fit.refusal());
+                    return DataTypePreview.failure(fit.refusal(), fit.unknownType());
                 }
                 ClearedUnits cleared = clearedBetween(fit.start(), fit.last());
                 return new DataTypePreview(true, "", cleared.replaced(), cleared.displaced(), cleared.firstInstruction());
@@ -3569,10 +3569,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private record DataTypeFit(DataType type, Address start, Address last, String refusal) {
+    // unknownType tells the one refusal a caller acts on apart from the rest: no type has the name or spelling asked for.
+    private record DataTypeFit(DataType type, Address start, Address last, String refusal, boolean unknownType) {
 
         static DataTypeFit refused(String why) {
-            return new DataTypeFit(null, null, null, why);
+            return new DataTypeFit(null, null, null, why, false);
+        }
+
+        static DataTypeFit unknown(String why) {
+            return new DataTypeFit(null, null, null, why, true);
         }
     }
 
@@ -3588,7 +3593,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
         DataType dt = resolveDataType(dataType);
         if (dt == null) {
-            return DataTypeFit.refused("unknown data type: " + dataType);
+            return DataTypeFit.unknown("unknown data type: " + dataType);
         }
         // Sized as createData sizes it, because a string's length is in the bytes it lands on.
         DataTypeInstance placed = DataTypeInstance.getDataTypeInstance(
@@ -3603,7 +3608,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DataTypeFit.refused(
                     placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
         }
-        return new DataTypeFit(dt, addr, last, null);
+        return new DataTypeFit(dt, addr, last, null, false);
     }
 
     // What a write that clears the place refuses, and its preview alike. Ghidra lays data out over its type's length cut

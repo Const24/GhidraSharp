@@ -372,7 +372,7 @@ internal sealed partial class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
             return;
         }
         // A type's bytes run past the place it starts, and what they take there was never compared with anything.
@@ -410,7 +410,7 @@ internal sealed partial class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
             return;
         }
         NoteWrite();
@@ -704,6 +704,11 @@ internal sealed partial class MarkupReplay(
             _rows.Add(row);
         }
     }
+
+    // Only a type no name or spelling resolves is unresolved, as one a script made is on a rebuilt program; the engine's
+    // refusal of a type it found, data held short (D-A2-12) or bytes past the memory, is its own.
+    private static string TypeRefusal(GhidraException refused) =>
+        refused is UnknownDataTypeException ? ReplayReason.UnresolvedType : ReplayReason.EngineRefused;
 
     // A line keeps a type's full path or its name as the caller spelled it, and the listing prints the bare name.
     private static string TypeName(string type) => type[(type.LastIndexOf('/') + 1)..];

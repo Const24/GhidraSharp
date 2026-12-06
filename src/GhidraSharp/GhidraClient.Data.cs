@@ -251,9 +251,10 @@ public sealed partial class GhidraClient
     /// <param name="dataType">Name or path of the type, e.g. <c>"float"</c> or <c>"/MyStructs/Header"</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">
-    /// Unknown type, or it cannot be applied there: among the reasons, data just before it held short of its type's length
-    /// by what stands there, which the clear would let grow into it. Nothing is changed by such a refusal.
+    /// It cannot be applied there: among the reasons, data just before it held short of its type's length by what stands
+    /// there, which the clear would let grow into it. Nothing is changed by such a refusal.
     /// </exception>
+    /// <exception cref="UnknownDataTypeException">No type has that name or spelling, and nothing is changed.</exception>
     public async Task<AppliedDataType> ApplyDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -262,7 +263,8 @@ public sealed partial class GhidraClient
             new ApplyDataTypeRequest { Address = address, DataType = dataType }, cancellationToken: ct);
         if (!reply.Success || reply.Data is null)
         {
-            throw new GhidraException($"ApplyDataType failed: {reply.Error}");
+            var message = $"ApplyDataType failed: {reply.Error}";
+            throw reply.UnknownType ? new UnknownDataTypeException(dataType, message) : new GhidraException(message);
         }
         return new AppliedDataType
         {
@@ -278,6 +280,7 @@ public sealed partial class GhidraClient
     /// <param name="dataType">The type, spelled as for <see cref="ApplyDataTypeAsync"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Whatever <see cref="ApplyDataTypeAsync"/> would refuse before it cleared anything.</exception>
+    /// <exception cref="UnknownDataTypeException">No type has that name or spelling.</exception>
     public async Task<DataTypePreview> PreviewDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -286,7 +289,8 @@ public sealed partial class GhidraClient
             new PreviewDataTypeRequest { Address = address, DataType = dataType }, cancellationToken: ct);
         if (!reply.Success)
         {
-            throw new GhidraException($"PreviewDataType failed: {reply.Error}");
+            var message = $"PreviewDataType failed: {reply.Error}";
+            throw reply.UnknownType ? new UnknownDataTypeException(dataType, message) : new GhidraException(message);
         }
         return new DataTypePreview
         {

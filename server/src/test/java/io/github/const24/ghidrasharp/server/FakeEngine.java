@@ -332,12 +332,16 @@ class FakeEngine implements GhidraEngine {
 
     @Override
     public ApplyDataTypeResult applyDataType(String address, String dataType) {
-        return new ApplyDataTypeResult(true, data().data(), "", "undefined4", "/MyStructs/Header", "instruction");
+        return "missing".equals(dataType)
+                ? ApplyDataTypeResult.failure("unknown data type: missing", true)
+                : new ApplyDataTypeResult(true, data().data(), "", "undefined4", "/MyStructs/Header", "instruction");
     }
 
     @Override
     public DataTypePreview previewDataType(String address, String dataType) {
-        return new DataTypePreview(true, "", "undefined4", "instruction", "00003002");
+        return "missing".equals(dataType)
+                ? DataTypePreview.failure("unknown data type: missing", true)
+                : new DataTypePreview(true, "", "undefined4", "instruction", "00003002");
     }
 
     private static DataResult data() {
