@@ -20,6 +20,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
 /// <param name="ClearedAt">On a set_type in a journal replayed in its order: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers.</param>
 /// <param name="Repeated">On a set_type in a journal replayed in its order: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
+/// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -35,7 +36,8 @@ internal sealed record FoldedEdit(
     bool InstructionSetBit = false,
     int Line = 0,
     IReadOnlyList<string>? ClearedAt = null,
-    bool Repeated = false);
+    bool Repeated = false,
+    bool TookCode = false);
 
 /// <summary>A struct as stated field by field, or the C source that declares one or more types: what a define_struct line holds.</summary>
 /// <param name="Name">The struct's name, where it is stated by fields.</param>
@@ -157,7 +159,8 @@ internal static partial class MarkupFold
     public static JournalFold Of(IReadOnlyList<MarkupEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        // A null value is a format 1 comment a later line replaced: its entry stays so that the order below holds.
+        // A null value is a format 1 comment a later line replaced, or a type a later type took: its entry stays so that the
+        // order below holds.
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         // A type line changes lengths, and data it lays out again grows as far as what stands after it lets it then, so
         // what a set_type did depends on every type line before it, and what it cleared on every set_type: in a journal
@@ -258,9 +261,18 @@ internal static partial class MarkupFold
                     }
                 }
 
-                // Data a type took that started elsewhere is gone, and the line says where: so the journal's line there no
-                // longer says what stands there. Kept, it came back on a rebuild once a later line here laid a type that does
-                // not reach it. Where each line is a step, the step's own clear takes it again instead.
+                // A rename says what the function is called now, and that function's own line no longer does.
+                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null);
+                if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function) && function is not null)
+                {
+                    places[functionKey] = function with { Wanted = null };
+                }
+
+                // A type that took a type starting elsewhere left nothing of that one, and its line names where, and its
+                // length how far it reached past those names: the journal's line for that place no longer says what stands
+                // there. Kept, it would come back on a rebuild once a later line here replaces this type with one that does
+                // not reach that far, as a clear does (D186, D-A2-11). Where each line is a step, the step's own clear takes
+                // it again instead.
                 if (entry.Kind == MarkupEntry.SetTypeKind && !inJournalOrder)
                 {
                     var typed = places.Where(place => place.Key.Kind == MarkupEntry.SetTypeKind && place.Value is not null).Select(place => place.Key.Address);
@@ -275,20 +287,14 @@ internal static partial class MarkupFold
                     }
                 }
 
-                // A rename says what the function is called now, and that function's own line no longer does.
-                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null);
-                if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function) && function is not null)
-                {
-                    places[functionKey] = function with { Wanted = null };
-                }
-
                 var wanted = entry.Kind == MarkupEntry.DefineFunctionKind && entry.New is { } name && GhidraChoseIt(name, address)
                     ? null
                     : entry.New;
                 places[key] = new FoldedEdit(
                     entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
                     InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"),
-                    Line: line);
+                    Line: line,
+                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction");
                 if (stepped)
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
@@ -419,7 +425,7 @@ internal static partial class MarkupFold
 
     /// <summary>
     /// What the <c>old</c> of a set_type line at <paramref name="address"/> names: the data at its own place bare, the rest
-    /// with the address it stood at, in the line's address space.
+    /// with the address it stood at, in the line's address space. It reads "word, word at 2054, byte at 2058 and 3 more".
     /// </summary>
     internal static IEnumerable<(string Name, string? Address)> TakenAt(string? old, string address)
     {

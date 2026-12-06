@@ -11,23 +11,27 @@ public sealed partial class GraphTools
         "One-call orientation — initialized and executable bytes, the size of .text and .data where a block " +
         "has that name, function and symbol counts, unresolved computed jumps, places code flows to whose bytes the " +
         "language decodes to nothing, import libraries and the largest functions; call this first for triage instead " +
-        "of chaining list_functions and imports.")]
+        "of chaining list_functions and imports. A program with no function adds decode_sample, as its import did: " +
+        "places spread over the image's bytes, how many were fill, and how many start eight instructions in a row " +
+        "under its language. Runs point at the entry, none at the language, and either is a lead.")]
     public static async Task<object> SurveyProgram(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await SurveyOf(lease.Session.Client, ct).ConfigureAwait(false);
+        return await SurveyOf(lease.Session.Client, ct, lease.Session.Language).ConfigureAwait(false);
     }
 
-    internal static async Task<object> SurveyOf(GhidraClient client, CancellationToken ct)
+    internal static async Task<object> SurveyOf(GhidraClient client, CancellationToken ct, string? language = null)
     {
         var blocks = await client.ListMemoryBlocksAsync(ct).ConfigureAwait(false);
         var funcs = await client.ListFunctionsAsync(false, ct).ConfigureAwait(false);
         var symbols = await client.ListSymbolsAsync(false, null, ct).ConfigureAwait(false);
         var imports = await client.ListImportsAsync(null, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync(null, ct).ConfigureAwait(false);
+        // No function reads the same for a wrong language and for a wrong entry, here as in the import's reply (D170).
+        var sample = funcs.Count == 0 ? await ImportLeads.DecodeSampleAsync(client, ct).ConfigureAwait(false) : null;
 
         return new
         {
@@ -52,6 +56,7 @@ public sealed partial class GraphTools
                   "decompiler will not read a jump table in bytes that could change, and a memoryPlan at import can say they do not.",
             undecodable_flow_targets = gaps.UndecodableFlowTargets,
             undecodable = Undecodable(gaps),
+            decode_sample = sample is null ? null : ImportLeads.Reply(sample, language),
             import_libraries = imports
                 .Select(i => i.Library)
                 .Where(l => !string.IsNullOrEmpty(l))

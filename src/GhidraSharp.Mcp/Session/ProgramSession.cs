@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification =
     "Its write turn and closing token hold no timer and no wait handle, and disposing them would race the end of a script its caller left, which can outlive the session.")]
-public sealed class ProgramSession
+public sealed partial class ProgramSession
 {
     /// <summary>
     /// The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that
@@ -29,6 +29,12 @@ public sealed class ProgramSession
     /// <summary>The id of the <paramref name="number"/>th separate copy this server took of the program a store key names.</summary>
     internal static string CopyIdFor(string key, int number) =>
         IdFor(key) + "_copy" + number.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Whether <paramref name="text"/> has the shape <see cref="IdFor"/> and <see cref="CopyIdFor"/> give.</summary>
+    internal static bool IsProgramId(string text) => ProgramIdShape().IsMatch(text);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^prog_[0-9a-f]{16}(-[0-9a-f]{8})?(_copy[0-9]+)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex ProgramIdShape();
 
     /// <summary>Whether this session is a copy opened beside the program's own session, under an id of its own.</summary>
     internal bool IsSeparateCopy => Snapshot is not null && ProgramId != IdFor(StoreKey);
@@ -112,6 +118,20 @@ public sealed class ProgramSession
     /// <summary>Whether the program is open for modification.</summary>
     public required bool Writable { get; set; }
 
+    /// <summary>
+    /// When an open asking for a writable program changed this session, opened read-only, to writable, or <c>null</c> if
+    /// none did. Every caller holding the id has a writable program from then on, whatever its own open answered (D166).
+    /// </summary>
+    public DateTime? MadeWritableUtc { get; internal set; }
+
+    private int _noCopyAsImportedSaid;
+
+    /// <summary>
+    /// True the first time only: a save's reply says once in a session that the store holds no copy of the program as
+    /// imported, and the saves after it would only repeat it.
+    /// </summary>
+    internal bool NoteNoCopyAsImportedSaid() => Interlocked.Exchange(ref _noCopyAsImportedSaid, 1) == 0;
+
     /// <summary>True once a mutation (rename/comment/type) or a script has reached this JVM with no save after it.</summary>
     public bool IsDirty => Volatile.Read(ref _unsavedEdits) + Volatile.Read(ref _unsavedScripts) > 0;
 
@@ -127,6 +147,20 @@ public sealed class ProgramSession
 
     /// <summary>A script is going to run in this JVM, and what it changes is not known.</summary>
     internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);
+
+    /// <summary>
+    /// That script never started, so it changed nothing. Called under the script's own write turn, which no save shares;
+    /// a JVM that died in between has already zeroed the count, and it stays there.
+    /// </summary>
+    internal void NoteScriptNeverStarted()
+    {
+        int held;
+        do
+        {
+            held = Volatile.Read(ref _unsavedScripts);
+        }
+        while (held > 0 && Interlocked.CompareExchange(ref _unsavedScripts, held - 1, held) != held);
+    }
 
     /// <summary>A save is on its way, so what this JVM holds may reach the project with no word of it.</summary>
     internal void NoteSaveSent() => Volatile.Write(ref _saveSentTo, Server);

@@ -53,6 +53,25 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   server sources as they were last committed. Pack with `dotnet pack`: it publishes into a folder of its own, so nothing an
   earlier publish or build left behind reaches the package, and `dotnet msbuild -t:Pack`, which publishes a server with an
   argfile naming this machine's Ghidra into the folder it packs, stops with an error. ([D162, D165](docs/mcp/decisions.md))
+- **The Java server runs in a folder of the start's own, not in your process's working directory.** A start writes a small jar
+  that carries the classpath into `ghidrasharp-launch` under the user's local application data, or into the folder the new
+  `GhidraServerOptions.LaunchDirectory` names, and runs java from that folder. A file a request names means what it did: the
+  client of a started server sends each one by its full path, taken against your working directory. What moved is what java
+  resolves itself: a file a JVM option names relatively, as `-Xlog:gc:file=gc.log` does, the `hs_err_pid` log of a crashed JVM,
+  and a relative path a script reads or writes, one in its arguments among them. `RunScriptAsync` sends a script's arguments
+  as given, so a script handed `in/data.bin` read it from your working directory and now looks for it in that folder. Name
+  such a file by its full path. A start that cannot keep the jar in the folder, which it could not write or whose path is
+  longer than the 258 characters Windows starts a process in, throws `IOException` naming the folder and the option that
+  moves it. A client from `Connect` or `FromChannel` sends paths as given, as before, so one you connect to a
+  server you started yourself now names a relative path in that folder: use the server's own `Client`, or send full paths.
+  ([B55](docs/bridge/decisions.md))
+- **The server prints one more line, and a start waits for it.** Started with its classpath in that jar, the server prints
+  `[GhidraSharpServer] classpath from <name>.jar: <n> entries` before the line that says it listens, having written the jar's
+  classpath into `java.class.path`, where Ghidra looks for its classes. A start that reads the second line without the first
+  throws `GhidraServerTooOldException`. That is a server from before 0.8.0, which this release refuses by its wire anyway
+  (The client, below), and a main class of your own that a start runs from an argfile: have it do both, as `LaunchClassPath`
+  in the server does.
+  ([B55](docs/bridge/decisions.md))
 
 #### The client
 
@@ -64,11 +83,21 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   Use the server of the client's version, which the `Const24.GhidraSharp.Server` package of that version carries.
   `PingAsync` still answers, so `ServerInfo.ServerVersion` can be read from the refused server. A server newer than the client is taken.
   ([B52](docs/bridge/decisions.md))
-- **On Windows a start refuses a command line java would not take, before it runs java.** A server or a Ghidra install under
-  a folder the machine's ANSI code page cannot write, and a classpath that makes the line longer than 32,766 characters, throw
-  `InvalidOperationException` naming the path, or the length, and what to move. The first used to fail as a server that exited
-  before listening, on java's `Could not find or load main class`; the second as `Win32Exception` with error 206.
-  `GhidraServer.MeasureCommandLine` answers the same with no process started. ([B53](docs/bridge/decisions.md))
+- **On Windows a start refuses a command line java would not take, before it runs java.** The jars are no longer on that
+  line (What is new, below), and what is left can still not fit it: a java under a folder the machine's ANSI code page cannot
+  write, a JVM option holding a character that code page lacks, from `JvmArgs` or an argfile, and options that make the line
+  longer than 32,766 characters throw `InvalidOperationException` naming the text, or the length, and what to change. The
+  first used to fail as a server that exited before listening, on java's `could not find java.dll`; the second reached java as
+  another text; the third failed as `Win32Exception` with error 206. `GhidraServer.MeasureCommandLine` answers the same with
+  no process started. ([B53, B55](docs/bridge/decisions.md))
+- **A start refuses three launches that java would run and Ghidra could not work from, before it runs java.** A server or a
+  Ghidra under a folder whose name holds the character that parts a classpath, `;` on Windows and `:` elsewhere, where Ghidra
+  finds none of its classes; a Ghidra install under a path that holds `!`, which Ghidra's own launchers refuse and where it
+  finds no language; and on Windows a Ghidra install whose path is longer than 204 characters, which puts its decompiler past
+  the 259 characters Windows starts a program by, so that no program opens. Each throws `InvalidOperationException` naming the
+  path and where to move it, from `GhidraServer.StartAsync` and from `MeasureCommandLine`. The first failed in 0.7.x on java's
+  `Could not find or load main class`, and the third as `Win32Exception` with error 206, long before that length.
+  ([B55](docs/bridge/decisions.md))
 - **On a client from `Connect` or `FromChannel`, the first call other than `PingAsync` waits at most two minutes for the server
   to say which wire it speaks,** and then fails with a `GhidraException`. A server someone else started loads Ghidra under its
   first `Ping`: where that takes longer, await `PingAsync` first, which waits as long as its token allows, and the call after it
@@ -329,6 +358,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
   against the schema too. The reply's `encoding` is one of the first four: `ascii`, not `us-ascii`; `utf-16le`, not `utf-16`;
   `utf-16be`, not `utf-16BE`. Code comparing it to the old names has to change. ([D118, D160](docs/mcp/decisions.md))
+- **`open_program` without `writable` no longer takes a writable program read-only.** On a program this server has open
+  writable it returns the program as it is, `writable` true, where 0.7.x swapped it to read-only under whoever was editing, or
+  refused with advice to `save_program` when it held unsaved edits. To take a program read-only, `close_program` and open it
+  again; to read it as saved beside its editor, `separateCopy`. ([D166](docs/mcp/decisions.md))
 - **Re-import a raw image that was opened with a `baseAddress` under a language whose definition places memory blocks or
   names entry points.** Until this release the base moved those blocks, the labels in them and the processor's entry points
   with the image (Fixed, below), and the store keeps the programs imported that way. `open_program` now refuses such an
@@ -395,6 +428,24 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 A released server older than this client is refused at its first call but `PingAsync` (The client, above), so where an item
 below says what an older server answers, it is one that reports this client's wire but lacks part of it, as a custom server can.
 
+- **A start from the client takes a server and a Ghidra install under folders it could not.** On Windows 0.7.x named every
+  jar on java's command line, which java reads through the machine's ANSI code page and Windows cuts at 32,767 characters: a
+  server or a Ghidra under a folder that code page cannot write, as a user profile named in another script, failed with
+  `Could not find or load main class`, and a Ghidra path of about a hundred characters failed with `Win32Exception` 206.
+  `GhidraServer.StartAsync` now carries the classpath in a jar's manifest, and both start: under a folder named in any
+  script, and with a Ghidra install under a path of up to 204 characters, past which Windows cannot run Ghidra's decompiler.
+  What a start still refuses, and now says, is under The client, above. A server you run yourself, by the launchers in the
+  server package or by `java @file`, still names its jars on the line and fails from such folders as before.
+  ([B55](docs/bridge/decisions.md))
+- **`GhidraServerOptions.LaunchDirectory`** names the folder java runs in and a start keeps its jar in, for a user whose
+  local application data cannot be written or lies too deep. `GhidraServer.PrepareLaunchFolder` answers which folder a start
+  would use and what is wrong with it, as a `ServerLaunchFolder`, and `GhidraServer.LocateClassPath` the classpath a launch
+  carries, an argfile's read as a start reads it; neither starts a process. ([B55](docs/bridge/decisions.md))
+- **An argfile is read by the client, as UTF-8,** so `GhidraServerOptions.ArgFile` can name jars under any folder: the
+  classpath it gives by `-cp`, `-classpath` or `--class-path` goes into that jar, and its other arguments go to java in their
+  order, parted as the java launcher parts them. A file saved in the machine's ANSI code page, which is how java itself read
+  one, is still read so, and Gradle's `writeServerArgs` writes UTF-8. A file that names no classpath is handed to java as
+  `@file`, as before. ([B55](docs/bridge/decisions.md))
 - **`DescribeAddressAsync`** returns the memory block and the function holding an address, where having neither is an answer.
   ([D60](docs/mcp/decisions.md))
 - **`ReadMemoryAsync`** returns the bytes and `NextAddress`, the address just past them, which is where to go on: adding a byte
@@ -680,6 +731,13 @@ below says what an older server answers, it is one that reports this client's wi
   does not decode, and above zero `undecodable`, with the lowest ten and `decoded_by_variants`, the other languages of the
   processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
+- **An import that found no code says where to look.** On a defaulted entry, `import.entry.head_pointers` counts the words at the
+  entry that are addresses inside the image outside those words, and a `note` says when they may be the head of a table of addresses,
+  which a dense encoding decodes as code, and when they are one value repeated, which is no table. An import that decoded nothing
+  adds `import.decode_sample`, and `survey_program` gives it for a program with no function: up to 16 places over the image,
+  those that are fill, and those that start eight instructions in a row under the language. Runs point at the entry, none at the
+  language. `open_program` no longer says that `entry.decoded` false means the image does not open with code: code of another
+  language answers the same. ([D170](docs/mcp/decisions.md), [D175](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
@@ -722,13 +780,37 @@ below says what an older server answers, it is one that reports this client's wi
 - **A `--server-dir` or `--argfile` naming a server that is gone is told what to do with the flag:** point it at one that
   exists, or, where a server sits beside the dll, leave it out. `server_info`'s `server` check says so, and so does the open
   that fails on it. ([D162](docs/mcp/decisions.md))
-- **`server_info` gains the `command_line` check on Windows,** which fails a launch java would not take: a server or a Ghidra
-  install under a folder the machine's ANSI code page cannot write, as a user profile named in another script is for the
-  tool's own server, or a line longer than Windows carries. Its remedy says what to move and how, and an open that fails on
-  the line says the same. ([B53](docs/bridge/decisions.md))
-- **`tools/list` lists 48 tools, 47 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
-  from about 20 KB of JSON to about 75 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+- **The tool starts its server from under any user profile, and with Ghidra under a long path.** A tool installed under a
+  profile whose name the machine's ANSI code page cannot write, or pointed at a Ghidra under a path of about a hundred
+  characters, could not start its server on Windows in 0.7.x. A Ghidra install under a path of up to 204 characters now
+  serves there: past that Windows cannot run Ghidra's decompiler, whatever starts the server.
+  ([B55](docs/bridge/decisions.md))
+- **`server_info` gains the `command_line` check on Windows,** which fails what a start still cannot run: a java under a
+  folder the machine's ANSI code page cannot write, an `--argfile` whose own options that code page cannot write or
+  Windows cannot carry, and an `--argfile` that names no classpath and lies under such a folder itself. Its remedy says what
+  to change or point where, and an open that fails on the line says the same.
+  ([B53](docs/bridge/decisions.md), [D195](docs/mcp/decisions.md))
+- **`server_info` gains the `launch` check, and `--launch-dir` names the folder each JVM runs in.** The check fails what a
+  start refuses before it runs java, beyond the line: a server or a Ghidra under a folder named with the classpath's
+  separator, a Ghidra under a path that holds `!` or too long for Windows to run its decompiler, and a launch folder that
+  cannot be written or lies too deep for Windows to start a process in. That folder is `ghidrasharp-launch` under the user's
+  local application data, and the remedy for it is `--launch-dir`, which an open refused for the folder ends with too. The
+  `decompiler` check now fails a decompiler that exists at a path Windows cannot run, where it read `ok`.
+  ([B55](docs/bridge/decisions.md), [D195](docs/mcp/decisions.md))
+- **`server_info` reads an `--argfile` as a start does:** a `folder/*` entry as that folder's jars, and a file saved in the
+  machine's ANSI code page through it. Its `server_wire` check called such a server older than the tool, and it started.
+  ([D195](docs/mcp/decisions.md))
+- **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
+  in Gradle, which was handed the folder on its command line. ([B55](docs/bridge/decisions.md))
+- **`tools/list` lists 52 tools, 51 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+  from about 20 KB of JSON to about 112 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
+- **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
+  `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
+  race there: unpack a new version once before a host starts several sessions together. The C of `decompile` leaves out
+  a write to a register nothing later reads, a status register's interrupt mask among them, and `find_bytes`, `listing`
+  and `instruction_detail` show those instructions. And the base of a table in the C can be the table less a folded
+  offset, or a negative constant where a high address has no data defined.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
   `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
 - **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the
@@ -820,7 +902,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`function_fingerprints`** gives `function_fingerprint` for every function the program defines, a paged row each, or with
   `toFile` all of them in one tab-separated file, whose `named_callees` are joined by a space. A function with no
   instructions disassembled has a row and no `code_hash`. The tool is not declared read-only, since it writes that file.
-  ([D136, D146](docs/mcp/decisions.md))
+  Each call writes a file of its own, named by kind and time, and the reply gives the time as `written_at`.
+  ([D136, D146, D169](docs/mcp/decisions.md))
 - **`function_fingerprint` and `function_fingerprints` give `instruction_bytes_hash`**, a hash of the body's instruction
   bytes with nothing masked, and a column of the `toFile` file beside `code_hash`: equal means the same bytes, so it tells
   apart two functions `code_hash` holds equal because only an address in them differs. ([D-A2-5](docs/mcp/decisions.md))
@@ -829,21 +912,31 @@ below says what an older server answers, it is one that reports this client's wi
   values are the ones `define_function` there would lead to, except for code that only jumps away, which Ghidra makes a
   thunk of and `asEntry` follows through the jump. ([D-A2-6](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
-  build of it. It writes only where one function on each side holds a `code_hash`, both call the same number of functions and
-  the function has at least `minInstructions` instructions; every other source function that carries markup has a row saying
-  why it stayed, with the candidates on both sides. It defaults to a dry run, `onConflict` keeps the target's value unless told
-  `keep_source`, and each write is a `rename` or `comment` line in the target's journal with `from_program` and `from_address`.
+  build of it. It writes where one function on each side holds a `code_hash`, both call the same number of functions and
+  the function has at least `minInstructions` instructions. Functions that share a hash, or are shorter than that, are matched
+  only where the matches of what they call, or the call sites of matched callers that all agree, tell them apart, counted as
+  `matched_by_callees` and `matched_by_call_sites`. Every other source function that carries markup has a row saying
+  why it stayed, with the candidates still unpaired on both sides. A comment's text is written with the default labels it
+  cites placed in the target, and with `translateNumbers` the numbers too: the row lists them as `cited_addresses` and keeps
+  the source's text as `source_value`, an address inside a longer name is listed and left as it is, and a comment whose
+  label has no place in the target stays behind with reason `cites_unplaced_label`. It defaults to a dry run, `onConflict`
+  keeps the target's value unless told `keep_source`, except that a comment the target's journal says an earlier transfer
+  wrote, in which this pass places more addresses, is written over, and each write is a `rename` or `comment` line in the
+  target's journal with `from_program` and `from_address`.
   A name another function of the target holds when the pass ends is written under neither setting and has a `name_taken`
   row, or a `pass_stopped` row where a journal that refused a line stopped the pass first and the name is free there or a
   write the pass did not make could have freed it. Two programs in any two languages
   are compared, with `language` on `source` and `target`, and the tool needs `--max-open` 2 or more.
-  ([D147, D148, D149, D156](docs/mcp/decisions.md))
+  ([D147, D148, D149, D156, D192, D193, D194](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
   beside it, and replies with their paths and counts. It is not declared read-only. Other calls on the program are answered
-  while it runs, and an edit made meanwhile shows only in the functions decompiled after it.
-  ([D136, D146, D153](docs/mcp/decisions.md))
-- **`--export-dir`** names the folder those two write in, a folder per program; by default `exports` under `--data-dir`.
-  ([D136](docs/mcp/decisions.md))
+  while it runs, and an edit made meanwhile shows only in the functions decompiled after it. Each call writes files of its
+  own, named by `written_at`. ([D136, D146, D153, D169](docs/mcp/decisions.md))
+- **`--export-dir`** names the folder those two and `read_bytes` with `toFile` write in, a folder per program; by default
+  `exports` under `--data-dir`. No call replaces a file there, so a reader holding an earlier export costs the next call
+  nothing, and a write deletes the exports of every program there older than seven days. It deletes only the names these
+  three tools write, in the folders a `program_id` names: a folder or a file of your own there stays.
+  ([D136, D169, D174, D196](docs/mcp/decisions.md))
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
@@ -868,6 +961,69 @@ below says what an older server answers, it is one that reports this client's wi
 - **`listing` and `instruction_detail` say how Ghidra prints a delay slot and a nop.** An instruction in a branch's delay slot
   has a leading underscore on its mnemonic, `_mov.l` for `mov.l`; the branch's own pcode holds the slot's operations as well;
   and a nop's pcode can be a `COPY` of a register onto itself, as SuperH's is of `r0`.
+- **`markup_history` takes `kinds`, `since`, `until`, `fromProgram` and `newestFirst`.** The first four keep only the journal
+  lines of those kinds, written between two UTC instants, both included, or written by `transfer_markup` from one program;
+  a date alone is its whole day, from its first instant as `since` and through its last as `until`.
+  `total` then counts the lines kept and `unfiltered_total` the whole journal. `newestFirst` pages from the last line back.
+  Any filter can leave out the `import`, `writable_open`, `save_attempt` and `save` lines that say whether an edit reached
+  the project, one by kind or source always and a bound in time where they lie outside it, so read the journal unfiltered,
+  or those kinds too over a span wide enough to hold them, before calling an edit saved or lost.
+  ([D179, D189](docs/mcp/decisions.md))
+- **`compare_bytes`** is a new tool: two byte ranges of one length, in one program or two, compared where they are. It
+  answers `equal`, the SHA-256 of each side, `differing_bytes` and the first 64 runs that differ, each with its offset and
+  its address on both sides, and stops at a block's end with `stopped_by` `end_of_memory` and `ended_in`, which says
+  whose range ended: `first`, `other` or `both`. Two programs each hold a program slot while it reads, so comparing two
+  takes `--max-open` 2 or more, and a server with one slot refuses the call with that. A range that starts where no
+  bytes are is refused, with which range it is and `memory_map` to look in. **`read_bytes` answers
+  `sha256`,** the hash of the bytes its reply holds, **and `range_sha256`** where it was asked for more than a reply
+  holds: the hash of the whole range asked for, with `range_length`, so a range of any length compares by its hash with
+  nothing written. **It takes `toFile`:** the raw bytes, with no 8192-byte ceiling, go
+  to `bytes_<address>_<length>-<UTC time>.bin` in the program's export folder, and the reply gives the path, the hash and
+  `written_at` instead of a dump. Each call writes a file of its own, so a range read again is another file and the one
+  another tool holds open never changes under it, and the file ages out with the other exports. As it can write that
+  file, `read_bytes` no longer declares itself read-only, as `function_fingerprints` does not: a host that runs only
+  read-only tools in some mode does not call it there.
+  ([D180, D190, D196](docs/mcp/decisions.md))
+- **`clear_data`** is a new tool: it takes a type off bytes. The defined data at or around `address`, or with `start` and
+  `end` every item that starts from `start` through `end` and the one that holds `start`, goes back to undefined bytes,
+  and the reply names each item with its type and length. An instruction there refuses the call with nothing cleared
+  unless `includeInstructions` is true. On a processor with delay slots a branch and the instruction in its slot go
+  together, as Ghidra clears them: the reply counts the slot and names it in `delay_slots_cleared` where the call did
+  not, and a clear that would start in a slot is refused. `set_type` with the type `undefined`, the only way until now,
+  clears an instruction without asking, and its description now says what it clears. Each item or instruction cleared
+  is journaled as a `set_type` line to `undefined`, so `replay_markup` clears it again, with no conflict over the code
+  analysis decodes again at an import, and the journal gains no kind.
+  ([D181, D187, D188](docs/mcp/decisions.md))
+- **A type that another type took does not come back on a replay.** A `set_type` line names each type its own took, and
+  the journal's fold now drops the line of a type taken that way: an array placed over a word and cleared later leaves
+  neither on a project built again, where a replay put the word back. A line names the first 8 types it took, and
+  only those are dropped. ([D186](docs/mcp/decisions.md))
+- **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
+  `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
+  ([D187](docs/mcp/decisions.md))
+- **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
+  holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
+  second range in `body`, and `notice` names where each further range starts and how to take it out,
+  `define_function` at that start or `analyze`, as the description says. ([D182](docs/mcp/decisions.md))
+- **`xrefs` takes `byFunction` with a range, and names the function at the `to` end.** With `end` and `byFunction` the
+  references of a region come as one row per function that holds a source, with its `references`, `calls`,
+  `tail_calls`, `jumps`, `data` and `other` counts and its first 5 `sites`, and `outside_functions` for the sources no
+  function holds, so a caller does not count that from pages of rows. One call reads at most 50,000
+  references and says `partial` and `next_start` past that; one address with more is refused, with the flat call that
+  pages its references. Every `xrefs` row carries `to_function` and `to_function_entry` beside `from_function`.
+  ([D183](docs/mcp/decisions.md))
+- **`list_comments` and `list_bookmarks`** are new tools, and read-only: the comments a program stores, over the whole
+  program, a range or one address, each row with the text of every slot the address has and the function that holds it;
+  and the bookmarks at an address, of every type, the Error bookmark decoding left among them. Until now a comment was
+  written and never read back except where `decompile` printed it, and a bookmark not at all.
+  ([D184](docs/mcp/decisions.md))
+- **A start that finds no Java server says what a user of the tool does about it.** The tool carries its server in a
+  folder beside its dll, and an update, an uninstall or a cleaned packages folder can take that folder from under a
+  running server. The error of `open_program`, and of any call that starts a JVM, then opens with the folder that holds
+  no server, says how it can have gone, and gives the fix: install the version again or restart the server, or point
+  `--server-dir` at a server of this version. The client library's words, a package to install and an option to set,
+  follow, marked as for a program built on the client, and `server_info`'s `server` check gives its remedy in the same
+  order. ([D185](docs/mcp/decisions.md))
 - **Every tool declares all four MCP hints,** `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, where
   0.7.0 left most of them to the protocol's defaults: destructive, not idempotent, open world. Every tool but `run_script` now
   says it is closed world: it reaches this machine's files and a JVM on loopback and nothing else. A host has nothing to
@@ -881,6 +1037,29 @@ below says what an older server answers, it is one that reports this client's wi
   there, as before.
 - **A read tool's `destructiveHint: false` and `idempotentHint: true` change nothing for a host:** the protocol gives those two
   a meaning only for a tool that is not read-only. For a read, the closed world is the one hint that reads differently.
+- **An open that makes a program writable says so, and `run_script` takes `expectReadOnly`.** A `program_id` serves every
+  caller of one server, so `open_program` with `writable: true` on a program open read-only makes it writable for all who hold
+  the id: its reply has `made_writable` with `at` and `by_this_open`, and later opens and `list_programs` (`made_writable_at`)
+  repeat the time. `run_script` with `expectReadOnly: true` is refused on a writable program before the script is stored,
+  journaled or run, and the refusal names `separateCopy`; without it, the reply's `notice` says when the program was made
+  writable. ([D166](docs/mcp/decisions.md))
+- **`open_program` takes `asImported`,** a read-only copy of the program as its import left it, under a `_copy` id like
+  `separateCopy`'s: the analysis alone, with none of the edits, script runs or analyses saved since. The store copies a
+  project aside before its first save, so a program that was saved takes its room in the store twice. `list_store` says
+  under `as_imported` what the option would open, and `list_programs` marks such a copy. A program a 0.7.x server
+  imported has no such copy, saved or not, and its first `save_program` in a session says so; the refusal names a second
+  import under an `import_tag` of its own as the way to the analysis alone. ([D167, D176](docs/mcp/decisions.md))
+- **The store keeps the binary of each import,** under `binaries/` at its root, so `open_program` by sha makes another
+  placement of a binary the store holds with no path and no `--source-dir`. `list_store` says `binary_kept`. An entry a
+  0.7.x server imported has no binary until its first open by path, which keeps it. A store grows by the size of each
+  binary. The part of a binary that a server killed while copying it left goes at the next import or open by path of
+  that sha, once it is an hour old. ([D168, D176, D198](docs/mcp/decisions.md))
+- **`open_program` takes `placementFrom`,** the `program_id` of another import, open or in the store: the open takes that
+  import's `languageId`, `baseAddress` and `memoryPlan` wherever it states none, so a second image of the same hardware gets
+  the same blocks without the plan stated again. What the call states wins, and the import is the one those values stated by
+  hand open. The reply's `placement_taken` names what was taken, with a note when the base came from another image's
+  import, since a wrong base imports and analyzes to almost nothing rather than failing.
+  ([D171, D177](docs/mcp/decisions.md))
 - **A `memoryPlan` entry takes `volatile: true`,** for a range whose bytes change without the program writing them, such as
   peripheral registers. Without it a loop that waits on a register decompiles to "Do nothing block with infinite loop" and the
   code after it is dropped, and a register write from a function that never returns is lost once the code is marked `rx`. It is
@@ -905,6 +1084,28 @@ below says what an older server answers, it is one that reports this client's wi
 - `list_languages` kept a failed first fetch as its answer until the server restarted.
 - A journal read beside an edit refused the edit. ([D41](docs/mcp/decisions.md))
 - `run_script` on a read-only program marked it as holding unsaved changes that could never clear.
+- A script that did not compile left a writable program marked as holding unsaved changes, though it never started. Its
+  attempt stays in the journal, and the program stays as clean as it was. ([D166](docs/mcp/decisions.md))
+- `open_program` by sha with a placement the store did not hold was refused as "is not cached" for a sha `list_store`
+  listed. The refusal says how many imports of the sha the store holds, that none is placed as the open states, and that
+  the new import needs the binary. ([D168](docs/mcp/decisions.md))
+- On a `snapshot` or `separateCopy`, `prior_markup` sent its reader to `unsaved_changes` on the copy for edits no save
+  followed, which a copy never holds. Its `note` says what the copy holds of the counts, and the unsaved line names the
+  program whose `list_programs` row shows them. On a `snapshot` both say whether another process held the project as the
+  copy was taken: if one did, those edits are alive only in it; if none did, they are gone; and where the server cannot
+  tell, on macOS, the line says so. ([D167](docs/mcp/decisions.md), [D197](docs/mcp/decisions.md))
+- A server killed while it saved could leave a program no open could read. Ghidra writes a database file's header last and
+  opens the newest file, so the killed save's file, with no header, stood in front of the save before it, and every open
+  failed with `Unrecognized file format`. The next open drops that file and opens the program as the save before left it:
+  `prior_markup.save_unknown` counts the killed save's edits, and `replay_markup` puts back those the project lacks.
+  `AnalysisStore.Heal` does the same for the client library. ([D172](docs/mcp/decisions.md),
+  [B54](docs/bridge/decisions.md))
+- A server killed as it finished an import could leave an entry with no program name and no placement, and the same
+  `open_program`, sent again, imported the binary a second time beside it. An import's markers are written whole, its
+  record before its name, and an entry such a kill left earlier is set aside and imported again.
+  ([D172](docs/mcp/decisions.md), [B54](docs/bridge/decisions.md))
+- A `snapshot` or a `separateCopy` of a project that is open copied Ghidra's buffer of its holder's unsaved changes, a
+  file as large as the program's database that no copy reads. It is left out. ([D172](docs/mcp/decisions.md))
 - A `GhidraServerPool` batch ended by three failed restarts threw the last restart's failure alone, without the count of
   items that had completed. It ends with that count, `N of M items had completed`. ([B5](docs/bridge/decisions.md))
 - An open that found a project lock held read it as another server's at once; it waits up to five seconds for the lock to go.
@@ -947,7 +1148,8 @@ below says what an older server answers, it is one that reports this client's wi
   out a null, so it read like a match whose function was left out. Each match now says `in_function`.
 - `function`, `decompile`, `function_fingerprint` and `call_graph` at an address no function holds said only `GetFunction failed:
   no function found`. They now refuse with what is there: an instruction no function covers, or the one the address is inside,
-  defined data, undefined bytes, or no memory, and point at `define_function` where code is. ([D104](docs/mcp/decisions.md))
+  defined data, undefined bytes, or no memory, and point at `define_function` where code is; `decompile` names its own
+  `asEntry` first, which reads that code on a program opened read-only too. ([D104, D178](docs/mcp/decisions.md))
 - `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes on, past
   undefined bytes nothing disassembled, read as code at the address asked for. ([D105](docs/mcp/decisions.md))
 - `data_at` at an address no item starts at said only that no data item starts there, even where `function` had sent the caller

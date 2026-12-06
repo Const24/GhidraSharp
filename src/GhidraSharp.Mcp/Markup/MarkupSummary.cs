@@ -50,8 +50,28 @@ internal sealed record MarkupSummary(
     private static readonly TimeSpan SameImportSlack = TimeSpan.FromMinutes(1);
 
     /// <summary>What the journal says, read beside the store's entry of the same key: its import and its set-aside folders.</summary>
-    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries, PersistStore store, string key) =>
-        Of(entries, store.ReadImportedBy(key), store.QuarantinedFolders(key));
+    /// <param name="entries">The journal's lines, in order.</param>
+    /// <param name="store">The store the program's entry is in.</param>
+    /// <param name="key">The program's store key.</param>
+    /// <param name="copy">The copy the summary is read on, or <c>null</c> when it is read on the program itself.</param>
+    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries, PersistStore store, string key, CopyOf? copy = null) =>
+        Of(entries, store.ReadImportedBy(key), store.QuarantinedFolders(key), copy);
+
+    /// <summary>
+    /// A read-only copy the summary is read on: the journal is its parent's, so the note says which of what it counts the
+    /// copy holds, and points at the parent for what lives in a session.
+    /// </summary>
+    /// <param name="ParentId">The program_id of the program the copy was taken of.</param>
+    /// <param name="AsImported">The copy is of the program as its import left it, rather than as last saved.</param>
+    /// <param name="Snapshot">
+    /// The copy is a snapshot, under the program_id the project would have here: on this server that id is the copy, so
+    /// what lives in a session can live only in a process that holds the project.
+    /// </param>
+    /// <param name="HeldByAnotherProcess">
+    /// For a snapshot, whether another process held the project as the copy was taken; <c>null</c> where that could not
+    /// be told.
+    /// </param>
+    internal sealed record CopyOf(string ParentId, bool AsImported, bool Snapshot = false, bool? HeldByAnotherProcess = null);
 
     /// <summary>What the journal alone says.</summary>
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries) => Of(entries, null, []);
@@ -59,8 +79,9 @@ internal sealed record MarkupSummary(
     /// <param name="entries">The journal's lines, in order.</param>
     /// <param name="storeImport">Who made the import the store's entry is of, and when, or <c>null</c> where that is not recorded.</param>
     /// <param name="setAside">The folders the store's quarantine holds for this key.</param>
+    /// <param name="copy">The copy the summary is read on, or <c>null</c> when it is read on the program itself.</param>
     internal static MarkupSummary Of(
-        IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside)
+        IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside, CopyOf? copy = null)
     {
         int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
@@ -173,7 +194,7 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded),
+            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
             analyses,
             unrecorded);
 
@@ -224,9 +245,30 @@ internal sealed record MarkupSummary(
 
     private static string Describe(
         int edits, int format1Edits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
-        int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded)
+        int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded, CopyOf? copy)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
+        if (copy is { AsImported: true })
+        {
+            note.Append(" This program is a copy of '").Append(copy.ParentId)
+                .Append("' as its import left it: the counts are of that program's project, and none of the edits, script runs or analyses counted are in this copy.");
+        }
+        else if (copy is { Snapshot: true })
+        {
+            note.Append(" This program is a copy of its project as last saved, ")
+                .Append(copy.HeldByAnotherProcess switch
+                {
+                    true => "which another process holds open",
+                    false => "which no process held open as it was taken",
+                    null => "taken where this server could not tell whether another process held it open",
+                })
+                .Append(": the counts are of that project, and the copy holds the edits, script runs and analyses a save reached before it was taken.");
+        }
+        else if (copy is not null)
+        {
+            note.Append(" This program is a copy of '").Append(copy.ParentId)
+                .Append("' as its project was last saved: the counts are of that project, and the copy holds the edits, script runs and analyses a save reached before it was taken.");
+        }
         if (unrecorded is not null)
         {
             note.Append(" This project was imported at ").Append(unrecorded.At?.ToString("o", CultureInfo.InvariantCulture))
@@ -261,7 +303,20 @@ internal sealed record MarkupSummary(
         }
         if (unsaved > 0)
         {
-            Count(note, "Edits with no save after them, gone unless list_programs shows unsaved_changes on this program", unsaved);
+            Count(
+                note,
+                copy is null
+                    ? "Edits with no save after them, gone unless list_programs shows unsaved_changes on this program"
+                    : !copy.Snapshot
+                        ? $"Edits with no save after them, which this copy does not hold: they are alive only while list_programs shows unsaved_changes on '{copy.ParentId}'"
+                        : copy.HeldByAnotherProcess switch
+                        {
+                            true => $"Edits with no save after them, which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
+                            // No process holds them, and this server's own session would have been returned in place of a copy.
+                            false => "Edits with no save after them, which this copy does not hold: no process held the project as the copy was taken, so they are gone",
+                            null => $"Edits with no save after them, which this copy does not hold: they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
+                        },
+                unsaved);
         }
         if (lost > 0)
         {

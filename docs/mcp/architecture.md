@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 47 tools over one binary at a time, 48 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 51 tools over one binary at a time, 52 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -69,7 +69,10 @@ opens what the other imported (D154). It is regenerable in that the next open re
 project holds what was saved in it. Beside each project sit three markers — `.program` for the domain-file name,
 `.import` for how the image was placed (what the caller stated, the compiler spec read back, and the language, base and
 entry point the import came to, with when, by which client, server process and machine: D124), and `.holder` for the
-server and JVM that last opened it, with their start times. Either of the first two says the import finished. The name is
+server and JVM that last opened it, with their start times. Either of the first two says the import finished. An import
+writes `.import` and then `.program`, each beside itself as `<marker>.new` and then renamed, so a server killed meanwhile
+leaves an import that is not finished or one with its placement on record, and a `.program` with nothing in it, which a
+kill once left, says nothing (D172). The name is
 a copy of what the project holds, so an entry that lost `.program` is whole: the next open takes the project's lock,
 opens the program that records the binary's hash and only then writes the marker again, and a snapshot opens its copy
 that way (D115). It is still written, because an older server takes an entry without it for
@@ -93,6 +96,17 @@ resumed first; a resume refused as held ends that session as `close_program` wou
 with any death of its JVM nobody has been told of. `separateCopy` takes the same copy beside a session this server has of the
 program, under `prog_<16 hex digits>_copy<n>` (`prog_<16 hex digits>-<tag>_copy<n>` for an import after the first), which an
 open by content never finds, and leaves that session as it is (D139).
+
+Two more folders at the store's root hold what no project keeps, and neither is an entry: no key is under them, and
+`list_store` reads the two-letter folders alone. `as-imported/<aa>/<key>/` holds a `record` of the database files
+an import left, by name and length, and of the import it was, written before the import's markers so that a finished
+import always has one (D172). While the project's files are those, the project is the
+program as imported; `save_program` copies it to `project/` there before the first save replaces them, and `asImported`
+opens a copy of whichever of the two holds it, as `separateCopy` opens one of the project. A record of an import the entry
+no longer is of counts for nothing, and the next import of that key deletes it with its copy (D167).
+`binaries/<aa>/<sha>/<file name>` is the binary of the first import of a sha, kept once the import is recorded, or at the
+first open by path of a binary the store holds an import of. An import that has no path and no `--source-dir` file reads
+it, after hashing it again: a kept file that no longer hashes to its sha is deleted and named in the refusal (D168).
 
 **The markup journal** (`--journal-dir`) is append-only JSONL, one flat `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an
 import after the first, in its own root — physically separate, so wiping the cache cannot lose it (D6, D40). A line records something that
@@ -137,8 +151,8 @@ What the lines say beyond their fields:
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
 - `replay`: a `replay_markup` that wrote to the program.
-- `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, and the value was at that address of
-  the program with that store key (D149).
+- `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, from that address of the program
+  with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D194).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
   `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
   The fold keeps no intent from it, and a replay does not run it (D138).
@@ -194,13 +208,15 @@ destructive, not idempotent and open world (D159). A tool is `ReadOnly` when a c
 account, at its worst over its options. Such a read can still make the server write its record of an open made earlier: a read of a
 program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the project and, for a
 program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for a JVM found dead.
-Three that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
-under the export folder (D146), and `server_info` creates the store and journal folders where they are missing and writes
-and deletes a probe file in each, so a host that calls only read-only tools in some mode does not call it there. Those
-three and `open_program` are not `Destructive`: an export replaces only the file the same tool wrote for the same program
-before. The markup tools, `save_program`, `close_program` and `run_script` are `Destructive`. A call with the same
-arguments again changes nothing more for every tool but `open_program`, `analyze` and `run_script`, which are not
-`Idempotent`. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and
+Four that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
+under the export folder (D146), `read_bytes` writes one there when given `toFile` (D180), and `server_info` creates the
+store and journal folders where they are missing and writes and deletes a probe file in each, so a host that calls only
+read-only tools in some mode does not call it there. Those four and `open_program` are not `Destructive`: an export
+replaces no file, and deletes only what the three tools that export wrote more than seven days before, in the folders
+a program_id names, any program's (D169, D174, D196). The markup tools, `save_program`, `close_program` and
+`run_script` are `Destructive`. A call with the same arguments again changes nothing more in a program or its project
+for every tool but `open_program`, `analyze` and `run_script`, which are not `Idempotent`; a repeated export writes one
+more file. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and
 nothing else.
 
 The tools, by group:
@@ -208,12 +224,13 @@ The tools, by group:
 - **Program**: `open_program`, `close_program`, `save_program`, `list_programs`, `list_store`, `list_languages`, `memory_map`,
   `verify_image`, `server_info`
 - **Navigate**: `list_functions`, `list_symbols`, `imports`, `exports`, `resources`, `xrefs`, `find_strings`, `find_bytes`,
-  `find_values`, `read_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`, `decode`
+  `find_values`, `read_bytes`, `compare_bytes`, `read_string`, `data_at`, `list_data`, `data_type`, `instruction_detail`,
+  `decode`, `list_comments`, `list_bookmarks`
 - **Read code**: `decompile`, `decompile_all`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `call_arguments`, `field_access`, `anchors`, `function_fingerprint`,
   `function_fingerprints`, `survey_program`
 - **Mark up**: `rename`, `define_function`, `define_pointed_functions`, `define_struct`, `analyze`, `comment`, `bookmark`,
-  `set_type`, `markup_history`, `replay_markup`, `transfer_markup`
+  `set_type`, `clear_data`, `markup_history`, `replay_markup`, `transfer_markup`
 - **Gated**: `run_script`
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is
@@ -264,9 +281,9 @@ process's environment gives, since a client may start the server with only part 
 Flags only, parsed in `McpOptions` — no config file, no environment-variable layer. `--data-dir` sets
 the root, and the store, the journal and the export folder default under it; `--store-dir`, `--journal-dir`, `--export-dir`,
 `--source-dir`, `--max-open`, `--call-limit-seconds`, `--jvm-max-heap-mb`, `--startup-timeout-seconds`,
-`--server-dir` / `--argfile` / `--ghidra`, `--java`, `--dangerously-allow-scripts` override individually. The export folder
-holds what `decompile_all` and `function_fingerprints` write, a folder per program, and like the store it is rebuilt by
-asking again (D136).
+`--server-dir` / `--argfile` / `--ghidra`, `--java`, `--launch-dir`, `--dangerously-allow-scripts` override individually. The export folder
+holds what `decompile_all`, `function_fingerprints` and `read_bytes` with `toFile` write, a folder per program and a
+file per call, named by its time, and like the store it is rebuilt by asking again (D136, D169, D196).
 
 The Java server is located by the bridge's resolution chain. `dotnet publish` of this project lays one
 in `ghidrasharp-server/` beside the dll, and the argfile written there names only those copies and the

@@ -103,6 +103,10 @@ public sealed class StandInEngineTests
         public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
             Task.FromResult(new FlowGapsReply { Success = true });
 
+        // An import that decoded nothing samples the bytes the file brought, and this program has no memory (D170).
+        public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context) =>
+            Task.FromResult(new ListMemoryBlocksReply { Success = true });
+
         public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
             Task.FromResult(new DefineFunctionReply { Success = true, Refusal = "not_a_function", Reason = "Unable to create function" });
 

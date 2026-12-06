@@ -268,7 +268,13 @@ public sealed partial class SessionManager(
         }
         catch (Exception e) when (e is not (OperationCanceledException or McpException) && WhatAStartLacked(e) is { } more)
         {
-            throw new McpException($"{e.Message}\n{more}", e);
+            // The client refuses a start that found no server in a library user's words, its package and its options.
+            // This process is the tool, so the tool user's fix leads there and the client's words follow it (D185).
+            throw new McpException(
+                e is InvalidOperationException && ServerDiagnostics.NoServerLocated(serverOptions)
+                    ? $"{more}\nFor a program built on the client library instead: {e.Message}"
+                    : $"{e.Message}\n{more}",
+                e);
         }
     }
 
@@ -276,11 +282,15 @@ public sealed partial class SessionManager(
     // (B24), and what a JVM that exited before listening does too: the type does not say which, so neither does the line.
     private string? WhatAStartLacked(Exception failure)
     {
+        // A start refused before java ran, for its command line, a path Ghidra cannot work from or the folder java runs
+        // in, started no server, so there is none to name: what to change is what the check's remedy says.
+        var (refused, remedy) = failure is InvalidOperationException or IOException
+            ? ServerDiagnostics.StartRefused(serverOptions)
+            : (false, null);
         var lines = new[]
         {
-            // A command line java would not take started no server, so there is none to name: what to move is the line.
-            failure is InvalidOperationException && ServerDiagnostics.CommandLineRefused(serverOptions) is { } move
-                ? move
+            refused
+                ? remedy
                 : failure is GhidraServerTooOldException or InvalidOperationException
                     ? ServerDiagnostics.ServerStarted(serverOptions, knownOlder: failure is GhidraServerTooOldException)
                     : null,

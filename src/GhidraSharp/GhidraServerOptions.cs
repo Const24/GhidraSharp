@@ -17,9 +17,19 @@ public sealed class GhidraServerOptions
     /// <c>writeServerArgs</c> Gradle task produces for running from a source build, or the one
     /// inside a published MCP copy. Set this
     /// <b>or</b> <see cref="ServerDirectory"/>; an explicit <see cref="ArgFile"/> beats
-    /// the auto-detected directories.
+    /// the auto-detected directories. The client reads the file itself, as UTF-8, and takes the classpath out of it
+    /// into the jar a start hands java: what else the file holds goes on java's command line, where an option the
+    /// machine's ANSI code page cannot write is refused (B55 in <c>docs/bridge/decisions.md</c>).
     /// </summary>
     public string? ArgFile { get; init; }
+
+    /// <summary>
+    /// The folder a start runs java in, where it keeps the small jar that carries the classpath. Leave <c>null</c> for
+    /// <c>ghidrasharp-launch</c> under the user's local application data. Name one the user can write and no other user
+    /// can: a jar found there is taken as the classpath. On Windows its full path has at most 258 characters
+    /// (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>).
+    /// </summary>
+    public string? LaunchDirectory { get; init; }
 
     /// <summary>Java executable. Defaults to <c>$JAVA_HOME/bin/java</c>, else <c>java</c> on PATH.</summary>
     public string? JavaExe { get; init; }
@@ -45,7 +55,12 @@ public sealed class GhidraServerOptions
     /// </summary>
     public int? JvmMaxHeapMb { get; init; } = 8192;
 
-    /// <summary>Extra JVM options placed before the classpath (e.g. GC flags). Optional; applied after <c>-Xmx</c>.</summary>
+    /// <summary>
+    /// Extra JVM options placed before the classpath (e.g. GC flags). Optional; applied after <c>-Xmx</c>. They go on
+    /// java's command line: on Windows a start refuses one the machine's ANSI code page cannot write, and a file one
+    /// names by a relative path is read against <see cref="LaunchDirectory"/>, where java runs, so name it by its
+    /// full path (B55 in <c>docs/bridge/decisions.md</c>).
+    /// </summary>
     public IReadOnlyList<string>? JvmArgs { get; init; }
 
     /// <summary>

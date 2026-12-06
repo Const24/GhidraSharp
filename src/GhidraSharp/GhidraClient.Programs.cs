@@ -36,8 +36,9 @@ public sealed partial class GhidraClient
         var reply = await _client.OpenProgramAsync(
             new OpenProgramRequest
             {
-                ProgramPath = programPath,
-                ProjectPath = projectPath,
+                // With a project named, this is a program's name in it and no file.
+                ProgramPath = string.IsNullOrWhiteSpace(projectPath) ? OnDisk(programPath) : programPath,
+                ProjectPath = OnDisk(projectPath),
                 LanguageId = languageId,
                 Analyze = analyze,
                 Writable = writable,
@@ -76,7 +77,7 @@ public sealed partial class GhidraClient
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
         var reply = await _client.OpenProgramAsync(
-            new OpenProgramRequest { ProjectPath = projectPath, ProgramSha256 = sha256, Writable = writable },
+            new OpenProgramRequest { ProjectPath = OnDisk(projectPath), ProgramSha256 = sha256, Writable = writable },
             cancellationToken: ct);
         if (!reply.Success)
         {
@@ -132,8 +133,8 @@ public sealed partial class GhidraClient
         ArgumentException.ThrowIfNullOrWhiteSpace(projectName);
         var request = new CreateProjectRequest
         {
-            BinaryPath = binaryPath,
-            ProjectLocation = projectLocation,
+            BinaryPath = OnDisk(binaryPath),
+            ProjectLocation = OnDisk(projectLocation),
             ProjectName = projectName,
             LanguageId = languageId,
             Analyze = analyze,
@@ -305,7 +306,7 @@ public sealed partial class GhidraClient
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         var reply = await _client.ListProjectProgramsAsync(
-            new ListProjectProgramsRequest { ProjectPath = projectPath }, cancellationToken: ct);
+            new ListProjectProgramsRequest { ProjectPath = OnDisk(projectPath) }, cancellationToken: ct);
         if (!reply.Success)
         {
             throw new GhidraException($"ListProjectPrograms failed: {reply.Error}");

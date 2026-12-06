@@ -54,18 +54,22 @@ internal static class FakeJava
     /// An executable that says the server listens on <paramref name="port"/>, as the JVM does, and waits to be killed, so a
     /// <see cref="GhidraServer"/> started on it talks to whatever a test serves there.
     /// </summary>
-    public static string Announcing(int port)
+    /// <param name="port">The port it names.</param>
+    /// <param name="takesTheJar">Whether it first says it took its classpath from the start's jar, as a server does
+    /// from the release that start came with; one from before says only that it listens.</param>
+    public static string Announcing(int port, bool takesTheJar = true)
     {
-        var line = $"[GhidraSharpServer] listening on 127.0.0.1:{port.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var listening = $"[GhidraSharpServer] listening on 127.0.0.1:{port.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        string[] lines = takesTheJar ? ["[GhidraSharpServer] classpath from fake.jar: 0 entries", listening] : [listening];
         var folder = NewFolder();
         if (OperatingSystem.IsWindows())
         {
             var script = Path.Combine(folder, "listens.cmd");
-            File.WriteAllText(script, $"@echo {line}\r\n@ping -n 600 127.0.0.1 >nul\r\n");
+            File.WriteAllText(script, string.Concat(lines.Select(line => $"@echo {line}\r\n")) + "@ping -n 600 127.0.0.1 >nul\r\n");
             return script;
         }
         var shell = Path.Combine(folder, "listens");
-        File.WriteAllText(shell, $"#!/bin/sh\necho '{line}'\nexec sleep 600\n");
+        File.WriteAllText(shell, "#!/bin/sh\n" + string.Concat(lines.Select(line => $"echo '{line}'\n")) + "exec sleep 600\n");
         File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return shell;
     }

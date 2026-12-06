@@ -30,6 +30,10 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
     private readonly WireRevisionGate _wire;
 
+    // A server this library started runs in a folder of the launch's own, so a relative path sent as given would name
+    // another file there than it names here. A server someone else started keeps its own folder, and its own reading (B55).
+    private bool _sendsFullPaths;
+
     /// <summary>
     /// Which wire this client speaks: a whole number that goes up whenever a release changes what is sent. Before its
     /// first call other than <see cref="PingAsync"/> a client asks the server for its own number, and a server whose
@@ -60,10 +64,12 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     /// <summary>Connect to a server this library started, which <paramref name="watch"/> can ask about itself.</summary>
     internal static GhidraClient ConnectWatched(string address, ServerCallWatch watch)
     {
-        var client = new GhidraClient(ChannelTo(address), watch);
+        var client = new GhidraClient(ChannelTo(address), watch) { _sendsFullPaths = true };
         watch.AskThrough(client);
         return client;
     }
+
+    private string OnDisk(string path) => _sendsFullPaths && !string.IsNullOrWhiteSpace(path) ? Path.GetFullPath(path) : path;
 
     private static GrpcChannel ChannelTo(string address)
     {

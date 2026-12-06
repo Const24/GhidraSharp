@@ -88,6 +88,61 @@ public sealed class MarkupSummaryTests
     }
 
     [Fact]
+    public void On_a_copy_the_unsaved_line_points_at_the_program_it_was_taken_of_and_the_note_says_what_the_copy_holds()
+    {
+        // The journal is the parent's, and so is the session an unsaved edit lives in: list_programs shows the copy clean,
+        // so "gone unless ... this program" said of a live edit that it was lost.
+        IReadOnlyList<MarkupEntry> entries = [Line("import"), Line("writable_open"), Edit("rename")];
+
+        var onProgram = MarkupSummary.Of(entries, null, []).Note;
+        var onCopy = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false)).Note;
+        var asImported = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: true)).Note;
+
+        Assert.Contains("gone unless list_programs shows unsaved_changes on this program: 1.", onProgram, StringComparison.Ordinal);
+        Assert.DoesNotContain("on this program", onCopy, StringComparison.Ordinal);
+        Assert.Contains(
+            "which this copy does not hold: they are alive only while list_programs shows unsaved_changes on 'prog_parent': 1.",
+            onCopy,
+            StringComparison.Ordinal);
+        Assert.Contains("a copy of 'prog_parent' as its project was last saved", onCopy, StringComparison.Ordinal);
+        Assert.Contains("a copy of 'prog_parent' as its import left it", asImported, StringComparison.Ordinal);
+        Assert.Contains("none of the edits, script runs or analyses counted are in this copy", asImported, StringComparison.Ordinal);
+
+        // A snapshot has its parent's own program_id, so list_programs on that id here is the copy: the edit lives in the
+        // process holding the project.
+        var snapshot = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true, HeldByAnotherProcess: true)).Note;
+        Assert.Contains(
+            "which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on 'prog_parent': 1.",
+            snapshot,
+            StringComparison.Ordinal);
+        Assert.Contains("a copy of its project as last saved, which another process holds open", snapshot, StringComparison.Ordinal);
+    }
+
+    // A snapshot is taken whoever holds the project, nobody too: then no process has the edit, and the line that sent its
+    // reader to one named a holder that did not exist.
+    [Fact]
+    public void A_snapshot_no_process_held_says_its_unsaved_edit_is_gone_and_one_it_could_not_tell_says_if()
+    {
+        IReadOnlyList<MarkupEntry> entries = [Line("import"), Line("writable_open"), Edit("rename")];
+
+        var unheld = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true, HeldByAnotherProcess: false)).Note;
+        var untold = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true)).Note;
+
+        Assert.Contains("a copy of its project as last saved, which no process held open as it was taken", unheld, StringComparison.Ordinal);
+        Assert.Contains(
+            "Edits with no save after them, which this copy does not hold: no process held the project as the copy was taken, so they are gone: 1.",
+            unheld,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("another process holds", unheld, StringComparison.Ordinal);
+        Assert.DoesNotContain("the process that holds", unheld, StringComparison.Ordinal);
+        Assert.Contains("taken where this server could not tell whether another process held it open", untold, StringComparison.Ordinal);
+        Assert.Contains(
+            "they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on 'prog_parent': 1.",
+            untold,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Only_lines_about_the_journal_itself_leave_nothing_to_say()
     {
         // The first open of a binary writes its import line and then reads the journal back, and

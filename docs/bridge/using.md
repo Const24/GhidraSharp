@@ -36,6 +36,11 @@ await using var ghidra = GhidraClient.Connect("http://127.0.0.1:50080");
 `GHIDRASHARP_PORT` overrides the port, and 0 takes any free one: the line the server prints names it. A source build runs with no
 distribution too: `cd server && ./gradlew writeServerArgs`, then `java @build/ghidrasharp-java.args`.
 
+Run this way, every jar is named on java's command line. On Windows java reads that line through the machine's ANSI code page
+and Windows cuts it at 32,767 characters, so the launcher and `java @file` fail with `Could not find or load main class` where
+the server or the Ghidra install is under a folder that code page cannot write, and on a Ghidra path of about a hundred
+characters. `GhidraServer.StartAsync` starts both ([B55](decisions.md)): from such a folder, start the server through it.
+
 The client asks the server which wire it speaks before its first call other than `PingAsync`, and a server older than
 the client is refused with `GhidraServerTooOldException`. That question waits two minutes for its answer. A server
 started this way loads Ghidra under its first `Ping`, so on a machine where the load takes longer, make

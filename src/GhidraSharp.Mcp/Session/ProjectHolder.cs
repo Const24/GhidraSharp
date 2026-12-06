@@ -109,6 +109,46 @@ internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmP
         return text.ToString();
     }
 
+    /// <summary>
+    /// Whether a process holds the project in <paramref name="projectDir"/> now, as Ghidra's lock says: a byte-range lock on
+    /// <c>&lt;name&gt;.lock~</c>, which the system lets go of when its holder dies. <c>false</c> with no such file, or with
+    /// one nobody locks, as a killed holder leaves it; <c>null</c> where that cannot be told, as on macOS, which takes no
+    /// byte-range lock. Nothing is deleted, and the lock is taken for no longer than the look.
+    /// </summary>
+    internal static bool? HeldNow(string projectDir)
+    {
+        var channelLock = Path.Combine(projectDir, PersistStore.ProjectName + ".lock~");
+        if (!File.Exists(channelLock))
+        {
+            return false;
+        }
+        return OperatingSystem.IsWindows() || OperatingSystem.IsLinux() ? LockHeld(channelLock) : null;
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("macos")]
+    private static bool? LockHeld(string channelLock)
+    {
+        try
+        {
+            using var probe = new FileStream(channelLock, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            probe.Lock(0, long.MaxValue);
+            probe.Unlock(0, long.MaxValue);
+            return false;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;   // its holder let go, and Ghidra deleted the file, since the look above
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return null;
+        }
+    }
+
     private string Says(DateTime now)
     {
         var how = Invariant($"{(Writable ? "writable" : "read-only")} {Ago(now - Opened)} ago ({Opened:yyyy-MM-dd HH:mm:ss}Z)");

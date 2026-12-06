@@ -20,6 +20,10 @@ public sealed class ToolPackageTests
     private const string PackageId = "Const24.GhidraSharp.Mcp";
     private const string BesideTheDll = "tools/net10.0/any/";
 
+    // A Latin-1 letter and two CJK characters, and no space: the MCP client these tests drive a tool with starts it
+    // through cmd, which parts an unquoted command at one.
+    private const string OutsideEveryAnsiCodePage = "t\u00f6\u00f6l-\u5de5\u5177";
+
     [Fact]
     public async Task The_tool_package_carries_the_dist_servers_jars_and_nothing_a_publish_folder_was_left_holding()
     {
@@ -183,13 +187,18 @@ public sealed class ToolPackageTests
         RequireDist(repo);
 
         var work = Directory.CreateTempSubdirectory("ghs_tool_").FullName;
+        // The tool, its Ghidra and the run's files under a folder no ANSI code page writes, as all of them are under a
+        // profile named so: the classpath of a start is not on java's command line, which that code page reads (B55).
+        var odd = Directory.CreateDirectory(Path.Combine(work, OutsideEveryAnsiCodePage)).FullName;
+        var ghidraThere = Path.Combine(odd, "ghidra");
         try
         {
+            FolderLink.Create(ghidraThere, ghidra);
             var feed = Path.Combine(work, "feed");
-            var (tool, toolFolder) = await InstallAsync(work, feed, VersionOf(await PackAsync(repo, project, feed)));
+            var (tool, toolFolder) = await InstallAsync(work, feed, VersionOf(await PackAsync(repo, project, feed)), OutsideEveryAnsiCodePage);
 
             // No flag names a server: the start finds the one the package laid beside the dll.
-            var (info, _) = await PublishedCopyTests.ServerInfoAsync(work, [tool], ["--ghidra", ghidra]);
+            var (info, _) = await PublishedCopyTests.ServerInfoAsync(work, [tool], ["--ghidra", ghidraThere]);
             var found = info.GetProperty("server");
             Assert.Equal(nameof(ServerSource.BesideApp), found.GetProperty("source").GetString());
             var beside = found.GetProperty("path").GetString()!;
@@ -197,13 +206,13 @@ public sealed class ToolPackageTests
             var inTheTool = spelled.IndexOf($"/{toolFolder}/", StringComparison.OrdinalIgnoreCase);
             Assert.True(inTheTool >= 0, $"{beside} is not in the installed tool's folder {toolFolder}");
             Assert.Empty(found.GetProperty("passed_over").EnumerateArray());
-            // The classpath of the server laid there is one java on this machine takes: every jar by its whole path.
+            // The command line of a start from there is one java on this machine takes.
             Assert.Equal("ok", CheckOf(info, "command_line").GetProperty("status").GetString());
 
             // The server is named from the tool's folder down: the temp path above it can be spelled shorter than the
             // JVM logs it.
             PublishedCopyTests.AssertRanOnlyFrom(
-                spelled[(inTheTool + 1)..], repo, await PublishedCopyTests.ClassSourcesOfARunAsync(work, [tool], ["--ghidra", ghidra]));
+                spelled[(inTheTool + 1)..], repo, await PublishedCopyTests.ClassSourcesOfARunAsync(odd, [tool], ["--ghidra", ghidraThere]));
 
             // A server a flag or the environment names still wins over it (D30), and the reply says which one lost. This
             // one holds no jar, as a host entry kept from 0.7.x names a server of no wire revision: the way out the
@@ -240,6 +249,7 @@ public sealed class ToolPackageTests
         }
         finally
         {
+            FolderLink.Remove(ghidraThere);
             PublishedCopyTests.TryDelete(work);
         }
     }
@@ -308,13 +318,13 @@ public sealed class ToolPackageTests
 
     // Into a tool path of this test's own, from a config that names only the feed, with a packages folder of its own:
     // the user's holds what a release installs, and a package of this version left there would pass for the published one.
-    private static async Task<(string Command, string Folder)> InstallAsync(string work, string feed, string version)
+    private static async Task<(string Command, string Folder)> InstallAsync(string work, string feed, string version, string under = "")
     {
         var config = Path.Combine(work, "nuget.config");
         new XElement("configuration", new XElement("packageSources", new XElement("clear"), new XElement("add", new XAttribute("key", "feed"), new XAttribute("value", feed))))
             .Save(config);
         var folder = $"tool-{Guid.NewGuid():N}";
-        var toolPath = Path.Combine(work, folder);
+        var toolPath = Path.Combine(work, under, folder);
 
         var (exit, output) = await CommandLine.RunAsync(
             "dotnet",

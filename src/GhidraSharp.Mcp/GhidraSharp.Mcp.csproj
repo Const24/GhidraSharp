@@ -89,12 +89,14 @@
     <PropertyGroup>
       <GradleWrapper>./gradlew</GradleWrapper>
       <GradleWrapper Condition="$([MSBuild]::IsOSPlatform('Windows'))">.\gradlew.bat</GradleWrapper>
-      <!-- GetDirectoryName drops the trailing separator, which would escape the closing quote below. -->
       <PublishedAppDir>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PublishDir)'))))</PublishedAppDir>
     </PropertyGroup>
-    <!-- Gradle's own wording stays out of MSBuild's warning scan, where one "warning:" line would fail the publish. -->
+    <!-- Gradle's own wording stays out of MSBuild's warning scan, where one "warning:" line would fail the publish.
+         The folder goes in a variable and not on Gradle's command line: java on Windows reads that line through the
+         ANSI code page and a variable whole, so a publish into a folder that code page cannot write lands there. -->
     <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\server"
-          Command="$(GradleWrapper) --no-daemon --quiet publishServerBeside &quot;-PappDir=$(PublishedAppDir)&quot;"
+          Command="$(GradleWrapper) --no-daemon --quiet publishServerBeside"
+          EnvironmentVariables="GHIDRASHARP_PUBLISH_DIR=$([MSBuild]::Escape('$(PublishedAppDir)'))"
           IgnoreStandardErrorWarningFormat="true" />
     <Message Importance="high" Text="$(MSBuildProjectName) -> Java server in $(PublishedAppDir)\ghidrasharp-server" />
   </Target>

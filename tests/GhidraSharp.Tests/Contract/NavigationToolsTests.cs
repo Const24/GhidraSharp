@@ -323,6 +323,16 @@ public sealed class NavigationToolsTests
         Assert.Contains("'to' or 'from'", refused.Message, StringComparison.Ordinal);
     }
 
+    // Answered as the one address's rows, it would read as the grouping that was asked for.
+    [Fact]
+    public async Task An_xrefs_grouping_without_a_range_is_refused_before_any_session_is_touched()
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", byFunction: true, ct: Ct));
+
+        Assert.Contains("give end", refused.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("0x2050", 0x2050UL)]
     [InlineData("2050", 0x2050UL)]

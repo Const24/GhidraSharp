@@ -616,6 +616,102 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(2, Total(second, "existing"));
     }
 
+    // The word the code loads its call target from is typed by analysis at every import, so only the clear's own line
+    // takes it away again: set_type to undefined, holding the type it took, which makes finding that type no conflict.
+    [Fact]
+    public async Task An_item_clear_data_took_is_cleared_again_on_a_rebuilt_project()
+    {
+        const string Pool = "00002014";
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        Assert.True((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Pool, ct: Ct);
+
+        await bench.RebuildAsync();
+        Assert.True((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
+        var report = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
+
+        Assert.Empty(Rows(report));
+        Assert.Equal(1, Count(report, "applied", "set_type"));
+        Assert.False((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
+    }
+
+    // Bytes that hold nothing are what a clear's line wants, on the project it was written on and on one a replay
+    // has cleared: a pass that counted the line applied would write it again each time, and leave unsaved edits behind
+    // a pass that changed nothing.
+    [Fact]
+    public async Task A_clear_already_in_the_program_is_existing_and_a_second_replay_writes_nothing()
+    {
+        const string Pool = "00002014";
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Pool, ct: Ct);
+
+        var onItsOwnProject = await bench.ReplayAsync(dryRun: true);
+
+        Assert.Empty(Rows(onItsOwnProject));
+        Assert.Equal((0, 1), (Total(onItsOwnProject, "applied"), Count(onItsOwnProject, "existing", "set_type")));
+
+        await bench.RebuildAsync();
+        var first = await bench.ReplayAsync(dryRun: false);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        var second = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(1, Count(first, "applied", "set_type"));
+        Assert.Empty(Rows(second));
+        Assert.Equal((0, 1), (Total(second, "applied"), Count(second, "existing", "set_type")));
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        Assert.False(lease.Session.IsDirty);
+    }
+
+    // Analysis decodes the code again at every import, so the instruction a clear took is the journal's own past where it
+    // starts at the line's address, under either answer to a conflict, as the type a clear took is.
+    [Theory]
+    [InlineData("keep_journal")]
+    [InlineData("keep_program")]
+    public async Task An_instruction_clear_data_took_is_cleared_again_on_a_rebuilt_project_with_no_conflict(string onConflict)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, includeInstructions: true, ct: Ct);
+        Task<string?> UnitAsync() => bench.WithClientAsync(async c => (await c.DescribeAddressAsync(Sh2Image.LeafOne, Ct)).CodeUnit);
+        Assert.Equal("undefined", await UnitAsync());
+
+        await bench.RebuildAsync();
+        Assert.Equal("instruction", await UnitAsync());
+        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
+        var real = await bench.ReplayAsync(dryRun: false, onConflict);
+        var second = await bench.ReplayAsync(dryRun: true, onConflict);
+
+        Assert.Empty(Rows(dry));
+        Assert.Empty(Rows(real));
+        Assert.Equal((1, 1), (Count(dry, "applied", "set_type"), Count(real, "applied", "set_type")));
+        Assert.Equal("undefined", await UnitAsync());
+        Assert.Equal((0, 1), (Total(second, "applied"), Count(second, "existing", "set_type")));
+    }
+
+    // A type that took an earlier type of the journal, and was cleared: the earlier type's line must not bring it back.
+    [Fact]
+    public async Task A_cleared_type_that_had_taken_the_journals_earlier_type_brings_neither_back_on_a_rebuilt_project()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.MarkerTwo, "word", Ct);
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.MarkerOne, "dword[4]", Ct);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.MarkerThree, ct: Ct);
+        Task<(bool One, bool Two)> DefinedAsync() => bench.WithClientAsync(async c =>
+            ((await c.GetDataAtAsync(Sh2Image.MarkerOne, Ct)).Defined, (await c.GetDataAtAsync(Sh2Image.MarkerTwo, Ct)).Defined));
+        Assert.Equal((false, false), await DefinedAsync());
+
+        var onItsOwnProject = await bench.ReplayAsync(dryRun: true);
+        await bench.RebuildAsync();
+        var rebuilt = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(0, Total(onItsOwnProject, "applied"));
+        Assert.Empty(Rows(rebuilt));
+        Assert.Equal((false, false), await DefinedAsync());
+    }
+
     [Fact]
     public async Task A_type_taking_data_past_its_first_byte_is_a_conflict_that_says_what_goes()
     {

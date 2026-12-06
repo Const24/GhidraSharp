@@ -90,4 +90,48 @@ public sealed class ProjectHolderTests
         Assert.Contains("this server cannot see that machine's processes", told, StringComparison.Ordinal);
         Assert.DoesNotContain("both are running", told, StringComparison.Ordinal);
     }
+
+    // A killed holder leaves Ghidra's lock file with no lock on it, and a snapshot taken then told its reader that a
+    // process held the project, and an edit lived in it, when none did.
+    [Fact]
+    public void A_lock_file_nobody_locks_is_no_holder()
+    {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "macOS takes no byte-range lock, so a lock file there tells nothing");
+        var dir = Directory.CreateTempSubdirectory("ghs_holder_").FullName;
+        try
+        {
+            Assert.False(ProjectHolder.HeldNow(dir));
+            File.WriteAllText(Path.Combine(dir, PersistStore.ProjectName + ".lock~"), "");
+
+            Assert.False(ProjectHolder.HeldNow(dir));
+            Assert.True(File.Exists(Path.Combine(dir, PersistStore.ProjectName + ".lock~")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void A_lock_another_handle_holds_is_a_holder()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "a byte-range lock bars another handle of the same process only on Windows");
+        var dir = Directory.CreateTempSubdirectory("ghs_holder_").FullName;
+        try
+        {
+            var channelLock = Path.Combine(dir, PersistStore.ProjectName + ".lock~");
+            using (var holder = new FileStream(channelLock, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
+            {
+                holder.Lock(0, long.MaxValue);
+
+                Assert.True(ProjectHolder.HeldNow(dir));
+            }
+            Assert.False(ProjectHolder.HeldNow(dir));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

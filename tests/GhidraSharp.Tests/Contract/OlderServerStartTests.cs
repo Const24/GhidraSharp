@@ -18,21 +18,25 @@ public sealed class OlderServerStartTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // 0.7.0 given no port names port 0 and fails the start there (B24); given one, it starts and answers no revision.
+    // 0.7.0 given no port names port 0 and fails the start there (B24). Given one, it listens without saying it took
+    // its classpath from the start's jar, and is refused there: its Ghidra would find no class, and its Ping never
+    // answer. A server that takes the jar and answers no revision is refused by its Ping (B52).
     [Theory]
-    [InlineData("names no port", typeof(InvalidOperationException))]
-    [InlineData("answers no wire revision", typeof(GhidraServerTooOldException))]
-    public async Task An_open_refused_for_the_server_names_it_and_what_chose_it_and_leaves_the_cached_project(string older, Type refusal)
+    [InlineData("names no port", typeof(InvalidOperationException), "asked for any free port")]
+    [InlineData("does not take the start's jar", typeof(GhidraServerTooOldException), "did not say it took its classpath from")]
+    [InlineData("answers no wire revision", typeof(GhidraServerTooOldException), "does not say which wire it speaks")]
+    public async Task An_open_refused_for_the_server_names_it_and_what_chose_it_and_leaves_the_cached_project(string older, Type refusal, string inWords)
     {
         var answers = new BeforeTheRevisionFake();
         await using var engine = await FakeServer.StartAsync(answers);
-        var run = new OldDist(older == "names no port" ? 0 : new Uri(engine.Url).Port);
+        var run = new OldDist(older == "names no port" ? 0 : new Uri(engine.Url).Port, takesTheJar: older == "answers no wire revision");
         var cached = run.StoreFiles();
         await using var sessions = run.Sessions();
 
         var refused = await Assert.ThrowsAsync<McpException>(() => ProgramTools.OpenProgram(sessions, run.Journal, run.Image, ct: Ct));
 
         Assert.IsType(refusal, refused.InnerException);
+        Assert.Contains(inWords, refused.InnerException!.Message, StringComparison.Ordinal);
         // The client's own words for either name the package that carries the server of its version, and no download.
         Assert.Contains("which the Const24.GhidraSharp.Server package of that version carries", refused.InnerException!.Message, StringComparison.Ordinal);
         Assert.Contains($"The server it started is {run.ServerDir}, from --server-dir", refused.Message, StringComparison.Ordinal);
@@ -61,7 +65,7 @@ public sealed class OlderServerStartTests
         private readonly string _root = Directory.CreateTempSubdirectory("ghs_old_dist_").FullName;
         private readonly PersistStore _store;
 
-        public OldDist(int announcedPort)
+        public OldDist(int announcedPort, bool takesTheJar = false)
         {
             Directory.CreateDirectory(Path.Combine(ServerDir, "lib"));
             using (var jar = ZipFile.Open(Path.Combine(ServerDir, "lib", "GhidraSharpServer-0.7.0.jar"), ZipArchiveMode.Create))
@@ -76,7 +80,7 @@ public sealed class OlderServerStartTests
                 JournalDir = Path.Combine(_root, "journal"),
                 ServerDir = ServerDir,
                 GhidraInstallDir = Path.Combine(_root, "install"),
-                JavaExe = FakeJava.Announcing(announcedPort),
+                JavaExe = FakeJava.Announcing(announcedPort, takesTheJar),
             };
             _store = new PersistStore(Options.StoreDir);
             Journal = new MarkupJournal(Options.JournalDir);

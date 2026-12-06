@@ -21,6 +21,9 @@ public sealed class PublishedCopyTests
 #endif
     internal const string Dll = "Const24.GhidraSharp.Mcp.dll";
 
+    // A Latin-1 letter, two CJK characters and a space: no ANSI code page writes them all.
+    private const string OutsideEveryAnsiCodePage = "t\u00f6\u00f6l \u5de5\u5177";
+
     [Fact]
     public async Task A_published_copy_runs_from_its_own_java_server_however_it_is_located()
     {
@@ -29,7 +32,9 @@ public sealed class PublishedCopyTests
 
         var work = Directory.CreateTempSubdirectory("ghs_published_").FullName;
         var copyName = $"copy-{Guid.NewGuid():N}";
-        var copy = Path.Combine(work, copyName);
+        // Under a folder no ANSI code page writes, as a publish into a profile named so is: the publish hands Gradle
+        // the folder in a variable, and the tool reads the argfile it leaves there itself, as UTF-8 (B55).
+        var copy = Path.Combine(work, OutsideEveryAnsiCodePage, copyName);
         try
         {
             var argFile = await PublishAsync(repo, project, copy);
@@ -38,7 +43,7 @@ public sealed class PublishedCopyTests
             // The version comes from the jar's manifest, so a launch from loose classes reports none.
             var jar = Assert.Single(Directory.GetFiles(Path.Combine(copy, "ghidrasharp-server", "lib"), "GhidraSharpServer-*.jar"));
             await using (var server = await GhidraServer.StartAsync(
-                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, ct))
+                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra, LaunchDirectory = Path.Combine(work, "launch") }, ct))
             {
                 var ping = await server.Client.PingAsync(ct);
                 Assert.Equal(Path.GetFileNameWithoutExtension(jar)["GhidraSharpServer-".Length..], ping.ServerVersion);
@@ -168,19 +173,21 @@ public sealed class PublishedCopyTests
     // How a published copy is started: its dll under dotnet. An installed tool is started by its own command.
     private static string[] Dotnet(string copy) => ["dotnet", Path.Combine(copy, Dll)];
 
-    // Serves a real program from the copy and hands back the " source: " lines of every JVM that ran. launch is the
-    // command that starts the copy and the arguments that come before its own.
-    internal static async Task<List<string>> ClassSourcesOfARunAsync(string work, string[] launch, string[] locator, string? serverDirVariable = null)
+    // Serves a real program from the copy and hands back the " source: " lines of every JVM that ran. command is what
+    // starts the copy and the arguments that come before its own.
+    internal static async Task<List<string>> ClassSourcesOfARunAsync(string work, string[] command, string[] locator, string? serverDirVariable = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
         var image = Path.Combine(run, "image.bin");
         await File.WriteAllBytesAsync(image, RawImage(), ct);
+        // A start runs java from a folder of its own (B55): this run's, which is where each JVM writes its log.
+        var launch = Path.Combine(run, "launch");
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
-            Command = launch[0],
-            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(run, "data")],
+            Command = command[0],
+            Arguments = [.. command[1..], .. locator, "--data-dir", Path.Combine(run, "data"), "--launch-dir", launch],
             WorkingDirectory = run,
             EnvironmentVariables = new Dictionary<string, string?>
             {
@@ -210,7 +217,7 @@ public sealed class PublishedCopyTests
         }
 
         // Each JVM wrote its own log.
-        return [.. Directory.GetFiles(run, "class-load-*.log").SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
+        return [.. Directory.GetFiles(launch, "class-load-*.log", SearchOption.AllDirectories).SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
     }
 
     // What the copy's own server_info says it passed over.
@@ -228,7 +235,8 @@ public sealed class PublishedCopyTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = launch[0],
-            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}")],
+            // Its launch check makes sure of the jar in the launch folder, as a start does: in this run's, not the user's.
+            Arguments = [.. launch[1..], .. locator, "--data-dir", Path.Combine(work, $"run-{Guid.NewGuid():N}"), "--launch-dir", Path.Combine(work, "launch")],
             WorkingDirectory = work,
             EnvironmentVariables = new Dictionary<string, string?> { ["GHIDRASHARP_SERVER_DIR"] = serverDirVariable },
         });

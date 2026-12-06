@@ -107,24 +107,31 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// <c>GHIDRASHARP_SERVER_DIR</c>, and Ghidra through <c>GHIDRA_INSTALL_DIR</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The server started and Ghidra did not, such as with no install named.</exception>
-    /// <exception cref="GhidraServerTooOldException">The server speaks an older wire than this client, or does not say which.</exception>
+    /// <exception cref="GhidraServerTooOldException">The server speaks an older wire than this client, or does not say which,
+    /// or does not say it took its classpath from the jar a start hands java, which a server from before that jar cannot.</exception>
     /// <exception cref="InvalidOperationException">The server exited first, or reports a port it was not asked for, or its
-    /// command line is one java on this machine would not take (<see cref="MeasureCommandLine(GhidraServerOptions?)"/>).</exception>
+    /// command line is one java on this machine would not take (<see cref="MeasureCommandLine(GhidraServerOptions?)"/>), or
+    /// the server or Ghidra is under a path Ghidra cannot work from: a classpath entry that holds the character parting a
+    /// classpath's entries, a Ghidra install whose path holds <c>!</c>, or on Windows one so long that the decompiler's
+    /// path passes 259 characters.</exception>
+    /// <exception cref="IOException">The folder java runs in cannot be used: the jar that carries the classpath is not there
+    /// and could not be written, or its path is longer than Windows starts a process in
+    /// (<see cref="PrepareLaunchFolder(GhidraServerOptions?)"/>).</exception>
     /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
     /// <exception cref="Win32Exception">The java could not be started. This message, and that of a server that exited
     /// first or ran out of time, names the java and what chose it, as <see cref="LocateJava(GhidraServerOptions?)"/> does.</exception>
     public static async Task<GhidraServer> StartAsync(GhidraServerOptions? options = null, CancellationToken ct = default)
     {
         options ??= new GhidraServerOptions();
-        var launchArgs = BuildLaunchArgs(options);
+        var launch = PlanLaunch(options);
         var deadline = DateTime.UtcNow + options.StartupTimeout;
         var java = FindJava(options, Environment.GetEnvironmentVariable);
-        // Java given a path its code page cannot write exits saying it cannot find its main class, and Windows refuses a
-        // line too long as a file name too long: neither says what to move.
-        var commandLine = MeasureCommandLine(java.Path ?? JavaFileName, launchArgs, OperatingSystem.IsWindows() ? (int?)GetACP() : null);
+        // A java under a path its code page cannot write exits saying it cannot find java.dll, one given such an option
+        // reads another, and Windows refuses a line too long as a file name too long: none says what to change.
+        var commandLine = MeasureCommandLine(java.Path ?? JavaFileName, launch.Args, OperatingSystem.IsWindows() ? (int?)GetACP() : null);
         if (!commandLine.Fits)
         {
-            throw new InvalidOperationException(CommandLineRefusal(commandLine));
+            throw new InvalidOperationException(CommandLineRefusal(commandLine, java.Path ?? JavaFileName));
         }
 
         var psi = new ProcessStartInfo
@@ -135,24 +142,38 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var arg in launchArgs)
+        foreach (var arg in launch.Args)
         {
             psi.ArgumentList.Add(arg);
+        }
+        if (launch.Jar is { } jar)
+        {
+            // The line names the jar and no folder, so java runs in the jar's.
+            var folder = PrepareLaunchFolder(jar, options);
+            psi.WorkingDirectory = folder.Problem is null ? folder.Path! : throw new IOException(LaunchFolderRefusal(folder, options));
         }
         // 0 has the JVM take any free port and say which. A free port found here and bound there can go to
         // another process in between, and any listener answering on it would pass for the server.
         psi.Environment["GHIDRASHARP_PORT"] = (options.Port ?? 0).ToString(CultureInfo.InvariantCulture);
-        if (!string.IsNullOrWhiteSpace(options.GhidraInstallDir))
+        // Java reads a variable whole, whatever the code page, and a path in it against the folder java runs in, which
+        // is no longer this process's: so the install goes by its full path, the one this process inherited too.
+        var ghidra = options.GhidraInstallDir ?? Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
+        if (!string.IsNullOrWhiteSpace(ghidra))
         {
-            psi.Environment["GHIDRA_INSTALL_DIR"] = options.GhidraInstallDir;
+            psi.Environment["GHIDRA_INSTALL_DIR"] = Path.GetFullPath(ghidra);
         }
 
         var log = new ProcessLog();
         var announced = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A server that knows this launch says it took its classpath from the jar, before it says it listens. One
+        // from before the launch says nothing, and its Ghidra, which looks for its classes in java.class.path, would
+        // find the jar's name there and never load.
+        var classPathTaken = launch.Jar is null;
         var process = new Process { StartInfo = psi };
         process.OutputDataReceived += (_, e) =>
         {
             log.Append(e.Data);
+            classPathTaken |= e.Data?.StartsWith(ClassPathTakenLine, StringComparison.Ordinal) == true;
             if (AnnouncedPort(e.Data) is { } said)
             {
                 announced.TrySetResult(said);
@@ -167,7 +188,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         catch (Win32Exception e)
         {
             process.Dispose();
-            throw new Win32Exception(e.NativeErrorCode, $"{e.Message} It tried {RanJava()}.");
+            throw new Win32Exception(e.NativeErrorCode, JavaNotStarted(e, psi.WorkingDirectory, RanJava()));
         }
         // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
         // with us even on a hard kill that runs no disposal (see ProcessJob).
@@ -179,6 +200,13 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         try
         {
             var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, RanJava, ct).ConfigureAwait(false);
+            // Read after the listening line, which the server prints second and the handler above passes on second.
+            if (!classPathTaken)
+            {
+                throw new GhidraServerTooOldException(
+                    $"GhidraSharpServer listens on port {port} and did not say it took its classpath from {launch.Jar!.FileName}, the jar this " +
+                    $"start gave java: it is older than this client; {GhidraServerTooOldException.Remedy}.");
+            }
             server = new GhidraServer(process, port, log, options.CallLimit, diesWithHost);
             await server.HandshakeAsync(deadline, ct).ConfigureAwait(false);
             return server;
@@ -200,6 +228,16 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         // Read only when a start fails, so a good start pays for no file reads.
         string RanJava() => DescribeJava(InspectJava(java), Environment.GetEnvironmentVariable);
     }
+
+    // ERROR_DIRECTORY: what Windows refused is the folder the process was to run in, and its message, "the directory name
+    // is invalid", stands beside the java's path, which is not what to change.
+    private const int WindowsDirectoryNameInvalid = 267;
+
+    internal static string JavaNotStarted(Win32Exception failure, string workingDirectory, string ranJava) =>
+        failure.NativeErrorCode == WindowsDirectoryNameInvalid && workingDirectory.Length != 0
+            ? $"{failure.Message} What Windows refused is the folder java was to run in, '{workingDirectory}', not the java: name another " +
+              $"in GhidraServerOptions.LaunchDirectory. It tried {ranJava}."
+            : $"{failure.Message} It tried {ranJava}.";
 
     // First contact, so a Ghidra that cannot load fails the start rather than the first real call. Ping alone has no deadline.
     private async Task HandshakeAsync(DateTime deadline, CancellationToken ct)
@@ -227,6 +265,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     }
 
     private const string ListeningLine = "[GhidraSharpServer] listening on 127.0.0.1:";
+    private const string ClassPathTakenLine = "[GhidraSharpServer] classpath from ";
 
     // The JVM's own stdout, which is what proves the listener is this child and not whatever holds that port.
     private static int? AnnouncedPort(string? line)

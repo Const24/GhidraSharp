@@ -369,6 +369,42 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal([(null, true), ("Pre", false)], fold.Edits.Select(e => (e.Slot, e.SlotContested)));
     }
 
+    // A type that took a type starting elsewhere left nothing of it, and its line says where. Kept in the fold, the type
+    // taken comes back on a rebuild once a later line replaces the taker with one that does not reach it, as a clear does.
+    [Fact]
+    public async Task A_type_another_types_line_says_it_took_is_no_longer_the_journals_word_on_its_place()
+    {
+        static string Typed(string address, string name, string? old, string displaced = "data") =>
+            $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"{{displaced}}","old":{{Quoted(old)}},"new":"{{name}}"}""";
+        string[] lines =
+        [
+            SetType("2054", "word"), SetType("2058", "byte"), SetType("ram:2054", "word"),
+            Typed("2050", "dword[4]", "word at 00002054, byte at 2058 and 3 more"),
+        ];
+
+        var taken = await FoldAsync(lines);
+        var cleared = await FoldAsync([.. lines, Typed("2050", "undefined", "dword[4]")]);
+        var again = await FoldAsync([.. lines, Typed("2054", "word", "dword[4] at 2050")]);
+
+        // The line in another space is not the place a line with no space names.
+        Assert.Equal(["ram:2054:word", "2050:dword[4]"], taken.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
+        Assert.Equal(2, taken.Superseded);
+        Assert.Equal(["ram:2054:word", "2050:undefined"], cleared.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
+        Assert.Equal(["word at 00002054, byte at 2058 and 3 more", "dword[4]"], cleared.Edits[^1].HeldEarlier);
+        // Typed again after it was taken, the place has a word of its own, and the type that took it has gone in turn.
+        Assert.Equal(["2054:word", "ram:2054:word"], again.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
+    }
+
+    [Fact]
+    public async Task A_type_line_says_whether_its_bytes_held_an_instruction()
+    {
+        var fold = await FoldAsync(
+            """{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"10","resolved":"/undefined","displaced":"instruction","old":null,"new":"undefined"}""",
+            SetType("20", "undefined"));
+
+        Assert.Equal([true, false], fold.Edits.Select(e => e.TookCode));
+    }
+
     [Fact]
     public async Task A_correction_line_puts_a_format_1_comment_in_the_slot_it_names()
     {
