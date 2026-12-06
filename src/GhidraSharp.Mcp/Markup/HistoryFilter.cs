@@ -13,7 +13,7 @@ internal sealed partial record HistoryFilter(IReadOnlySet<string>? Kinds, DateTi
     internal static readonly string[] KnownKinds =
     [
         MarkupEntry.RenameKind, MarkupEntry.CommentKind, MarkupEntry.BookmarkKind, MarkupEntry.SetTypeKind,
-        MarkupEntry.DefineFunctionKind, MarkupEntry.RunScriptKind, MarkupEntry.ScriptResultKind, MarkupEntry.AnalyzeKind,
+        MarkupEntry.DefineStructKind, MarkupEntry.DefineFunctionKind, MarkupEntry.RunScriptKind, MarkupEntry.ScriptResultKind, MarkupEntry.AnalyzeKind,
         MarkupEntry.ImportKind, MarkupEntry.WritableOpenKind, MarkupEntry.SaveAttemptKind, MarkupEntry.SaveKind,
         MarkupEntry.JvmDeathKind, MarkupEntry.QuarantineKind, MarkupEntry.ReplayKind, MarkupEntry.CorrectionKind,
         MarkupEntry.DamagedKind,
