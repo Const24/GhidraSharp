@@ -391,8 +391,9 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(2, taken.Superseded);
         Assert.Equal(["ram:2054:word", "2050:undefined"], cleared.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
         Assert.Equal(["word at 00002054, byte at 2058 and 3 more", "dword[4]"], cleared.Edits[^1].HeldEarlier);
-        // Typed again after it was taken, the place has a word of its own, and the type that took it has gone in turn.
-        Assert.Equal(["2054:word", "ram:2054:word"], again.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
+        // Typed again after it was taken, the place has a word of its own, and the type that took it has gone in turn. The
+        // set_type pass goes by each place's last line, so the place typed again comes after the one in the other space.
+        Assert.Equal(["ram:2054:word", "2054:word"], again.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
     }
 
     [Fact]
