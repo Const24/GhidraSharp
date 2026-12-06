@@ -5515,10 +5515,10 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   did: in `R4 I4 A0 T0` the array's clear took the `int` at 0x20a4, which `Rec` at the same place does not reach, so
   with the array's line folded into `Rec`'s the replay never cleared the `int`. Put back into this design as a control,
   the collapse broke four sequences of the sweep on P2, and passed their controls `R8 I4 A0 T0` and `R4 I8 A0 T0`.
-- **What the sweep showed.** This design holds the six properties of D-A2-13 on each of the 3,887 sequences of its
-  fixed seed and the 132 sequences taken beside them through a refused call, the named rows and the regression list
+- **What the sweep showed.** This design holds the six properties of D-A2-13 on each of the 3,916 sequences of its
+  fixed seed and the 103 sequences taken beside them through a refused call, the named rows and the regression list
   among them. Journals with no type line are among them: sequences of `set_type` and clear letters alone, and the
-  writer tier's. The sweep before this fix broke a property on 477 of those rows, each on a class fixed above: a step
+  writer tier's. The sweep before this fix broke a property on 477 of its 4,019 rows, each on a class fixed above: a step
   leaving `undefined4` or a clear compared by another reading than the place's, `undefined4` a line laid read as a
   `conflict` where no line is a step, a 0.7.0 line's clear read without the unit before its place or its bookmark
   without its category, and a line past the eight names with no `length` on the program that carries it.
