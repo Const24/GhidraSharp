@@ -2,9 +2,9 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
 /// What the replay sweep's calls do to the struct bench's data, as Ghidra lays it out: data whose type grows takes its new
-/// length cut at the next defined unit, and set_type refuses where its clear would let data held short reach the place
-/// (D-A2-12). The sweep picks by it the sequences that hold data short or type a place twice around a replace, and checks
-/// it against every one it takes live.
+/// length cut at the next defined unit, and set_type and clear_data refuse where their clear would let data held short
+/// reach the place (D-A2-12). The sweep picks by it the sequences that hold data short or type a place twice around a
+/// replace, and checks it against every one it takes live.
 /// </summary>
 internal sealed class LayoutModel
 {
@@ -16,6 +16,8 @@ internal sealed class LayoutModel
 
         public int Length { get; set; } = length;
     }
+
+    private const string Undefined = "undefined";
 
     private readonly List<Unit> _units = [];
     // A struct's stated length, 0 for C's incomplete type, which data holds one byte of.
@@ -112,28 +114,58 @@ internal sealed class LayoutModel
         return true;
     }
 
+    /// <summary>A type laid at a place; undefined lays none, which is a clear of the item the place is in.</summary>
     public bool SetType(int at, string type)
     {
-        if (LengthOf(type) is not { } length)
-        {
-            return false;
-        }
-        // The clear takes what stands from the unit the place is in; the unit just before that is held short.
-        var cleared = Containing(at)?.At ?? at;
-        if (Containing(cleared - 1) is { } before && LengthOf(before.Type) is { } full && full > before.Length && full > at - before.At)
+        if (LengthOf(type) is not { } length || GrowsInto(at))
         {
             return false;
         }
         _units.RemoveAll(unit => unit.At <= at + length - 1 && unit.At + unit.Length - 1 >= at);
-        _units.Add(new Unit(at, type, length));
+        if (type != Undefined)
+        {
+            _units.Add(new Unit(at, type, length));
+        }
+        Typed(at, type);
+        Mark();
+        return true;
+    }
+
+    /// <summary>
+    /// clear_data of the item a place is in, which lays undefined at the item's start and is refused as such a set_type
+    /// is; a clear where no item stands writes nothing.
+    /// </summary>
+    public bool Clear(int at)
+    {
+        if (Containing(at) is not { } item)
+        {
+            return true;
+        }
+        if (GrowsInto(item.At))
+        {
+            return false;
+        }
+        _units.Remove(item);
+        Typed(item.At, Undefined);
+        return true;
+    }
+
+    // The clear takes what stands from the unit the place is in; the unit just before that is held short, and its type
+    // reaches the place (D-A2-12).
+    private bool GrowsInto(int at)
+    {
+        var cleared = Containing(at)?.At ?? at;
+        return Containing(cleared - 1) is { } before && LengthOf(before.Type) is { } full && full > before.Length && full > at - before.At;
+    }
+
+    private void Typed(int at, string type)
+    {
         if (!_typed.TryGetValue(at, out var typed))
         {
             typed = _typed[at] = [];
         }
         Retyped |= typed.Any(earlier => earlier.Type != type && earlier.Replaces < _replaces);
         typed.Add((type, _replaces));
-        Mark();
-        return true;
     }
 
     /// <summary>Each place as data_at gives it: the type that starts there, an empty type inside one, or a byte undefined.</summary>
@@ -152,8 +184,9 @@ internal sealed class LayoutModel
 
     private int? LengthOf(string type) => type switch
     {
-        "int" => 4,
+        "int" or "undefined4" => 4,
         "short" => 2,
+        Undefined => 1,
         _ when type.EndsWith("[2]", StringComparison.Ordinal) => 2 * LengthOf(type[..^3]),
         _ when _typedefs.TryGetValue(type, out var tag) => LengthOf(tag),
         _ => _lengths.TryGetValue(type, out var length) ? Math.Max(length, 1) : null,

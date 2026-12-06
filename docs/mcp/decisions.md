@@ -5545,13 +5545,20 @@ found, and each next recheck found a neighbor (D-A2-11). The fold and the replay
 and a sequence found by hand tests one point of that model. A sweep tests it over a population: every sequence up to
 a length over a small alphabet of calls, taken live, its journal replayed on a store rebuilt from the same binary.
 
-- **Five properties.** Each sequence is taken live through the tools on a bench of its own, and its journal replayed
-  dry, wet and wet again on a rebuilt store. P0: a refused live call changes neither the program nor the journal; for
-  each refused call the sequence through it and the one before it are taken, and the two must leave the same program.
-  P1: dry and wet complete with no `failed`, `conflict`, `unmapped` or `refused` row. P2: wet leaves each struct,
-  union, enum and typedef with the length and members live left, and each place of the alphabet with the data type
-  and length live left. P3: dry counts what wet counts, bucket by bucket and kind by kind. P4: a second wet replay
-  applies, fails and conflicts nothing, and leaves the program as the first left it.
+- **Six properties.** Each sequence is taken live through the tools on a bench of its own; its journal is replayed dry
+  and wet on the live program, which carries it, then dry, wet and wet again on a rebuilt store. P0: a refused live
+  call changes neither the program nor the journal; for each refused call the sequence through it and the one before
+  it are taken, and the two must leave the same program. P1: dry and wet on the rebuilt store complete with no
+  `failed`, `conflict`, `unmapped` or `refused` row. P2: wet leaves each struct, union, enum and typedef with the length
+  and members live left, and each place of the alphabet with the data type and length live left. P3: dry counts what
+  wet counts, bucket by bucket and kind by kind. P4: a second wet replay applies, fails and conflicts nothing, and
+  leaves the program as the first left it. P5: dry and wet on the live program apply, fail and conflict nothing, and
+  leave each place and type as live left them.
+- **P2's one limit.** A line in an older form may take a place's data without naming it: a `set_type` line of 0.7.0
+  names nothing its clear took, and one of rc.1 or rc.2 names at most eight places and gives no length. At such a
+  place, where no later line lays it again or says it took it, the rebuilt store may hold instead the type the
+  journal's last line before that one laid there, at that line's length, and nothing else. P5 has no such limit: on
+  the live program the replay must leave each place as live left it.
 - **The alphabet,** on `StructBench`, the bench of `StructDefinitionIntegrationTests`. The core letters: `R8`, `R12`
   and `R4` state `Rec` by fields at 8, 12 and 4 bytes, made where no call before made it and replaced otherwise; `T0`
   and `TC` type 0x20a0 and 0x20ac as `Rec`; `I4` and `I8` type 0x20a4 and 0x20a8 as `int`, and `S8` 0x20a8 as
@@ -5559,16 +5566,35 @@ a length over a small alphabet of calls, taken live, its journal replayed on a s
   another type: `A0` types 0x20a0 as `Rec[2]`; `TD` states a typedef of it in C, which `Y0` lays at 0x20a0; `H` states
   a struct holding it by value, which `O0` lays at 0x20a0; `PS` states a struct of a pointer to it, which `PB` lays at
   0x20b0; `IB` types 0x20b4 as `int`; `Q4` and `Q8` state a second struct at 4 and 8 bytes, which `W` lays at 0x20a4.
-  `I8'` appends by hand the `int` line a server before D-A2-12 wrote after a read.
+  The letters that take a type off: `C0` and `C8` clear with `clear_data` the item at or around 0x20a0, which may be
+  `Rec`, and 0x20a8; `UB` types 0x20b4 as `undefined4`, and `X8` 0x20a8 as `undefined`, a clear; `N0` lays the
+  built-in array `int[2]` at 0x20a0, over the places typed before it. `I8'` appends by hand the `int` line a server
+  before D-A2-12 wrote after a read, and `XB` types 0x20b4 as `undefined`; both are for the named rows only.
 - **Tiers,** each sequence counted in the first that takes it. Named: the rows each run of the suite takes, with
-  shapes no letter writes, a type a script made and a line an older server wrote. Enumerated: every sequence of the
-  core letters up to 3 calls and of all letters up to 2, but for a read right after a read or last. Held: every
-  sequence of the core letters up to 5 calls that a layout model of the calls says holds data short of its type's
-  length. Held-reaching: a sample of 300 such sequences of all letters up to 5 calls that take a letter outside the
-  core. Retyped: every sequence of all letters up to 4 calls that types a place twice around a replace. Regression:
-  each sequence an earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`. Random: 300 sequences
-  of 6 to 8 calls over all letters. The model only picks sequences: where it reads one otherwise than live took it,
-  the sweep fails too, as the held tiers may have left such sequences out.
+  shapes no letter writes, a type a script made, a line an older server wrote, and the field journals of releases:
+  0.7.0's with one `define_struct` this version took after it, and rc.2's with its `clear_data` lines, each taken on
+  the image those journals were taken on and read at their places. Enumerated: every sequence of the core letters up
+  to 3 calls and of all letters up to 2, but for a read right after a read or last. Held: every sequence of the core
+  letters up to 5 calls that a layout model of the calls says holds data short of its type's length. Held-reaching: a
+  sample of 300 such sequences of all letters up to 5 calls that take a letter outside the core. Retyped: every
+  sequence of all letters up to 4 calls that types a place twice around a replace. Writer: the enumerated sequences
+  split after a call that writes a line, the calls up to there ones a release had and their lines written again in its
+  form, as a store holds them that the release marked up and this version went on with. Regression: each sequence an
+  earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`. Random: 300 sequences of 6 to 8 calls
+  over all letters. The model only picks sequences: where it reads one otherwise than live took it, the sweep fails
+  too, as the held tiers may have left such sequences out.
+- **The writer tier.** A release's letters are its `set_type` calls of a built-in type, `I4`, `I8`, `S8`, `IB`, `UB`,
+  `X8` and `N0`, and from rc.2 on `C0` and `C8`; a read writes no line. A sequence names the release and the calls it
+  journaled, then a slash and the calls this version took: `0.7.0: I4 N0 / R8 T0`. Every call is taken by this
+  version, and right after the release's last one its lines are written again: 0.7.0's in format 1, in the file of its
+  layout, where its `old` names only the data that started at the place; rc.1's and rc.2's without `length` and naming
+  their own commit. Each form was held against the release's own build: 23 calls through 0.7.0's, 25 through rc.1's
+  and 35 through rc.2's, every letter it had and its names, comments and bookmarks, on one image, wrote the edit lines
+  the rewrite writes from this version's, byte for byte but for the time, and left the same data at each place. The
+  tier takes every split for 0.7.0, rc.2's that take a clear, and rc.1's that a `define_struct` follows: a candidate's
+  line reads as this version's but for the length a replay reads past the places its `old` names, and in these
+  sequences no line a release had takes a typed place its `old` does not name; where a `define_struct` follows, each
+  line is a step, and the length is read at each.
 - **The seed is fixed for done.** The held-reaching sample and the random tier are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
@@ -5577,10 +5603,13 @@ a length over a small alphabet of calls, taken live, its journal replayed on a s
   for the seed, and `--filter-method "*Every_sequence_up_to_a_length*"`. `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` sets the
   benches at once, 6 unless set and 1 to 8; `GHIDRASHARP_REPLAY_SWEEP_TSV` names the TSV of failing sequences, a file
   in the temp folder unless set, with `.log` beside it holding a line per sequence as it ends and `.model.tsv` the
-  sequences the model misreads; `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers. The
-  tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED` and `_SAMPLE`. At the fixed
-  seed and 3 benches the sweep takes about three and a quarter hours. Without the switch only the named rows run.
+  sequences the model misreads; `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers, each
+  spelled as the TSV spells it. The tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`,
+  `_RETYPED` and `_SAMPLE`. At the fixed seed and 3 benches the sweep takes about four hours. Without the switch only
+  the named rows run, with `--filter-method "*A_named_sequence*"`.
 - Rejected: more sequences found by hand, one a round. Each round's fix held for its sequence and broke a neighbor.
 - Rejected: the layout model as the oracle. It would judge the replay by the same kind of model that failed, so the
   sweep judges by what live left and uses the model only to choose sequences.
-- **What holds it:** `ReplaySweepIntegrationTests`.
+- Rejected: a store a release's own build marked up, for the writer tier. Each sequence would need that build beside
+  this one; the rewrite was held against the three builds instead, and needs none of them to run.
+- **What holds it:** `ReplaySweepIntegrationTests`, with `OlderJournals` for the releases' forms and field journals.
