@@ -397,7 +397,7 @@ internal sealed partial class MarkupReplay
             {
                 return ConflictRow(edit, ReplayReason.InstructionInRange, null, wanted) with { Detail = $"keeping the journal clears the code from {code}" };
             }
-            var foreign = MarkupFold.TakenAt(taking.Replaced)
+            var foreign = MarkupFold.TakenAt(taking.Replaced, edit.Address)
                 .Where(taken => taken.Address is { } at && at != edit.Address && !Explains(at, taken.Name))
                 .Select(taken => $"{taken.Name} at {taken.Address}")
                 .ToList();
@@ -452,7 +452,7 @@ internal sealed partial class MarkupReplay
         _explained ??= [.. fold.Edits
             .Where(edit => edit.Kind == MarkupEntry.SetTypeKind)
             .SelectMany(edit => edit.HeldEarlier
-                .SelectMany(MarkupFold.TakenAt)
+                .SelectMany(held => MarkupFold.TakenAt(held, edit.Address))
                 .Select(taken => (Address: taken.Address ?? edit.Address, Name: TypeName(taken.Name)))
                 .Append((edit.Address, TypeName(edit.ResolvedType ?? edit.Wanted!))))];
         return _explained.Contains((address, TypeName(name)));

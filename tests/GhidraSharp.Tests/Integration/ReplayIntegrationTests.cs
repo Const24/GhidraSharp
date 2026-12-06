@@ -632,6 +632,61 @@ public sealed class ReplayIntegrationTests
         Assert.Equal("ushort", (await bench.WithClientAsync(c => c.GetDataAtAsync("0x2052", Ct))).DataType);
     }
 
+    // A type whose data took a place another line typed, laid again shorter, leaves that place empty. Folded to each
+    // place's last line, the taken place's line came back. Its line names the place it took, as a server before set_type
+    // wrote a length did, and past the eight it names its length reaches the place.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_place_whose_data_a_later_type_took_stays_empty_on_a_rebuilt_project_where_that_type_is_laid_shorter(bool pastTheNames)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        string[] places;
+        if (pastTheNames)
+        {
+            places = [.. Enumerable.Range(0xc1, 9).Select(at => $"0x20{at:x2}")];
+            foreach (var place in places)
+            {
+                await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, place, "char", Ct);
+            }
+            await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x20c0", "char[16]", Ct);
+            await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x20c0", "char", Ct);
+        }
+        else
+        {
+            places = ["0x20c4"];
+            foreach (var (place, type) in new[] { ("0x20c4", "int"), ("0x20c0", "int[2]"), ("0x20c0", "short") })
+            {
+                // The line such a server wrote for the call, with no length.
+                var applied = await bench.WithClientAsync(c => c.ApplyDataTypeAsync(place, type, Ct));
+                await bench.Journal.AppendSetTypeAsync(bench.Sha, place, applied.ResolvedPath, applied.Displaced, applied.Replaced, type);
+            }
+        }
+        Task<string> StandingAsync() => bench.WithClientAsync(async c =>
+        {
+            var standing = new List<string>();
+            foreach (var place in places.Prepend("0x20c0"))
+            {
+                var data = await c.GetDataAtAsync(place, Ct);
+                standing.Add($"{place}: {data.DataType} of {data.Length}");
+            }
+            return string.Join("\n", standing);
+        });
+        var live = await StandingAsync();
+        Assert.DoesNotContain(pastTheNames ? "char of" : "int of", live[(live.IndexOf('\n', StringComparison.Ordinal) + 1)..], StringComparison.Ordinal);
+
+        await bench.RebuildAsync();
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(live, await StandingAsync());
+        Assert.Empty(Rows(dry));
+        Assert.Empty(Rows(wet));
+        Assert.Equal((1, 1), (Count(dry, "applied", "set_type"), Count(wet, "applied", "set_type")));
+        Assert.Equal(0, Total(await bench.ReplayAsync(dryRun: false), "applied"));
+    }
+
     [Fact]
     public async Task A_type_the_program_cannot_resolve_is_a_failed_row_with_the_engines_words()
     {

@@ -246,6 +246,38 @@ public sealed class MarkupFoldTests : IDisposable
             fold.Edits.Select(edit => (edit.Address, string.Join(' ', edit.ClearedAt!), edit.Repeated)));
     }
 
+    // Data a type took that started elsewhere is gone, and the line says where: the places its old names, the first eight,
+    // and the journal's places inside the bytes its length gives. With no type line, the journal's line at such a place is
+    // no longer its word there: kept, it came back on a rebuild once a later line laid a type there that does not reach it.
+    [Fact]
+    public async Task With_no_type_line_a_place_whose_data_a_later_type_took_is_no_longer_the_journals_word_on_it()
+    {
+        string[] lines =
+        [
+            SetType("2054", "word"), SetType("2058", "byte"), SetType("ram:2054", "word"), SetType("206c", "byte"),
+            // Its old names two places and stops; its length reaches the third.
+            SetTypeOver("2050", "dword[8]", "data", "word at 00002054, byte at 2058 and 7 more", 0x20),
+        ];
+
+        var taken = await FoldAsync(lines);
+        var shorter = await FoldAsync([.. lines, SetTypeOver("2050", "dword", "data", "dword[8]", 4)]);
+        var again = await FoldAsync([.. lines, SetTypeOver("2054", "word", "data", "dword[8] at 2050", 2)]);
+        var spaced = await FoldAsync(SetType("2054", "word"), SetType("ram:2054", "word"), SetTypeOver("ram:2050", "dword[2]", "data", "word at 2054"));
+        var stepped = await FoldAsync([Struct("Rec", "int"), .. lines]);
+
+        // The line in another space is not the place a line with no space names.
+        Assert.Equal(["ram:2054:word", "2050:dword[8]"], taken.Edits.Select(edit => $"{edit.Address}:{edit.Wanted}"));
+        Assert.Equal(3, taken.Superseded);
+        Assert.Equal(["ram:2054:word", "2050:dword"], shorter.Edits.Select(edit => $"{edit.Address}:{edit.Wanted}"));
+        Assert.Equal(4, shorter.Superseded);
+        // Typed again after it was taken, the place has a word of its own, and the type that took it has gone in turn.
+        Assert.Equal(["ram:2054:word", "2054:word"], again.Edits.Select(edit => $"{edit.Address}:{edit.Wanted}"));
+        // A line in a space names the places it took without it.
+        Assert.Equal(["2054:word", "ram:2050:dword[2]"], spaced.Edits.Select(edit => $"{edit.Address}:{edit.Wanted}"));
+        // Where each line is a step, none is superseded: the step's own clear takes the place again.
+        Assert.Equal((5, 0), (stepped.Edits.Count, stepped.Superseded));
+    }
+
     [Fact]
     public async Task A_source_line_stays_while_a_type_of_it_has_no_later_line_and_says_which_of_them_have()
     {

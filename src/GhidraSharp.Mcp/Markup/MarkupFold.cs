@@ -134,7 +134,7 @@ internal sealed record RecordedScript(string? Timestamp, string? Source, string?
 /// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, and the three counts below.</param>
 /// <param name="Records">Lines that are not intent: imports, saves, script results, corrections, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
-/// <param name="Superseded">Edits a later line at the same place replaced, and type definitions whose every type a later line states again.</param>
+/// <param name="Superseded">Edits a later line at the same place replaced, set_type lines whose place a later type's data took where no line is a step, and type definitions whose every type a later line states again.</param>
 /// <param name="Analyses">Runs of analysis among the records, which a replay does not run again.</param>
 /// <param name="InJournalOrder">The journal holds a type line, so its type lines and set_type lines replay as one journal of their own, line by line in its order.</param>
 internal sealed record JournalFold(
@@ -255,6 +255,23 @@ internal static partial class MarkupFold
                     else
                     {
                         places[formatOneKey] = formatOne with { SlotContested = true };
+                    }
+                }
+
+                // Data a type took that started elsewhere is gone, and the line says where: so the journal's line there no
+                // longer says what stands there. Kept, it came back on a rebuild once a later line here laid a type that does
+                // not reach it. Where each line is a step, the step's own clear takes it again instead.
+                if (entry.Kind == MarkupEntry.SetTypeKind && !inJournalOrder)
+                {
+                    var typed = places.Where(place => place.Key.Kind == MarkupEntry.SetTypeKind && place.Value is not null).Select(place => place.Key.Address);
+                    foreach (var taken in ClearedBy(address, entry.DetailCount("length"), entry.Old, typed))
+                    {
+                        var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null);
+                        if (places.TryGetValue(takenKey, out var there) && there is not null)
+                        {
+                            superseded++;
+                            places[takenKey] = null;
+                        }
                     }
                 }
 
@@ -384,9 +401,9 @@ internal static partial class MarkupFold
     /// The places other than its own whose data a set_type line's clear took: each <c>old</c> names with an address, the
     /// unit straddling the place among them, and each of the journal's typed places inside the bytes the data took.
     /// </summary>
-    internal static IReadOnlyList<string> ClearedBy(string address, int length, string? old, IReadOnlySet<string> typedPlaces)
+    internal static IReadOnlyList<string> ClearedBy(string address, int length, string? old, IEnumerable<string> typedPlaces)
     {
-        var cleared = TakenAt(old).Where(taken => taken.Address is not null).Select(taken => taken.Address!).ToList();
+        var cleared = TakenAt(old, address).Where(taken => taken.Address is not null).Select(taken => taken.Address!).ToList();
         var start = Offset(address);
         var space = SpaceOf(address);
         foreach (var place in typedPlaces)
@@ -400,8 +417,11 @@ internal static partial class MarkupFold
         return [.. cleared.Where(place => place != address).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
-    /// <summary>What the <c>old</c> of a set_type line names: the data at its own place bare, the rest with the address it stood at.</summary>
-    internal static IEnumerable<(string Name, string? Address)> TakenAt(string? old)
+    /// <summary>
+    /// What the <c>old</c> of a set_type line at <paramref name="address"/> names: the data at its own place bare, the rest
+    /// with the address it stood at, in the line's address space.
+    /// </summary>
+    internal static IEnumerable<(string Name, string? Address)> TakenAt(string? old, string address)
     {
         if (string.IsNullOrEmpty(old))
         {
@@ -413,14 +433,15 @@ internal static partial class MarkupFold
         foreach (var taken in named.Split(", ", StringSplitOptions.RemoveEmptyEntries))
         {
             var at = taken.LastIndexOf(" at ", StringComparison.Ordinal);
-            yield return at < 0 ? (taken, null) : (taken[..at], AddressForm.Normalize(taken[(at + 4)..]));
+            // The engine prints the place without its space, which is the line's own.
+            yield return at < 0 ? (taken, null) : (taken[..at], SpaceOf(address) + AddressForm.Normalize(taken[(at + 4)..]));
         }
     }
 
     // The type the place held, laid again and taking nothing else: an older server wrote such a line where a read had
     // cached a length the type no longer had, and one now is a call that changed nothing.
     private static bool RepeatedAt(FoldedEdit edit, string? old, string? displaced) =>
-        displaced == "data" && TakenAt(old).ToList() is [(var name, null)]
+        displaced == "data" && TakenAt(old, edit.Address).ToList() is [(var name, null)]
         && name == TypeDefinition.NameOf(edit.ResolvedType ?? edit.Wanted ?? "");
 
     private static string SpaceOf(string address) => address[..(address.LastIndexOf(':') + 1)];
