@@ -1455,3 +1455,19 @@ program lacked, C's incomplete type, took `replace` to receive its own definitio
   then packing or alignment where the standing type has components, then the first component, constant or named type
   that is not the same, as it stands and as stated. `stood` keeps the whole layout.
 - **What holds it:** `StructDefinitionIntegrationTests`, and `RefusalCodesTests` for the lists of codes.
+
+## B-A2-7 — `ApplyDataType` and `PreviewDataType` say when no type has the name asked for
+
+**Accepted.** Both refused with words alone, and a caller told a type the program lacks from a refusal of a type it has
+only by reading them. `replay_markup` has to tell the two apart: a type a script made is missing from a program rebuilt
+without that script, which the journal cannot help, while the engine's refusal of a type it found, data held short
+(D-A2-12) or bytes past the memory, is the program's answer to that line (D-A2-11 in `docs/mcp/decisions.md`).
+
+- **An error with data, as `ambiguous_entries` is (B14).** Both replies carry `unknown_type`, set with the refusal
+  where no type has the name or spelling asked for. The client throws `UnknownDataTypeException`, a `GhidraException`
+  carrying `DataType` as it was asked for, and every other refusal as the `GhidraException` it was.
+- **The wire revision stays 2.** Revision 2 was raised once for this release's proto changes and has not been
+  published, so no client or server that speaks it lacks the field.
+- **What holds it:** `GhidraSharpServiceImplTest` for the field on both replies, `MappingContractTests` for the
+  exception and its `DataType`, and `EngineIntegrationTests`, `StructDefinitionIntegrationTests` and
+  `ReplayIntegrationTests` on a real engine.

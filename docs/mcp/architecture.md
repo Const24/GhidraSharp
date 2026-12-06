@@ -104,7 +104,7 @@ commit the server that wrote it was built from (D164):
 | `rename`          | `address`, `old`, `new`, and from a transfer `from_program`, `from_address`                     |
 | `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
-| `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`                                                |
+| `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`, `length` (the bytes of the data laid)         |
 | `define_function` | `address`, `old` (the function it took its body from), `new`, `instruction_set_bit` when true   |
 | `define_struct`   | `name`, `fields` and `size`, or `source`; `types`, `old` (a replaced layout), `new`             |
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
@@ -156,7 +156,9 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 `MarkupSummary`. A script's source sits out of line under `scripts/<sha256>.<ext>` beside the journal.
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
-what differs (D84). Only `agent` edits are intent. A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
+what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
+`MarkupReplay` replays with the type lines in the journal's order (D-A2-11). Only `agent` edits are intent.
+A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
 means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still

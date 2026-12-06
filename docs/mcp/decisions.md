@@ -4256,8 +4256,8 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   program that has its type.
 - **The journal's order, and no other.** Each `define_struct` line was taken live in the journal's order, so that order
   makes every type again as it was made, and a replay never moves one. A `set_type` line keeps its place among them, so
-  a later replace lays its data out again as it did live, data that cannot grow keeping its length, and a place's lines
-  fold only between two type lines (D-A2-11); a `set_type` over the bytes such data could not take is refused while it
+  a later replace lays its data out again as it did live, data that cannot grow keeping its length, and no line of a
+  place folds into a later one (D-A2-11); a `set_type` over the bytes such data could not take is refused while it
   stands so (D-A2-12). A `set_type` line moves only where
   it comes before every line that states its type, as after a type a script made, to just after the first that does.
   Nothing else moves. Each order computed from what lines name met a journal it could not replay: a replace that names
@@ -4314,11 +4314,12 @@ store every `set_type` line naming such a type failed as `unresolved_type`.
   among them, and a bitfield is a holder. Eight sequences taken live replay whole on a rebuilt store, dry and wet, and
   then write nothing: a holder made before a replace of its type, a replace naming its holder through a pointer and in
   a comment, data typed before a replace grows its type and after one shrinks it, a `set_type` line before any line
-  stating its type, a place typed before others and again after a replace, its last line being the one replayed, and a
+  stating its type, a place typed before others and again after a replace, each of its lines a step, and a
   type line naming an earlier type through a pointer, before a replace of that type. A journal that types a place on
   both sides of a replace growing the data before it, as a server before D-A2-12 wrote one, replays the place's line
-  before the replace and keeps that data, the later line `existing` or `failed` (D-A2-11), and a `set_type` whose clear
-  would let data held short reach its place is refused with nothing changed, read before or not, its preview too (D-A2-12).
+  before the replace and keeps that data, the later line `existing` or `failed` as `engine_refused` (D-A2-11), and a
+  `set_type` whose clear would let data held short reach its place is refused with nothing changed, read before or not,
+  its preview too (D-A2-12).
   `MarkupFoldTests` holds the fold.
 
 ## D-A2-9 — an import and a decode take context register values, which D128 had rejected
@@ -4405,35 +4406,62 @@ replace of a type nothing had laid out, and a `replace: true` written for that w
   journal that makes a type empty and completes it, and one that types data with it and then completes it with
   `replace`, each replay whole on a rebuilt store, dry and wet, and then write nothing.
 
-## D-A2-11 — a `set_type` place's lines fold only between two type lines
+## D-A2-11 — in a journal with a type line, each `define_struct` and `set_type` line is a step of its own
 
 **Accepted (amends D-A2-8's fold, which kept a place's last line alone).** The fold kept one line per place, the last,
 which is right while a place's earlier line commutes with every line between it and the later one. A type line that
-changes a length does not: how far data of that type grows on a replace depends on what stands after it then. A place
-typed before a replace that grows the data before it, and typed again after, replayed only after the replace: the
-replace grew that data over the empty place, the later `set_type` cleared it, and the report said `applied` with
-nothing `failed`.
+changes a length does not: how far data of that type grows on a replace depends on what stands after it then, and what
+a `set_type` clears depends on every type line before it. A place typed before a replace that grows the data before it,
+and typed again after, replayed only after the replace: the replace grew that data over the empty place, the later
+`set_type` cleared it, and the report said `applied` with nothing `failed`.
 
-- **Every `define_struct` line divides.** For each, a `set_type` place with lines on both sides of it keeps its last
-  line before it, and that line replays before it, so the replay lays each place out as it stood live when each type
-  line came. Lines with no type line between them fold as before, and only they count as superseded. Every type line
-  divides, not only one that changed a length: the rule reads no outcome from the journal and holds by construction,
-  and a type line that changed nothing costs at most one more `set_type` per place on a replay.
-- **A kept line is past on a program that carries its journal.** Such a program holds what the place's last line
-  names, so a kept line that finds a type a later line at its place names is `existing`. Otherwise a replay of the
-  program a replay had just made wrote a `set_type` again, and said `applied`.
-- **Other kinds fold as before.** A rename, a comment, a bookmark or a function holds no length a type line changes.
-- **A journal written before D-A2-12** can hold that sequence: a server that let the later `set_type` through after a
-  read journaled it. On a replay the place's line before the replace keeps the data before it at its held length, and
-  the later line is `existing` where it names the type that stands, or `failed` by D-A2-12 where it names another,
-  never applied over lost data.
+- **Each line a step.** In a journal holding a `define_struct` line that states a type, the `define_struct` and
+  `set_type` lines replay as a journal of their own, line by line in the journal's order, where the `set_type` pass
+  stood: after `define_function`, before names, comments and bookmarks. No `set_type` line is folded into a later one
+  at its place: each was taken live on what the lines before it left, and in that order it meets that again. D-A2-8's
+  one move stays: a `set_type` line naming a type that no line before it states, and a later line does, waits for the
+  first such line.
+- **A `set_type` line says what its clear took.** Its `old` names the data that stood at the place and, with their
+  addresses, at most eight units the clear took that started elsewhere, then a count of the rest; the line now holds
+  `length` too, the bytes of the data it laid. A step's clear takes each place its `old` names with an address and
+  each place of the journal's `set_type` lines inside those bytes. A line without `length`, as an older server wrote
+  one, is read by its `old` alone.
+- **A line that laid its place's own type again took nothing.** A line whose `old` names only the type it lays, at its
+  own place, is a repeat: a server before D-A2-12 wrote one where a read had cached a length the type no longer had.
+  It changed nothing a replay writes, so it is counted `existing` and never written.
+- **The store is judged before any write, against the journal's prefixes.** A replay finds the longest run of steps
+  from the journal's start whose outcome the store holds: each type the run states standing as its last statement in
+  the run states it, laid out around those a later line of the run states, and each place the run typed or cleared
+  holding what the run left there, nothing where a later step's clear took it. The whole journal held is every line
+  `existing` and nothing written. Otherwise the steps of the held run are `existing` and the rest replay in order, type
+  lines with `replace` and each `set_type` through the engine, a value no line of the journal explains being a
+  `conflict`, at a place or in the bytes a type takes. All of that is decided before the first write, so a dry run
+  decides the same. A place is compared by the name of its data's type, not by the data's length.
+- **A journal with no type line folds as before,** one line per place, the place's last: every journal of 0.7.0 is
+  one, as is any journal with no `define_struct` line. One more line is superseded there: a `set_type` line whose place
+  a later `set_type` line's clear took, read from that line's `old` and `length` as above. Kept, it stayed the
+  journal's word on a place that held nothing once the later line laid its data, and came back on a rebuilt store
+  once a still later line laid a type that does not reach it.
 - Rejected: the one-line fold, which met the sequence above.
-- Rejected: dividing only at a type line that changed a length. A line holds no outcome of a replay, a superseded one
-  states a type the program may already hold, and telling a change of length needs Ghidra's layout read right.
-- **What holds it:** `MarkupFoldTests`, for the lines kept, their past and the types later lines name, and the
-  superseded count; `StructDefinitionIntegrationTests`, for that journal on a rebuilt store with the later line naming
-  the same type and another, and for the sequences taken live, among them a place typed again after a replace, which
-  a second replay finds `existing`.
+- Rejected: a place's lines folded between two type lines, the later judged past by its type's name. That fold kept a
+  place's last line before each type line, and judged a later line `existing` where the place held the type it names.
+  On the way out D-A2-12's refusal names, `Rec` typed again to take its twelve bytes after a replace grew it over an
+  `int` (`R8 I8 T0 R12 T0` in D-A2-13's letters), it put the place's earlier line before the replace, where the `int`
+  held `Rec` at eight, and judged the later line `existing` by name: the replay left `Rec` of 8 and the `int`, where
+  live left `Rec` of 12, and reported nothing. Each fix of that model of what a type line does to data moved the
+  failure to a neighboring sequence, which is why a sweep judges the replay now (D-A2-13).
+- Rejected: a place's lines collapsed where no type line stands between them. A `set_type`'s clear is part of what it
+  did: in `R4 I4 A0 T0` the array's clear took the `int` at 0x20a4, which `Rec` at the same place does not reach, so
+  with the array's line folded into `Rec`'s the replay never cleared the `int`. Put back into this design as a control,
+  the collapse broke four sequences of the sweep on P2, and passed their controls `R8 I4 A0 T0` and `R4 I8 A0 T0`.
+- **What the sweep showed.** This design holds the five properties of D-A2-13 on each of the 2,506 sequences of its
+  fixed seed and the 151 sequences taken beside them through a refused call, the named rows and the regression list
+  among them. A journal with no type line, which no sequence of the sweep writes, is held by the tests below.
+- **What holds it:** `MarkupFoldTests`, for the steps, the places each step's clear took and its repeats, and the
+  places a later line took in a journal with no type line; `StructDefinitionIntegrationTests`, for sequences taken live
+  and replayed on a rebuilt store, dry and wet; `ReplayIntegrationTests`, for a place a later type took in a journal
+  with no type line, through lines with no `length` and through the tools past the eight names an `old` gives;
+  `ReplaySweepIntegrationTests`, for the named rows on every run and the sweep behind its switch (D-A2-13).
 
 ## D-A2-12 — `set_type` is refused where its clear would let data held short grow into the place
 
@@ -4458,3 +4486,50 @@ the program.
 - **What holds it:** `StructDefinitionIntegrationTests`. After a replace grows `Rec` with an `int` after it, a
   `set_type` of the `int`'s place as `short`, and as `int` again, is refused with no read before and with one, the
   program and the journal unchanged and the preview refusing alike; `Rec` applied again then takes its 12 bytes.
+
+## D-A2-13 — a sweep of call sequences judges the replay of `define_struct` and `set_type` lines
+
+**Accepted.** Three rounds of review each fixed the sequence of `define_struct` and `set_type` calls its recheck had
+found, and each next recheck found a neighbor (D-A2-11). The fold and the replay model what a type line does to data,
+and a sequence found by hand tests one point of that model. A sweep tests it over a population: every sequence up to
+a length over a small alphabet of calls, taken live, its journal replayed on a store rebuilt from the same binary.
+
+- **Five properties.** Each sequence is taken live through the tools on a bench of its own, and its journal replayed
+  dry, wet and wet again on a rebuilt store. P0: a refused live call changes neither the program nor the journal; for
+  each refused call the sequence through it and the one before it are taken, and the two must leave the same program.
+  P1: dry and wet complete with no `failed`, `conflict`, `unmapped` or `refused` row. P2: wet leaves each struct,
+  union, enum and typedef with the length and members live left, and each place of the alphabet with the data type
+  and length live left. P3: dry counts what wet counts, bucket by bucket and kind by kind. P4: a second wet replay
+  applies, fails and conflicts nothing, and leaves the program as the first left it.
+- **The alphabet,** on `StructBench`, the bench of `StructDefinitionIntegrationTests`. The core letters: `R8`, `R12`
+  and `R4` state `Rec` by fields at 8, 12 and 4 bytes, made where no call before made it and replaced otherwise; `T0`
+  and `TC` type 0x20a0 and 0x20ac as `Rec`; `I4` and `I8` type 0x20a4 and 0x20a8 as `int`, and `S8` 0x20a8 as
+  `short`; `RD` reads every place, which caches lengths a later call meets. The letters that reach `Rec` through
+  another type: `A0` types 0x20a0 as `Rec[2]`; `TD` states a typedef of it in C, which `Y0` lays at 0x20a0; `H` states
+  a struct holding it by value, which `O0` lays at 0x20a0; `PS` states a struct of a pointer to it, which `PB` lays at
+  0x20b0; `IB` types 0x20b4 as `int`; `Q4` and `Q8` state a second struct at 4 and 8 bytes, which `W` lays at 0x20a4.
+  `I8'` appends by hand the `int` line a server before D-A2-12 wrote after a read.
+- **Tiers,** each sequence counted in the first that takes it. Named: the rows each run of the suite takes, with
+  shapes no letter writes, a type a script made and a line an older server wrote. Enumerated: every sequence of the
+  core letters up to 3 calls and of all letters up to 2, but for a read right after a read or last. Held: every
+  sequence of the core letters up to 5 calls that a layout model of the calls says holds data short of its type's
+  length. Held-reaching: a sample of 300 such sequences of all letters up to 5 calls that take a letter outside the
+  core. Retyped: every sequence of all letters up to 4 calls that types a place twice around a replace. Regression:
+  each sequence an earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`. Random: 300 sequences
+  of 6 to 8 calls over all letters. The model only picks sequences: where it reads one otherwise than live took it,
+  the sweep fails too, as the held tiers may have left such sequences out.
+- **The seed is fixed for done.** The held-reaching sample and the random tier are drawn from a seed the log's first
+  line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
+  explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
+  sweep takes it.
+- **How to run it:** the integration tests' prerequisites, `GHIDRASHARP_REPLAY_SWEEP=1`, `GHIDRASHARP_REPLAY_SWEEP_SEED`
+  for the seed, and `--filter-method "*Every_sequence_up_to_a_length*"`. `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` sets the
+  benches at once, 6 unless set and 1 to 8; `GHIDRASHARP_REPLAY_SWEEP_TSV` names the TSV of failing sequences, a file
+  in the temp folder unless set, with `.log` beside it holding a line per sequence as it ends and `.model.tsv` the
+  sequences the model misreads; `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers. The
+  tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED` and `_SAMPLE`. At the fixed
+  seed and 3 benches the sweep takes about three and a quarter hours. Without the switch only the named rows run.
+- Rejected: more sequences found by hand, one a round. Each round's fix held for its sequence and broke a neighbor.
+- Rejected: the layout model as the oracle. It would judge the replay by the same kind of model that failed, so the
+  sweep judges by what live left and uses the model only to choose sequences.
+- **What holds it:** `ReplaySweepIntegrationTests`.

@@ -507,21 +507,32 @@ what the store holds that the journal does not. With `dryRun` false it writes, a
 The reply's `completed` is false for a pass that stopped part way, and it counts no line after the stop. After such a pass, the next
 `open_program` still counts `before_last_import`, and its note says a replay has to complete.
 
+What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
+comes back as they left it, each place typed at the type and length they left and each type with the members they left, with no
+`failed` and no `conflict` row, and a second replay applies nothing. A dry run counts what a wet one would, kind by kind, since
+everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
+makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
+
 - **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
   `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and
   `detail` says from
   where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
   conflict, and
   the later of the two lines stands.
-- **A `define_struct` line** is counted by what its types meet: `existing` where each stands as the line states it, `applied` where
-  one is made, or where the layout standing is one an earlier line of the journal stated, and `conflict` where it is one no line
-  stated, with that layout in `current`. A line of C source one of whose types a later line states again is laid out around the
-  later layout, so a program that holds what the two lines made together is `existing`. Type lines replay in the journal's order
-  among the `set_type` lines, each where it was written, as they were taken live, and a superseded one,
-  counted under `journal.superseded`, still makes a type the program lacks for the lines after it. A `set_type` line before every
-  line that states its type waits for the first of them. A place's `set_type` lines fold only between two type lines: its last
-  line before each type line replays before it, as the place stood when that line was taken, and a place that holds what a later
-  line there names is past the earlier one, `existing`.
+- **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
+  step in the order it was written, as they were taken live. A type line every type of which a later line states again is counted
+  under `journal.superseded`, and still makes a type the program lacks for the lines after it. A `set_type` line before every line
+  that states its type waits for the first of them. The replay first finds the longest run of lines from the journal's start whose
+  outcome the program holds: each type as the run's last line for it states it, a line of C source laid out around a type a later
+  line of the run states again, and each place as the run left it. Those lines are `existing`, so on a program that carries its
+  journal every line is, and the rest replay in order. A type line among them is `applied`, `conflict` where a type it states
+  stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code. A
+  `set_type` line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal
+  with no `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took
+  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live.
+- **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
+  made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
+  words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there

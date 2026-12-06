@@ -101,6 +101,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
 - **A failed script throws `GhidraScriptFailedException`,** a `GhidraException`, from `RunScriptAsync`, where it threw
   `GhidraException` itself. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has
   to change.
+- **A type no name or spelling resolves throws `UnknownDataTypeException`** from `ApplyDataTypeAsync` and
+  `PreviewDataTypeAsync`, a `GhidraException` carrying `DataType`, where they threw `GhidraException` itself; their other
+  refusals still do. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to
+  change. ([B-A2-7](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named. The
   signature of 0.7.0 is gone, so code compiled against 0.7.0 that calls it has to be rebuilt.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
@@ -360,8 +364,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **New kinds:** `set_type`, `define_function` and `define_struct` edits, `script_result`, `import`, `writable_open`,
   `save_attempt`, `save`, `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`.
   [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries
-  `instruction_set_bit` when the address's low bit named the instruction set, and an `import` line's `placement` carries
-  `context` when the import stated context register values.
+  `instruction_set_bit` when the address's low bit named the instruction set, an `import` line's `placement` carries
+  `context` when the import stated context register values, and a `set_type` line carries `length`, the bytes of the data
+  it laid.
 - **A script's source is not in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal, and `markup_history` with
   `includeScriptSource` returns the text.
 - **`markup_history` rows have `kind`, not `tool` and `action`,** with a kind's own fields beside the common ones; a format 1 edit
@@ -603,7 +608,10 @@ below says what an older server answers, it is one that reports this client's wi
   before deleting a store. A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal
   lacks, and a refused line holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped,
   which counts no line after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
-  `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119, D120](docs/mcp/decisions.md))
+  `replayed` count conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store,
+  as it was live. A `set_type` row that fails says `unresolved_type` only where no type has the name, as one a script made
+  is missing from a store rebuilt without it, and `engine_refused` where the engine refused a type it has.
+  ([D84, D86, D87, D119, D120, D-A2-11](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))
@@ -643,8 +651,9 @@ below says what an older server answers, it is one that reports this client's wi
   `replay_markup` states the type lines among the `set_type` lines in the journal's order, so a rebuilt store makes each
   type as it was made, before the data that names it; the replay report counts `define_struct` in its buckets. Data of
   a type a replace grows keeps its old length where a unit stands right after it, and a `set_type` over that unit is
-  refused, naming the data, until it is typed again. A place's last `set_type` line before each type line replays
-  before it too, so the data stands as it stood when the type changed.
+  refused, naming the data, until it is typed again. In a journal with a `define_struct` line, each `define_struct` and
+  `set_type` line replays as a step of its own in the journal's order, so the data stands as it stood when each type
+  changed.
   ([D-A2-8, D-A2-10, D-A2-11, D-A2-12](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
