@@ -1019,14 +1019,14 @@ below says what an older server answers, it is one that reports this client's wi
   writes, and drops the journal's places inside it as for a line that holds one; where lines replay in order, a 0.7.0
   line's clear, which names only the data that started at its place, also takes an earlier line's data that reached the
   place from before it. ([D-A2-11](docs/mcp/decisions.md))
-- **0.7.0's bookmarks and comments come back as it left them.** Its bookmark and comment lines name no category or
-  slot, and a replay kept one line's words where 0.7.0 left two in two categories or slots, took the bookmark another
-  line stood for, so a second replay wrote it again, kept one a later line had replaced in a named category, and failed
-  one a later line left standing in another slot. Each such line now stands until a later line's `old` holds its
-  words, and the lines of one address are placed from one read before any is written: where
-  another line takes the empty category or `Eol`, the one place a replay gives such a line, a `failed` row with
-  `category_ambiguous` or `slot_ambiguous` names its words, and one with no note a later line may have replaced is a
-  `maybe_replaced` row, never written. ([D-A2-14](docs/mcp/decisions.md))
+- **A 0.7.0 bookmark or comment no later line replaced is no longer lost.** Its line names no category or slot, and a
+  replay kept one line's words where 0.7.0 left two in two categories or slots, took the bookmark another line stood
+  for, so a second replay wrote it again, kept one a later line had replaced in a named category, and failed one a
+  later line left standing in another slot. Each such line now stands until a later line's `old` holds its words, and
+  the lines of one address are placed from one read before any is written: its words go where they stand, else in the
+  empty category or on `Eol`, and where another line takes that, the one place a replay gives such a line, a `failed`
+  row with `category_ambiguous` or `slot_ambiguous` names its words. One with no note a later line may have replaced
+  is a `maybe_replaced` row, never written. ([D-A2-14](docs/mcp/decisions.md))
 - **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,

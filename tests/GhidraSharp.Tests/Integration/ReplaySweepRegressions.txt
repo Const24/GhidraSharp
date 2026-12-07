@@ -623,3 +623,14 @@ X8 N0 X8 C8 Q4 C8
 
 # The widened sweep, with bookmark and comment letters: a split the writer tier leaves out by its cut (D-A2-13).
 0.7.0: Ea / Pb Lc
+
+# The widened sweep at 3b12ec3: a row of each class D-A2-14 fixed that no named row stands for. The writer tier takes
+# them too, and the list keeps them should its cut change.
+0.7.0: Ea Pb
+0.7.0: Bc Bxa
+0.7.0: B / B
+0.7.0: Bc / B
+0.7.0: Bxa / Bxa
+0.7.0: Bxf / Bxf
+0.7.0: Ea / Pb
+0.7.0: Ea / Pa

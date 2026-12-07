@@ -642,8 +642,9 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
 What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
 comes back as they left it, each place typed at the type and length they left and each type with the members they left, each
 bookmark and comment with its words where they left it, with no `failed` and no `conflict` row, and a second replay applies
-nothing. The one exception is a format 1 bookmark or comment line, which names no category or slot, as the two items on them
-below say. A dry run counts what a wet one would, kind by kind, since
+nothing. A line an earlier version wrote may come back otherwise, or a `failed` row name it, where it did not record what that
+takes: the items below on a `set_type` line written before `length` and on a format 1 bookmark or comment line say where.
+A dry run counts what a wet one would, kind by kind, since
 everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
 makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
 

@@ -371,7 +371,7 @@ public sealed partial class AnnotationTools
     }
 
     [McpServerTool(Name = "bookmark", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Add a Note bookmark at an address, with an optional category and note. Journaled; needs a writable program.")]
+    [Description("Set a Note bookmark at an address in an optional category, with an optional note: one already in that category there is replaced, and one in another stays. Journaled; needs a writable program.")]
     public static async Task<string> Bookmark(
         SessionManager sessions,
         MarkupJournal journal,
