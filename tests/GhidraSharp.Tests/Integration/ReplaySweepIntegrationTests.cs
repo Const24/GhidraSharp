@@ -818,8 +818,8 @@ public sealed class ReplaySweepIntegrationTests
     // P6, and the failed rows its limit allows, which P1 and P4 take. Each bookmark and comment live holds stands after the
     // wet replay on the rebuilt store, one to one, and nothing else does, but within the limit of a format 1 line: (a) its
     // words, where live holds them, may stand at the address in another category of the same type or another slot; (b) a
-    // failed row in both replays may name it with its words where another line's words hold the one place the store would
-    // put it, its fallback; (c) a bookmark with no note that a later bookmark line at its address and type follows with a
+    // failed row in both replays may name it with its words where another line holds the one place the store would put
+    // it, its fallback; (c) a bookmark with no note that a later bookmark line at its address and type follows with a
     // null old may be absent where both replays name it by a row, failed or existing and marked assumed, and then the
     // replays on live must name it by an existing row marked assumed, which P5 takes. A row names a line by its kind,
     // address and the words it wants (RowName).
@@ -830,9 +830,14 @@ public sealed class ReplaySweepIntegrationTests
         var replayed = outcome.ReplayedAnnotations.Select(Annotation.Of).ToList();
         var (broken, onLive) = (new List<string>(), new List<string>());
 
-        bool HeldElsewhere(AnnotationLine line) => replayed.Any(mark =>
-            mark.Kind == line.Kind && mark.At == line.At && mark.Place == line.Fallback
-            && lines.Any(other => other != line && other.Kind == line.Kind && other.At == line.At && other.Words == mark.Text));
+        // Another line holds the place a replay gives a format 1 line: its words stand there, or it clears that slot.
+        bool HeldElsewhere(AnnotationLine line)
+        {
+            var there = replayed.Where(mark => mark.Kind == line.Kind && mark.At == line.At && mark.Place == line.Fallback).ToList();
+            var others = lines.Where(other => other != line && other.Kind == line.Kind && other.At == line.At).ToList();
+            return there.Any(mark => others.Any(other => other.Words == mark.Text))
+                || (line.Kind == MarkupEntry.CommentKind && there.Count == 0 && others.Any(other => other.Words.Length == 0 && other.Place == line.Fallback));
+        }
         bool ReplacedUnseen(AnnotationLine line) => line.FormatOne && line.Kind == MarkupEntry.BookmarkKind && line.Words.Length == 0
             && lines.Any(later => later.Line > line.Line && later.Kind == line.Kind && later.At == line.At && later.Type == line.Type && later.Old is null);
         bool InBoth(Func<ReplayRow, bool> names, params Report[] reports) => reports.All(report => report.Rows.Any(names));

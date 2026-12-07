@@ -5585,8 +5585,9 @@ sweep made, so it takes bookmark and comment calls too, in every form a journal 
 - **P6's one limit,** for a line in format 1, 0.7.0's, which names no category or slot. (a) The bookmark or comment
   such a line wrote, where live still holds its words at its address, may stand there in another category of the same
   type, or in another slot. (b) A `failed` row of both replays may name such a line with its words only where the store
-  cannot hold it: another line's words hold the one place a replay gives a format 1 line, at its address the empty
-  category of its type or `Eol`. (c) A format 1 bookmark with no note that a later bookmark line at its address and
+  cannot hold it: another line holds the one place a replay gives a format 1 line, at its address the empty category
+  of its type or `Eol`, its words standing there or, for a comment, its clear of that slot leaving it empty, the state
+  that line wants. (c) A format 1 bookmark with no note that a later bookmark line at its address and
   type follows with a null `old` may be absent, whether or not live still holds it, where both replays name it by a
   row, `failed` or `existing` and marked assumed: 0.7.0 journaled an empty note and no bookmark alike as null, so the
   journal cannot say whether the later line replaced it. The replays on the live program then name it by an `existing`
@@ -5656,7 +5657,8 @@ sweep made, so it takes bookmark and comment calls too, in every form a journal 
   this version, naming its category or slot, to a split the pairs take; and a split after a first data call, whose
   `set_type` line the data letters' splits take, before a bookmark or comment of this version. At the fixed seed the
   tiers take 7,217 sequences: named 39, enumerated 2,799, held 595, held-reaching 300, retyped 249, writer 2,493,
-  regression 402, random 190, and random with bookmarks or comments 150.
+  regression 402, random 190, and random with bookmarks or comments 150. Taken whole at 3 benches, they and the 126
+  sequences taken beside a refused call ran 8 hours 6 minutes, 11.9 seconds a row on a bench.
 - **The seed is fixed for done.** The held-reaching sample and the random tiers are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
@@ -5667,7 +5669,7 @@ sweep made, so it takes bookmark and comment calls too, in every form a journal 
   in the temp folder unless set, with `.log` beside it and `.model.tsv` the sequences the model misreads;
   `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers, each spelled as the TSV spells it.
   The tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED`, `_ANNOTATED`,
-  `_SAMPLE` and `_ANNOTATED_SAMPLE`. At the fixed seed and 3 benches the sweep takes about seven hours on an idle machine. Without the
+  `_SAMPLE` and `_ANNOTATED_SAMPLE`. At the fixed seed and 3 benches the sweep takes about eight hours. Without the
   switch only the named rows run, with `--filter-method "*A_named_sequence*"`.
 - **A stopped sweep can be finished from its log.** The log's first line names the seed and the commit, and whether
   a tracked file differs from it; then comes a `scheduled` line for each sequence of the tiers, a `row` line for each
