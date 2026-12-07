@@ -620,3 +620,6 @@ O0 Q8 PS UB N0
 H S8 Q4 X8
 RD UB Q8 Q8
 X8 N0 X8 C8 Q4 C8
+
+# The widened sweep, with bookmark and comment letters: a split the writer tier leaves out by its cut (D-A2-13).
+0.7.0: Ea / Pb Lc

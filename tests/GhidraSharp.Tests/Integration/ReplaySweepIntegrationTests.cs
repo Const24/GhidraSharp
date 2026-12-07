@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using ModelContextProtocol;
 using static Const24.GhidraSharp.Tests.Integration.StructBench;
@@ -9,10 +11,10 @@ using static Const24.GhidraSharp.Tests.Integration.StructBench;
 namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
-/// Sequences of define_struct, set_type and clear_data calls taken live on the struct bench, the first calls of some
-/// journaled as a release wrote them, each journal replayed on the live program and on a rebuilt store, and judged by six
-/// properties: the named rows on every run, and with GHIDRASHARP_REPLAY_SWEEP a population in tiers, with a failing
-/// sequence's row written to a TSV.
+/// Sequences of define_struct, set_type, clear_data, bookmark and comment calls taken live on the struct bench, the first
+/// calls of some journaled as a release wrote them, each journal replayed on the live program and on a rebuilt store, and
+/// judged by seven properties: the named rows on every run, and with GHIDRASHARP_REPLAY_SWEEP a population in tiers, with
+/// a failing sequence's row written to a TSV.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
@@ -20,11 +22,14 @@ namespace Const24.GhidraSharp.Tests.Integration;
 public sealed class ReplaySweepIntegrationTests
 {
     // P0 a refused live call changes neither the program nor the journal. P1 dry and wet complete and report no failed,
-    // conflict, unmapped or refused row. P2 wet leaves each place and type as live left it, but where a line in an older
-    // form took a place's data without naming it: there the place may hold the type the journal's earlier line laid. P3
-    // dry's report is wet's, as a dry run reports what writing would do. P4 a second wet replay applies, fails and
-    // conflicts nothing, and leaves the program as the first left it. P5 dry and wet on the live program, which carries
-    // its journal, apply, fail and conflict nothing, and leave it as live left it.
+    // conflict, unmapped or refused row, but the failed rows P6's limit allows. P2 wet leaves each place and type as live
+    // left it, but where a line in an older form took a place's data without naming it: there the place may hold the type
+    // the journal's earlier line laid. P3 dry's report is wet's, as a dry run reports what writing would do. P4 a second
+    // wet replay applies and conflicts nothing, fails only what the first failed under P6's limit, and changes no place,
+    // type, bookmark or comment. P5 dry and wet on the live program, which carries its journal, apply, fail and conflict
+    // nothing, and leave every place, type, bookmark and comment as live left them. P6 wet leaves each bookmark and comment
+    // live holds, one to one, and nothing else, but within the limit of a format 1 line, which named no category or slot
+    // (MarkupKept says it).
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private const string SweepVariable = "GHIDRASHARP_REPLAY_SWEEP";
@@ -110,16 +115,93 @@ public sealed class ReplaySweepIntegrationTests
         SetType("N0", TableAt, "int[2]"),
     ];
 
-    private static readonly Step[] Alphabet = [.. Core, .. Reaching, .. Clearing];
+    // The letters that lay or take data, which the held, held-reaching, retyped and random tiers take.
+    private static readonly Step[] Data = [.. Core, .. Reaching, .. Clearing];
 
-    // The letters each release had, whose lines the writer tier writes in its form: set_type of a built-in type, and from
-    // rc.2 on clear_data. A read writes no line.
+    // Bookmarks and comments at 0x20a0, where data letters act, so that a type or a clear meets them, and one of each at
+    // 0x20c0, where none does (Aside). A bookmark letter is B, then the category of its Note if it names one, then its words if it
+    // has any: Bxa is a Note in x holding a, B one with neither. A comment letter is its slot, E for Eol, P for Pre and L
+    // for Plate, then its words, and E alone clears Eol. The words f are those at 0x20c0.
+    private const string AsideAt = "0x20c0";
+
+    private static readonly Step[] Bookmarks =
+    [
+        Bookmark("Bxa", TableAt, "x", "a"),
+        Bookmark("Byb", TableAt, "y", "b"),
+        Bookmark("Bc", TableAt, null, "c"),
+        Bookmark("Bxd", TableAt, "x", "d"), // over Bxa's
+        Bookmark("Be", TableAt, null, "e"), // over Bc's, in the empty category
+        Bookmark("B", TableAt, null, null),
+        Bookmark("Bya", TableAt, "y", "a"), // Bxa's words in another category
+    ];
+
+    private static readonly Step[] Comments =
+    [
+        Comment("Ea", TableAt, "Eol", "a"),
+        Comment("Pb", TableAt, "Pre", "b"),
+        Comment("Lc", TableAt, "Plate", "c"),
+        Comment("Ed", TableAt, "Eol", "d"), // over Ea's
+        Comment("E", TableAt, "Eol", ""), // a clear
+        Comment("Pa", TableAt, "Pre", "a"), // Ea's words in another slot
+    ];
+
+    private static readonly Step[] Aside = [Bookmark("Bxf", AsideAt, "x", "f"), Comment("Ef", AsideAt, "Eol", "f")];
+
+    private static readonly Step[] Annotating = [.. Bookmarks, .. Comments, .. Aside];
+
+    private static readonly Step[] Alphabet = [.. Data, .. Annotating];
+
+    // Where the sweep reads bookmarks besides the places a journal's bookmark lines name; it reads comments over the program.
+    private static readonly string[] AnnotationPlaces = [TableAt, AsideAt];
+
+    // The letters each release had, whose lines the writer tier writes in its form: set_type of a built-in type, from rc.2
+    // on clear_data, and bookmark and comment, whose lines the tier writes in 0.7.0's form alone: a candidate's line is
+    // this version's but for source_revision, which no replay reads. A read writes no line.
     private static readonly Dictionary<string, string[]> WrittenBy = new(StringComparer.Ordinal)
     {
-        [OlderJournals.V070] = ["I4", "I8", "S8", "IB", "UB", "X8", "N0", Read],
+        [OlderJournals.V070] = ["I4", "I8", "S8", "IB", "UB", "X8", "N0", Read, .. Annotating.Select(step => step.Name)],
         [OlderJournals.Rc1] = ["I4", "I8", "S8", "IB", "UB", "X8", "N0", Read],
         [OlderJournals.Rc2] = ["I4", "I8", "S8", "IB", "UB", "X8", "N0", "C0", "C8", Read],
     };
+
+    private static Step Bookmark(string name, string at, string? category, string? note) => new(name, async live =>
+    {
+        await AnnotationTools.Bookmark(live.Bench.Sessions, live.Bench.Journal, live.Bench.ProgramId, at, note, category, Ct);
+        return true;
+    }, model => model.Bookmark(Convert.ToInt32(at, 16), category ?? "", note ?? ""));
+
+    private static Step Comment(string name, string at, string slot, string text) => new(name, async live =>
+    {
+        await AnnotationTools.Comment(live.Bench.Sessions, live.Bench.Journal, live.Bench.ProgramId, at, text, slot, Ct);
+        return true;
+    }, model => model.Comment(Convert.ToInt32(at, 16), slot, text));
+
+    private static bool Annotated(IEnumerable<string> calls) => calls.Any(call => Annotating.Any(step => step.Name == call));
+
+    // For the named rows only, the calls of the cases that found a replay losing a 0.7.0 bookmark or comment, with their
+    // words: K bookmarks at 0x20b0, Kx and Ky in categories x and y, Kp in probe and K in none, and F comments at 0x20a4,
+    // Fe in Eol and Fp in Pre. Fc appends the correction line using.md gives whoever learned a format 1 comment's slot from a
+    // store that still showed it, naming 0x20a4 and Pre: no tool writes one.
+    private const string CommentedAt = "0x20a4";
+
+    private static readonly Step[] Cases =
+    [
+        Bookmark("Kx", PastTable, "x", "first words"),
+        Bookmark("Ky", PastTable, "y", "second words"),
+        Bookmark("Kp", PastTable, "probe", "look here"),
+        Bookmark("K", PastTable, null, "later words"),
+        Comment("Fe", CommentedAt, "Eol", "first words"),
+        Comment("Fp", CommentedAt, "Pre", "second words"),
+        new("Fc", async live =>
+        {
+            var at = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+            await File.AppendAllTextAsync(
+                MarkupJournalFiles.Of(live.Bench).Flat,
+                $$"""{"v":2,"ts":"{{at}}","kind":"correction","actor":"analyst","of":"comment","address":"{{CommentedAt}}","slot":"Pre"}""" + "\n",
+                Ct);
+            return true;
+        }, _ => true),
+    ];
 
     // Made where no call of the sequence made it, else with replace, so that every call states a layout the program takes.
     private static Step Define(string name, string type, StructFieldEntry[] fields, int length, string? holds = null, bool byValue = false) =>
@@ -184,6 +266,7 @@ public sealed class ReplaySweepIntegrationTests
     private static readonly Dictionary<string, Step> Steps = Alphabet
         .Append(OlderServersInt)
         .Append(SetType("XB", "0x20b4", "undefined"))
+        .Concat(Cases)
         .Append(new Step(OlderTypes, async live =>
         {
             await OlderJournals.OlderTypesAsync(live.Bench);
@@ -224,13 +307,28 @@ public sealed class ReplaySweepIntegrationTests
         $"{OlderJournals.V070}: {OlderTypes} / R8", // a field journal 0.7.0 wrote, whose lines name nothing their clears took, and one define_struct
         $"{OlderJournals.Rc2}: {OlderTypes} {OlderClears}", // a field journal rc.2 wrote, with clear_data lines
         $"{OlderJournals.V070}: I4 S8 / R8 T0", // control: lines of 0.7.0 that replay whole, before a type line
+        // A store 0.7.0 marked, whose bookmark and comment lines name no category or slot, and one this version went on with.
+        $"{OlderJournals.V070}: Kx Ky", // bm1: two bookmarks in two categories, the later line's old null
+        $"{OlderJournals.V070}: Kp K", // bm3: the later one in the empty category
+        $"{OlderJournals.V070}: Fe Fp", // cm1: two comments in two slots
+        // bm2, and bm4, whose later line rc.2 wrote: a candidate's bookmark line is this version's but for source_revision.
+        $"{OlderJournals.V070}: Kp / K",
+        $"{OlderJournals.V070}: Bc / Be", // bm5: the empty category, its words replaced by this version
+        $"{OlderJournals.V070}: Bxa / Bxd", // bm6: category x, its words replaced by this version
+        $"{OlderJournals.V070}: B Bc", // bm7: a bookmark with no note, then words in its category
+        $"{OlderJournals.V070}: B Bxa", // bm7: a bookmark with no note, then words in another category
+        $"{OlderJournals.V070}: Bxa Bya", // bm8: the same words in two categories
+        $"{OlderJournals.V070}: Ea Pa", // cm2: the same words in two slots
+        $"{OlderJournals.V070}: Fe Fp / Fc", // cm1c: cm1 with a correction line settling its comment at 0x20a4 in Pre
+        "Kx Ky", // bm1h, control: bm1 through this version, whose lines name their categories
+        $"{OlderJournals.V070}: Kp", // bm2c, control: bm2's 0.7.0 bookmark alone
     ];
 
     public static TheoryData<string> NamedRows => [.. Named];
 
     [Theory]
     [MemberData(nameof(NamedRows))]
-    public async Task A_named_sequence_holds_the_six_replay_properties(string sequence)
+    public async Task A_named_sequence_holds_the_seven_replay_properties(string sequence)
     {
         var outcome = await TakenAsync(sequence);
         var partner = PartnerOf(outcome) is { } earlier ? await TakenAsync(earlier) : null;
@@ -251,7 +349,7 @@ public sealed class ReplaySweepIntegrationTests
     }
 
     [Fact]
-    public async Task Every_sequence_up_to_a_length_holds_the_six_replay_properties()
+    public async Task Every_sequence_up_to_a_length_holds_the_seven_replay_properties()
     {
         Prerequisite.OptIn(SweepVariable, "The whole replay sweep");
         var parallel = Math.Clamp(Number("GHIDRASHARP_REPLAY_SWEEP_PARALLEL", 6), 1, 8);
@@ -263,7 +361,7 @@ public sealed class ReplaySweepIntegrationTests
         var population = Environment.GetEnvironmentVariable("GHIDRASHARP_REPLAY_SWEEP_LIST") is { Length: > 0 } list
             ? Tiered("list", Listed(await File.ReadAllLinesAsync(list, Ct)))
             : Population(seed);
-        var outcomes = await SweepAsync(population, parallel, tsv + ".log", $"seed {seed}");
+        var outcomes = await SweepAsync(population, parallel, tsv + ".log", $"seed {seed}, commit {Commit()}");
         var failing = outcomes.Values
             .Select(outcome => (Outcome: outcome, Verdict: Judge(outcome, PartnerOf(outcome) is { } before ? outcomes.GetValueOrDefault(before) : null)))
             .Where(judged => judged.Verdict.Broken.Count > 0)
@@ -271,7 +369,7 @@ public sealed class ReplaySweepIntegrationTests
             .ToList();
         await File.WriteAllLinesAsync(
             tsv,
-            [string.Join('\t', "sequence", "tier", "broken", "first_difference", "live", "replayed", "dry", "wet", "second", "on_live", "detail"),
+            [string.Join('\t', "sequence", "tier", "broken", "first_difference", "live", "replayed", "live_annotations", "replayed_annotations", "dry", "wet", "second", "on_live", "rows", "detail"),
              .. failing.Select(judged => string.Join('\t', Row(judged.Outcome, judged.Verdict)))],
             Ct);
         var misread = outcomes.Values
@@ -296,11 +394,14 @@ public sealed class ReplaySweepIntegrationTests
 
     // The tiers, each sequence in the first that takes it: the named rows, with the shapes no letter writes, a type a script
     // made, a line an older server wrote and the field journals of releases; every sequence of the core letters up to a
-    // length and of all letters up to one call less; every sequence of the core letters up to a longer length that holds
-    // data short, and a sample of those that do through the other letters; every sequence of all letters up to a length
-    // that types a place twice around a replace; each split of the enumerated sequences after calls a release had, their
-    // lines in its form; each sequence an earlier sweep found breaking a property; and a sample of longer sequences drawn
-    // afresh on each run from the seed the log names.
+    // length and of the data letters up to one call less, every sequence of up to two calls that takes a bookmark or comment
+    // letter, and every sequence of the bookmark letters at 0x20a0, and of the comment letters there, up to three calls, as
+    // a letter at 0x20c0 shares no fold key with them; every sequence of the core letters up to a longer length that holds
+    // data short, and a sample of those of the data letters that do through letters outside the core; every sequence of the
+    // data letters up to a length that types a place twice around a replace; each split of the enumerated sequences after
+    // calls a release had, their lines in its form; each sequence an earlier sweep found breaking a property; and two
+    // samples of longer sequences drawn afresh on each run from the seed the log names, one over the data letters and one
+    // over all letters that takes a bookmark or comment letter.
     private static List<(string Sequence, string Tier)> Population(int seed)
     {
         var length = Number("GHIDRASHARP_REPLAY_SWEEP_LENGTH", 3);
@@ -309,7 +410,14 @@ public sealed class ReplaySweepIntegrationTests
         var (reaching, retyped) = Shaped(held, Number("GHIDRASHARP_REPLAY_SWEEP_RETYPED", 4));
         random.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(reaching));
         var regressions = Path.Combine(RepoLayout.Root!, "tests", "GhidraSharp.Tests", "Integration", "ReplaySweepRegressions.txt");
-        var enumerated = Enumerate(Core, length).Concat(Enumerate(Alphabet, length - 1)).Distinct(StringComparer.Ordinal).ToList();
+        var annotatedLength = Number("GHIDRASHARP_REPLAY_SWEEP_ANNOTATED", 3);
+        var enumerated = Enumerate(Core, length)
+            .Concat(Enumerate(Data, length - 1))
+            .Concat(Enumerate(Alphabet, annotatedLength - 1).Where(sequence => Annotated(sequence.Split(' '))))
+            .Concat(Enumerate(Bookmarks, annotatedLength))
+            .Concat(Enumerate(Comments, annotatedLength))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
 
         return
         [
@@ -320,25 +428,31 @@ public sealed class ReplaySweepIntegrationTests
             .. Tiered("retyped", retyped),
             .. Tiered("writer", Written(enumerated)),
             .. Tiered("regression", Listed(File.ReadAllLines(regressions))),
-            .. Tiered("random", Sample(random, Number("GHIDRASHARP_REPLAY_SWEEP_SAMPLE", 300), held)),
+            .. Tiered("random", Sample(random, Data, Number("GHIDRASHARP_REPLAY_SWEEP_SAMPLE", 300), held)),
+            .. Tiered("random-annotated", Sample(random, Alphabet, Number("GHIDRASHARP_REPLAY_SWEEP_ANNOTATED_SAMPLE", 150), held, Annotated)),
         ];
     }
 
     // Each split of the sequences after a call that writes a line, whose calls up to there a release had: 0.7.0's all,
     // rc.2's where they take a clear, the one call it added, and rc.1's where a define_struct follows. A candidate's line
     // is this version's but for the length, which a replay reads, where no line is a step, only past the places the
-    // line's old names, and in these sequences no line a release had takes a typed place its old does not name.
+    // line's old names, and in these sequences no line a release had takes a typed place its old does not name. A
+    // sequence with a bookmark or comment letter is split for 0.7.0 alone, a candidate's line of either being this
+    // version's: one of two calls after both, and after the first where that is a bookmark or comment, and one of three
+    // after all three. The sweep's time cuts the rest (D-A2-13).
     private static IEnumerable<string> Written(IEnumerable<string> sequences)
     {
         foreach (var sequence in sequences)
         {
             var calls = sequence.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            foreach (var writer in OlderJournals.Writers)
+            var annotated = Annotated(calls);
+            foreach (var writer in OlderJournals.Writers.Where(writer => !annotated || writer == OlderJournals.V070))
             {
                 for (var older = 1; older <= calls.Length && WrittenBy[writer].Contains(calls[older - 1]); older++)
                 {
                     var taken = writer switch
                     {
+                        _ when annotated => older == calls.Length || (older == 1 && calls.Length == 2 && Annotated(calls[..1])),
                         OlderJournals.Rc1 => calls[older..].Any(call => Steps[call].Makes.Length > 0),
                         OlderJournals.Rc2 => calls[..older].Any(call => call is "C0" or "C8"),
                         _ => true,
@@ -415,9 +529,9 @@ public sealed class ReplaySweepIntegrationTests
     private static bool Kept(IReadOnlyList<string> sequence) =>
         (sequence.Count == 0 || sequence[^1] != Read) && !sequence.Zip(sequence.Skip(1)).Any(pair => pair is (Read, Read));
 
-    // Over all letters, every sequence up to the held length that holds data short and takes a letter outside the core, and
-    // every one up to the retyped length that types a place twice around a replace, the model carried from each prefix to
-    // the calls after it.
+    // Over the data letters, every sequence up to the held length that holds data short and takes a letter outside the core,
+    // and every one up to the retyped length that types a place twice around a replace, the model carried from each prefix
+    // to the calls after it.
     private static (List<string> HeldReaching, List<string> Retyped) Shaped(int held, int retyped)
     {
         var (heldReaching, typedTwice) = (new List<string>(), new List<string>());
@@ -438,7 +552,7 @@ public sealed class ReplaySweepIntegrationTests
             {
                 return;
             }
-            foreach (var step in Alphabet.Where(step => step.Name != Read || sequence.Count == 0 || sequence[^1] != Read))
+            foreach (var step in Data.Where(step => step.Name != Read || sequence.Count == 0 || sequence[^1] != Read))
             {
                 var next = model.Clone();
                 step.Expect(next);
@@ -447,14 +561,14 @@ public sealed class ReplaySweepIntegrationTests
         }
     }
 
-    // Longer sequences than the held tier reaches, over every letter.
-    private static IEnumerable<string> Sample(Random random, int count, int longest)
+    // Longer sequences than the held tier reaches, over the letters given, each one the filter takes.
+    private static IEnumerable<string> Sample(Random random, Step[] letters, int count, int longest, Func<IEnumerable<string>, bool>? taken = null)
     {
         var drawn = new HashSet<string>(StringComparer.Ordinal);
         while (drawn.Count < count)
         {
-            var sequence = Enumerable.Range(0, random.Next(longest + 1, longest + 4)).Select(_ => Alphabet[random.Next(Alphabet.Length)].Name).ToList();
-            if (Kept(sequence) && drawn.Add(string.Join(' ', sequence)))
+            var sequence = Enumerable.Range(0, random.Next(longest + 1, longest + 4)).Select(_ => letters[random.Next(letters.Length)].Name).ToList();
+            if (Kept(sequence) && (taken is null || taken(sequence)) && drawn.Add(string.Join(' ', sequence)))
             {
                 yield return string.Join(' ', sequence);
             }
@@ -478,8 +592,8 @@ public sealed class ReplaySweepIntegrationTests
         return (refused, model);
     }
 
-    // Where the model reads a sequence otherwise than live took it: the calls refused, or the data at a place. A sequence it
-    // misreads is one the held tiers may have left out.
+    // Where the model reads a sequence otherwise than live took it: the calls refused, the data at a place, or a bookmark or
+    // comment. A sequence it misreads is one the held tiers may have left out.
     private static string? ModelMisreads(Outcome outcome)
     {
         if (outcome.Error is not null || !outcome.Calls.All(name => Alphabet.Any(step => step.Name == name)))
@@ -493,7 +607,9 @@ public sealed class ReplaySweepIntegrationTests
         }
         var places = Places.Select(at => model.Standing(Convert.ToInt32(at, 16))).ToArray();
         var live = outcome.Live[^Places.Length..];
-        return places.SequenceEqual(live) ? null : Difference(places, live);
+        return !places.SequenceEqual(live) ? Difference(places, live)
+            : !model.Annotations.SequenceEqual(outcome.LiveAnnotations) ? Difference(model.Annotations, outcome.LiveAnnotations)
+            : null;
     }
 
     // Each refused call, with the sequence through it and the one before it, trailing reads left out: the two read equal
@@ -571,20 +687,41 @@ public sealed class ReplaySweepIntegrationTests
 
         public Report Second { get; set; } = Report.None;
 
+        // Each bookmark and comment, as Annotation spells it: live's, and after the replays on the live program, the wet
+        // replay on the rebuilt store and the second.
+        public string[] LiveAnnotations { get; set; } = [];
+
+        public string[] OnLiveAnnotations { get; set; } = [];
+
+        public string[] ReplayedAnnotations { get; set; } = [];
+
+        public string[] AfterSecondAnnotations { get; set; } = [];
+
+        // The journal's bookmark and comment lines in its order, as the replays read them.
+        public List<AnnotationLine> AnnotationLines { get; set; } = [];
+
         public string? Error { get; set; }
 
         public string Times { get; set; } = "";
     }
 
-    private sealed record Report(bool Completed, Dictionary<string, Dictionary<string, int>> Buckets)
+    private sealed record Report(bool Completed, Dictionary<string, Dictionary<string, int>> Buckets, IReadOnlyList<ReplayRow> Rows)
     {
-        public static readonly Report None = new(false, []);
+        public static readonly Report None = new(false, [], []);
 
         public static Report Of(object report) => new(
             (bool)ToolReply.Field(report, "completed")!,
-            ReplaySweepIntegrationTests.Buckets.ToDictionary(bucket => bucket, bucket => Bucket(report, bucket), StringComparer.Ordinal));
+            ReplaySweepIntegrationTests.Buckets.ToDictionary(bucket => bucket, bucket => Bucket(report, bucket), StringComparer.Ordinal),
+            ((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items);
 
-        public bool Clean => Completed && Buckets.Where(bucket => bucket.Key is not ("applied" or "existing")).All(bucket => bucket.Value.Count == 0);
+        public int Total(string bucket) => Buckets.GetValueOrDefault(bucket, []).Values.Sum();
+
+        public IEnumerable<ReplayRow> FailedRows => Rows.Where(row => row.Outcome == "failed");
+
+        // Complete, with no failed row but those given, and each failed line under a row.
+        public bool CleanBut(IReadOnlyCollection<string> allowed) =>
+            Completed && Total("conflict") == 0 && Total("unmapped") == 0 && Total("refused") == 0
+            && Total("failed") == FailedRows.Count() && FailedRows.All(row => allowed.Contains(RowName(row)));
 
         // What a replay on a program that carries its journal reports: it applied, failed and conflicted nothing.
         public bool Quiet => Completed && Buckets["applied"].Count == 0 && Buckets["failed"].Count == 0 && Buckets["conflict"].Count == 0;
@@ -592,6 +729,191 @@ public sealed class ReplaySweepIntegrationTests
         public override string ToString() =>
             (Completed ? "" : "stopped ") + string.Join(' ', ReplaySweepIntegrationTests.Buckets.Select(bucket =>
                 $"{bucket}{{{string.Join(',', Buckets.GetValueOrDefault(bucket, []).OrderBy(kind => kind.Key, StringComparer.Ordinal).Select(kind => $"{kind.Key}:{kind.Value}"))}}}"));
+
+        // The rows that are not clean, as the TSV gives them.
+        public string RowsText => string.Join(", ", Rows.Where(row => row.Outcome != "existing").Select(row =>
+            $"{row.Outcome} {row.Kind} {row.Address} {row.Reason}" + (row.Slot is { } slot ? $" in {slot}" : "") + (row.Assumed is true ? " assumed" : "")
+            + (row.Current is { } current ? $" holding '{current}'" : "") + (row.Wanted is { } wanted ? $" wanting '{wanted}'" : "")));
+    }
+
+    // A row as the limit of P6 names it: its outcome, kind, address and the words it wants.
+    private static string RowName(ReplayRow row) =>
+        RowName(row.Outcome, row.Kind, row.Address is { } address ? OffsetOf(address) : -1, row.Wanted ?? "");
+
+    private static string RowName(string outcome, string kind, long at, string words) => $"{outcome} {kind} 0x{at:x} '{words}'";
+
+    // An address in any spelling the journal, a reply or the program gives: an optional space, 0x or not, hex digits; -1
+    // for a name.
+    private static long OffsetOf(string address)
+    {
+        var digits = address[(address.LastIndexOf(':') + 1)..];
+        digits = digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? digits[2..] : digits;
+        return long.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var at) ? at : -1;
+    }
+
+    // A bookmark or comment line of the journal: its address, a bookmark's type, the place it names as Annotation spells
+    // one, which a format 1 line does not, its words, and what it says it replaced. A correction settles the slot of a
+    // format 1 comment as if its line named it.
+    private sealed record AnnotationLine(int Line, string Kind, long At, string Type, string? Place, string Words, string? Old, bool FormatOne)
+    {
+        // Where a replay writes a format 1 line that finds no place holding its words: a bookmark of its type in the empty
+        // category, a comment in Eol.
+        public string Fallback => Kind == MarkupEntry.BookmarkKind ? $"{Type}/" : nameof(CommentType.Eol);
+    }
+
+    private static string? SlotOf(string? slot) =>
+        Enum.GetNames<CommentType>().FirstOrDefault(name => string.Equals(name, slot, StringComparison.OrdinalIgnoreCase));
+
+    // The journal's bookmark and comment lines the agent wrote, in its order. A correction of a comment settles the latest
+    // format 1 comment before it at its address in the slot it names, as the fold reads one.
+    private static List<AnnotationLine> AnnotationLinesOf(IReadOnlyList<MarkupEntry> entries)
+    {
+        var lines = new List<AnnotationLine>();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            if (entry.Kind == MarkupEntry.CorrectionKind && entry.Detail("of") == MarkupEntry.CommentKind
+                && entry.Address is { } corrected && SlotOf(entry.Detail("slot")) is { } slot)
+            {
+                var settled = lines.FindLastIndex(line => line.Kind == MarkupEntry.CommentKind && line.At == OffsetOf(corrected) && line.FormatOne);
+                if (settled >= 0)
+                {
+                    lines[settled] = lines[settled] with { Place = slot, FormatOne = false };
+                }
+            }
+            else if (entry.Actor == MarkupEntry.Agent && entry.Address is { } address && entry.Kind is MarkupEntry.BookmarkKind or MarkupEntry.CommentKind)
+            {
+                var bookmark = entry.Kind == MarkupEntry.BookmarkKind;
+                var type = bookmark ? entry.Detail("type") ?? nameof(BookmarkType.Note) : "";
+                var place = bookmark ? (entry.Detail("category") is { } category ? $"{type}/{category}" : null) : SlotOf(entry.Detail("slot"));
+                lines.Add(new(i, entry.Kind, OffsetOf(address), type, place, entry.New ?? "", entry.Old, entry.Version == 1));
+            }
+        }
+        return lines;
+    }
+
+    // Each bookmark at the addresses given and each comment in the program, spelled as Annotation reads them.
+    private static async Task<string[]> AnnotationsAsync(PlacedBench bench, long[] addresses)
+    {
+        var standing = new List<string>();
+        foreach (var at in addresses)
+        {
+            var bookmarks = await bench.WithClientAsync(client => client.GetBookmarksAsync(string.Create(CultureInfo.InvariantCulture, $"0x{at:x}"), Ct));
+            standing.AddRange(bookmarks.Select(mark => $"{LayoutModel.BookmarkKey(OffsetOf(mark.Address), mark.Type, mark.Category)}: {mark.Comment}"));
+        }
+        foreach (var commented in await bench.WithClientAsync(client => client.ListAllCommentsAsync(Ct)))
+        {
+            var comments = commented.Comments;
+            foreach (var (slot, text) in new[] { (CommentType.Eol, comments.Eol), (CommentType.Pre, comments.Pre), (CommentType.Post, comments.Post), (CommentType.Plate, comments.Plate), (CommentType.Repeatable, comments.Repeatable) })
+            {
+                if (text.Length > 0)
+                {
+                    standing.Add($"{LayoutModel.CommentKey(OffsetOf(commented.Address), slot.ToString())}: {text}");
+                }
+            }
+        }
+        return [.. standing.Order(StringComparer.Ordinal)];
+    }
+
+    // P6, and the failed rows its limit allows, which P1 and P4 take. Each bookmark and comment live holds stands after the
+    // wet replay on the rebuilt store, one to one, and nothing else does, but within the limit of a format 1 line: (a) its
+    // words, where live holds them, may stand at the address in another category of the same type or another slot; (b) a
+    // failed row in both replays may name it with its words where another line's words hold the one place the store would
+    // put it, its fallback; (c) a bookmark with no note that a later bookmark line at its address and type follows with a
+    // null old may be absent where both replays name it by a row, failed or existing and marked assumed, and then the
+    // replays on live must name it by an existing row marked assumed, which P5 takes. A row names a line by its kind,
+    // address and the words it wants (RowName).
+    private static (List<string> Broken, List<string> OnLive, HashSet<string> Allowed) MarkupKept(Outcome outcome)
+    {
+        var lines = outcome.AnnotationLines;
+        var live = outcome.LiveAnnotations.Select(Annotation.Of).ToList();
+        var replayed = outcome.ReplayedAnnotations.Select(Annotation.Of).ToList();
+        var (broken, onLive) = (new List<string>(), new List<string>());
+
+        bool HeldElsewhere(AnnotationLine line) => replayed.Any(mark =>
+            mark.Kind == line.Kind && mark.At == line.At && mark.Place == line.Fallback
+            && lines.Any(other => other != line && other.Kind == line.Kind && other.At == line.At && other.Words == mark.Text));
+        bool ReplacedUnseen(AnnotationLine line) => line.FormatOne && line.Kind == MarkupEntry.BookmarkKind && line.Words.Length == 0
+            && lines.Any(later => later.Line > line.Line && later.Kind == line.Kind && later.At == line.At && later.Type == line.Type && later.Old is null);
+        bool InBoth(Func<ReplayRow, bool> names, params Report[] reports) => reports.All(report => report.Rows.Any(names));
+
+        // (b) and (c), each name counted once for each line it may stand for.
+        var allowed = new HashSet<string>(StringComparer.Ordinal);
+        var excusing = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var line in lines.Where(line => line.FormatOne))
+        {
+            var failed = RowName("failed", line.Kind, line.At, line.Words);
+            if ((HeldElsewhere(line) || ReplacedUnseen(line)) && InBoth(row => RowName(row) == failed, outcome.Dry, outcome.Wet))
+            {
+                allowed.Add(failed);
+                excusing[failed] = excusing.GetValueOrDefault(failed) + 1;
+            }
+        }
+
+        // One to one: what stands where live holds it, then words of a format 1 line in another category or slot.
+        foreach (var mark in live.ToList())
+        {
+            if (replayed.Remove(mark))
+            {
+                live.Remove(mark);
+            }
+        }
+        foreach (var mark in live.ToList())
+        {
+            var moved = replayed.FirstOrDefault(other => other.Kind == mark.Kind && other.At == mark.At && other.Text == mark.Text && other.Type == mark.Type
+                && lines.Any(line => line.FormatOne && line.Kind == mark.Kind && line.At == mark.At && line.Words == mark.Text));
+            if (moved is not null)
+            {
+                replayed.Remove(moved);
+                live.Remove(mark);
+            }
+        }
+
+        foreach (var mark in live)
+        {
+            bool Names(ReplayRow row) => row.Kind == mark.Kind && row.Address is { } at && OffsetOf(at) == mark.At && string.IsNullOrEmpty(row.Wanted);
+            bool Assumed(ReplayRow row) => Names(row) && row.Outcome == "existing" && row.Assumed is true;
+            var failed = RowName("failed", mark.Kind, mark.At, mark.Text);
+            if (mark.Text.Length == 0 && lines.Any(line => ReplacedUnseen(line) && line.At == mark.At && line.Type == mark.Type))
+            {
+                if (!InBoth(row => Assumed(row) || (Names(row) && row.Outcome == "failed"), outcome.Dry, outcome.Wet))
+                {
+                    broken.Add($"{mark} is absent, and the replays name it by no row");
+                }
+                else if (!InBoth(Assumed, outcome.OnLiveDry, outcome.OnLiveWet))
+                {
+                    onLive.Add($"{mark} is absent from the rebuilt store, and the replays on live name it by no existing row marked assumed");
+                }
+            }
+            else if (excusing.GetValueOrDefault(failed) > 0)
+            {
+                excusing[failed]--;
+            }
+            else
+            {
+                broken.Add($"{mark} is absent");
+            }
+        }
+        broken.AddRange(replayed.Select(mark => $"{mark} stands, which live does not hold"));
+        broken.AddRange(new[] { outcome.Dry, outcome.Wet }.SelectMany(report => report.FailedRows)
+            .Where(row => row.Kind is MarkupEntry.BookmarkKind or MarkupEntry.CommentKind && !allowed.Contains(RowName(row)))
+            .Select(RowName).Distinct(StringComparer.Ordinal).Select(name => $"a row {name} the limit does not allow"));
+        return (broken, onLive, allowed);
+    }
+
+    // A bookmark or comment as the sweep reads one back: a bookmark's place is its type and category, a comment's its slot.
+    private sealed record Annotation(string Kind, long At, string Place, string Text)
+    {
+        public static Annotation Of(string spelled)
+        {
+            var colon = spelled.IndexOf(':', StringComparison.Ordinal);
+            var words = spelled[..colon].Split(' ');
+            return new(words[0], OffsetOf(words[1]), words[2], spelled[(colon + 2)..]);
+        }
+
+        public string Type => Kind == MarkupEntry.BookmarkKind ? Place[..Place.IndexOf('/', StringComparison.Ordinal)] : "";
+
+        public override string ToString() => $"{Kind} 0x{At:x} {Place}: {Text}";
     }
 
     private sealed record Verdict(List<string> Broken, string FirstDifference, string Detail);
@@ -647,10 +969,15 @@ public sealed class ReplaySweepIntegrationTests
             }
         }
         outcome.Limit = await LimitAsync(bench, outcome, rewritten);
+        outcome.AnnotationLines = AnnotationLinesOf(await bench.Journal.ReadAsync(bench.Sha, Ct));
+        var annotated = AnnotationPlaces.Select(OffsetOf).Concat(outcome.AnnotationLines.Where(line => line.Kind == MarkupEntry.BookmarkKind).Select(line => line.At))
+            .Distinct().Order().ToArray();
         outcome.Live = await StandingAsync(bench, outcome.Places);
+        outcome.LiveAnnotations = await AnnotationsAsync(bench, annotated);
         outcome.OnLiveDry = Report.Of(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct));
         outcome.OnLiveWet = Report.Of(await bench.ReplayAsync());
         outcome.OnLive = await StandingAsync(bench, outcome.Places);
+        outcome.OnLiveAnnotations = await AnnotationsAsync(bench, annotated);
         laps.Add(clock.ElapsedMilliseconds);
 
         await bench.RebuildAsync();
@@ -658,8 +985,10 @@ public sealed class ReplaySweepIntegrationTests
         outcome.Dry = Report.Of(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct));
         outcome.Wet = Report.Of(await bench.ReplayAsync());
         outcome.Replayed = await StandingAsync(bench, outcome.Places);
+        outcome.ReplayedAnnotations = await AnnotationsAsync(bench, annotated);
         outcome.Second = Report.Of(await bench.ReplayAsync());
         outcome.AfterSecond = await StandingAsync(bench, outcome.Places);
+        outcome.AfterSecondAnnotations = await AnnotationsAsync(bench, annotated);
         laps.Add(clock.ElapsedMilliseconds);
         outcome.Times = $"open {laps[0]} calls {laps[1] - laps[0]} rebuild {laps[2] - laps[1]} replays {laps[3] - laps[2]} ms";
         return outcome;
@@ -724,17 +1053,21 @@ public sealed class ReplaySweepIntegrationTests
         var broken = new List<string>();
         var first = "";
         var detail = new List<string>(outcome.JournalWrites);
-        var changedByRefusal = partner is { Error: null } && !partner.Live.SequenceEqual(outcome.Live);
+        var (kept, keptOnLive, allowed) = MarkupKept(outcome);
+        var changedByRefusal = partner is { Error: null }
+            && (!partner.Live.SequenceEqual(outcome.Live) || !partner.LiveAnnotations.SequenceEqual(outcome.LiveAnnotations));
         if (outcome.JournalWrites.Count > 0 || changedByRefusal)
         {
             broken.Add("P0");
             if (changedByRefusal)
             {
-                first = Difference(partner!.Live, outcome.Live);
+                first = partner!.Live.SequenceEqual(outcome.Live)
+                    ? Difference(partner.LiveAnnotations, outcome.LiveAnnotations)
+                    : Difference(partner.Live, outcome.Live);
                 detail.Add($"the refused last call left {first}, which '{partner.Sequence}' leaves before it");
             }
         }
-        if (!outcome.Dry.Clean || !outcome.Wet.Clean)
+        if (!outcome.Dry.CleanBut(allowed) || !outcome.Wet.CleanBut(allowed))
         {
             broken.Add("P1");
         }
@@ -751,22 +1084,41 @@ public sealed class ReplaySweepIntegrationTests
         {
             broken.Add("P3");
         }
-        var second = outcome.Second.Buckets;
-        if (second["applied"].Count > 0 || second["failed"].Count > 0 || second["conflict"].Count > 0 || !outcome.Replayed.SequenceEqual(outcome.AfterSecond))
+        var second = outcome.Second;
+        var failedFirst = outcome.Wet.FailedRows.Select(RowName).ToHashSet(StringComparer.Ordinal);
+        if (second.Total("applied") > 0 || second.Total("conflict") > 0 || second.Total("failed") != second.FailedRows.Count()
+            || second.FailedRows.Any(row => !allowed.Contains(RowName(row)) || !failedFirst.Contains(RowName(row)))
+            || !outcome.Replayed.SequenceEqual(outcome.AfterSecond) || !outcome.ReplayedAnnotations.SequenceEqual(outcome.AfterSecondAnnotations))
         {
             broken.Add("P4");
             if (!outcome.Replayed.SequenceEqual(outcome.AfterSecond))
             {
                 detail.Add($"the second replay left {Difference(outcome.Replayed, outcome.AfterSecond)}");
             }
+            if (!outcome.ReplayedAnnotations.SequenceEqual(outcome.AfterSecondAnnotations))
+            {
+                detail.Add($"the second replay left {Difference(outcome.ReplayedAnnotations, outcome.AfterSecondAnnotations)}");
+            }
         }
-        if (!outcome.OnLiveDry.Quiet || !outcome.OnLiveWet.Quiet || !outcome.Live.SequenceEqual(outcome.OnLive))
+        if (!outcome.OnLiveDry.Quiet || !outcome.OnLiveWet.Quiet || !outcome.Live.SequenceEqual(outcome.OnLive)
+            || !outcome.LiveAnnotations.SequenceEqual(outcome.OnLiveAnnotations) || keptOnLive.Count > 0)
         {
             broken.Add("P5");
+            detail.AddRange(keptOnLive);
             if (!outcome.Live.SequenceEqual(outcome.OnLive))
             {
                 detail.Add($"the replay on the live program left {Difference(outcome.Live, outcome.OnLive)}");
             }
+            if (!outcome.LiveAnnotations.SequenceEqual(outcome.OnLiveAnnotations))
+            {
+                detail.Add($"the replay on the live program left {Difference(outcome.LiveAnnotations, outcome.OnLiveAnnotations)}");
+            }
+        }
+        if (kept.Count > 0)
+        {
+            broken.Add("P6");
+            first = first.Length > 0 ? first : kept[0];
+            detail.Add($"the wet replay's bookmarks and comments: {string.Join(", ", kept)}");
         }
         return new(broken, first, string.Join("; ", detail));
     }
@@ -801,80 +1153,145 @@ public sealed class ReplaySweepIntegrationTests
         verdict.FirstDifference,
         string.Join(" | ", outcome.Live),
         string.Join(" | ", outcome.Replayed),
+        string.Join(" | ", outcome.LiveAnnotations),
+        string.Join(" | ", outcome.ReplayedAnnotations),
         outcome.Dry.ToString(),
         outcome.Wet.ToString(),
         outcome.Second.ToString(),
         $"dry {outcome.OnLiveDry} wet {outcome.OnLiveWet}",
+        $"dry: {outcome.Dry.RowsText}; wet: {outcome.Wet.RowsText}; second: {outcome.Second.RowsText}; on live: {outcome.OnLiveWet.RowsText}"
+            .ReplaceLineEndings(" ").Replace('\t', ' '),
         verdict.Detail.ReplaceLineEndings(" ").Replace('\t', ' '),
     ];
 
     // Each sequence on a bench of its own, at most `parallel` at once, and for each refused call the sequences through it
-    // and before it taken too where the sweep holds no such sequence. A line per sequence goes to the log as it ends.
+    // and before it taken too, ahead of the rest, where the sweep holds no such sequence. The log names the seed and the
+    // commit, then each sequence as it is scheduled, then a row line for each as it ends with its whole verdict, P0 by its
+    // partner and the layout model's reading included, or with the partner its P0 awaits, and a P0 line with the verdict
+    // once that partner ends. What a stopped sweep left is the sequences scheduled with no row line and those whose P0 still
+    // awaits: GHIDRASHARP_REPLAY_SWEEP_LIST takes them.
     private static async Task<ConcurrentDictionary<string, Outcome>> SweepAsync(
         IEnumerable<(string Sequence, string Tier)> population, int parallel, string log, string header)
     {
         var outcomes = new ConcurrentDictionary<string, Outcome>(StringComparer.Ordinal);
-        var scheduled = new ConcurrentDictionary<string, (int Order, string Tier)>(StringComparer.Ordinal);
-        var queue = new ConcurrentQueue<string>();
+        var scheduled = new Dictionary<string, (int Order, string Tier)>(StringComparer.Ordinal);
+        var queue = new Queue<string>();
+        var partners = new Queue<string>();
+        var awaiting = new Dictionary<string, List<Outcome>>(StringComparer.Ordinal);
+        var lines = new List<string>();
         foreach (var (sequence, tier) in population)
         {
             if (scheduled.TryAdd(sequence, (scheduled.Count, tier)))
             {
                 queue.Enqueue(sequence);
+                lines.Add($"scheduled\t{sequence}\t{tier}");
             }
         }
         var tiers = scheduled.Values.GroupBy(entry => entry.Tier).Select(group => string.Create(CultureInfo.InvariantCulture, $"{group.Key} {group.Count()}"));
         var pending = scheduled.Count;
         var done = 0;
         var gate = new object();
-        await File.WriteAllTextAsync(log, $"{scheduled.Count} sequences ({string.Join(", ", tiers)}), {parallel} benches at once, {header}\n", Ct);
+        await File.WriteAllLinesAsync(log, [$"{scheduled.Count} sequences ({string.Join(", ", tiers)}), {parallel} benches at once, {header}", .. lines], Ct);
 
         await Task.WhenAll(Enumerable.Range(0, parallel).Select(_ => Task.Run(WorkAsync, Ct)));
         return outcomes;
 
         async Task WorkAsync()
         {
-            while (Volatile.Read(ref pending) > 0)
+            while (true)
             {
-                if (!queue.TryDequeue(out var sequence))
+                string? sequence;
+                (int Order, string Tier) entry = (0, "");
+                lock (gate)
+                {
+                    if (pending == 0)
+                    {
+                        return;
+                    }
+                    sequence = partners.Count > 0 ? partners.Dequeue() : queue.Count > 0 ? queue.Dequeue() : null;
+                    if (sequence is not null)
+                    {
+                        entry = scheduled[sequence];
+                    }
+                }
+                if (sequence is null)
                 {
                     await Task.Delay(250, Ct);
                     continue;
                 }
                 var clock = Stopwatch.StartNew();
-                var (order, tier) = scheduled[sequence];
                 Outcome outcome;
                 try
                 {
-                    outcome = await TakeAndReplayAsync(sequence, order, tier);
+                    outcome = await TakeAndReplayAsync(sequence, entry.Order, entry.Tier);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    outcome = Outcome.Of(sequence, order, tier);
+                    outcome = Outcome.Of(sequence, entry.Order, entry.Tier);
                     outcome.Error = $"{e.GetType().Name}: {e.Message}";
                 }
-                outcomes[sequence] = outcome;
-                foreach (var (through, before) in RefusalPairs(outcome))
-                {
-                    foreach (var paired in new[] { through, before })
-                    {
-                        lock (gate)
-                        {
-                            if (scheduled.TryAdd(paired, (scheduled.Count, "partner")))
-                            {
-                                Interlocked.Increment(ref pending);
-                                queue.Enqueue(paired);
-                            }
-                        }
-                    }
-                }
-                var verdict = Judge(outcome, null);
+                var misread = ModelMisreads(outcome) ?? "";
                 lock (gate)
                 {
-                    File.AppendAllText(log, $"{++done}\t{clock.ElapsedMilliseconds}\t{outcome.Times}\t{Marked(outcome)}\t{tier}\t{string.Join(',', verdict.Broken)}\n");
+                    outcomes[sequence] = outcome;
+                    var written = new List<string>();
+                    foreach (var paired in RefusalPairs(outcome).SelectMany(pair => new[] { pair.Through, pair.Before }))
+                    {
+                        if (scheduled.TryAdd(paired, (scheduled.Count, "partner")))
+                        {
+                            pending++;
+                            partners.Enqueue(paired);
+                            written.Add($"scheduled\t{paired}\tpartner");
+                        }
+                    }
+                    var partner = PartnerOf(outcome);
+                    var before = partner is null ? null : outcomes.GetValueOrDefault(partner);
+                    if (partner is not null && before is null)
+                    {
+                        (awaiting.TryGetValue(partner, out var waiting) ? waiting : awaiting[partner] = []).Add(outcome);
+                    }
+                    var verdict = Judge(outcome, before);
+                    var p0 = partner is null ? "" : before is null ? $"P0 awaits '{partner}'" : $"with '{partner}'";
+                    written.Add(string.Join('\t', "row", ++done, sequence, Marked(outcome), entry.Tier, string.Join(',', verdict.Broken), misread, p0,
+                        clock.ElapsedMilliseconds, outcome.Times));
+                    if (awaiting.Remove(sequence, out var earlier))
+                    {
+                        written.AddRange(earlier.Select(waited => string.Join('\t',
+                            "P0", waited.Sequence, Marked(waited), waited.Tier, string.Join(',', Judge(waited, outcome).Broken), $"with '{sequence}'")));
+                    }
+                    File.AppendAllLines(log, written);
+                    pending--;
                 }
-                Interlocked.Decrement(ref pending);
             }
+        }
+    }
+
+    // The commit the sweep runs at, for its log to name, and whether a tracked file differs from it.
+    private static string Commit()
+    {
+        try
+        {
+            var head = Git("rev-parse", "HEAD");
+            return Git("status", "--porcelain", "--untracked-files=no").Length > 0 ? $"{head} with changes to tracked files" : head;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return "unknown, as git did not start";
+        }
+
+        static string Git(params string[] arguments)
+        {
+            var start = new ProcessStartInfo("git") { RedirectStandardOutput = true, UseShellExecute = false };
+            start.ArgumentList.Add("-C");
+            start.ArgumentList.Add(RepoLayout.Root!);
+            foreach (var argument in arguments)
+            {
+                start.ArgumentList.Add(argument);
+            }
+            using var git = Process.Start(start)!;
+            var output = git.StandardOutput.ReadToEnd().Trim();
+            git.WaitForExit();
+            return output;
         }
     }
 }

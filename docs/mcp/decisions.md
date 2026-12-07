@@ -5515,7 +5515,7 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   did: in `R4 I4 A0 T0` the array's clear took the `int` at 0x20a4, which `Rec` at the same place does not reach, so
   with the array's line folded into `Rec`'s the replay never cleared the `int`. Put back into this design as a control,
   the collapse broke four sequences of the sweep on P2, and passed their controls `R8 I4 A0 T0` and `R4 I8 A0 T0`.
-- **What the sweep showed.** This design holds the six properties of D-A2-13 on each of the 3,916 sequences of its
+- **What the sweep showed.** This design held the six properties D-A2-13 then had on each of the 3,916 sequences of its
   fixed seed and the 103 sequences taken beside them through a refused call, the named rows and the regression list
   among them. Journals with no type line are among them: sequences of `set_type` and clear letters alone, and the
   writer tier's. The sweep before this fix broke a property on 477 of its 4,019 rows, each on a class fixed above: a step
@@ -5555,27 +5555,43 @@ the program.
   `set_type` of the `int`'s place as `short`, and as `int` again, is refused with no read before and with one, the
   program and the journal unchanged and the preview refusing alike; `Rec` applied again then takes its 12 bytes.
 
-## D-A2-13 — a sweep of call sequences judges the replay of `define_struct` and `set_type` lines
+## D-A2-13 — a sweep of call sequences judges the replay of `define_struct` and `set_type` lines, and of bookmarks and comments
 
 **Accepted.** Three rounds of review each fixed the sequence of `define_struct` and `set_type` calls its recheck had
 found, and each next recheck found a neighbor (D-A2-11). The fold and the replay model what a type line does to data,
 and a sequence found by hand tests one point of that model. A sweep tests it over a population: every sequence up to
 a length over a small alphabet of calls, taken live, its journal replayed on a store rebuilt from the same binary.
+A check of the sweep found the replay losing the bookmarks and comments of journals 0.7.0 wrote, which no letter of the
+sweep made, so it takes bookmark and comment calls too, in every form a journal holds them.
 
-- **Six properties.** Each sequence is taken live through the tools on a bench of its own; its journal is replayed dry
-  and wet on the live program, which carries it, then dry, wet and wet again on a rebuilt store. P0: a refused live
-  call changes neither the program nor the journal; for each refused call the sequence through it and the one before
-  it are taken, and the two must leave the same program. P1: dry and wet on the rebuilt store complete with no
-  `failed`, `conflict`, `unmapped` or `refused` row. P2: wet leaves each struct, union, enum and typedef with the length
-  and members live left, and each place of the alphabet with the data type and length live left. P3: dry counts what
-  wet counts, bucket by bucket and kind by kind. P4: a second wet replay applies, fails and conflicts nothing, and
-  leaves the program as the first left it. P5: dry and wet on the live program apply, fail and conflict nothing, and
-  leave each place and type as live left them.
+- **Seven properties.** Each sequence is taken live through the tools on a bench of its own; its journal is replayed dry
+  and wet on the live program, which carries it, then dry, wet and wet again on a rebuilt store. Bookmarks are read at
+  0x20a0, 0x20c0 and each address a bookmark line names, comments over the program. P0: a refused live call changes
+  neither the program nor the journal; for each refused call the sequence through it and the one before it are taken,
+  and the two must leave the same program, its bookmarks and comments among it. P1: dry and wet on the rebuilt store
+  complete with no `failed`, `conflict`, `unmapped` or `refused` row but the `failed` rows P6's limit allows. P2: wet
+  leaves each struct, union, enum and typedef with the length and members live left, and each place of the alphabet
+  with the data type and length live left. P3: dry counts what wet counts, bucket by bucket and kind by kind. P4: a
+  second wet replay applies and conflicts nothing, fails only what the first failed under P6's limit, and changes no
+  place, type, bookmark or comment. P5: dry and wet on the live program complete, apply, fail and conflict nothing, and
+  leave each place, type, bookmark and comment as live left them. P6: wet on the rebuilt store leaves each bookmark
+  live holds, by address, type, category and note, and each comment, by address, slot and text, each matched by one of
+  its own, one to one, and nothing live does not hold.
 - **P2's one limit.** A line in an older form may take a place's data without naming it: a `set_type` line of 0.7.0
   names nothing its clear took, and one of rc.1 or rc.2 names at most eight places and gives no length. At such a
   place, where no later line lays it again or says it took it, the rebuilt store may hold instead the type the
   journal's last line before that one laid there, at that line's length, and nothing else. P5 has no such limit: on
   the live program the replay must leave each place as live left it.
+- **P6's one limit,** for a line in format 1, 0.7.0's, which names no category or slot. (a) The bookmark or comment
+  such a line wrote, where live still holds its words at its address, may stand there in another category of the same
+  type, or in another slot. (b) A `failed` row of both replays may name such a line with its words only where the store
+  cannot hold it: another line's words hold the one place a replay gives a format 1 line, at its address the empty
+  category of its type or `Eol`. (c) A format 1 bookmark with no note that a later bookmark line at its address and
+  type follows with a null `old` may be absent, whether or not live still holds it, where both replays name it by a
+  row, `failed` or `existing` and marked assumed: 0.7.0 journaled an empty note and no bookmark alike as null, so the
+  journal cannot say whether the later line replaced it. The replays on the live program then name it by an `existing`
+  row marked assumed, which P5 takes. Outside (b) and (c) a format 1 line's words are never absent and never named by
+  a `failed` row. A row names a line by its kind, its address and the words in `wanted`.
 - **The alphabet,** on `StructBench`, the bench of `StructDefinitionIntegrationTests`. The core letters: `R8`, `R12`
   and `R4` state `Rec` by fields at 8, 12 and 4 bytes, made where no call before made it and replaced otherwise; `T0`
   and `TC` type 0x20a0 and 0x20ac as `Rec`; `I4` and `I8` type 0x20a4 and 0x20a8 as `int`, and `S8` 0x20a8 as
@@ -5585,48 +5601,85 @@ a length over a small alphabet of calls, taken live, its journal replayed on a s
   0x20b0; `IB` types 0x20b4 as `int`; `Q4` and `Q8` state a second struct at 4 and 8 bytes, which `W` lays at 0x20a4.
   The letters that take a type off: `C0` and `C8` clear with `clear_data` the item at or around 0x20a0, which may be
   `Rec`, and 0x20a8; `UB` types 0x20b4 as `undefined4`, and `X8` 0x20a8 as `undefined`, a clear; `N0` lays the
-  built-in array `int[2]` at 0x20a0, over the places typed before it. `I8'` appends by hand the `int` line a server
-  before D-A2-12 wrote after a read, and `XB` types 0x20b4 as `undefined`; both are for the named rows only.
+  built-in array `int[2]` at 0x20a0, over the places typed before it. These are the data letters. The bookmark and
+  comment letters act at 0x20a0, where data letters do, so that a type or a clear meets them. A bookmark letter is `B`,
+  then the category of its Note where it names one, then its words where it has any: `Bxa`, `Byb`, `Bc`, `Bxd` over
+  `Bxa`'s note, `Be` over `Bc`'s in the empty category, `B` with neither, and `Bya`, `Bxa`'s words in a second
+  category. A comment letter is its slot, `E` for `Eol`, `P` for `Pre` and `L` for `Plate`, then its words: `Ea`,
+  `Pb`, `Lc`, `Ed` over `Ea`, `E` clearing `Eol`, and `Pa`, `Ea`'s words in a second slot. `Bxf` and `Ef` bookmark
+  and comment 0x20c0, where no data letter acts. For the named rows only: `I8'` appends by hand the `int` line a server
+  before D-A2-12 wrote after a read, and `XB` types 0x20b4 as `undefined`; and the calls of the cases that found a
+  0.7.0 bookmark or comment lost, with their words: `Kx`, `Ky`, `Kp` and `K` bookmark 0x20b0 in `x`, `y`, `probe` and
+  none, `Fe` and `Fp` comment 0x20a4 in `Eol` and `Pre`, and `Fc` appends the correction line `using.md` gives whoever
+  learned a format 1 comment's slot, naming 0x20a4 and `Pre`.
 - **Tiers,** each sequence counted in the first that takes it. Named: the rows each run of the suite takes, with
   shapes no letter writes, a type a script made, a line an older server wrote, and the field journals of releases:
   0.7.0's with one `define_struct` this version took after it, and rc.2's with its `clear_data` lines, each taken on
-  the image those journals were taken on and read at their places. Enumerated: every sequence of the core letters up
-  to 3 calls and of all letters up to 2, but for a read right after a read or last. Held: every sequence of the core
-  letters up to 5 calls that a layout model of the calls says holds data short of its type's length. Held-reaching: a
-  sample of 300 such sequences of all letters up to 5 calls that take a letter outside the core. Retyped: every
-  sequence of all letters up to 4 calls that types a place twice around a replace. Writer: the enumerated sequences
-  split after a call that writes a line, the calls up to there ones a release had and their lines written again in its
-  form, as a store holds them that the release marked up and this version went on with. Regression: each sequence an
-  earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`. Random: 300 sequences of 6 to 8 calls
-  over all letters. The model only picks sequences: where it reads one otherwise than live took it, the sweep fails
-  too, as the held tiers may have left such sequences out.
+  the image those journals were taken on and read at their places; and 0.7.0's bookmarks and comments, alone and with
+  this version's after them. Enumerated: every sequence of the core letters up to 3 calls and of the data letters up
+  to 2, every sequence of up to 2 calls that takes a bookmark or comment letter, and every sequence of the bookmark
+  letters at 0x20a0, and of the comment letters there, up to 3, but for a read right after a read or last. Held: every
+  sequence of the core letters up to 5 calls that a layout model of the calls says holds data short of its type's
+  length. Held-reaching: a sample of 300 such sequences of the data letters up to 5 calls that take a letter outside
+  the core. Retyped: every sequence of the data letters up to 4 calls that types a place twice around a replace.
+  Writer: the enumerated sequences split after a call that writes a line, the calls up to there ones a release had
+  and their lines written again in its form, as a store holds them that the release marked up and this version went
+  on with. Regression: each sequence an earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`.
+  Random: 300 sequences of 6 to 8 calls over the data letters, and 150 over all letters that take a bookmark or comment
+  letter. So the held tier takes the core letters alone, the held-reaching, retyped and first random ones the data
+  letters, and the clear and bookmark and comment letters reach held-short sequences through the samples only. The
+  model only picks sequences: where it reads one otherwise than live took it, its data or its bookmarks and comments,
+  the sweep fails too, as the held tiers may have left such sequences out.
 - **The writer tier.** A release's letters are its `set_type` calls of a built-in type, `I4`, `I8`, `S8`, `IB`, `UB`,
-  `X8` and `N0`, and from rc.2 on `C0` and `C8`; a read writes no line. A sequence names the release and the calls it
-  journaled, then a slash and the calls this version took: `0.7.0: I4 N0 / R8 T0`. Every call is taken by this
-  version, and right after the release's last one its lines are written again: 0.7.0's in format 1, in the file of its
-  layout, where its `old` names only the data that started at the place; rc.1's and rc.2's without `length` and naming
-  their own commit. Each form was held against the release's own build: 23 calls through 0.7.0's, 25 through rc.1's
-  and 35 through rc.2's, every letter it had and its names, comments and bookmarks, on one image, wrote the edit lines
-  the rewrite writes from this version's, byte for byte but for the time, and left the same data at each place. The
-  tier takes every split for 0.7.0, rc.2's that take a clear, and rc.1's that a `define_struct` follows: a candidate's
-  line reads as this version's but for its missing `length`, which a replay reads from the program where no
-  `define_struct` line states its type (D-A2-11), and in these sequences no line a release had takes a typed place its
-  `old` does not name; where a `define_struct` follows, each line is a step, and the length is read at each.
-- **The seed is fixed for done.** The held-reaching sample and the random tier are drawn from a seed the log's first
+  `X8` and `N0`, and from rc.2 on `C0` and `C8`; for 0.7.0 its bookmark and comment calls too; a read writes no line.
+  A sequence names the release and the calls it journaled, then a slash and the calls this version took:
+  `0.7.0: I4 N0 / R8 T0`. Every call is taken by this version, and right after the release's last one its lines are
+  written again: 0.7.0's in format 1, in the file of its layout, where its `old` names only the data that started at
+  the place, a bookmark line names no category and a comment line no slot; rc.1's and rc.2's without `length` and
+  naming their own commit. Each form was held against the release's own build: 23 calls through 0.7.0's, 25 through
+  rc.1's and 35 through rc.2's, every letter it had and its names, comments and bookmarks, on one image, wrote the edit
+  lines the rewrite writes from this version's, byte for byte but for the time, and left the same data at each place;
+  and 22 bookmark and comment calls, every such letter, through 0.7.0's and rc.2's wrote the lines the rewrite writes
+  and left the bookmarks and comments this version leaves. The tier takes every split for 0.7.0, rc.2's that take a
+  clear, and rc.1's that a `define_struct` follows: a candidate's line reads as this version's but for its missing
+  `length`, which a replay reads from the program where no `define_struct` line states its type (D-A2-11), and in these
+  sequences no line a release had takes a typed place its `old` does not name; where a `define_struct` follows, each
+  line is a step, and the length is read at each. A sequence with a bookmark or comment letter is split for 0.7.0
+  alone: a candidate's bookmark and comment lines are this version's but for `source_revision`, which no replay reads.
+- **The sweep's size, and what time cut.** A sequence takes a bench of its own, opened and rebuilt: 10.5 seconds a row
+  for the 4,019 sequences before the bookmark and comment letters, 3 hours 55 minutes at 3 benches, and 13.5 on a
+  machine busy with other work. Every split of every sequence with a bookmark or comment letter would bring the sweep
+  near 9 hours at the first rate, so the time cuts it by rule, to about 7 at that rate. The three-call sequences take the letters at
+  0x20a0 alone, as a letter at 0x20c0 shares no address with them and its pairs with each letter are taken. The writer
+  tier splits a sequence with a bookmark or comment letter after its last call, and one of two calls after the first
+  too where that is a bookmark or comment. Left out: a three-call split after the first, which adds a second line of
+  this version, naming its category or slot, to a split the pairs take; and a split after a first data call, whose
+  `set_type` line the data letters' splits take, before a bookmark or comment of this version. At the fixed seed the
+  tiers take 7,217 sequences: named 39, enumerated 2,799, held 595, held-reaching 300, retyped 249, writer 2,493,
+  regression 402, random 190, and random with bookmarks or comments 150.
+- **The seed is fixed for done.** The held-reaching sample and the random tiers are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
   sweep takes it.
 - **How to run it:** the integration tests' prerequisites, `GHIDRASHARP_REPLAY_SWEEP=1`, `GHIDRASHARP_REPLAY_SWEEP_SEED`
   for the seed, and `--filter-method "*Every_sequence_up_to_a_length*"`. `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` sets the
   benches at once, 6 unless set and 1 to 8; `GHIDRASHARP_REPLAY_SWEEP_TSV` names the TSV of failing sequences, a file
-  in the temp folder unless set, with `.log` beside it holding a line per sequence as it ends and `.model.tsv` the
-  sequences the model misreads; `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers, each
-  spelled as the TSV spells it. The tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`,
-  `_RETYPED` and `_SAMPLE`. At the fixed seed and 3 benches the sweep takes about four hours. Without the switch only
-  the named rows run, with `--filter-method "*A_named_sequence*"`.
+  in the temp folder unless set, with `.log` beside it and `.model.tsv` the sequences the model misreads;
+  `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers, each spelled as the TSV spells it.
+  The tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED`, `_ANNOTATED`,
+  `_SAMPLE` and `_ANNOTATED_SAMPLE`. At the fixed seed and 3 benches the sweep takes about seven hours on an idle machine. Without the
+  switch only the named rows run, with `--filter-method "*A_named_sequence*"`.
+- **A stopped sweep can be finished from its log.** The log's first line names the seed and the commit, and whether
+  a tracked file differs from it; then comes a `scheduled` line for each sequence of the tiers, a `row` line for each
+  as it ends, with its whole verdict, P0 by its partner and the model's reading among it, or the partner its P0 awaits,
+  and a `P0` line with the verdict once that partner ends. The sequences taken beside a refused call are scheduled as
+  they are found and run before the tiers' rest. The sequences scheduled with no `row` line, and those whose P0 awaits,
+  make the list `GHIDRASHARP_REPLAY_SWEEP_LIST` takes, at the same commit and seed, to finish the sweep.
 - Rejected: more sequences found by hand, one a round. Each round's fix held for its sequence and broke a neighbor.
 - Rejected: the layout model as the oracle. It would judge the replay by the same kind of model that failed, so the
   sweep judges by what live left and uses the model only to choose sequences.
 - Rejected: a store a release's own build marked up, for the writer tier. Each sequence would need that build beside
   this one; the rewrite was held against the three builds instead, and needs none of them to run.
+- Rejected: bookmark and comment lines in rc.1's and rc.2's form. They are this version's but for `source_revision`,
+  so they would repeat this version's sequences.
 - **What holds it:** `ReplaySweepIntegrationTests`, with `OlderJournals` for the releases' forms and field journals.

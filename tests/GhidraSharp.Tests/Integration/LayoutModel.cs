@@ -3,8 +3,8 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// What the replay sweep's calls do to the struct bench's data, as Ghidra lays it out: data whose type grows takes its new
 /// length cut at the next defined unit, and set_type and clear_data refuse where their clear would let data held short
-/// reach the place (D-A2-12). The sweep picks by it the sequences that hold data short or type a place twice around a
-/// replace, and checks it against every one it takes live.
+/// reach the place (D-A2-12); and to its bookmarks and comments, which no data call touches. The sweep picks by it the
+/// sequences that hold data short or type a place twice around a replace, and checks it against every one it takes live.
 /// </summary>
 internal sealed class LayoutModel
 {
@@ -29,6 +29,9 @@ internal sealed class LayoutModel
     private readonly HashSet<string> _made = new(StringComparer.Ordinal);
     // The types each place took, each with the count of replaces that changed a length before it.
     private readonly Dictionary<int, List<(string Type, int Replaces)>> _typed = [];
+    // Each bookmark and comment, keyed as the sweep reads them back: a bookmark by its address, type and category, a
+    // comment by its address and slot.
+    private readonly Dictionary<string, string> _annotations = new(StringComparer.Ordinal);
     private int _replaces;
 
     /// <summary>Whether some data stood shorter than its type at any point.</summary>
@@ -62,8 +65,42 @@ internal sealed class LayoutModel
         {
             clone._typed[at] = [.. typed];
         }
+        foreach (var (key, text) in _annotations)
+        {
+            clone._annotations[key] = text;
+        }
         return clone;
     }
+
+    /// <summary>A Note bookmark: Ghidra holds one per address, type and category, and a second call sets its note.</summary>
+    public bool Bookmark(int at, string category, string note)
+    {
+        _annotations[BookmarkKey(at, "Note", category)] = note;
+        return true;
+    }
+
+    /// <summary>A comment in a slot, which empty text clears.</summary>
+    public bool Comment(int at, string slot, string text)
+    {
+        if (text.Length == 0)
+        {
+            _annotations.Remove(CommentKey(at, slot));
+        }
+        else
+        {
+            _annotations[CommentKey(at, slot)] = text;
+        }
+        return true;
+    }
+
+    /// <summary>Each bookmark and comment, as the sweep reads a program's back, in ordinal order.</summary>
+    public string[] Annotations => [.. _annotations.Select(mark => $"{mark.Key}: {mark.Value}").Order(StringComparer.Ordinal)];
+
+    /// <summary>How the sweep names a bookmark's place: its address, type and category.</summary>
+    public static string BookmarkKey(long at, string type, string category) => $"bookmark 0x{at:x} {type}/{category}";
+
+    /// <summary>How the sweep names a comment's place: its address and slot.</summary>
+    public static string CommentKey(long at, string slot) => $"comment 0x{at:x} {slot}";
 
     /// <summary>A struct stated by fields, with replace where a call made it before, as the sweep's calls state one.</summary>
     public bool Define(string type, int length, string? holds = null, bool byValue = false)
