@@ -640,8 +640,10 @@ The reply's `completed` is false for a pass that stopped part way, and it counts
 `open_program` still counts `before_last_import`, and its note says a replay has to complete.
 
 What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
-comes back as they left it, each place typed at the type and length they left and each type with the members they left, with no
-`failed` and no `conflict` row, and a second replay applies nothing. A dry run counts what a wet one would, kind by kind, since
+comes back as they left it, each place typed at the type and length they left and each type with the members they left, each
+bookmark and comment with its words where they left it, with no `failed` and no `conflict` row, and a second replay applies
+nothing. The one exception is a format 1 bookmark or comment line, which names no category or slot, as the two items on them
+below say. A dry run counts what a wet one would, kind by kind, since
 everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
 makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
 
@@ -676,17 +678,24 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
-- **A bookmark from a format 1 line** carries no category: the bookmark of its type at the place that holds its words, in
-  any category, is the one it made, else the one in the empty category, and one written goes in the empty category.
-- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on
-  `Eol`. A later
-  comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with
-  `slot_ambiguous` when
-  no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a
-  slot settles it.
-  So does a line appended by whoever learned the slot, from a store that still showed it, say:
+- **A format 1 bookmark or comment line** carries no category or slot, so a later line at its address, of its type for a
+  bookmark, replaced it only where that line's `old` holds its words and the line before it in its own category or slot did
+  not: until then it stands beside the later lines, as another category or slot may have held them. The comments of one
+  address, and the bookmarks of one type at one address, are placed together from one read taken before any of them is
+  written, so a dry run decides as a wet one. A line naming its slot or category takes it. A format 1 line takes the slot or
+  category holding its words that no other line takes, else `Eol` or the empty category where no other line takes that,
+  and else nothing: a `failed` row with `slot_ambiguous` or `category_ambiguous` names its words in `wanted`, and nothing
+  is written, as two lines in one slot or category would put one's words over the other's.
+- **A bookmark from a format 1 line** found with its words is `existing`, and one written goes in the empty category. One
+  with no note before a later bookmark line of its type at its address that says it replaced nothing is never written,
+  since a line says that over a bookmark with no note too: its row has reason `maybe_replaced`, `existing` and `assumed`
+  where the program holds a bookmark of that type there, `failed` where it holds none.
+- **A comment from a format 1 line** found with its words has a row saying `slot_recovered`, and one written on `Eol` a row
+  saying `slot_assumed` and `assumed`. One left `slot_ambiguous` is settled by a line appended by whoever learned the slot,
+  from a store that still showed it, say:
   `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
-  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `address` is the
+  such line and reads it from any `actor`: the latest format 1 comment standing at the address then goes in that slot as if
+  a line had stated it there, and a second correction settles the one before it. `address` is the
   format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
   that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes one of the names
   `comment` lists for its `commentType`, in any case; a slot that is no such name settles nothing.

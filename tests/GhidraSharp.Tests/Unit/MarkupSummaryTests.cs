@@ -235,16 +235,17 @@ public sealed class MarkupSummaryTests
         Assert.Contains(sentence, Summary(journal).Note, StringComparison.Ordinal);
 
     [Fact]
-    public void Format_1_is_not_promised_a_replaced_value_it_never_recorded()
+    public void Format_1_is_not_promised_what_its_lines_never_recorded()
     {
         var format1 = MarkupSummary.Of([Edit(version: 1)]).Note;
         Assert.DoesNotContain("says what it replaced", format1, StringComparison.Ordinal);
-        Assert.Contains("old_captured", format1, StringComparison.Ordinal);
+        Assert.Contains("names no slot or category", format1, StringComparison.Ordinal);
+        Assert.DoesNotContain("old_captured", format1, StringComparison.Ordinal);
         Assert.Contains("whether they reached this project is unknown", format1, StringComparison.Ordinal);
 
         var format2 = MarkupSummary.Of([Edit()]).Note;
         Assert.Contains("says what it replaced", format2, StringComparison.Ordinal);
-        Assert.DoesNotContain("old_captured", format2, StringComparison.Ordinal);
+        Assert.DoesNotContain("v:1", format2, StringComparison.Ordinal);
     }
 
     [Fact]

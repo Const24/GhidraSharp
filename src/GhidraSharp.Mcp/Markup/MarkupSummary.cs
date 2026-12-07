@@ -282,7 +282,7 @@ internal sealed record MarkupSummary(
         }
         if (format1Edits > 0)
         {
-            note.Append(" On a v:1 row, old_captured:false means the replaced value was not recorded, not that nothing was there.");
+            note.Append(" A v:1 row's comment or bookmark names no slot or category, and a v:1 bookmark with no old replaced none or one with no note.");
         }
         if (fresh)
         {

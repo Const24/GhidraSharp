@@ -53,17 +53,14 @@ public sealed record MarkupEntry
     /// <summary>The address an edit applies to, in the one spelling.</summary>
     [JsonPropertyName("address")] public string? Address { get; init; }
 
-    /// <summary>What an edit replaced, as the mutation itself reported it.</summary>
+    /// <summary>
+    /// What an edit replaced, as the mutation itself reported it. A format 1 bookmark wrote null over a bookmark with no
+    /// note as over none, as a later one does.
+    /// </summary>
     [JsonPropertyName("old")] public string? Old { get; init; }
 
     /// <summary>What an edit wrote. On a format 1 script line, the script's text or its path.</summary>
     [JsonPropertyName("new")] public string? New { get; init; }
-
-    /// <summary>
-    /// <c>false</c> on a format 1 edit whose <see cref="Old"/> is null: there that means not captured, not
-    /// that nothing was there. Absent everywhere else.
-    /// </summary>
-    [JsonPropertyName("old_captured")] public bool? OldCaptured => Version == 1 && Old is null && IsEdit ? false : null;
 
     /// <summary>A script's text beside its row, only when the caller asks for it.</summary>
     [JsonPropertyName("script_source")] public string? ScriptSource { get; init; }

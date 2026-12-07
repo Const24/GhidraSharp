@@ -171,11 +171,13 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
 what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
-`MarkupReplay` replays with the type lines in the journal's order (D-A2-11). Only `agent` edits are intent.
+`MarkupReplay` replays with the type lines in the journal's order (D-A2-11). A format 1 bookmark or comment line, which names
+no category or slot, is a place of its own until a later line's `old` holds its words, and `MarkupReplay` places the
+comments, and the bookmarks of a type, at one address from one read (D-A2-14). Only `agent` edits are intent.
 A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
 
-Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
-means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
+Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old` there is what the
+call read as it wrote, as on a new line (D-A2-14). A file under the earlier `<aa>/` folder is still
 read, and this version never writes it, though a session of an earlier version still can. Its lines are read among
 the flat file's by `ts`, each file keeping its own order and a line with no time staying after the line above it, so
 an edit made there after this version's `import` reads as after it. A new file has no byte order mark, and the reader tolerates one.

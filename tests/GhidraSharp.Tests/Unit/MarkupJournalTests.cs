@@ -363,21 +363,6 @@ public sealed class MarkupJournalTests : IDisposable
     }
 
     [Fact]
-    public async Task A_null_old_in_the_earlier_format_means_not_captured_and_says_so()
-    {
-        await File.WriteAllLinesAsync(FlatFile, [Format1Comment, Format1Rename, Format1Script], TestContext.Current.CancellationToken);
-
-        using var journal = NewJournal();
-        await journal.AppendCommentAsync(Sha, "2000", "Plate", null, "a slot that held nothing");
-        var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
-
-        Assert.False(entries[0].OldCaptured);    // format 1, null: not known
-        Assert.Null(entries[1].OldCaptured);     // format 1, recorded: it says what it says
-        Assert.Null(entries[2].OldCaptured);     // a script replaces nothing, and is not an edit
-        Assert.Null(entries[3].OldCaptured);     // format 2, null: there was nothing there
-    }
-
-    [Fact]
     public async Task Appending_to_a_file_with_a_byte_order_mark_adds_no_second_one_and_touches_nothing_before_it()
     {
         await File.WriteAllLinesAsync(FlatFile, [Format1Comment], new UTF8Encoding(true), TestContext.Current.CancellationToken);
@@ -667,8 +652,10 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.False(rows[0].TryGetProperty("details", out _));
         Assert.False(rows[0].TryGetProperty("old_captured", out _));
 
+        // 0.7.0's null old is a read, of an empty slot here, as a later line's is.
         Assert.Equal(1, rows[1].GetProperty("v").GetInt32());
         Assert.Equal("comment", rows[1].GetProperty("kind").GetString());
-        Assert.False(rows[1].GetProperty("old_captured").GetBoolean());
+        Assert.False(rows[1].TryGetProperty("old", out _));
+        Assert.False(rows[1].TryGetProperty("old_captured", out _));
     }
 }

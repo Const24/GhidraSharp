@@ -5685,3 +5685,67 @@ sweep made, so it takes bookmark and comment calls too, in every form a journal 
 - Rejected: bookmark and comment lines in rc.1's and rc.2's form. They are this version's but for `source_revision`,
   so they would repeat this version's sequences.
 - **What holds it:** `ReplaySweepIntegrationTests`, with `OlderJournals` for the releases' forms and field journals.
+
+## D-A2-14 — a 0.7.0 bookmark or comment line stands until a later line says it replaced its words
+
+**Proposed (amends D84 and D86 for a format 1 comment, D86's "A `comment` call stating the words in a slot settles the
+row", D109's correction of the first format 1 comment, what D-A2-11 made of a 0.7.0 bookmark line, which it found in any
+category, and, at line 932, "`old: null` means not captured").** At its fixed seed D-A2-13's sweep broke a property on
+562 of its 7,343 rows at 3b12ec3. The fold keyed a 0.7.0 bookmark or comment line by its address, its bookmark type
+aside, so a later 0.7.0 line there took its place whether or not it said it replaced it: of two lines 0.7.0 left in two
+categories or slots one came back, on 334 bookmark rows and 182 comment rows (`Kx Ky`, `Fe Fp`). A 0.7.0 bookmark fell
+back to the empty category a later line of this version held, and the two fought over one bookmark, a dry run counting
+otherwise than a wet one and a second replay meeting a conflict, on 22 rows (`Kp / K`). One a line of this version had
+replaced in category `x` stood in the empty one too, on 9 (`Bxa / Bxd`), and a comment beside a later line in another
+slot was a `failed` row with `Eol` free, on 11 (`Ea / Pb`). Three rows were a judge defect fixed before this, and one a
+bench whose JVM died (`Byb Bya`).
+
+0.7.0's `old` is a read. On a store 0.7.0 marked up with bookmark and comment calls, 22 lines, a comment line's `old`
+is the words of the slot the call named, null on five where it was empty, and a
+bookmark line's the note of the bookmark of its type and category, null on six where none stood or one stood with no
+note. `markup_history` said `old_captured: false` on those 11 lines, which none of them bears out. 0.7.0's `rename`
+and `set_type` read the name and the data they replaced before writing, as its source shows.
+
+- **Each 0.7.0 bookmark or comment line is a place of its own.** A later line at its address, of its type for a
+  bookmark, in any category or slot, replaced it only where that line's `old` holds its words and the line before it in
+  its own category or slot did not; it replaced the latest such line, as lines holding the same words come back the
+  same. A line saying nothing of it leaves it standing, as 0.7.0 may have written another category or slot.
+- **A bookmark line that says it replaced nothing may have replaced one with no note,** which 0.7.0 and this version
+  both journal as null. A 0.7.0 bookmark with no note before such a line, of its type at its address, is never
+  written: a row with reason `maybe_replaced` names it, `existing` and assumed where the program holds a bookmark of
+  its type there, `failed` where it holds none. That is P6's limit (c).
+- **One read places a group.** The comments of an address, and the bookmarks of one type at an address, are placed
+  from a read taken before any of them is written. A line naming its slot or category takes it, then each 0.7.0 line in
+  journal order takes the slot or category holding its words that no line took, else `Eol` or the empty category where
+  no line took that. A read for each line let a wet pass see what it had written at the address and decide otherwise
+  than the dry pass.
+- **Where another line takes `Eol` or the empty category, a row names the words:** `failed`, with `slot_ambiguous` or
+  `category_ambiguous` and the words in `wanted`, and nothing written, since one line's words over another's lose the
+  other's. That is P6's limit (b). A correction line naming the slot settles a comment.
+- **Corrections settle from the latest.** Each moves the latest 0.7.0 comment standing at its address to its slot, so a
+  second correction settles the one before it. D109 left which of two wins undecided: the first moved the comment, and
+  the second found none.
+- **A `comment` call settles a row only over the words.** On a store that still holds them in their slot, a call over
+  them records them as its `old` and replaces the 0.7.0 line; on a rebuilt store it records none, and the 0.7.0 line
+  stands beside it.
+- **`old_captured` is gone.** A 0.7.0 row in `markup_history` reads as a later one does, with `v: 1`; the tool's
+  description and `prior_markup`'s note say what a format 1 bookmark or comment row does not name.
+- **Left out:** a 0.7.0 line written after a line of this version, as by a session of 0.7.0 writing the `<aa>/` file
+  after this version wrote the flat one. Its `old` replaces no line of this version, so both may come back. The sweep's
+  splits put 0.7.0's calls first, so no sequence writes one.
+- Rejected: a later line in another slot or category replacing a 0.7.0 line. 0.7.0's calls in two slots or categories
+  left both live, and the replay lost one.
+- Rejected: D86's contest, a `failed` row for a 0.7.0 comment beside a later line that does not say it replaced it,
+  where its words stand in no slot. On a rebuilt store that is every such comment, `Ea / Pb`'s among them, with `Eol`
+  free.
+- Rejected: a 0.7.0 line whose `Eol` or empty category another line takes, put in another free slot or category. That
+  is a guess, and words where live never held them break P6.
+- **What the run showed.** The 562 rows that broke a property at 3b12ec3, run alone at the fixed seed and 3 benches at
+  355de34, broke none, in 34 minutes.
+- **What holds it:** `MarkupFoldTests`, for a line a place of its own, replaced by an `old` holding its words and of its
+  type, a bookmark with no note a later line may have replaced, and corrections from the latest;
+  `ReplayIntegrationTests`, for a comment beside a later one on `Eol`, `slot_ambiguous` where `Eol` is another line's
+  and its correction, `category_ambiguous`, `maybe_replaced` on the program that carries the journal and on a rebuilt
+  one, and a group placed from the program before the pass wrote; `ReplaySweepIntegrationTests`, for the named rows of
+  0.7.0's bookmarks and comments and the sweep (D-A2-13); `MarkupJournalTests` and `MarkupSummaryTests`, for a 0.7.0
+  row with no `old_captured`.

@@ -941,6 +941,39 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(("", "a"), (bookmark.Category, bookmark.Comment));
     }
 
+    // The bookmarks of one type at an address are placed from one read taken before the pass writes any, so a bookmark
+    // an earlier line of the same pass wrote is not taken for the one a later line may have replaced: a dry run and a wet
+    // one name it alike.
+    [Fact]
+    public async Task A_format_1_bookmark_with_no_note_is_placed_from_the_program_before_the_pass_wrote()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Bookmark(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, "a", "x", Ct);
+        await bench.WithClientAsync(c => c.SetBookmarkAsync(Sh2Image.LeafOne, "d", "", BookmarkType.Note, Ct));
+        await File.AppendAllLinesAsync(
+            bench.Journal.PathFor(bench.Sha),
+            [FormatOneBookmark(bench.Sha, Sh2Image.LeafOne, null), FormatOneBookmark(bench.Sha, Sh2Image.LeafOne, "d")],
+            Ct);
+
+        var live = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal((0, 3), (Total(live, "applied"), Count(live, "existing", "bookmark")));
+        var onLive = Assert.Single(Rows(live));
+        Assert.Equal(("existing", "maybe_replaced", true), (onLive.Outcome, onLive.Reason, onLive.Assumed));
+
+        await bench.RebuildAsync();
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+        foreach (var report in new[] { dry, wet })
+        {
+            Assert.Equal((2, 1), (Count(report, "applied", "bookmark"), Count(report, "failed", "bookmark")));
+            var row = Assert.Single(Rows(report));
+            Assert.Equal(("failed", "maybe_replaced", null, ""), (row.Outcome, row.Reason, row.Assumed, row.Wanted));
+        }
+        var bookmarks = await bench.WithClientAsync(c => c.GetBookmarksAsync(Sh2Image.LeafOne, Ct));
+        Assert.Equal([("", "d"), ("x", "a")], bookmarks.Select(b => (b.Category, b.Comment)).Order());
+    }
+
     // The calls of the field journals, each line as the release wrote it: replayed on the program that carries them and on
     // a rebuilt one, every place stands as live left it, nothing fails or conflicts, and a second pass applies nothing.
     // 0.7.0's lines name nothing their clear took elsewhere and a candidate's at most eight, with no length, so a place

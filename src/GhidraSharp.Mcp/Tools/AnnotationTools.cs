@@ -601,7 +601,12 @@ public sealed partial class AnnotationTools
         "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
         "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
         "step of its own in that order, so data stands as it stood when each type changed; in one without, a set_type " +
-        "line whose data a later set_type took is superseded. A set_type row's reason is unresolved_type only where no " +
+        "line whose data a later set_type took is superseded. A comment or bookmark line of v:1 names no slot or " +
+        "category, so it stands beside later lines until one's old holds its words: it goes where its words stand, " +
+        "else on Eol or in the empty category, and where another line takes that, a failed row with slot_ambiguous or " +
+        "category_ambiguous names its words and nothing is written; a v:1 bookmark with no note that a later bookmark " +
+        "line there may have replaced is never written, its row's reason maybe_replaced. " +
+        "A set_type row's reason is unresolved_type only where no " +
         "type has the name, engine_refused where the engine refused a type it found. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
@@ -676,8 +681,8 @@ public sealed partial class AnnotationTools
         "taking the project from disk. An edit above the last import is not in this project, an edit with no " +
         "save between it and the next writable_open is lost, and one below the last save may be. A save_attempt " +
         "with no save after it was sent and may have landed, so the edits above it are unknown. A row with " +
-        "v:1 comes from an earlier format: " +
-        "old_captured:false there means the replaced value was not recorded, not that nothing was there. " +
+        "v:1 comes from an earlier format: a comment there names no slot and a bookmark no type or category, " +
+        "and a bookmark with no old replaced no bookmark, or one with no note, as a v:2 one with no old does. " +
         "kinds, since, until and fromProgram each keep only the rows they match, and together only the rows all of them " +
         "match; total then counts the rows kept and unfiltered_total the whole journal. A filtered view is not the " +
         "journal: whether an edit reached the project is said by the import, writable_open, save_attempt and save rows " +
