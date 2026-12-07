@@ -24,11 +24,15 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Comment(string address, string slot, string? old, string text) =>
         $$"""{"v":2,"ts":"t","kind":"comment","actor":"agent","address":"{{address}}","slot":"{{slot}}","old":{{Quoted(old)}},"new":"{{text}}"}""";
 
-    private static string FormatOneComment(string address, string text) =>
-        $$"""{"ts":"t","sha256":"{{Sha}}","actor":"agent","tool":"comment","action":"comment","address":"{{address}}","old":null,"new":"{{text}}"}""";
+    private static string FormatOneComment(string address, string text, string? old = null) =>
+        $$"""{"ts":"t","sha256":"{{Sha}}","actor":"agent","tool":"comment","action":"comment","address":"{{address}}","old":{{Quoted(old)}},"new":"{{text}}"}""";
 
-    private static string Bookmark(string address, string category, string note) =>
-        $$"""{"v":2,"ts":"t","kind":"bookmark","actor":"agent","address":"{{address}}","type":"Note","category":"{{category}}","old":null,"new":"{{note}}"}""";
+    // As 0.7.0 wrote one: a Note, with no type or category on its line.
+    private static string FormatOneBookmark(string address, string? note, string? old = null) =>
+        $$"""{"ts":"t","sha256":"{{Sha}}","actor":"agent","tool":"bookmark","action":"bookmark","address":"{{address}}","old":{{Quoted(old)}},"new":{{Quoted(note)}}}""";
+
+    private static string Bookmark(string address, string category, string note, string? old = null, string type = "Note") =>
+        $$"""{"v":2,"ts":"t","kind":"bookmark","actor":"agent","address":"{{address}}","type":"{{type}}","category":"{{category}}","old":{{Quoted(old)}},"new":"{{note}}"}""";
 
     private static string SetType(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"none","old":null,"new":"{{name}}"}""";
@@ -352,7 +356,8 @@ public sealed class MarkupFoldTests : IDisposable
     [Fact]
     public async Task A_format_1_comment_goes_when_a_later_line_says_it_replaced_that_text()
     {
-        var fold = await FoldAsync(FormatOneComment("10", "first"), FormatOneComment("10", "second"), Comment("10", "Pre", "second", "new words"));
+        var fold = await FoldAsync(
+            FormatOneComment("10", "first"), FormatOneComment("10", "second", old: "first"), Comment("10", "Pre", "second", "new words"));
 
         var edit = Assert.Single(fold.Edits);
         Assert.Equal(("Pre", "new words"), (edit.Slot, edit.Wanted));
@@ -360,13 +365,60 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(2, fold.Superseded);
     }
 
+    // A format 1 line records no slot, so a line saying it replaced nothing wrote another slot, which a replay of the two
+    // brings back as live held them.
     [Fact]
-    public async Task A_format_1_comment_stays_contested_when_a_later_line_does_not_say_so()
+    public async Task A_format_1_comment_stays_beside_a_later_line_that_does_not_say_it_replaced_it()
     {
-        var fold = await FoldAsync(FormatOneComment("10", "old words"), Comment("10", "Pre", null, "new words"));
+        var fold = await FoldAsync(
+            FormatOneComment("10", "first"), FormatOneComment("10", "second"), Comment("10", "Pre", null, "new words"),
+            FormatOneComment("20", "words"), FormatOneComment("20", "words"));
 
         Assert.Equal(0, fold.Superseded);
-        Assert.Equal([(null, true), ("Pre", false)], fold.Edits.Select(e => (e.Slot, e.SlotContested)));
+        Assert.Equal(
+            [("10", null, "first"), ("10", null, "second"), ("10", "Pre", "new words"), ("20", null, "words"), ("20", null, "words")],
+            fold.Edits.Select(e => (e.Address, e.Slot, e.Wanted)));
+    }
+
+    // The line before it in its own slot held those words, so it replaced that line and not the format 1 one.
+    [Fact]
+    public async Task A_line_whose_old_its_own_slots_line_holds_leaves_a_format_1_comment_of_those_words()
+    {
+        var fold = await FoldAsync(FormatOneComment("10", "words"), Comment("10", "Pre", null, "words"), Comment("10", "Pre", "words", "new words"));
+
+        Assert.Equal([(null, "words"), ("Pre", "new words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        Assert.Equal(1, fold.Superseded);
+    }
+
+    // Its old names the bookmark it replaced by type and category, which a format 1 line did not record: words alone tie
+    // the two, and a bookmark of another type is another place.
+    [Fact]
+    public async Task A_format_1_bookmark_goes_when_a_later_line_of_its_type_says_it_replaced_its_words()
+    {
+        var fold = await FoldAsync(
+            FormatOneBookmark("10", "a"), FormatOneBookmark("10", "b"), FormatOneBookmark("10", "c", old: "a"),
+            Bookmark("10", "x", "d", old: "b"), FormatOneBookmark("20", "e"), Bookmark("20", "x", "f", old: "e", type: "Warning"));
+
+        Assert.Equal(
+            [("10", null, "c"), ("10", "x", "d"), ("20", null, "e"), ("20", "x", "f")],
+            fold.Edits.Select(e => (e.Address, e.Category, e.Wanted)));
+        Assert.Equal(["b"], fold.Edits[1].HeldEarlier);
+        Assert.Equal(2, fold.Superseded);
+    }
+
+    // A bookmark line says it replaced nothing over a bookmark with no note too.
+    [Fact]
+    public async Task A_format_1_bookmark_with_no_note_a_later_line_may_have_replaced_says_so()
+    {
+        var fold = await FoldAsync(
+            FormatOneBookmark("10", null), FormatOneBookmark("10", "a"),
+            FormatOneBookmark("20", null), Bookmark("20", "x", "b", type: "Warning"),
+            FormatOneBookmark("30", null), Bookmark("30", "x", "c"),
+            FormatOneBookmark("40", null), FormatOneBookmark("40", "d", old: "z"));
+
+        Assert.Equal(
+            [("10", null, true), ("10", "a", false), ("20", null, false), ("20", "b", false), ("30", null, true), ("30", "c", false), ("40", null, false), ("40", "d", false)],
+            fold.Edits.Select(e => (e.Address, e.Wanted, e.MayBeReplaced)));
     }
 
     // A type that took a type starting elsewhere left nothing of it, and its line says where. Kept in the fold, the type
@@ -409,17 +461,29 @@ public sealed class MarkupFoldTests : IDisposable
     [Fact]
     public async Task A_correction_line_puts_a_format_1_comment_in_the_slot_it_names()
     {
-        // Without it a replay guesses Eol, or with a contest refuses, for a slot the store once showed.
+        // Without it a replay guesses Eol, or with Eol another line's refuses, for a slot the store once showed.
         var fold = await FoldAsync(
             FormatOneComment("10", "old words"),
             Comment("10", "Pre", null, "new words"),
             Correction("10", "Post"),
             Correction("20", "Post"));
 
-        Assert.Equal(
-            [("Pre", "new words", false), ("Post", "old words", false)],
-            fold.Edits.Select(e => (e.Slot, e.Wanted, e.SlotContested)));
+        Assert.Equal([("Pre", "new words"), ("Post", "old words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
         Assert.Equal((2, 0), (fold.Records, fold.Superseded));
+    }
+
+    // Each settles one, the latest first, as each format 1 line is a comment of its own; one past them settles nothing.
+    [Fact]
+    public async Task Corrections_settle_the_format_1_comments_at_an_address_from_the_latest()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "first"),
+            FormatOneComment("10", "second"),
+            Correction("10", "Pre"),
+            Correction("10", "Plate"),
+            Correction("10", "Post"));
+
+        Assert.Equal([("Pre", "second"), ("Plate", "first")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
     }
 
     [Fact]
@@ -428,7 +492,7 @@ public sealed class MarkupFoldTests : IDisposable
         var fold = await FoldAsync(FormatOneComment("10", "old words"), Comment("10", "Pre", null, "new words"), Correction("10", "Pre"));
 
         var edit = Assert.Single(fold.Edits);
-        Assert.Equal(("Pre", "new words", false), (edit.Slot, edit.Wanted, edit.SlotContested));
+        Assert.Equal(("Pre", "new words"), (edit.Slot, edit.Wanted));
         Assert.Equal(["old words"], edit.HeldEarlier);
         Assert.Equal(1, fold.Superseded);
     }

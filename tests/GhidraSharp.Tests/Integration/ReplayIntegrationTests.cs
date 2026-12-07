@@ -489,14 +489,42 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(("", "new words"), (comments.Eol, comments.Pre));
     }
 
+    // A later line that says it replaced nothing wrote another slot than a format 1 comment's, so the format 1 one goes on
+    // Eol where no other line takes it, as on a store rebuilt with neither, and the two stand as live left them.
     [Fact]
-    public async Task A_format_1_comment_no_slot_holds_beside_a_later_comment_is_a_row_and_no_guess()
+    public async Task A_format_1_comment_beside_a_later_comment_in_another_slot_goes_on_Eol()
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
         await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Pre, "new words", Ct));
         await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "old words")], Ct);
         await bench.Journal.AppendCommentAsync(bench.Sha, Sh2Image.LeafOne, "Pre", null, "new words");
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        foreach (var report in new[] { dry, wet })
+        {
+            Assert.Equal((1, 1), (Count(report, "applied", "comment"), Count(report, "existing", "comment")));
+            var row = Assert.Single(Rows(report));
+            Assert.Equal(("applied", "slot_assumed", "Eol", true), (row.Outcome, row.Reason, row.Slot, row.Assumed));
+            AssertAccountedFor(report);
+        }
+        var comments = await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct));
+        Assert.Equal(("old words", "new words"), (comments.Eol, comments.Pre));
+    }
+
+    // Eol is the one slot a replay can give a format 1 comment, and a later line there that says it replaced nothing
+    // holds it, so the format 1 words were elsewhere: a row names them, and nothing is guessed, in a dry run as in a wet
+    // one. A correction line naming their slot settles it.
+    [Fact]
+    public async Task A_format_1_comment_whose_Eol_another_line_takes_is_a_row_and_no_guess()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Eol, "new words", Ct));
+        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "old words")], Ct);
+        await bench.Journal.AppendCommentAsync(bench.Sha, Sh2Image.LeafOne, "Eol", null, "new words");
 
         foreach (var dryRun in new[] { true, false })
         {
@@ -506,13 +534,17 @@ public sealed class ReplayIntegrationTests
             Assert.Equal(("failed", "slot_ambiguous", "old words"), (row.Outcome, row.Reason, row.Wanted));
             AssertAccountedFor(report);
         }
-        Assert.Equal("", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Eol);
+        var comments = await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct));
+        Assert.Equal(("new words", ""), (comments.Eol, comments.Pre));
 
-        // Stating the words settles it: their text is then found, and that is what a format 1 line goes by.
-        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Plate, "old words", Ct));
-        var settled = await bench.ReplayAsync(dryRun: true);
-        Assert.Equal(2, Count(settled, "existing", "comment"));
-        Assert.Equal("slot_recovered", Assert.Single(Rows(settled)).Reason);
+        await File.AppendAllLinesAsync(
+            bench.Journal.PathFor(bench.Sha),
+            [$$"""{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"{{Sh2Image.LeafOne}}","slot":"Pre"}"""],
+            Ct);
+        var settled = await bench.ReplayAsync(dryRun: false);
+        Assert.Empty(Rows(settled));
+        Assert.Equal((1, 1), (Count(settled, "applied", "comment"), Count(settled, "existing", "comment")));
+        Assert.Equal("old words", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Pre);
     }
 
     [Fact]
@@ -835,6 +867,78 @@ public sealed class ReplayIntegrationTests
         Assert.Equal((0, 1), (Total(wet, "applied"), Count(wet, "existing", "bookmark")));
         var bookmark = Assert.Single(await bench.WithClientAsync(c => c.GetBookmarksAsync(Sh2Image.LeafOne, Ct)));
         Assert.Equal(("probe", "look here"), (bookmark.Category, bookmark.Comment));
+    }
+
+    private static string FormatOneBookmark(string sha, string address, string? note, string? old = null) =>
+        $$"""{"ts":"t","sha256":"{{sha}}","actor":"agent","tool":"bookmark","action":"bookmark","address":"0x{{address}}","old":{{(old is null ? "null" : $"\"{old}\"")}},"new":{{(note is null ? "null" : $"\"{note}\"")}}}""";
+
+    // The empty category is the one a replay can give a format 1 bookmark, and a later line there holds it: the format 1
+    // words stand elsewhere live, so on a rebuilt store a row names them, in a dry run as in a wet one, and the later
+    // line's bookmark is not taken for theirs. On live they are found where they stand.
+    [Fact]
+    public async Task A_format_1_bookmark_whose_empty_category_another_line_takes_is_a_row_and_no_guess()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetBookmarkAsync(Sh2Image.LeafOne, "look here", "probe", BookmarkType.Note, Ct));
+        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneBookmark(bench.Sha, Sh2Image.LeafOne, "look here")], Ct);
+        await AnnotationTools.Bookmark(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, "later words", null, Ct);
+
+        var live = await bench.ReplayAsync(dryRun: true);
+        Assert.Equal((0, 2), (Total(live, "applied"), Count(live, "existing", "bookmark")));
+        Assert.Empty(Rows(live));
+
+        await bench.RebuildAsync();
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+        var again = await bench.ReplayAsync(dryRun: false);
+
+        foreach (var report in new[] { dry, wet, again })
+        {
+            var row = Assert.Single(Rows(report));
+            Assert.Equal(("failed", "category_ambiguous", "look here"), (row.Outcome, row.Reason, row.Wanted));
+            AssertAccountedFor(report);
+        }
+        Assert.Equal((1, 1), (Count(dry, "applied", "bookmark"), Count(wet, "applied", "bookmark")));
+        Assert.Equal((0, 1), (Total(again, "applied"), Count(again, "existing", "bookmark")));
+        var bookmark = Assert.Single(await bench.WithClientAsync(c => c.GetBookmarksAsync(Sh2Image.LeafOne, Ct)));
+        Assert.Equal(("", "later words"), (bookmark.Category, bookmark.Comment));
+    }
+
+    // A later bookmark line of its type that says it replaced nothing says so over a bookmark with no note too, so one
+    // with no note from a format 1 line may stand in another category or may be gone: a replay never writes it, and a row
+    // says so, existing and assumed where the program holds a bookmark of its type there, failed where it holds none.
+    [Fact]
+    public async Task A_format_1_bookmark_with_no_note_a_later_line_may_have_replaced_is_a_row_and_never_written()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetBookmarkAsync(Sh2Image.LeafOne, "", "", BookmarkType.Note, Ct));
+        await bench.WithClientAsync(c => c.SetBookmarkAsync(Sh2Image.LeafOne, "a", "x", BookmarkType.Note, Ct));
+        await File.AppendAllLinesAsync(
+            bench.Journal.PathFor(bench.Sha),
+            [FormatOneBookmark(bench.Sha, Sh2Image.LeafOne, null), FormatOneBookmark(bench.Sha, Sh2Image.LeafOne, "a")],
+            Ct);
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var live = await bench.ReplayAsync(dryRun);
+            Assert.Equal((0, 2), (Total(live, "applied"), Count(live, "existing", "bookmark")));
+            var row = Assert.Single(Rows(live));
+            Assert.Equal(("existing", "maybe_replaced", true, ""), (row.Outcome, row.Reason, row.Assumed, row.Wanted));
+        }
+
+        await bench.RebuildAsync();
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+        foreach (var report in new[] { dry, wet })
+        {
+            Assert.Equal((1, 1), (Count(report, "applied", "bookmark"), Count(report, "failed", "bookmark")));
+            var row = Assert.Single(Rows(report));
+            Assert.Equal(("failed", "maybe_replaced", null, ""), (row.Outcome, row.Reason, row.Assumed, row.Wanted));
+        }
+        var bookmark = Assert.Single(await bench.WithClientAsync(c => c.GetBookmarksAsync(Sh2Image.LeafOne, Ct)));
+        Assert.Equal(("", "a"), (bookmark.Category, bookmark.Comment));
     }
 
     // The calls of the field journals, each line as the release wrote it: replayed on the program that carries them and on

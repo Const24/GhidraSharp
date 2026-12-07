@@ -16,7 +16,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="ImportBase">The image base of the import the last line was written under, where a line says.</param>
 /// <param name="Timestamp">When the last line was written.</param>
 /// <param name="InstructionSetBit">On a define_function: the function was decoded under the instruction set its address's low bit named, and is made again by giving the address with the bit.</param>
-/// <param name="SlotContested">On a format 1 comment: a later comment here names a slot and does not say it replaced this text, so nothing says which slot this held or whether it still stands.</param>
+/// <param name="MayBeReplaced">On a format 1 bookmark with no note: a later bookmark line of its type here says it replaced nothing, which is also what it says over a bookmark with no note, so nothing says whether this one still stands.</param>
 /// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
 /// <param name="ClearedAt">On a set_type in a journal replayed in its order: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers; on a format 1 line also the unit that reached its place.</param>
 /// <param name="Repeated">On a set_type in a journal replayed in its order: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
@@ -32,7 +32,7 @@ internal sealed record FoldedEdit(
     IReadOnlyList<string> HeldEarlier,
     string? ImportBase,
     string? Timestamp,
-    bool SlotContested = false,
+    bool MayBeReplaced = false,
     bool InstructionSetBit = false,
     int Line = 0,
     IReadOnlyList<string>? ClearedAt = null,
@@ -163,9 +163,12 @@ internal static partial class MarkupFold
     public static JournalFold Of(IReadOnlyList<MarkupEntry> entries, IReadOnlyDictionary<int, int>? lengthsRead = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        // A null value is a format 1 comment a later line replaced, or a type a later type took: its entry stays so that the
-        // order below holds.
-        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
+        // A null value is a format 1 bookmark or comment a later line replaced, or a type a later type took: its entry stays
+        // so that the order below holds. A format 1 bookmark or comment named no category or slot, so its line is a place
+        // of its own, keyed by the line; every other place has -1 there.
+        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category, int FormatOneLine), FoldedEdit?>();
+        // Those lines' keys by kind, address and a bookmark's type, in the journal's order.
+        var formatOnes = new Dictionary<(string Kind, string Address, string? Type), List<(string, string, string?, string?, string?, int)>>();
         // A type line changes lengths, and data it lays out again grows as far as what stands after it lets it then, so
         // what a set_type did depends on every type line before it, and what it cleared on every set_type: in a journal
         // holding a type line each set_type line is a step of its own, none folded into a later one (D-A2-11).
@@ -237,11 +240,14 @@ internal static partial class MarkupFold
                 var type = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("type") ?? nameof(GhidraSharp.BookmarkType.Note) : null;
                 // A format 1 line recorded no category, which is not the empty one.
                 var category = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("category") ?? (entry.Version == 1 ? null : "") : null;
-                var key = (entry.Kind!, address, slot, type, category);
+                var annotation = entry.Kind is MarkupEntry.CommentKind or MarkupEntry.BookmarkKind;
+                var formatOne = (entry.Kind == MarkupEntry.CommentKind && slot is null) || (entry.Kind == MarkupEntry.BookmarkKind && category is null);
+                var key = (entry.Kind!, address, slot, type, category, formatOne ? line : -1);
 
                 var held = new List<string>();
                 var stepped = inJournalOrder && entry.Kind == MarkupEntry.SetTypeKind;
-                if (places.TryGetValue(key, out var earlier) && earlier is not null)
+                places.TryGetValue(key, out var earlier);
+                if (earlier is not null)
                 {
                     superseded += stepped ? 0 : 1;
                     held.AddRange(earlier.HeldEarlier);
@@ -249,25 +255,39 @@ internal static partial class MarkupFold
                 }
                 Keep(held, entry.Old);
 
-                // A format 1 comment named no slot, so only this line's old text can tie the two together. Holding that
-                // text proves this slot was its place. Anything else may mean another slot, or a store rebuilt in between.
-                var formatOneKey = (MarkupEntry.CommentKind, address, (string?)null, (string?)null, (string?)null);
-                if (slot is not null && places.TryGetValue(formatOneKey, out var formatOne) && formatOne is not null)
+                // Only a line's old ties a format 1 bookmark or comment to a place: a later line here whose old holds its
+                // words, where the line before it in its own category or slot did not hold them, replaced it. Its old
+                // names the latest such line, as lines holding the same words come back the same. A line that does not
+                // say so leaves it standing, since its words may be in another category or slot.
+                if (annotation && !string.IsNullOrEmpty(entry.Old) && earlier?.Wanted != entry.Old
+                    && LatestFormatOne(entry.Kind!, address, type, edit => edit.Wanted == entry.Old) is { } replacedKey)
                 {
-                    if (!string.IsNullOrEmpty(entry.Old) && entry.Old == formatOne.Wanted)
+                    superseded++;
+                    places[replacedKey]!.HeldEarlier.ToList().ForEach(value => Keep(held, value));
+                    places[replacedKey] = null;
+                }
+                // A bookmark line says it replaced nothing over a bookmark with no note too, so a format 1 one of its type
+                // here may be the one it replaced or may stand in another category.
+                if (entry.Kind == MarkupEntry.BookmarkKind && string.IsNullOrEmpty(entry.Old)
+                    && formatOnes.TryGetValue((MarkupEntry.BookmarkKind, address, type), out var marked))
+                {
+                    foreach (var markKey in marked.Where(markKey => places[markKey] is { Wanted: null or "" }))
                     {
-                        superseded++;
-                        formatOne.HeldEarlier.ToList().ForEach(value => Keep(held, value));
-                        places[formatOneKey] = null;
+                        places[markKey] = places[markKey]! with { MayBeReplaced = true };
                     }
-                    else
+                }
+                if (formatOne)
+                {
+                    var byPlace = (entry.Kind!, address, type);
+                    if (!formatOnes.TryGetValue(byPlace, out var lines))
                     {
-                        places[formatOneKey] = formatOne with { SlotContested = true };
+                        formatOnes[byPlace] = lines = [];
                     }
+                    lines.Add(key);
                 }
 
                 // A rename says what the function is called now, and that function's own line no longer does.
-                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null);
+                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null, -1);
                 if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function) && function is not null)
                 {
                     places[functionKey] = function with { Wanted = null };
@@ -283,7 +303,7 @@ internal static partial class MarkupFold
                     var typed = places.Where(place => place.Key.Kind == MarkupEntry.SetTypeKind && place.Value is not null).Select(place => place.Key.Address);
                     foreach (var taken in ClearedBy(address, LengthOf(line), entry.Old, typed))
                     {
-                        var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null);
+                        var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null, -1);
                         if (places.TryGetValue(takenKey, out var there) && there is not null)
                         {
                             superseded++;
@@ -383,18 +403,34 @@ internal static partial class MarkupFold
             }
         }
 
-        // The format 1 comment standing at the address goes to the slot the line names, where a replay takes it as stated.
-        // A comment already in that slot is the earlier or the later of the two, and the earlier is the later one's past.
+        // The latest format 1 line standing of the kind at the address, and of the bookmark type, that matches.
+        (string, string, string?, string?, string?, int)? LatestFormatOne(string kind, string address, string? type, Func<FoldedEdit, bool> matches)
+        {
+            if (formatOnes.TryGetValue((kind, address, type), out var keys))
+            {
+                for (var i = keys.Count - 1; i >= 0; i--)
+                {
+                    if (places[keys[i]] is { } edit && matches(edit))
+                    {
+                        return keys[i];
+                    }
+                }
+            }
+            return null;
+        }
+
+        // The latest format 1 comment standing at the address goes to the slot the line names, where a replay takes it as
+        // stated; a second correction there settles the one before it. A comment already in that slot is the earlier or
+        // the later of the two, and the earlier is the later one's past.
         void SettleFormatOneSlot(string address, string slot)
         {
-            var formatOneKey = (MarkupEntry.CommentKind, address, (string?)null, (string?)null, (string?)null);
-            if (!places.TryGetValue(formatOneKey, out var formatOne) || formatOne is null)
+            if (LatestFormatOne(MarkupEntry.CommentKind, address, null, _ => true) is not { } formatOneKey)
             {
                 return;
             }
+            var settled = places[formatOneKey]! with { Slot = slot };
             places[formatOneKey] = null;
-            var settled = formatOne with { Slot = slot, SlotContested = false };
-            var key = (MarkupEntry.CommentKind, address, (string?)slot, (string?)null, (string?)null);
+            var key = (MarkupEntry.CommentKind, address, (string?)slot, (string?)null, (string?)null, -1);
             if (places.TryGetValue(key, out var there) && there is not null)
             {
                 superseded++;
