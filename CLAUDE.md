@@ -99,7 +99,7 @@ the same prerequisites, and runs alone with
 `GHIDRASHARP_REPLAY_SWEEP`, on as the strict variable is, runs the replay sweep, the one test a strict run skips without
 it. `ReplaySweepIntegrationTests` takes live sequences of `define_struct`, `set_type`, `clear_data`, `bookmark` and `comment`
 calls over its letters, in tiers: its named rows; every sequence of the core letters up to `GHIDRASHARP_REPLAY_SWEEP_LENGTH`
-(3) and of the data letters up to one call less, every one of all letters that takes a bookmark or comment letter up to one
+(3) and of the data letters up to one call less, every one of all letters that takes a bookmark, comment or spelling letter up to one
 call less than `GHIDRASHARP_REPLAY_SWEEP_ANNOTATED` (3), and every one of the bookmark letters at 0x20a0, and of the comment
 letters there, up to it; every sequence of the core letters up to `GHIDRASHARP_REPLAY_SWEEP_HELD` (5) that holds data short, as
 its layout model reads it, and `GHIDRASHARP_REPLAY_SWEEP_HELD_SAMPLE` (300) of those that do through the other data
@@ -109,10 +109,10 @@ of `ReplaySweepRegressions.txt`; and `GHIDRASHARP_REPLAY_SWEEP_SAMPLE` (300) lon
 `GHIDRASHARP_REPLAY_SWEEP_ANNOTATED_SAMPLE` (150) over all letters that take a bookmark or comment letter, drawn on each run
 from a seed the log names, which `GHIDRASHARP_REPLAY_SWEEP_SEED` sets. A file `GHIDRASHARP_REPLAY_SWEEP_LIST` names holds
 sequences to take instead. It runs `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches at once (6, at most 8), replays each journal
-on the live program and on a rebuilt store, and writes each sequence that breaks one of its seven properties to the TSV
+on the live program and on a rebuilt store, and writes each sequence that breaks one of its eight properties to the TSV
 `GHIDRASHARP_REPLAY_SWEEP_TSV` names, and each the model reads otherwise than live took it to a `.model.tsv` beside it;
 either fails it. Its `.log` names the commit and the seed and gives each row's verdict as it ends, so a stopped sweep is
-finished by a list of the rows it did not reach (D-A2-13). With 3 benches it takes about eight hours; its named rows run in
+finished by a list of the rows it did not reach (D-A2-13). With 3 benches it takes about ten hours; its named rows run in
 every run. Run it whole at each change to the fold or the replay, and add each sequence it finds to the regression list:
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-method "*Every_sequence_up_to_a_length*"`.
 

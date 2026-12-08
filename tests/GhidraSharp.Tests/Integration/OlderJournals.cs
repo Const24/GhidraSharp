@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Correctness;
 
@@ -40,10 +41,11 @@ internal static class OlderJournals
     /// <summary>
     /// The edit lines of a program's journal from line <paramref name="from"/> of its file on, written again as
     /// <paramref name="writer"/> wrote them: a candidate's in place, without the <c>length</c> it never wrote; 0.7.0's in
-    /// its format 1, in the file of its layout, where this version reads them among its own by their time. Gives each line
-    /// as this version wrote it.
+    /// its format 1, in the file of its layout, where this version reads them among its own by their time. A line of
+    /// <paramref name="spellings"/>, by its index in the file, takes the address as the call spelled it: 0.7.0 kept that
+    /// spelling, a candidate wrote it in AddressForm's form. Gives each line as this version wrote it.
     /// </summary>
-    public static List<JsonObject> Rewrite(MarkupJournalFiles files, int from, string writer)
+    public static List<JsonObject> Rewrite(MarkupJournalFiles files, int from, string writer, IReadOnlyDictionary<int, string>? spellings = null)
     {
         var lines = File.ReadAllLines(files.Flat, Encoding.UTF8);
         var kept = new List<string>();
@@ -59,16 +61,21 @@ internal static class OlderJournals
                 continue;
             }
             taken.Add((JsonObject)line.DeepClone());
+            var spelled = spellings?.GetValueOrDefault(i);
             if (writer == V070)
             {
                 // A kind 0.7.0 had no line for is a call that release did not have, which the writer tier never takes.
                 Assert.Contains(kind, FormatOneKinds);
-                formatOne.Add(FormatOne(line, files.Sha));
+                formatOne.Add(FormatOne(line, files.Sha, spelled));
             }
             else
             {
                 line.Remove("length");
                 line["source_revision"] = Revisions[writer];
+                if (spelled is not null)
+                {
+                    line["address"] = AddressForm.Normalize(spelled);
+                }
                 kept.Add(line.ToJsonString(Relaxed));
             }
         }
@@ -84,7 +91,7 @@ internal static class OlderJournals
 
     // 0.7.0's line: the record it serialized with the default encoder, its address as the call spelled it, and for a type
     // the name of the data that started at the address before, or none where the address was inside data.
-    private static string FormatOne(JsonObject line, string sha)
+    private static string FormatOne(JsonObject line, string sha, string? spelled)
     {
         var kind = (string)line["kind"]!;
         var address = (string)line["address"]!;
@@ -96,7 +103,7 @@ internal static class OlderJournals
             ["actor"] = "agent",
             ["tool"] = kind,
             ["action"] = kind,
-            ["address"] = "0x" + address,
+            ["address"] = spelled ?? ("0x" + address),
             ["old"] = kind == SetTypeKind ? FormatOneOld(old, address) : old,
             ["new"] = (string?)line["new"],
         }.ToJsonString();

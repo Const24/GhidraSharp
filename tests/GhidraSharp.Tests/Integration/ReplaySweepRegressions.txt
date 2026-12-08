@@ -634,3 +634,13 @@ X8 N0 X8 C8 Q4 C8
 0.7.0: Bxf / Bxf
 0.7.0: Ea / Pb
 0.7.0: Ea / Pa
+
+# A2's fourth piece: the third check's findings in the sweep's letters. A correction with no text settling a clear (F1)
+# or settling the latest comment where the store holds it in a slot no line names (F2), and one address in two
+# spellings (F3). The writer tier takes the first two too, and the list keeps them should its cut change.
+0.7.0: Ea Pb E / cP
+0.7.0: Ea Pb Lc / cP
+0.7.0: Ea rPb
+0.7.0: Byb rBxa
+rc.2: Ed rEa
+Ed rEa
