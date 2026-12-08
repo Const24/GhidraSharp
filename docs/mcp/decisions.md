@@ -5741,7 +5741,8 @@ and `set_type` read the name and the data they replaced before writing, as its s
 - Rejected: a 0.7.0 line whose `Eol` or empty category another line takes, put in another free slot or category. That
   is a guess, and words where live never held them break P6.
 - **What the run showed.** The 562 rows that broke a property at 3b12ec3, run alone at the fixed seed and 3 benches at
-  355de34, broke none, in 34 minutes.
+  355de34, broke none, in 34 minutes. The whole sweep at e509845, its 7,217 sequences and the 126 taken beside a refused
+  call, at the fixed seed and 3 benches, broke none, in 7 hours 23 minutes.
 - **What holds it:** `MarkupFoldTests`, for a line a place of its own, replaced by an `old` holding its words and of its
   type, a bookmark with no note a later line may have replaced, and corrections from the latest;
   `ReplayIntegrationTests`, for a comment beside a later one on `Eol`, `slot_ambiguous` where `Eol` is another line's
