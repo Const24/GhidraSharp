@@ -624,13 +624,18 @@ public sealed partial class AnnotationTools
         "category, so it stands beside later lines until one's old holds its words: it goes where its words stand, " +
         "else on Eol or in the empty category, and where another line takes that, a failed row with slot_ambiguous or " +
         "category_ambiguous names its words and nothing is written; a v:1 bookmark with no note that a later bookmark " +
-        "line there may have replaced is never written, its row's reason maybe_replaced. " +
+        "line there may have replaced is never written, its row's reason maybe_replaced. A row naming a v:1 comment's " +
+        "words gives in correction the line to append once its slot is known: a correction line settles the v:1 " +
+        "comment its text names, or with no text the latest with words, in its slot, unless the program holds the words " +
+        "in a slot no line naming its slot takes, and one that settles nothing is an existing row of kind correction. " +
+        "Lines at one address are one place in every spelling the program reads as that address. " +
         "A set_type row's reason is unresolved_type only where no " +
         "type has the name, engine_refused where the engine refused a type it found. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
         "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
-        "clean has a row. conflict means the place holds a value the journal never recorded, or that a type's bytes " +
+        "clean has a row. conflict means the place holds another value than the journal's line wants there, on a " +
+        "journal these tools wrote one it never recorded, or that a type's bytes " +
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
         "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
@@ -642,7 +647,7 @@ public sealed partial class AnnotationTools
         MarkupJournal journal,
         [Description("The program_id to compare with its journal.")] string programId,
         [Description("Read and report, writing nothing. Defaults to true.")] bool dryRun = true,
-        [Description("Who wins where the program holds a value the journal never recorded: keep_journal (default), since analysis can be run again and the journal cannot, or keep_program."), AllowedValues("keep_journal", "keep_program")] string onConflict = "keep_journal",
+        [Description("Who wins where the program holds another value than the journal's line: keep_journal (default), since analysis can be run again and the journal cannot, or keep_program."), AllowedValues("keep_journal", "keep_program")] string onConflict = "keep_journal",
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)

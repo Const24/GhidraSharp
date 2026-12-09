@@ -131,7 +131,7 @@ commit the server that wrote it was built from (D164):
 | `jvm_death`       | `exitCode`, `killedFor`, `edits`, `scripts`                                                     |
 | `quarantine`      | `path`, `reason`                                                                                |
 | `replay`          | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`              |
-| `correction`      | `of`, `address`, `slot`                                                                         |
+| `correction`      | `of`, `address`, `slot`, `text` (optional)                                                      |
 
 The table gives the names in the file. `markup_history` replies with every field in snake_case, as every reply is (D55):
 `engineVersion` reaches a caller as `engine_version`, and a range's `fileOffset` in `placement.memory_plan` as `file_offset`.
@@ -157,11 +157,16 @@ What the lines say beyond their fields:
   `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
   The fold keeps no intent from it, and a replay does not run it (D138).
 - `correction`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever
-  learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot, named in the
-  server's spelling whatever the case, and a `slot` that is no `CommentType` name settles nothing.
+  learned it, never by this server, and read from any `actor`, in the journal's order: it settles the latest format 1
+  comment there whose words are its `text`, or with no `text` the latest with words no correction settled, and the fold
+  states that comment's line in the slot, named in the server's spelling whatever the case. A later correction of the
+  same comment replaces the earlier; one that settles none, two that put two comments in one slot, and a `slot` that is
+  no `CommentType` name settle nothing, and a replay names each by a row (D109, D-A2-15).
 
-A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`), and a format 1
-`address` that does not read as one, such as a symbol name a caller passed, is left as it was written.
+A null means nothing there, or not known yet. Every address read from a line goes through one normalizer (`AddressForm`), and
+a format 1 `address` that does not read as one, such as a symbol name a caller passed, is left as it was written. An
+edit's line holds the program's own print of its address, and a replay reads every line's address as that print before
+the fold, so spellings the program reads as one address are one place and one offset in two spaces is two (D-A2-15).
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
 `writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
@@ -173,7 +178,9 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
 `MarkupReplay` replays with the type lines in the journal's order (D-A2-11). A format 1 bookmark or comment line, which names
 no category or slot, is a place of its own until a later line's `old` holds its words, and `MarkupReplay` places the
-comments, and the bookmarks of a type, at one address from one read (D-A2-14). Only `agent` edits are intent.
+comments, and the bookmarks of a type, at one address from one read (D-A2-14). A comment a correction settled takes the
+correction's slot unless the program holds its words in a slot no line naming its slot takes (D-A2-15). Only `agent`
+edits are intent.
 A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old` there is what the

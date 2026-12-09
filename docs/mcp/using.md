@@ -644,13 +644,16 @@ comes back as they left it, each place typed at the type and length they left an
 bookmark and comment with its words where they left it, with no `failed` and no `conflict` row, and a second replay applies
 nothing. A line an earlier version wrote may come back otherwise, or a `failed` row name it, where it did not record what that
 takes: the items below on a `set_type` line written before `length` and on a format 1 bookmark or comment line say where.
+An address is the one the program reads: lines at `0x1000`, `1000`, `0x00001000` and `ram:1000`, where the program reads the four
+as one address, are lines at one place, of every kind and version, and the same offset in two address spaces is two places.
+The replay asks the program for its own print of each address before it writes, and an edit's line holds that print.
 A dry run counts what a wet one would, kind by kind, since
 everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
 makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
 
-- **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
-  `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and
-  `detail` says from
+- **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote one it
+  never recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its
+  type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
   where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
   conflict, and
   the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
@@ -692,14 +695,22 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
   since a line says that over a bookmark with no note too: its row has reason `maybe_replaced`, `existing` and `assumed`
   where the program holds a bookmark of that type there, `failed` where it holds none.
 - **A comment from a format 1 line** found with its words has a row saying `slot_recovered`, and one written on `Eol` a row
-  saying `slot_assumed` and `assumed`. One left `slot_ambiguous` is settled by a line appended by whoever learned the slot,
-  from a store that still showed it, say:
-  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
-  such line and reads it from any `actor`: the latest format 1 comment standing at the address then goes in that slot as if
-  a line had stated it there, and a second correction settles the one before it. `address` is the
-  format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
-  that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes one of the names
-  `comment` lists for its `commentType`, in any case; a slot that is no such name settles nothing.
+  saying `slot_assumed` and `assumed`. Each such row, and a `slot_ambiguous` one, gives the words in `wanted` and in
+  `correction` the line that settles them, for whoever learned their slot from a store that still showed it to append with
+  `<slot>` made that slot, as it stands or with the time it was appended as `ts`:
+  `{"v":2,"kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre","text":"the words"}`. The server
+  writes no such line and reads it from any `actor`, in the journal's order.
+- **A correction** settles one format 1 comment at its `address`, which is read as the program reads it, in any spelling:
+  with `text`, the latest before it whose words are that text exactly, the whole string, and that no line replaced;
+  without `text`, the latest with words that no correction settled, never a clear; with an empty `text`, none. That
+  comment then stands as if its line had stated the slot, where it was written, so a later line there whose `old` holds
+  its words replaces it. A later correction of the same comment replaces the earlier, so a wrong one is repaired by
+  appending the right one, and two corrections that put two comments in one slot settle neither. The program outranks a
+  correction: where it holds the words in a slot no line naming its slot takes, they are found there and nothing is
+  written, with a `slot_recovered` row where that is not the correction's slot, and where it holds them nowhere, they go in
+  the correction's slot. A correction that settles nothing changes nothing and is an `existing` row of kind
+  `correction`: reason `nothing_to_settle`, with the words a `text` can name there in `standing`, `slot_contested`, or
+  `unknown_slot` where `slot` is none of the names `comment` lists for its `commentType`, which it takes in any case.
 
 `transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
 `replay_markup` has nothing to go by. It fingerprints both programs, makes every match before it carries anything, and writes

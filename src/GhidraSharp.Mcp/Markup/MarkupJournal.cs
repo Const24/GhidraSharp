@@ -12,7 +12,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <summary>
 /// One line of a program's journal as a reader sees it, in either format. Lines with no <c>v</c> are
 /// format 1 and stay as they were written; here their <c>tool</c> reads as <c>kind</c> and their address
-/// in the one spelling. A <c>null</c> means nothing there, or not known yet.
+/// in <see cref="AddressForm"/>'s form. A <c>null</c> means nothing there, or not known yet.
 /// </summary>
 public sealed record MarkupEntry
 {
@@ -50,7 +50,10 @@ public sealed record MarkupEntry
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
     [JsonPropertyName("actor")] public string? Actor { get; init; }
 
-    /// <summary>The address an edit applies to, in the one spelling.</summary>
+    /// <summary>
+    /// The address an edit applies to, in <see cref="AddressForm"/>'s form. A line this version writes holds the program's
+    /// own print of it, and a replay reads every line's as that print, so two spellings of one address meet (D-A2-15).
+    /// </summary>
     [JsonPropertyName("address")] public string? Address { get; init; }
 
     /// <summary>

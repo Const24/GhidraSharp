@@ -391,7 +391,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **Every new line opens with `v`, `ts`, `kind` and `actor`.** `tool`, `action` and the `sha256` on each edit are gone: read
   `kind ?? tool`. A line with no `v` is format 1, whose `old` is what the call read as it wrote, as on a new line; a format 1
   bookmark's `null` there is no bookmark or one with no note, as a new one's is. `comment` records its `slot`, `bookmark`
-  its `type` and `category`, and addresses have one spelling. ([D-A2-14](docs/mcp/decisions.md))
+  its `type` and `category`, and an edit's `address` is the program's own print of it, lowercase, with no `0x` or leading
+  zeros and with its space where the program prints one, so each address has one spelling.
+  ([D-A2-14, D-A2-15](docs/mcp/decisions.md))
 - **Every new line ends with `source_revision`,** the commit the server that wrote it was built from, 40 hexadecimal digits, or
   null where its build read none. A `markup_history` row has it too; a line from 0.7.x has none.
   ([D164](docs/mcp/decisions.md))
@@ -414,8 +416,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   saying so. The `import` line carries `imported_at` for it, the time the store's record of the same import gives.
   ([D158](docs/mcp/decisions.md))
 - **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
-  still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
-  ([D109](docs/mcp/decisions.md))
+  still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…,"text":…}`, from any `actor`, `text`
+  optional. The server writes none. ([D109, D-A2-15](docs/mcp/decisions.md))
 - **`run_script` on a program opened read-only writes no line and no copy of the script,** as on a snapshot, so `scripts` in
   `prior_markup` counts runs on a writable program alone. ([D129](docs/mcp/decisions.md))
 - **A line of kind `analyze` records a run of `analyze`:** `start` and `end`, null for the whole program, `analyzers`,
@@ -859,10 +861,13 @@ below says what an older server answers, it is one that reports this client's wi
   what the program holds on every byte the type covers: a data item that starts below the address or further in, or code. On
   undefined bytes `data_at` points at `asType`. ([D106](docs/mcp/decisions.md))
 - **A `correction` line names the slot a format 1 comment held,** which its own line did not record. Appended to the journal by
-  whoever read the slot off a store that still showed it, from any `actor`, it makes `replay_markup` put the latest format 1
-  comment standing at its address in that slot as stated, where it guesses `Eol` or, with `Eol` another line's, names it
-  `slot_ambiguous`; a second correction settles the one before it. `slot` is a comment type's name in any case.
-  ([D109, D-A2-14](docs/mcp/decisions.md))
+  whoever read the slot off a store that still showed it, from any `actor`, it makes `replay_markup` put a format 1 comment
+  standing at its address in that slot as stated, where it guesses `Eol` or, with `Eol` another line's, names it
+  `slot_ambiguous`: the latest whose words are its `text`, or with no `text` the latest with words, never a clear. Its address
+  is read as the program reads it, and a later correction of the same comment replaces the earlier. The program outranks it
+  where it holds the words in a slot no line naming its slot takes, and one that settles nothing is a row. Each `slot_assumed` and
+  `slot_ambiguous` row gives the line to append. `slot` is a comment type's name in any case.
+  ([D109, D-A2-14, D-A2-15](docs/mcp/decisions.md))
 - **A journal older than the `placement` field gets it back by an appended line.** Only an import line's `placement` is read
   when a wiped store is opened, from any `actor`; `docs/mcp/using.md` shows the line to append.
 - **`call_graph` with `direction` `path` has `functions_not_disassembled`:** the start, or the functions the search reached with
@@ -1019,7 +1024,7 @@ below says what an older server answers, it is one that reports this client's wi
   writes, and drops the journal's places inside it as for a line that holds one; where lines replay in order, a 0.7.0
   line's clear, which names only the data that started at its place, also takes an earlier line's data that reached the
   place from before it. ([D-A2-11](docs/mcp/decisions.md))
-- **A 0.7.0 bookmark or comment no later line replaced is no longer lost.** Its line names no category or slot, and a
+- **A 0.7.0 bookmark or comment no later line replaced comes back, or a row names it.** Its line names no category or slot, and a
   replay kept one line's words where 0.7.0 left two in two categories or slots, took the bookmark another line stood
   for, so a second replay wrote it again, kept one a later line had replaced in a named category, and failed one a
   later line left standing in another slot. Each such line now stands until a later line's `old` holds its words, and
@@ -1027,6 +1032,11 @@ below says what an older server answers, it is one that reports this client's wi
   empty category or on `Eol`, and where another line takes that, the one place a replay gives such a line, a `failed`
   row with `category_ambiguous` or `slot_ambiguous` names its words. One with no note a later line may have replaced
   is a `maybe_replaced` row, never written. ([D-A2-14](docs/mcp/decisions.md))
+- **Lines at one address in two spellings are one place.** 0.7.0 kept each call's spelling, and every version kept a space
+  name a caller gave, so `0x1000` and `ram:1000` were two places: a replay wrote both, a dry run counted otherwise than a
+  wet one, a second replay met a conflict, and a later line did not replace an earlier one, a correction included. A replay
+  now reads each address as the program prints it, so lines the program reads as one address meet, and the same offset
+  in two spaces stays two. ([D-A2-15](docs/mcp/decisions.md))
 - **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,
@@ -1198,7 +1208,7 @@ below says what an older server answers, it is one that reports this client's wi
 - Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
   and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
-  address is put in the one spelling.
+  address is lowercased and stripped of `0x` and leading zeros.
 - `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. It opens that
   store now, and an entry point still compares with its space. Why: the comment on `SameBase` in
   [`SessionManager.Importing.cs`](src/GhidraSharp.Mcp/Session/SessionManager.Importing.cs).

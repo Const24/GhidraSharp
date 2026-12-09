@@ -5756,10 +5756,10 @@ and `set_type` read the name and the data they replaced before writing, as its s
   than the dry pass.
 - **Where another line takes `Eol` or the empty category, a row names the words:** `failed`, with `slot_ambiguous` or
   `category_ambiguous` and the words in `wanted`, and nothing written, since one line's words over another's lose the
-  other's. That is P6's limit (b). A correction line naming the slot settles a comment.
-- **Corrections settle from the latest.** Each moves the latest 0.7.0 comment standing at its address to its slot, so a
-  second correction settles the one before it. D109 left which of two wins undecided: the first moved the comment, and
-  the second found none.
+  other's. That is P6's limit (b). The row gives the correction line that settles the comment it names (D-A2-15).
+- **Corrections settle the comment they name, as D-A2-15 has it.** Here each moved the latest 0.7.0 comment at its address,
+  a clear among them, to its slot, so a correction after a clear settled the clear. D109 left which of two wins undecided:
+  the first moved the comment, and the second found none.
 - **A `comment` call settles a row only over the words.** On a store that still holds them in their slot, a call over
   them records them as its `old` and replaces the 0.7.0 line; on a rebuilt store it records none, and the 0.7.0 line
   stands beside it.
@@ -5779,9 +5779,63 @@ and `set_type` read the name and the data they replaced before writing, as its s
   355de34, broke none, in 34 minutes. The whole sweep at e509845, its 7,217 sequences and the 126 taken beside a refused
   call, at the fixed seed and 3 benches, broke none, in 7 hours 23 minutes.
 - **What holds it:** `MarkupFoldTests`, for a line a place of its own, replaced by an `old` holding its words and of its
-  type, a bookmark with no note a later line may have replaced, and corrections from the latest;
+  type, a bookmark with no note a later line may have replaced, and corrections (D-A2-15);
   `ReplayIntegrationTests`, for a comment beside a later one on `Eol`, `slot_ambiguous` where `Eol` is another line's
   and its correction, `category_ambiguous`, `maybe_replaced` on the program that carries the journal and on a rebuilt
   one, and a group placed from the program before the pass wrote; `ReplaySweepIntegrationTests`, for the named rows of
   0.7.0's bookmarks and comments and the sweep (D-A2-13); `MarkupJournalTests` and `MarkupSummaryTests`, for a 0.7.0
   row with no `old_captured`.
+
+## D-A2-15 — an address is the program's own print of it, and a correction settles the comment its words name
+
+**Proposed (amends D109's correction, D-A2-14's corrections and its row's correction line, and an address kept in the
+caller's spelling, as D-A2-14 and `MarkupJournal` had it).** D-A2-13's sweep, widened with addresses spelled with their
+space's name (`ram:20a0`) and with `0x`, uppercase digits and leading zeros, and with correction lines appended by hand
+after 0.7.0's comments, broke a property on 803 of its 9,743 rows at e174d19, at its fixed seed and 3 benches, in 10 hours
+52 minutes. Each of the 803 carried a spelled address or a correction. The third piece's check had shown their three
+causes on stores 0.7.0 marked up:
+
+- 568 rows: a line kept its caller's spelling, so `0x20e0` and `ram:000020e0` were two places. A later line in one
+  spelling never replaced an earlier one in the other (`B rBc`), two 0.7.0 lines each took `Eol` or the empty category
+  (`Ea rPb`), one mark called twice was planned twice dry and found done wet (`I4 rI4`), a correction in another spelling
+  settled nothing, and a type's range missed one at another spelling (`rI4 N0`).
+- 146 rows: a correction with no `text` settled the latest 0.7.0 comment, a clear among them (`Pb E E / cP`), and one
+  naming its words was read without them (`Pb E Ea / cPb`).
+- 89 rows: the replay on live wrote a settled comment in the correction's slot where the program held its words in
+  another (`E E Pb / cL`). And a row's correction line named a slot alone, so on a store with two rows at one address
+  the line given for the earlier settled the later.
+
+- **An address is the program's own print of it.** `replay_markup` asks the program for its print of each distinct
+  address once, between reading the journal and folding it, for every line with one, corrections included, and folds
+  each line at `AddressForm`'s form of that print. An address the program refuses, and a format 1 line's symbol name,
+  keep their text. `comment`, `bookmark`, `set_type` and `rename` journal that print, so a line of this version holds one
+  spelling. The proto and the wire revision are unchanged.
+- **A correction names its comment by `text`.** With `text`, it settles the latest format 1 comment at its address
+  before it whose words are exactly the text and that no later line replaced; an empty `text` names none. Without
+  `text`, the form rc.1 and rc.2 documented, it settles the latest one before it with words that no correction settled,
+  never a clear. Corrections are read in journal order, and a later one naming the same comment replaces the earlier.
+  Two that put two comments in one slot settle neither.
+- **The program outranks a correction.** A settled comment whose words the program holds in a slot no line naming that
+  slot takes is found there, and nothing is written; where that is not the correction's slot, an `existing` row,
+  `slot_recovered`, says so.
+  Where the program holds them nowhere, they go in the correction's slot alone. So no replay on live writes for a
+  correction, and one naming another slot than live's shows on a rebuilt store alone.
+- **A correction that settles nothing is a row:** `existing`, of kind `correction`, in each replay, with reason
+  `nothing_to_settle` and the words that stand at its address in `standing`, `slot_contested`, or `unknown_slot`. It
+  changes nothing.
+- **A row says which comment it names.** `slot_ambiguous` and `slot_assumed` rows carry the comment's words in `wanted`
+  and in `correction` the line that settles it, its `text` those words.
+- **What changes against D109:** the field `text`; a correction with none never settles a clear, and of two naming one
+  comment the later wins where D109 left it undecided; the program outranks a correction; a correction that settles
+  nothing is a row where D109 made it a silent record; and its address, as every line's, is read as the program prints it.
+- Rejected: meeting spellings by their text, dropping a space's name. On a program with several spaces, or with an
+  overlay, the same offset in two spaces is two places, and only the program says which space a bare offset reads in.
+- Rejected: a correction with no `text` settling the latest line, a clear included. A clear holds no words to place, and
+  the comment the row named stayed unsettled.
+- Rejected: a settled comment taking the correction's slot over the slot the program holds its words in. On live that
+  wrote over another comment's words.
+- **What the run showed:** to be filled in from the runs at the fixed head.
+- **What holds it:** `MarkupFoldTests`, for each correction rule; `ReplaySpellingIntegrationTests`, for one address in
+  two spellings, the corrections that name their comments, and a correction that settles nothing, on a rebuilt store and
+  on live; `AddressSpaceEdgeTests`, for one address in two spellings on a program that prints every address with its
+  space, and the same offset in another space; `ReplaySweepIntegrationTests`, for the named rows and the sweep (D-A2-13).
