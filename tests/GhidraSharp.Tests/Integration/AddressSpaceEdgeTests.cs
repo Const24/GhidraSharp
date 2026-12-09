@@ -1,10 +1,12 @@
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
-/// Reads and calls where an address is not a plain byte offset, on an AVR8 code space that counts words,
-/// and a read that reaches the top of an address space.
+/// Reads, calls and a journal's replay where an address is not a plain byte offset, on an AVR8 code space that
+/// counts words, and a read that reaches the top of an address space.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Ghidra servers")]
@@ -203,4 +205,107 @@ public sealed class AddressSpaceEdgeTests
         Assert.Equal(NavigationTools.HexDump(image), ToolReply.Field(reply, "dump"));
         Assert.Equal("end_of_memory", ToolReply.Field(reply, "stopped_by"));
     }
+
+    // Calls at code:0040 given as 0x40 and as code:0040, and one at mem:0040, the data space's byte at the same offset,
+    // which the language's default blocks map.
+    private static readonly (bool Comment, string At, string Place, string Words)[] TwoSpellings =
+    [
+        (true, "0x40", "Eol", "eol words"),
+        (true, "code:0040", "Pre", "pre words"),
+        (true, "code:0040", "Eol", "eol later"),
+        (false, "0x40", "x", "x note"),
+        (false, "code:0040", "y", "y note"),
+        (false, "code:0040", "x", "x later"),
+        (true, "mem:0040", "Eol", "other space"),
+    ];
+
+    // Here the program prints every address with its space, so lines written as 0x40 and as code:0040 are one place
+    // only by the program's own print of each (D-A2-15), as they were live, and the same offset in the data space stays
+    // a place of its own. Rebuilt from the journal as each release wrote it, dry and wet agree and a second replay
+    // writes nothing; rc.2's lines, which name their slot and category, come back as live left them, and of 0.7.0's,
+    // which name neither, the first left at the place takes the default and a failed row names the second.
+    [Theory]
+    [InlineData(OlderJournals.V070)]
+    [InlineData(OlderJournals.Rc2)]
+    public async Task Two_spellings_of_one_address_are_one_place_and_another_space_stays_another(string writer)
+    {
+        var image = CallsWhereAddressesCountWords();
+        await using var live = await ToolBench.OpenAsync(image, writable: true, "0x0", WordAddressed);
+        var files = await JournalFilesOfAsync(live);
+        Assert.NotNull((await live.ClientCallAsync(client => client.DescribeAddressAsync("mem:0040", Ct))).MemoryBlock);
+        var from = File.Exists(files.Flat) ? File.ReadAllLines(files.Flat).Length : 0;
+        foreach (var (comment, at, place, words) in TwoSpellings)
+        {
+            _ = comment
+                ? await AnnotationTools.Comment(live.Sessions, live.Journal, live.ProgramId, at, words, place, Ct)
+                : await AnnotationTools.Bookmark(live.Sessions, live.Journal, live.ProgramId, at, words, place, Ct);
+        }
+        // This version writes each line at the program's own print of its address.
+        Assert.Equal(
+            ["code:40", "code:40", "code:40", "code:40", "code:40", "code:40", "mem:40"],
+            (await live.Journal.ReadAsync(files.Sha, Ct)).Where(line => line.IsEdit).Select(line => line.Address));
+        OlderJournals.Rewrite(files, from, writer, TwoSpellings.Select((call, i) => (from + i, call.At)).ToDictionary());
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var onLive = await AnnotationTools.ReplayMarkup(live.Sessions, live.Journal, live.ProgramId, dryRun, ct: Ct);
+            Assert.Equal((0, 0, 0), (Total(onLive, "applied"), Total(onLive, "conflict"), Total(onLive, "failed")));
+        }
+
+        await using var rebuilt = await ToolBench.OpenAsync(image, writable: true, "0x0", WordAddressed);
+        var rebuiltFiles = await JournalFilesOfAsync(rebuilt);
+        Assert.Equal(files.Sha, rebuiltFiles.Sha);
+        File.Copy(files.Flat, rebuiltFiles.Flat, overwrite: true);
+        if (File.Exists(files.FannedOut))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(rebuiltFiles.FannedOut)!);
+            File.Copy(files.FannedOut, rebuiltFiles.FannedOut, overwrite: true);
+        }
+        var dry = await AnnotationTools.ReplayMarkup(rebuilt.Sessions, rebuilt.Journal, rebuilt.ProgramId, dryRun: true, ct: Ct);
+        var wet = await AnnotationTools.ReplayMarkup(rebuilt.Sessions, rebuilt.Journal, rebuilt.ProgramId, dryRun: false, ct: Ct);
+        var second = await AnnotationTools.ReplayMarkup(rebuilt.Sessions, rebuilt.Journal, rebuilt.ProgramId, dryRun: false, ct: Ct);
+
+        foreach (var bucket in new[] { "applied", "existing", "conflict", "failed", "unmapped", "refused" })
+        {
+            Assert.Equal(Buckets(dry, bucket), Buckets(wet, bucket));
+        }
+        Assert.Equal((0, 0), (Total(second, "applied"), Total(second, "conflict")));
+        Assert.Equal(Total(wet, "failed"), Total(second, "failed"));
+        var comments = await rebuilt.ClientCallAsync(client => client.GetCommentsAsync("code:0040", Ct));
+        var marks = (await rebuilt.ClientCallAsync(client => client.GetBookmarksAsync("code:0040", Ct)))
+            .Select(mark => (mark.Category, mark.Comment)).Order().ToList();
+        var other = await rebuilt.ClientCallAsync(client => client.GetCommentsAsync("mem:0040", Ct));
+        Assert.Equal(("other space", ""), (other.Eol, other.Pre));
+        var failed = Rows(wet).Where(row => row.Outcome == "failed").Select(row => (row.Kind, row.Reason, row.Wanted)).Order().ToList();
+        if (writer == OlderJournals.Rc2)
+        {
+            Assert.Equal(("eol later", "pre words"), (comments.Eol, comments.Pre));
+            Assert.Equal([("x", "x later"), ("y", "y note")], marks);
+            Assert.Empty(failed);
+        }
+        else
+        {
+            // eol later replaced eol words at the one place, and x later x note; of the two comments and the two
+            // bookmarks left, the first takes Eol and the empty category, and a failed row names the second's words.
+            Assert.Equal(("pre words", ""), (comments.Eol, comments.Pre));
+            Assert.Equal([("", "y note")], marks);
+            Assert.Equal([("bookmark", "category_ambiguous", "x later"), ("comment", "slot_ambiguous", "eol later")], failed);
+        }
+    }
+
+    private static async Task<MarkupJournalFiles> JournalFilesOfAsync(ToolBench bench)
+    {
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var key = lease.Session.StoreKey;
+        var flat = bench.Journal.PathFor(key);
+        return new(flat, Path.Combine(Path.GetDirectoryName(flat)!, key[..2], key + ".jsonl"), key);
+    }
+
+    private static int Total(object report, string bucket) => Buckets(report, bucket).Sum(pair => pair.Value);
+
+    private static List<KeyValuePair<string, int>> Buckets(object report, string bucket) =>
+        [.. ((IReadOnlyDictionary<string, int>)ToolReply.Field(report, bucket)!).OrderBy(pair => pair.Key, StringComparer.Ordinal)];
+
+    private static IReadOnlyList<ReplayRow> Rows(object report) =>
+        ((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items;
 }
