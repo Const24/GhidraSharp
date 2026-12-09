@@ -863,10 +863,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **A `correction` line names the slot a format 1 comment held,** which its own line did not record. Appended to the journal by
   whoever read the slot off a store that still showed it, from any `actor`, it makes `replay_markup` put a format 1 comment
   standing at its address in that slot as stated, where it guesses `Eol` or, with `Eol` another line's, names it
-  `slot_ambiguous`: the latest whose words are its `text`, or with no `text` the latest with words, never a clear. Its address
-  is read as the program reads it, and a later correction of the same comment replaces the earlier. The program outranks it
-  where it holds the words in a slot no line naming its slot takes, and one that settles nothing is a row. Each `slot_assumed` and
-  `slot_ambiguous` row gives the line to append. `slot` is a comment type's name in any case.
+  `slot_ambiguous`: the latest whose words are its `text`, or with no `text` the latest with words that no correction
+  settled, never a clear. Its address is read as the program reads it, and a later correction of the same comment replaces
+  the earlier. The program outranks it where it holds the words in a slot no line naming its slot takes, and one that
+  settles nothing is a row. Each `slot_assumed` and `slot_ambiguous` row gives the line to append. `slot` is a comment
+  type's name in any case.
   ([D109, D-A2-14, D-A2-15](docs/mcp/decisions.md))
 - **A journal older than the `placement` field gets it back by an appended line.** Only an import line's `placement` is read
   when a wiped store is opened, from any `actor`; `docs/mcp/using.md` shows the line to append.

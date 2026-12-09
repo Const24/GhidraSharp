@@ -112,7 +112,7 @@ sequences to take instead. It runs `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches a
 on the live program and on a rebuilt store, and writes each sequence that breaks one of its eight properties to the TSV
 `GHIDRASHARP_REPLAY_SWEEP_TSV` names, and each the model reads otherwise than live took it to a `.model.tsv` beside it;
 either fails it. Its `.log` names the commit and the seed and gives each row's verdict as it ends, so a stopped sweep is
-finished by a list of the rows it did not reach (D-A2-13). With 3 benches it takes about ten hours; its named rows run in
+finished by a list of the rows it did not reach (D-A2-13). With 3 benches it takes about eleven hours; its named rows run in
 every run. Run it whole at each change to the fold or the replay, and add each sequence it finds to the regression list:
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-method "*Every_sequence_up_to_a_length*"`.
 

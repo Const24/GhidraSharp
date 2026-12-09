@@ -5693,7 +5693,8 @@ and calls that spell an address otherwise than its letters do.
   call, 836. It never cuts a named row, a two-call sequence with a spelling letter in 0.7.0's or rc.2's lines, or a
   correction letter after two slots and a clear. At the fixed seed the tiers take 9,621 sequences: named 56,
   enumerated 3,407, held 595, held-reaching 300, retyped 249, writer 4,271, regression 403, random 190, and random
-  with bookmarks or comments 150, about 10 hours at 3.6 seconds a row and 15.5 at the measured 5.8.
+  with bookmarks or comments 150. Taken whole at 3 benches with the 122 taken beside a refused call, they ran 10 hours
+  52 minutes at e174d19, 4.0 seconds a row, and 16 hours at 06cde5a on a machine other work loaded, 5.9 seconds a row.
 - **The seed is fixed for done.** The held-reaching sample and the random tiers are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
@@ -5704,7 +5705,8 @@ and calls that spell an address otherwise than its letters do.
   in the temp folder unless set, with `.log` beside it and `.model.tsv` the sequences the model misreads;
   `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers, each spelled as the TSV spells it.
   The tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED`, `_ANNOTATED`,
-  `_SAMPLE` and `_ANNOTATED_SAMPLE`. At the fixed seed and 3 benches the sweep takes about ten hours. Without the
+  `_SAMPLE` and `_ANNOTATED_SAMPLE`. At the fixed seed and 3 benches the sweep takes about eleven hours, longer on a
+  machine other work loads. Without the
   switch only the named rows run, with `--filter-method "*A_named_sequence*"`.
 - **A stopped sweep can be finished from its log.** The log's first line names the seed and the commit, and whether
   a tracked file differs from it; then comes a `scheduled` line for each sequence of the tiers, a `row` line for each
@@ -5834,7 +5836,12 @@ causes on stores 0.7.0 marked up:
   the comment the row named stayed unsettled.
 - Rejected: a settled comment taking the correction's slot over the slot the program holds its words in. On live that
   wrote over another comment's words.
-- **What the run showed:** to be filled in from the runs at the fixed head.
+- **What the run showed.** The 803 rows that broke a property at e174d19, run alone at the fixed seed and 3 benches,
+  579 at 4b66aef and the 224 left at 6469449, whose code differs only in its comments and tool descriptions, broke none.
+  The whole sweep at 06cde5a, its 9,621 sequences and the 122 taken beside a refused call, at the fixed seed and 3
+  benches, broke none: 9,741 rows ran in 16 hours on a machine other work loaded, two of them ending in an error of a
+  bench and judging nothing, and two never ended once no Java process was left on the machine. Those four, run as a list
+  at 06cde5a, broke none. None of its 958 P0 checks failed.
 - **What holds it:** `MarkupFoldTests`, for each correction rule; `ReplaySpellingIntegrationTests`, for one address in
   two spellings, the corrections that name their comments, and a correction that settles nothing, on a rebuilt store and
   on live; `AddressSpaceEdgeTests`, for one address in two spellings on a program that prints every address with its
