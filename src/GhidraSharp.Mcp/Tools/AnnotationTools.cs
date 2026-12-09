@@ -626,7 +626,7 @@ public sealed partial class AnnotationTools
         "category_ambiguous names its words and nothing is written; a v:1 bookmark with no note that a later bookmark " +
         "line there may have replaced is never written, its row's reason maybe_replaced. A row naming a v:1 comment's " +
         "words gives in correction the line to append once its slot is known: a correction line settles the v:1 " +
-        "comment its text names, or with no text the latest with words, in its slot, unless the program holds the words " +
+        "comment its text names, or with no text the latest with words no correction settled, in its slot, unless the program holds the words " +
         "in a slot no line naming its slot takes, and one that settles nothing is an existing row of kind correction. " +
         "Lines at one address are one place in every spelling the program reads as that address. " +
         "A set_type row's reason is unresolved_type only where no " +
@@ -635,7 +635,7 @@ public sealed partial class AnnotationTools
         "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
         "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
         "clean has a row. conflict means the place holds another value than the journal's line wants there, on a " +
-        "journal these tools wrote one it never recorded, or that a type's bytes " +
+        "journal these tools wrote, one it never recorded, or that a type's bytes " +
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
         "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +

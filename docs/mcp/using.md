@@ -651,7 +651,7 @@ A dry run counts what a wet one would, kind by kind, since
 everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
 makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
 
-- **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote one it
+- **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote, one it
   never recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its
   type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
   where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
@@ -695,9 +695,9 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
   since a line says that over a bookmark with no note too: its row has reason `maybe_replaced`, `existing` and `assumed`
   where the program holds a bookmark of that type there, `failed` where it holds none.
 - **A comment from a format 1 line** found with its words has a row saying `slot_recovered`, and one written on `Eol` a row
-  saying `slot_assumed` and `assumed`. Each such row, and a `slot_ambiguous` one, gives the words in `wanted` and in
-  `correction` the line that settles them, for whoever learned their slot from a store that still showed it to append with
-  `<slot>` made that slot, as it stands or with the time it was appended as `ts`:
+  saying `slot_assumed` and `assumed`. The found one's row gives its words in `wanted`; a `slot_assumed` or `slot_ambiguous`
+  row gives them there and in `correction` the line that settles them, for whoever learned their slot from a store that
+  still showed it to append with `<slot>` made that slot, as it stands or with the time it was appended as `ts`:
   `{"v":2,"kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre","text":"the words"}`. The server
   writes no such line and reads it from any `actor`, in the journal's order.
 - **A correction** settles one format 1 comment at its `address`, which is read as the program reads it, in any spelling:
