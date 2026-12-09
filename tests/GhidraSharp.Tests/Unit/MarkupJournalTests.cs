@@ -42,7 +42,7 @@ public sealed class MarkupJournalTests : IDisposable
     private JsonElement OnlyLine()
     {
         var line = Assert.Single(File.ReadAllLines(FlatFile, new UTF8Encoding(false)));
-        return JsonDocument.Parse(line).RootElement.Clone();
+        return JsonElement.Parse(line);
     }
 
     // Each kind's own fields, and after them the one every line ends with.
@@ -60,7 +60,7 @@ public sealed class MarkupJournalTests : IDisposable
         await journal.AppendImportAsync(Sha, Imported);
         await journal.AppendSaveAsync(Sha, "12.2");
 
-        var lines = File.ReadAllLines(FlatFile, new UTF8Encoding(false)).Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToList();
+        var lines = File.ReadAllLines(FlatFile, new UTF8Encoding(false)).Select(l => JsonElement.Parse(l)).ToList();
         Assert.Equal(4, lines.Count);
         Assert.All(lines, line =>
         {

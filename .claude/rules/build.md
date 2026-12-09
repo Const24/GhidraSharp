@@ -51,8 +51,13 @@ repository root, so a clone builds the same on a fork or a runner.
   for xUnit naming. The glob for the latter is `[{tests,**/tests}/**.cs]`, because `**/tests/` alone does
   not match the root `tests/` folder.
 - **`Directory.Packages.props`**: central package versions; a csproj's `PackageReference` carries none.
-- **`global.json`**: floors the SDK at 10.0.100, rolls forward across 10.0 bands
-  (`rollForward: latestFeature`), and selects the Microsoft.Testing.Platform runner.
+- **`global.json`**: floors the SDK at 10.0.100, the least that builds the `net10.0` targets, so a
+  contributor with only SDK 10 still builds; above it the highest installed SDK builds, a later major
+  included (`rollForward: latestMajor`), so a machine with SDK 11 gets its newer analyzers; and never a
+  preview (`allowPrerelease: false`), whose rules change before its release. The SDK only builds: the
+  targets stay `net10.0` for consumers. A new major's analyzer can fail the build under
+  `TreatWarningsAsErrors`, as SDK 11's `CA2026` did; fix the code, which must stay clean on SDK 10 too. It
+  also selects the Microsoft.Testing.Platform runner.
 - **`nuget.config`**: clears the machine's feeds and names nuget.org. With central package management and
   warnings as errors, a second HTTP feed in someone's user config is otherwise an `NU1507` restore error on
   a clean clone.

@@ -177,7 +177,7 @@ public sealed class JvmDeathTests
                 ["languageId"] = "SuperH:BE:32:SH-2",
                 ["baseAddress"] = "0x1000",
             }).WaitAsync(LongerThanAnyAnswer, TestContext.Current.CancellationToken);
-            return new Program(server, JsonDocument.Parse(McpReply.Text(opened)).RootElement.GetProperty("program_id").GetString()!);
+            return new Program(server, JsonElement.Parse(McpReply.Text(opened)).GetProperty("program_id").GetString()!);
         }
 
         public Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> arguments)
@@ -197,7 +197,7 @@ public sealed class JvmDeathTests
         public async Task<int> JournalLineCountAsync(string kind)
         {
             var history = await CallAsync("markup_history", new() { ["limit"] = 1000 });
-            return JsonDocument.Parse(McpReply.Text(history)).RootElement.GetProperty("items").EnumerateArray()
+            return JsonElement.Parse(McpReply.Text(history)).GetProperty("items").EnumerateArray()
                 .Count(line => line.GetProperty("kind").GetString() == kind);
         }
 
@@ -207,14 +207,14 @@ public sealed class JvmDeathTests
         public async Task<JsonElement> ListedRowAsync()
         {
             var listed = await server.CallAsync("list_programs", []).WaitAsync(LongerThanAnyAnswer, TestContext.Current.CancellationToken);
-            return JsonDocument.Parse(McpReply.Text(listed)).RootElement[0].Clone();
+            return JsonElement.Parse(McpReply.Text(listed))[0];
         }
 
         /// <summary>Freeze this server's own JVM, whose id it asks the JVM for. That takes a script, which counts as unsaved.</summary>
         public async Task FreezeJvmAsync()
         {
             var script = await CallAsync("run_script", new() { ["inlineText"] = "println(\"pid=\" + ProcessHandle.current().pid());" });
-            var stdout = JsonDocument.Parse(McpReply.Text(script)).RootElement.GetProperty("stdout").GetString()!;
+            var stdout = JsonElement.Parse(McpReply.Text(script)).GetProperty("stdout").GetString()!;
             NtSuspendProcess(int.Parse(stdout[(stdout.IndexOf("pid=", StringComparison.Ordinal) + 4)..].Trim(), CultureInfo.InvariantCulture));
         }
 

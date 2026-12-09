@@ -145,7 +145,7 @@ public sealed class ClientDepartureTests
             {
                 var reply = await next.CallAsync("open_program", new() { ["program"] = image, ["writable"] = writable });
                 Assert.False(McpReply.IsError(reply), McpReply.Text(reply));
-                var id = JsonDocument.Parse(McpReply.Text(reply)).RootElement.GetProperty("program_id").GetString();
+                var id = JsonElement.Parse(McpReply.Text(reply)).GetProperty("program_id").GetString();
                 Assert.Equal("closed", McpReply.Text(await next.CallAsync("close_program", new() { ["programId"] = id, ["force"] = true })));
             }
         }
@@ -343,15 +343,15 @@ internal sealed class RawMcpServer : IAsyncDisposable
     {
         while (await _process.StandardOutput.ReadLineAsync() is { } line)
         {
-            var message = JsonDocument.Parse(line).RootElement;
+            var message = JsonElement.Parse(line);
             if (message.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number
                 && _pending.TryGetValue(id.GetInt32(), out var pending))
             {
-                pending.TrySetResult(message.Clone());
+                pending.TrySetResult(message);
             }
             else if (message.TryGetProperty("method", out var method) && method.GetString() == "notifications/progress")
             {
-                _progress.Enqueue(message.Clone());
+                _progress.Enqueue(message);
             }
         }
     }
