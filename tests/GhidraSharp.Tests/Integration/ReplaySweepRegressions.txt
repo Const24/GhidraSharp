@@ -644,3 +644,17 @@ X8 N0 X8 C8 Q4 C8
 0.7.0: Byb rBxa
 rc.2: Ed rEa
 Ed rEa
+
+# The widened sweep at e174d19: a row of each class it showed failing that no row above or named row stands for. A line
+# in one spelling never replacing one in another, one mark twice, a type's range across spellings, a settled comment
+# written over live's words in another slot, a correction with no text settling a clear, one at another spelling, and
+# one whose text was never read (D-A2-15).
+B rBc
+I4 rI4
+Ea rEa
+rI4 N0
+0.7.0: E E Pb / cL
+0.7.0: Pb E E / cP
+0.7.0: Pb E E / rcP
+0.7.0: Pb E E / cPb
+0.7.0: Pb E Ea / cPb
