@@ -49,8 +49,11 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Source(string source, params string[] types) =>
         $$"""{"v":2,"ts":"t","kind":"define_struct","actor":"agent","name":null,"fields":null,"size":null,"source":"{{source}}","types":[{{string.Join(",", types.Select(Quoted))}}],"old":null,"new":"n"}""";
 
-    private static string Correction(string address, string slot) =>
-        $$"""{"v":2,"ts":"t","kind":"correction","actor":"migration","of":"comment","address":"{{address}}","slot":"{{slot}}"}""";
+    private static string Correction(string address, string slot, string? text = null) =>
+        $$"""{"v":2,"ts":"t","kind":"correction","actor":"migration","of":"comment","address":"{{address}}","slot":"{{slot}}"{{(text is null ? "" : $",\"text\":\"{text}\"")}}}""";
+
+    private static (string Address, string? Slot, string? Text, string Reason) Named(UnsettledCorrection correction) =>
+        (correction.Address, correction.Slot, correction.Text, correction.Reason);
 
     private static string Quoted(string? value) => value is null ? "null" : $"\"{value}\"";
 
@@ -462,17 +465,21 @@ public sealed class MarkupFoldTests : IDisposable
     public async Task A_correction_line_puts_a_format_1_comment_in_the_slot_it_names()
     {
         // Without it a replay guesses Eol, or with Eol another line's refuses, for a slot the store once showed.
+        // A settled comment stands where the journal wrote it, so it is placed before the line after it. One settling
+        // nothing is named apart, and counted by the replay's row rather than among the records.
         var fold = await FoldAsync(
             FormatOneComment("10", "old words"),
             Comment("10", "Pre", null, "new words"),
             Correction("10", "Post"),
             Correction("20", "Post"));
 
-        Assert.Equal([("Pre", "new words"), ("Post", "old words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        Assert.Equal((2, 0), (fold.Records, fold.Superseded));
+        Assert.Equal([("Post", "old words", true), ("Pre", "new words", false)], fold.Edits.Select(e => (e.Slot, e.Wanted, e.Settled)));
+        Assert.Equal((1, 0), (fold.Records, fold.Superseded));
+        Assert.Equal(("20", "Post", null, ReplayReason.NothingToSettle), Named(Assert.Single(fold.Unsettled!)));
     }
 
-    // Each settles one, the latest first, as each format 1 line is a comment of its own; one past them settles nothing.
+    // Each with no text settles one, the latest first, as each format 1 line is a comment of its own; one past them
+    // settles nothing, and names the words a text could.
     [Fact]
     public async Task Corrections_settle_the_format_1_comments_at_an_address_from_the_latest()
     {
@@ -483,7 +490,91 @@ public sealed class MarkupFoldTests : IDisposable
             Correction("10", "Plate"),
             Correction("10", "Post"));
 
-        Assert.Equal([("Pre", "second"), ("Plate", "first")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        Assert.Equal([("Plate", "first"), ("Pre", "second")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        var unsettled = Assert.Single(fold.Unsettled!);
+        Assert.Equal(("10", "Post", null, ReplayReason.NothingToSettle), Named(unsettled));
+        Assert.Equal(["first", "second"], unsettled.Standing);
+    }
+
+    // A2's third check, F1: a clear has no words to settle, so the correction settles the latest comment that has them.
+    [Fact]
+    public async Task A_correction_with_no_text_never_settles_a_clear()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "eol first"),
+            FormatOneComment("10", "pre second"),
+            FormatOneComment("10", ""),
+            Correction("10", "Pre"));
+
+        Assert.Equal([(null, "eol first"), ("Pre", "pre second"), (null, "")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+    }
+
+    // The text names the words whole and in their case, and the latest comment holding them that no line replaced.
+    [Fact]
+    public async Task A_correction_with_text_settles_the_comment_holding_exactly_those_words()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "eol first"),
+            FormatOneComment("10", "pre second"),
+            FormatOneComment("10", "plate words"),
+            Correction("10", "Pre", "pre second"),
+            Correction("10", "Plate", "Plate words"),
+            Correction("10", "Post", "pre"),
+            Correction("10", "Eol", ""));
+
+        Assert.Equal([(null, "eol first"), ("Pre", "pre second"), (null, "plate words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        Assert.Equal(
+            [("10", "Plate", "Plate words", ReplayReason.NothingToSettle), ("10", "Post", "pre", ReplayReason.NothingToSettle), ("10", "Eol", "", ReplayReason.NothingToSettle)],
+            fold.Unsettled!.Select(Named));
+        Assert.Equal(1, fold.Records);
+    }
+
+    // A2's third check, cm10: a later correction of a comment moves it, so only the last of them says where it stood.
+    [Fact]
+    public async Task A_later_correction_of_a_comment_replaces_the_earlier()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "eol first"),
+            FormatOneComment("10", "pre second"),
+            FormatOneComment("10", "plate words"),
+            Correction("10", "Pre"),
+            Correction("10", "Pre", "pre second"),
+            Correction("10", "Plate", "plate words"));
+
+        Assert.Equal([(null, "eol first"), ("Pre", "pre second"), ("Plate", "plate words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        Assert.Empty(fold.Unsettled!);
+        Assert.Equal((3, 0), (fold.Records, fold.Superseded));
+    }
+
+    // Folded together, one would be the other's past, which no line says: a person's two guesses put them there.
+    [Fact]
+    public async Task Two_corrections_putting_two_comments_in_one_slot_settle_neither()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "first"),
+            FormatOneComment("10", "second"),
+            Correction("10", "Pre", "first"),
+            Correction("10", "Pre", "second"));
+
+        Assert.Equal([(null, "first"), (null, "second")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        Assert.Equal(
+            [("10", "Pre", "first", ReplayReason.SlotContested), ("10", "Pre", "second", ReplayReason.SlotContested)],
+            fold.Unsettled!.Select(Named));
+        Assert.All(fold.Unsettled!, unsettled => Assert.Equal(["first", "second"], unsettled.Standing));
+        Assert.Equal((0, 0), (fold.Records, fold.Superseded));
+    }
+
+    [Fact]
+    public async Task A_correction_naming_words_a_line_replaced_settles_nothing()
+    {
+        var fold = await FoldAsync(
+            FormatOneComment("10", "old words"),
+            Comment("10", "Pre", "old words", "new words"),
+            Correction("10", "Plate", "old words"));
+
+        Assert.Equal([("Pre", "new words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
+        Assert.Equal(("10", "Plate", "old words", ReplayReason.NothingToSettle), Named(Assert.Single(fold.Unsettled!)));
+        Assert.Empty(fold.Unsettled![0].Standing);
     }
 
     [Fact]
@@ -497,10 +588,10 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(1, fold.Superseded);
     }
 
-    // using.md tells whoever appends a correction to give the format 1 line's address: another spelling of the number
-    // meets it, and an address with a space meets only one written with that space, settling nothing and saying nothing.
+    // The fold meets addresses by their text alone, in AddressForm's form: whether ram:20 is 20 only the program can say,
+    // so a replay gives the fold each address as the program prints it (D-A2-15).
     [Fact]
-    public async Task A_correction_meets_a_format_1_comment_by_the_number_and_not_across_a_space()
+    public async Task The_fold_meets_addresses_by_their_text_alone()
     {
         var fold = await FoldAsync(
             FormatOneComment("0010", "old words"),
@@ -509,6 +600,7 @@ public sealed class MarkupFoldTests : IDisposable
             Correction("ram:20", "Post"));
 
         Assert.Equal([("10", "Post"), ("20", null)], fold.Edits.Select(e => (e.Address, e.Slot)));
+        Assert.Equal(("ram:20", "Post", null, ReplayReason.NothingToSettle), Named(Assert.Single(fold.Unsettled!)));
     }
 
     [Fact]
@@ -527,7 +619,8 @@ public sealed class MarkupFoldTests : IDisposable
             [("10", "Plate", "new words"), ("20", null, "other words")],
             fold.Edits.Select(e => (e.Address, e.Slot, e.Wanted)));
         Assert.Equal(["old words"], fold.Edits[0].HeldEarlier);
-        Assert.Equal((2, 1), (fold.Records, fold.Superseded));
+        Assert.Equal((1, 1), (fold.Records, fold.Superseded));
+        Assert.Equal(("20", "1", null, ReplayReason.UnknownSlot), Named(Assert.Single(fold.Unsettled!)));
     }
 
     [Fact]

@@ -58,6 +58,12 @@ internal sealed record ReplayRow
 
     /// <summary>Calls that change a program which a script's text names. A hint: an empty list proves nothing.</summary>
     [JsonPropertyName("mentions")] public IReadOnlyList<string>? Mentions { get; init; }
+
+    /// <summary>On a correction that settles no comment: the words of the format 1 comments standing at its address, each of which a text can name.</summary>
+    [JsonPropertyName("standing")] public IReadOnlyList<string>? Standing { get; init; }
+
+    /// <summary>On a format 1 comment whose slot the replay assumed or could not tell: the correction line that settles these words, to append with <c>&lt;slot&gt;</c> made the slot they stood in.</summary>
+    [JsonPropertyName("correction")] public string? Correction { get; init; }
 }
 
 /// <summary>Reasons a replay gives of its own; a <c>define_function</c> refusal is passed on under its own code.</summary>
@@ -79,6 +85,8 @@ internal static class ReplayReason
     public const string MaybeReplaced = "maybe_replaced";
     public const string UnknownSlot = "unknown_slot";
     public const string EngineRefused = "engine_refused";
+    public const string NothingToSettle = "nothing_to_settle";
+    public const string SlotContested = "slot_contested";
 }
 
 /// <summary>
@@ -161,6 +169,20 @@ internal sealed partial class MarkupReplay(
         if (!typesReplayed && !await ReplayInJournalOrderAsync(caller).ConfigureAwait(false))
         {
             return false;
+        }
+        foreach (var correction in fold.Unsettled ?? [])
+        {
+            Count(Existing, MarkupEntry.CorrectionKind, new ReplayRow
+            {
+                Kind = MarkupEntry.CorrectionKind,
+                Outcome = Existing,
+                Address = correction.Address,
+                Reason = correction.Reason,
+                Slot = correction.Slot,
+                Wanted = correction.Text,
+                Standing = correction.Standing,
+                Detail = UnsettledDetail(correction),
+            });
         }
         foreach (var script in fold.Scripts)
         {
@@ -395,7 +417,7 @@ internal sealed partial class MarkupReplay(
         var ownCode = clears && edit.TookCode && AddressForm.Normalize(taking.FirstInstruction) == edit.Address;
         var onCode = taking.FirstInstruction is not null && !ownCode;
         // Unless it is the journal's own other line, as of two types that overlap the later line is the one that stood.
-        var turnOfTaken = taking.Replaced is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
+        var turnOfTaken = TakenTypeAt(taking.Replaced, edit.Address) is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
         if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])
         {
             Count(Existing, edit);
@@ -556,14 +578,27 @@ internal sealed partial class MarkupReplay(
                 Address = edit.Address,
                 Reason = ReplayReason.SlotAmbiguous,
                 Wanted = wanted,
+                Correction = CorrectionLine(edit.Address, wanted),
                 Detail = "these words stand in no slot here that is not another line's, and Eol, where a line naming no slot goes, is " +
-                    "another line's, so they were not written; a correction line naming their slot settles it",
+                    "another line's, so they were not written; the line in correction, appended with the slot they stood in, settles them there",
             });
             return;
         }
         if (placed.Found)
         {
-            Count(Existing, edit, new ReplayRow { Kind = edit.Kind, Outcome = Existing, Address = edit.Address, Reason = ReplayReason.SlotRecovered, Slot = slot.ToString() });
+            Count(Existing, edit, new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Existing,
+                Address = edit.Address,
+                Reason = ReplayReason.SlotRecovered,
+                Slot = slot.ToString(),
+                Wanted = wanted,
+                Detail = edit.Settled
+                    ? $"a correction line puts these words in {edit.Slot}, and the program holds them in {slot}, which no line naming its slot takes: " +
+                        "they stay there, as the program outranks the correction, and nothing is written"
+                    : null,
+            });
             return;
         }
         var current = placed.Current;
@@ -585,9 +620,20 @@ internal sealed partial class MarkupReplay(
                 Current = current,
                 Wanted = wanted,
                 Kept = keepJournal ? "journal" : "program",
+                Correction = assumed ? CorrectionLine(edit.Address, wanted) : null,
             }
             : assumed
-                ? new ReplayRow { Kind = edit.Kind, Outcome = Applied, Address = edit.Address, Reason = ReplayReason.SlotAssumed, Slot = slot.ToString(), Assumed = true }
+                ? new ReplayRow
+                {
+                    Kind = edit.Kind,
+                    Outcome = Applied,
+                    Address = edit.Address,
+                    Reason = ReplayReason.SlotAssumed,
+                    Slot = slot.ToString(),
+                    Assumed = true,
+                    Wanted = wanted,
+                    Correction = CorrectionLine(edit.Address, wanted),
+                }
                 : null;
         if (!dryRun && (standing != Standing.Conflict || keepJournal))
         {
@@ -602,9 +648,11 @@ internal sealed partial class MarkupReplay(
     }
 
     // The comments at one address are placed together, from one read taken before any of them is written, so a dry run
-    // decides as a wet one does. A line naming a slot takes it. A format 1 line, which names none, takes the slot holding
-    // its words that no other line takes, else Eol where no other line takes that, else none: two lines in one slot would
-    // put one line's words over the other's.
+    // decides as a wet one does. A line naming a slot takes it. A format 1 comment a correction settled takes the slot the
+    // correction names where that holds its words; else, as the program outranks the correction, a slot holding them
+    // that no line naming its slot takes; else the correction's slot. A format 1 line, which names none, takes the slot
+    // holding its words that no other line takes, else Eol where no other line takes that, else none: two lines in one
+    // slot would put one line's words over the other's.
     private async Task<CommentPlace> CommentPlaceAsync(FoldedEdit edit, string place)
     {
         if (_commentPlaces.TryGetValue(edit, out var placed))
@@ -614,13 +662,38 @@ internal sealed partial class MarkupReplay(
         var present = await _client.GetCommentsAsync(place, ct).ConfigureAwait(false);
         var beside = Beside(edit);
         var taken = new HashSet<CommentType>();
-        foreach (var stated in beside.Where(other => other.Slot is not null))
+        var named = beside.Select(StatedSlot).OfType<CommentType>().ToHashSet();
+        foreach (var stated in beside.Where(other => other.Slot is not null && !other.Settled))
         {
             if (StatedSlot(stated) is { } slot)
             {
                 taken.Add(slot);
                 _commentPlaces[stated] = new CommentPlace(slot, TextOf(present, slot), Found: false);
             }
+        }
+        var settled = beside.Where(other => other.Settled).ToList();
+        // The fold leaves no stated line in a settled comment's slot, but a hand-written line naming it in another case,
+        // which the fold keys apart; that line takes the slot, and the settled words are not written over it.
+        foreach (var crowded in settled.Where(other => taken.Contains(StatedSlot(other)!.Value)).ToList())
+        {
+            _commentPlaces[crowded] = new CommentPlace(null, "", Found: false);
+            settled.Remove(crowded);
+        }
+        foreach (var inItsSlot in settled.Where(other => TextOf(present, StatedSlot(other)!.Value) == other.Wanted).ToList())
+        {
+            taken.Add(StatedSlot(inItsSlot)!.Value);
+            _commentPlaces[inItsSlot] = new CommentPlace(StatedSlot(inItsSlot), inItsSlot.Wanted!, Found: false);
+            settled.Remove(inItsSlot);
+        }
+        foreach (var other in settled)
+        {
+            var found = Enum.GetValues<CommentType>()
+                .Where(slot => !taken.Contains(slot) && !named.Contains(slot) && TextOf(present, slot) == other.Wanted)
+                .Select(slot => (CommentType?)slot)
+                .FirstOrDefault();
+            var slot = found ?? StatedSlot(other)!.Value;
+            taken.Add(slot);
+            _commentPlaces[other] = new CommentPlace(slot, TextOf(present, slot), Found: found is not null);
         }
         foreach (var formatOne in beside.Where(other => other.Slot is null && !string.IsNullOrEmpty(other.Wanted)))
         {
@@ -851,7 +924,46 @@ internal sealed partial class MarkupReplay(
         return lengths;
     }
 
+    /// <summary>
+    /// The journal with each address a line carries made the program's own print of it, in <see cref="AddressForm"/>'s
+    /// form, asked once per address before anything is written: two spellings the program reads as one address are one
+    /// place, and one offset in two spaces stays two (D-A2-15). An address the engine refuses keeps its text, and so
+    /// does a format 1 line's symbol name.
+    /// </summary>
+    internal static async Task<IReadOnlyList<MarkupEntry>> ResolvedAsync(ProgramSession session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)
+    {
+        var printed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var resolved = new List<MarkupEntry>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (entry.Address is not { } address || !AddressForm.ReadsAsAddress(address))
+            {
+                resolved.Add(entry);
+                continue;
+            }
+            if (!printed.TryGetValue(address, out var print))
+            {
+                try
+                {
+                    print = AddressForm.Normalize((await session.Client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).Address) ?? address;
+                }
+                catch (GhidraException e) when (e is not GhidraServerDiedException)
+                {
+                    print = address;
+                }
+                printed[address] = print;
+            }
+            resolved.Add(print == address ? entry : entry with { Address = print });
+        }
+        return resolved;
+    }
+
     private static string TypeAt(FoldedEdit edit) => $"{TypeName(edit.ResolvedType ?? edit.Wanted!)} at {edit.Address}";
+
+    // What the engine says a type's bytes would take, as TypeAt spells a journal line's type: the engine prints the
+    // place without its space, which is the line's own.
+    private static string? TakenTypeAt(string? replaced, string address) =>
+        MarkupFold.TakenAt(replaced, address).ToList() is [(var name, { } at)] ? $"{name} at {at}" : null;
 
     // The image base the program stands at, where the edit was written under another.
     private string? UnderOtherBase(FoldedEdit edit) =>
@@ -870,8 +982,30 @@ internal sealed partial class MarkupReplay(
         Enum.TryParse<CommentType>(edit.Slot, ignoreCase: true, out var slot) ? slot : null;
 
     // Where a comment goes: the slot its line names, or for a format 1 line the one found holding its words or Eol; none
-    // where another line takes every slot it could have. Current is what that slot held before this pass wrote.
+    // where another line takes every slot it could have. Current is what that slot held before this pass wrote. Found is
+    // a format 1 comment found with its words in a slot no line names for it.
     private sealed record CommentPlace(CommentType? Slot, string Current, bool Found);
+
+    private static readonly JsonSerializerOptions LineJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // The correction line that settles a format 1 comment's words, whoever learns their slot: its text names them, so it
+    // settles these and no other comment at the address.
+    private static string CorrectionLine(string address, string words) => JsonSerializer.Serialize(
+        new { v = 2, kind = MarkupEntry.CorrectionKind, actor = "you", of = MarkupEntry.CommentKind, address, slot = "<slot>", text = words },
+        LineJson);
+
+    private static string UnsettledDetail(UnsettledCorrection correction) => correction.Reason switch
+    {
+        ReplayReason.UnknownSlot => "its slot is none of Eol, Pre, Post, Plate and Repeatable, so it settles no comment and changes nothing",
+        ReplayReason.SlotContested =>
+            "another correction puts another format 1 comment in this slot here, and neither is the other's past, so neither settles and " +
+            "nothing changes: give each comment's correction the slot it stood in",
+        _ when correction.Text == "" => "its text is empty, which names no comment, so it settles none and changes nothing",
+        _ when correction.Text is null =>
+            "no format 1 comment with words that no correction settled stands here before it, so it settles none and changes nothing",
+        _ => "no format 1 comment standing here before it holds exactly its text, so it settles none and changes nothing: standing " +
+            "gives the words a text can name",
+    };
 
     // Where a bookmark goes: the category its line names, or for a format 1 line the one found holding its words or the
     // empty one; none where another line takes each. Match is the bookmark of its type there before this pass wrote; on

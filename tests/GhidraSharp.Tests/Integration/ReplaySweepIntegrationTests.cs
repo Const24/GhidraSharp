@@ -916,6 +916,9 @@ public sealed class ReplaySweepIntegrationTests
     {
         public bool Settled { get; init; }
 
+        // The text of the correction that settled it, where that names one.
+        public string? SettledText { get; init; }
+
         public bool Replaced { get; init; }
 
         // Where a replay writes a format 1 line that finds no place holding its words: a bookmark of its type in the empty
@@ -936,7 +939,7 @@ public sealed class ReplaySweepIntegrationTests
     // correction settled among them, so that the later correction stands; with no text, the latest with words, never a
     // clear, that no correction settled and no line replaced; with empty text none. A line replaced a format 1 one where
     // its old holds the words and the line before it in its own slot or category did not, the latest such line. The
-    // corrections that settle none are given apart.
+    // corrections that settle none are given apart, and so are two whose comments end in one slot, which settle neither.
     private static (List<AnnotationLine> Lines, List<(string At, string Slot, string? Text)> Unsettled) AnnotationLinesOf(
         IReadOnlyList<MarkupEntry> entries, Func<string?, string> keyOf)
     {
@@ -960,7 +963,7 @@ public sealed class ReplaySweepIntegrationTests
                 };
                 if (settled >= 0)
                 {
-                    lines[settled] = lines[settled] with { Place = slot, FormatOne = false, Settled = true };
+                    lines[settled] = lines[settled] with { Place = slot, FormatOne = false, Settled = true, SettledText = text };
                 }
                 else
                 {
@@ -984,6 +987,15 @@ public sealed class ReplaySweepIntegrationTests
                     }
                 }
                 lines.Add(line);
+            }
+        }
+        // Two comments settled in one slot would be each other's past, which no line says: both corrections settle none.
+        foreach (var contested in lines.Where(line => line.Settled).GroupBy(line => (line.At, line.Place)).Where(slot => slot.Count() > 1).ToList())
+        {
+            foreach (var line in contested)
+            {
+                unsettled.Add((line.At, line.Place!, line.SettledText));
+                lines[lines.IndexOf(line)] = line with { Place = null, FormatOne = true, Settled = false, SettledText = null };
             }
         }
         return (lines, unsettled);

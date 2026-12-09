@@ -58,7 +58,8 @@ public sealed partial class AnnotationTools
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.StoreKey, address, replaced, name), EditUnrecorded).ConfigureAwait(false);
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
+        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.StoreKey, at, replaced, name), EditUnrecorded).ConfigureAwait(false);
         return WithNotice($"renamed (was {replaced ?? "unnamed"})", unrecorded);
     }
 
@@ -332,6 +333,21 @@ public sealed partial class AnnotationTools
             $"'{target}' names no symbol, and no symbol sits at that address — check list_symbols");
     }
 
+    // An edit's line holds the address as the program prints it, so that two spellings of one address journal one place
+    // (D-A2-15). The edit has landed by then: a print the engine does not give leaves the caller's spelling, and the line
+    // still follows.
+    private static async Task<string> PrintedAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            return AddressForm.Normalize((await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).Address) ?? address;
+        }
+        catch (Exception e) when (e is GhidraException or OperationCanceledException)
+        {
+            return address;
+        }
+    }
+
     // An argument that is not an address at all is a name, not an error: the caller is told so by
     // ResolveTargetAsync in the caller's own terms.
     private static async Task<IReadOnlyList<GhidraSymbol>> SymbolsAtAsync(
@@ -365,7 +381,8 @@ public sealed partial class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client.SetCommentAsync(address, type, text, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.StoreKey, address, type.ToString(), replaced, text), EditUnrecorded)
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
+        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.StoreKey, at, type.ToString(), replaced, text), EditUnrecorded)
             .ConfigureAwait(false);
         return WithNotice(replaced is null ? "comment set" : "comment replaced", unrecorded);
     }
@@ -388,8 +405,9 @@ public sealed partial class AnnotationTools
         var replaced = await s.Client
             .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
         var unrecorded = await RecordAsync(
-            () => journal.AppendBookmarkAsync(s.StoreKey, address, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
+            () => journal.AppendBookmarkAsync(s.StoreKey, at, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
             .ConfigureAwait(false);
         return WithNotice(replaced is null ? "bookmarked" : "bookmark replaced", unrecorded);
     }
@@ -415,8 +433,9 @@ public sealed partial class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
         var unrecorded = await RecordAsync(
-            () => journal.AppendSetTypeAsync(s.StoreKey, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type, applied.Data.Length), EditUnrecorded)
+            () => journal.AppendSetTypeAsync(s.StoreKey, at, applied.ResolvedPath, applied.Displaced, applied.Replaced, type, applied.Data.Length), EditUnrecorded)
             .ConfigureAwait(false);
         // Replaced names data only, and the clear that took it can have taken code too.
         return WithNotice(
@@ -640,7 +659,7 @@ public sealed partial class AnnotationTools
         }
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
-        var history = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
+        var history = await MarkupReplay.ResolvedAsync(s, await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         var fold = MarkupFold.Of(history, await MarkupReplay.LengthsReadAsync(s, history, ct).ConfigureAwait(false));
         var baseline = ImportLines.Compare(history);
         var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
