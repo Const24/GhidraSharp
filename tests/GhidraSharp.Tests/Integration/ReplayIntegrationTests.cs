@@ -718,8 +718,9 @@ public sealed class ReplayIntegrationTests
         Assert.Equal("dword", (await bench.WithClientAsync(c => c.GetDataAtAsync(Sh2Image.MarkerTwo, Ct))).DataType);
     }
 
-    // 0.7.0's journal of the field run, each line in format 1 in the file of its layout: on the program that carries it
-    // and on a rebuilt one, dry and wet, every line has a row of its own and none is applied (D-A2-16).
+    // 0.7.0's journal of the field run, each line in format 1 in the file of its layout, and a second bookmark at the
+    // field run's, whose line holds the note it replaced: on the program that carries it and on a rebuilt one, dry and
+    // wet, every line has a row of its own and none is applied (D-A2-16).
     [Fact]
     public async Task A_journal_0_7_0_wrote_is_named_line_by_line_and_changes_no_program_live_or_rebuilt()
     {
@@ -728,7 +729,10 @@ public sealed class ReplayIntegrationTests
         var files = MarkupJournalFiles.Of(bench);
         var opened = File.ReadAllLines(files.Flat).Length;
         await OlderJournals.OlderTypesAsync(bench);
-        var kinds = KindsOf(OlderJournals.Rewrite(files, opened, OlderJournals.V070));
+        await AnnotationTools.Bookmark(bench.Sessions, bench.Journal, bench.ProgramId, "0x20b0", "look again", "probe", Ct);
+        var taken = OlderJournals.Rewrite(files, opened, OlderJournals.V070);
+        Assert.Equal([null, "look here"], taken.Where(line => (string?)line["kind"] == "bookmark").Select(line => (string?)line["old"]));
+        var kinds = KindsOf(taken);
         Assert.Equal(["bookmark", "comment", "rename", "set_type"], kinds.Distinct().Order(StringComparer.Ordinal));
         var live = await FieldStateAsync(bench);
 

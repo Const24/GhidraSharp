@@ -89,6 +89,8 @@ public sealed class MarkupFoldTests : IDisposable
     [Theory]
     [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"comment","action":"comment","address":"0x10","old":null,"new":"words"}""", "comment", "format_1", null)]
     [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"bookmark","action":"bookmark","address":"0x10","old":null,"new":"note"}""", "bookmark", "format_1", null)]
+    // 0.7.0's second bookmark at a place, which replaced the note there.
+    [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"bookmark","action":"bookmark","address":"0x10","old":"note","new":"other note"}""", "bookmark", "format_1", null)]
     [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"set_type","action":"set_type","address":"0x10","old":"undefined","new":"int"}""", "set_type", "format_1", null)]
     [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"rename","action":"rename","address":"0x10","old":null,"new":"name"}""", "rename", "format_1", null)]
     [InlineData("""{"v":3,"ts":"t","kind":"rename","actor":"agent","address":"10","old":null,"new":"name"}""", "rename", "other_format", null)]
