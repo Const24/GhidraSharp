@@ -135,27 +135,17 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal("older note", line.GetProperty("old").GetString());
     }
 
-    [Fact]
-    public async Task A_type_says_what_the_name_resolved_to_and_what_it_displaced()
-    {
-        using var journal = NewJournal();
-        await journal.AppendSetTypeAsync(Sha, "1000", "/MyStructs/Header", "data", "undefined4", "Header");
-
-        var line = OnlyLine();
-        AssertFields(line, "v", "ts", "kind", "actor", "address", "resolved", "displaced", "old", "new");
-        Assert.Equal("/MyStructs/Header", line.GetProperty("resolved").GetString());
-        Assert.Equal("data", line.GetProperty("displaced").GetString());
-    }
-
     // The old names what the clear took only up to a count, and the bytes the data took cover every place it took.
     [Fact]
-    public async Task A_type_says_how_many_bytes_its_data_took_where_the_caller_knows()
+    public async Task A_type_says_what_the_name_resolved_to_what_it_displaced_and_how_many_bytes_its_data_took()
     {
         using var journal = NewJournal();
         await journal.AppendSetTypeAsync(Sha, "1000", "/MyStructs/Header", "data", "undefined4", "Header", 24);
 
         var line = OnlyLine();
         AssertFields(line, "v", "ts", "kind", "actor", "address", "resolved", "displaced", "old", "new", "length");
+        Assert.Equal("/MyStructs/Header", line.GetProperty("resolved").GetString());
+        Assert.Equal("data", line.GetProperty("displaced").GetString());
         Assert.Equal(24, line.GetProperty("length").GetInt32());
     }
 

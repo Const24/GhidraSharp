@@ -24,21 +24,14 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Comment(string address, string slot, string? old, string text) =>
         $$"""{"v":2,"ts":"t","kind":"comment","actor":"agent","address":"{{address}}","slot":"{{slot}}","old":{{Quoted(old)}},"new":"{{text}}"}""";
 
-    private static string FormatOneComment(string address, string text, string? old = null) =>
-        $$"""{"ts":"t","sha256":"{{Sha}}","actor":"agent","tool":"comment","action":"comment","address":"{{address}}","old":{{Quoted(old)}},"new":"{{text}}"}""";
-
-    // As 0.7.0 wrote one: a Note, with no type or category on its line.
-    private static string FormatOneBookmark(string address, string? note, string? old = null) =>
-        $$"""{"ts":"t","sha256":"{{Sha}}","actor":"agent","tool":"bookmark","action":"bookmark","address":"{{address}}","old":{{Quoted(old)}},"new":{{Quoted(note)}}}""";
-
     private static string Bookmark(string address, string category, string note, string? old = null, string type = "Note") =>
         $$"""{"v":2,"ts":"t","kind":"bookmark","actor":"agent","address":"{{address}}","type":"{{type}}","category":"{{category}}","old":{{Quoted(old)}},"new":"{{note}}"}""";
 
-    private static string SetType(string address, string name) =>
-        $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"none","old":null,"new":"{{name}}"}""";
+    private static string SetType(string address, string name, int length = 1) =>
+        $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"none","old":null,"new":"{{name}}","length":{{length}}}""";
 
-    private static string SetTypeOver(string address, string name, string displaced, string? old, int? length = null) =>
-        $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"{{displaced}}","old":{{Quoted(old)}},"new":"{{name}}"{{(length is null ? "" : ",\"length\":" + length)}}}""";
+    private static string SetTypeOver(string address, string name, string displaced, string? old, int length) =>
+        $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"{{displaced}}","old":{{Quoted(old)}},"new":"{{name}}","length":{{length}}}""";
 
     private static string Define(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"{{name}}"}""";
@@ -48,12 +41,6 @@ public sealed class MarkupFoldTests : IDisposable
 
     private static string Source(string source, params string[] types) =>
         $$"""{"v":2,"ts":"t","kind":"define_struct","actor":"agent","name":null,"fields":null,"size":null,"source":"{{source}}","types":[{{string.Join(",", types.Select(Quoted))}}],"old":null,"new":"n"}""";
-
-    private static string Correction(string address, string slot, string? text = null) =>
-        $$"""{"v":2,"ts":"t","kind":"correction","actor":"migration","of":"comment","address":"{{address}}","slot":"{{slot}}"{{(text is null ? "" : $",\"text\":\"{text}\"")}}}""";
-
-    private static (string Address, string? Slot, string? Text, string Reason) Named(UnsettledCorrection correction) =>
-        (correction.Address, correction.Slot, correction.Text, correction.Reason);
 
     private static string Quoted(string? value) => value is null ? "null" : $"\"{value}\"";
 
@@ -92,22 +79,34 @@ public sealed class MarkupFoldTests : IDisposable
     [Fact]
     public async Task Two_spellings_of_an_address_are_one_place()
     {
-        var fold = await FoldAsync(
-            """{"ts":"t","sha256":"x","actor":"agent","tool":"rename","action":"rename","address":"0x00D7030","old":null,"new":"first"}""",
-            Rename("d7030", null, "second"));
+        var fold = await FoldAsync(Rename("0x00D7030", null, "first"), Rename("d7030", "first", "second"));
 
         Assert.Equal("second", Assert.Single(fold.Edits).Wanted);
     }
 
-    [Fact]
-    public async Task A_format_1_comment_has_no_slot_to_key_on()
+    // A line in a form this version does not write says nothing a replay reads: it is named by its kind, its place in the
+    // journal and its address, and folds into no edit (D-A2-16).
+    [Theory]
+    [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"comment","action":"comment","address":"0x10","old":null,"new":"words"}""", "comment", "format_1", null)]
+    [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"bookmark","action":"bookmark","address":"0x10","old":null,"new":"note"}""", "bookmark", "format_1", null)]
+    [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"set_type","action":"set_type","address":"0x10","old":"undefined","new":"int"}""", "set_type", "format_1", null)]
+    [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"rename","action":"rename","address":"0x10","old":null,"new":"name"}""", "rename", "format_1", null)]
+    [InlineData("""{"v":3,"ts":"t","kind":"rename","actor":"agent","address":"10","old":null,"new":"name"}""", "rename", "other_format", null)]
+    // The correction rc.1 and rc.2 documented, with no text and with text, from a person and under this server's actor.
+    [InlineData("""{"v":2,"ts":"t","kind":"correction","actor":"you","of":"comment","address":"10","slot":"Pre"}""", "correction", "other_kind", null)]
+    [InlineData("""{"v":2,"ts":"t","kind":"correction","actor":"agent","of":"comment","address":"10","slot":"Pre","text":"words"}""", "correction", "other_kind", null)]
+    // A release candidate's set_type line and rc.2's clear_data line, neither of which wrote a length.
+    [InlineData("""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"10","resolved":"/int","displaced":"none","old":null,"new":"int","source_revision":"9d99ba9f3f0148c6014dbd514e0f21d5cf52a134"}""", "set_type", "missing_field", "length")]
+    [InlineData("""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"10","resolved":"/undefined","displaced":"data","old":"int","new":"undefined"}""", "set_type", "missing_field", "length")]
+    [InlineData("""{"v":2,"ts":"t","kind":"comment","actor":"agent","address":"10","old":null,"new":"words"}""", "comment", "missing_field", "slot")]
+    [InlineData("""{"v":2,"ts":"t","kind":"bookmark","actor":"agent","address":"10","type":"Note","old":null,"new":"note"}""", "bookmark", "missing_field", "category")]
+    public async Task A_line_in_a_form_this_version_does_not_write_is_named_and_folds_into_no_edit(string line, string kind, string reason, string? field)
     {
-        var fold = await FoldAsync(
-            """{"ts":"t","sha256":"x","actor":"agent","tool":"comment","action":"comment","address":"10","old":null,"new":"words"}""");
+        var fold = await FoldAsync(Rename("20", null, "kept"), line);
 
-        var edit = Assert.Single(fold.Edits);
-        Assert.Null(edit.Slot);
-        Assert.Equal("words", edit.Wanted);
+        Assert.Equal([new OtherFormLine(kind, "10", 1, reason, field)], fold.InOtherForm!);
+        Assert.Equal("20", Assert.Single(fold.Edits).Address);
+        Assert.Equal((2, 0, 0, 0), (fold.Entries, fold.Records, fold.Damaged, fold.Superseded));
     }
 
     [Fact]
@@ -147,13 +146,17 @@ public sealed class MarkupFoldTests : IDisposable
             Struct("Rec", "short"),
             Struct("Rec", "int"),
             Struct("Other", "int"),
-            """{"v":2,"ts":"t","kind":"define_struct","actor":"agent","types":["/Nothing"],"new":"Nothing"}""");
+            """{"v":2,"ts":"t","kind":"define_struct","actor":"agent","types":["/Nothing"],"new":"Nothing"}""",
+            """{"ts":"t","sha256":"x","actor":"agent","tool":"run_script","action":"run_script","new":"a.java"}""",
+            """{"v":2,"ts":"t","kind":"correction","actor":"you","of":"comment","address":"20","slot":"Eol"}""");
 
-        Assert.Equal(13, fold.Entries);
+        Assert.Equal(15, fold.Entries);
         // A superseded type line stays among the types, where a replay states it, and is counted as superseded alone.
         Assert.Equal(
             fold.Entries,
-            fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
+            fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.InOtherForm!.Count
+            + fold.Records + fold.Damaged + fold.Superseded);
+        Assert.Equal([13, 14], fold.InOtherForm!.Select(line => line.Line));
         Assert.Equal(3, fold.Damaged);
         Assert.Equal(2, fold.Superseded);
     }
@@ -221,7 +224,8 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(2, fold.Superseded);
         Assert.Equal(
             fold.Entries,
-            fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.Records + fold.Damaged + fold.Superseded);
+            fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.InOtherForm!.Count
+            + fold.Records + fold.Damaged + fold.Superseded);
         Assert.Equal(["int", "short"], fold.Edits[3].HeldEarlier);
 
         // With no type line a place folds to its last line, as journals before type lines were read.
@@ -244,12 +248,10 @@ public sealed class MarkupFoldTests : IDisposable
             SetTypeOver("24", "short", "none", null, 2),
             SetTypeOver("20", "Rec", "data", "int at 1e, short at 24 and 1 more", 0x24),
             SetTypeOver("40", "int", "data", "int", 4),
-            SetTypeOver("40", "short", "data", "int", 2),
-            // A line from before set_type wrote a length: its old alone says what it took.
-            SetTypeOver("1e", "int", "data", "Rec at 20"));
+            SetTypeOver("40", "short", "data", "int", 2));
 
         Assert.Equal(
-            [("40", "", false), ("1e", "20", false), ("24", "", false), ("20", "1e 24 40", false), ("40", "", true), ("40", "", false), ("1e", "20", false)],
+            [("40", "", false), ("1e", "20", false), ("24", "", false), ("20", "1e 24 40", false), ("40", "", true), ("40", "", false)],
             fold.Edits.Select(edit => (edit.Address, string.Join(' ', edit.ClearedAt!), edit.Repeated)));
     }
 
@@ -269,7 +271,7 @@ public sealed class MarkupFoldTests : IDisposable
         var taken = await FoldAsync(lines);
         var shorter = await FoldAsync([.. lines, SetTypeOver("2050", "dword", "data", "dword[8]", 4)]);
         var again = await FoldAsync([.. lines, SetTypeOver("2054", "word", "data", "dword[8] at 2050", 2)]);
-        var spaced = await FoldAsync(SetType("2054", "word"), SetType("ram:2054", "word"), SetTypeOver("ram:2050", "dword[2]", "data", "word at 2054"));
+        var spaced = await FoldAsync(SetType("2054", "word"), SetType("ram:2054", "word"), SetTypeOver("ram:2050", "dword[2]", "data", "word at 2054", 8));
         var stepped = await FoldAsync([Struct("Rec", "int"), .. lines]);
 
         // The line in another space is not the place a line with no space names.
@@ -357,89 +359,17 @@ public sealed class MarkupFoldTests : IDisposable
     }
 
     [Fact]
-    public async Task A_format_1_comment_goes_when_a_later_line_says_it_replaced_that_text()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "first"), FormatOneComment("10", "second", old: "first"), Comment("10", "Pre", "second", "new words"));
-
-        var edit = Assert.Single(fold.Edits);
-        Assert.Equal(("Pre", "new words"), (edit.Slot, edit.Wanted));
-        Assert.Equal(["second", "first"], edit.HeldEarlier);
-        Assert.Equal(2, fold.Superseded);
-    }
-
-    // A format 1 line records no slot, so a line saying it replaced nothing wrote another slot, which a replay of the two
-    // brings back as live held them.
-    [Fact]
-    public async Task A_format_1_comment_stays_beside_a_later_line_that_does_not_say_it_replaced_it()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "first"), FormatOneComment("10", "second"), Comment("10", "Pre", null, "new words"),
-            FormatOneComment("20", "words"), FormatOneComment("20", "words"));
-
-        Assert.Equal(0, fold.Superseded);
-        Assert.Equal(
-            [("10", null, "first"), ("10", null, "second"), ("10", "Pre", "new words"), ("20", null, "words"), ("20", null, "words")],
-            fold.Edits.Select(e => (e.Address, e.Slot, e.Wanted)));
-    }
-
-    // The line before it in its own slot held those words, so it replaced that line and not the format 1 one.
-    [Fact]
-    public async Task A_line_whose_old_its_own_slots_line_holds_leaves_a_format_1_comment_of_those_words()
-    {
-        var fold = await FoldAsync(FormatOneComment("10", "words"), Comment("10", "Pre", null, "words"), Comment("10", "Pre", "words", "new words"));
-
-        Assert.Equal([(null, "words"), ("Pre", "new words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        Assert.Equal(1, fold.Superseded);
-    }
-
-    // Its old names the bookmark it replaced by type and category, which a format 1 line did not record: words alone tie
-    // the two, and a bookmark of another type is another place.
-    [Fact]
-    public async Task A_format_1_bookmark_goes_when_a_later_line_of_its_type_says_it_replaced_its_words()
-    {
-        var fold = await FoldAsync(
-            FormatOneBookmark("10", "a"), FormatOneBookmark("10", "b"), FormatOneBookmark("10", "c", old: "a"),
-            Bookmark("10", "x", "d", old: "b"), FormatOneBookmark("20", "e"), Bookmark("20", "x", "f", old: "e", type: "Warning"));
-
-        Assert.Equal(
-            [("10", null, "c"), ("10", "x", "d"), ("20", null, "e"), ("20", "x", "f")],
-            fold.Edits.Select(e => (e.Address, e.Category, e.Wanted)));
-        Assert.Equal(["b"], fold.Edits[1].HeldEarlier);
-        Assert.Equal(2, fold.Superseded);
-    }
-
-    // A bookmark line says it replaced nothing over a bookmark with no note too.
-    [Fact]
-    public async Task A_format_1_bookmark_with_no_note_a_later_line_may_have_replaced_says_so()
-    {
-        var fold = await FoldAsync(
-            FormatOneBookmark("10", null), FormatOneBookmark("10", "a"),
-            FormatOneBookmark("20", null), Bookmark("20", "x", "b", type: "Warning"),
-            FormatOneBookmark("30", null), Bookmark("30", "x", "c"),
-            FormatOneBookmark("40", null), FormatOneBookmark("40", "d", old: "z"));
-
-        Assert.Equal(
-            [("10", null, true), ("10", "a", false), ("20", null, false), ("20", "b", false), ("30", null, true), ("30", "c", false), ("40", null, false), ("40", "d", false)],
-            fold.Edits.Select(e => (e.Address, e.Wanted, e.MayBeReplaced)));
-    }
-
-    // A type that took a type starting elsewhere left nothing of it, and its line says where. Kept in the fold, the type
-    // taken comes back on a rebuild once a later line replaces the taker with one that does not reach it, as a clear does.
-    [Fact]
     public async Task A_type_another_types_line_says_it_took_is_no_longer_the_journals_word_on_its_place()
     {
-        static string Typed(string address, string name, string? old, string displaced = "data") =>
-            $$"""{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"{{address}}","resolved":"/{{name}}","displaced":"{{displaced}}","old":{{Quoted(old)}},"new":"{{name}}"}""";
         string[] lines =
         [
             SetType("2054", "word"), SetType("2058", "byte"), SetType("ram:2054", "word"),
-            Typed("2050", "dword[4]", "word at 00002054, byte at 2058 and 3 more"),
+            SetTypeOver("2050", "dword[4]", "data", "word at 00002054, byte at 2058 and 3 more", 16),
         ];
 
         var taken = await FoldAsync(lines);
-        var cleared = await FoldAsync([.. lines, Typed("2050", "undefined", "dword[4]")]);
-        var again = await FoldAsync([.. lines, Typed("2054", "word", "dword[4] at 2050")]);
+        var cleared = await FoldAsync([.. lines, SetTypeOver("2050", "undefined", "data", "dword[4]", 1)]);
+        var again = await FoldAsync([.. lines, SetTypeOver("2054", "word", "data", "dword[4] at 2050", 2)]);
 
         // The line in another space is not the place a line with no space names.
         Assert.Equal(["ram:2054:word", "2050:dword[4]"], taken.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
@@ -455,186 +385,10 @@ public sealed class MarkupFoldTests : IDisposable
     public async Task A_type_line_says_whether_its_bytes_held_an_instruction()
     {
         var fold = await FoldAsync(
-            """{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"10","resolved":"/undefined","displaced":"instruction","old":null,"new":"undefined"}""",
+            """{"v":2,"ts":"t","kind":"set_type","actor":"agent","address":"10","resolved":"/undefined","displaced":"instruction","old":null,"new":"undefined","length":1}""",
             SetType("20", "undefined"));
 
         Assert.Equal([true, false], fold.Edits.Select(e => e.TookCode));
-    }
-
-    [Fact]
-    public async Task A_correction_line_puts_a_format_1_comment_in_the_slot_it_names()
-    {
-        // Without it a replay guesses Eol, or with Eol another line's refuses, for a slot the store once showed.
-        // A settled comment stands where the journal wrote it, so it is placed before the line after it. One settling
-        // nothing is named apart, and counted by the replay's row rather than among the records.
-        var fold = await FoldAsync(
-            FormatOneComment("10", "old words"),
-            Comment("10", "Pre", null, "new words"),
-            Correction("10", "Post"),
-            Correction("20", "Post"));
-
-        Assert.Equal([("Post", "old words", true), ("Pre", "new words", false)], fold.Edits.Select(e => (e.Slot, e.Wanted, e.Settled)));
-        Assert.Equal((1, 0), (fold.Records, fold.Superseded));
-        Assert.Equal(("20", "Post", null, ReplayReason.NothingToSettle), Named(Assert.Single(fold.Unsettled!)));
-    }
-
-    // Each with no text settles one, the latest first, as each format 1 line is a comment of its own; one past them
-    // settles nothing, and names the words a text could.
-    [Fact]
-    public async Task Corrections_settle_the_format_1_comments_at_an_address_from_the_latest()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "first"),
-            FormatOneComment("10", "second"),
-            Correction("10", "Pre"),
-            Correction("10", "Plate"),
-            Correction("10", "Post"));
-
-        Assert.Equal([("Plate", "first"), ("Pre", "second")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        var unsettled = Assert.Single(fold.Unsettled!);
-        Assert.Equal(("10", "Post", null, ReplayReason.NothingToSettle), Named(unsettled));
-        Assert.Equal(["first", "second"], unsettled.Standing);
-    }
-
-    // A2's third check, F1: a clear has no words to settle, so the correction settles the latest comment that has them.
-    [Fact]
-    public async Task A_correction_with_no_text_never_settles_a_clear()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "eol first"),
-            FormatOneComment("10", "pre second"),
-            FormatOneComment("10", ""),
-            Correction("10", "Pre"));
-
-        Assert.Equal([(null, "eol first"), ("Pre", "pre second"), (null, "")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-    }
-
-    // The text names the words whole and in their case, and the latest comment holding them that no line replaced.
-    [Fact]
-    public async Task A_correction_with_text_settles_the_comment_holding_exactly_those_words()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "eol first"),
-            FormatOneComment("10", "pre second"),
-            FormatOneComment("10", "plate words"),
-            Correction("10", "Pre", "pre second"),
-            Correction("10", "Plate", "Plate words"),
-            Correction("10", "Post", "pre"),
-            Correction("10", "Eol", ""));
-
-        Assert.Equal([(null, "eol first"), ("Pre", "pre second"), (null, "plate words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        Assert.Equal(
-            [("10", "Plate", "Plate words", ReplayReason.NothingToSettle), ("10", "Post", "pre", ReplayReason.NothingToSettle), ("10", "Eol", "", ReplayReason.NothingToSettle)],
-            fold.Unsettled!.Select(Named));
-        Assert.Equal(1, fold.Records);
-    }
-
-    // A2's third check, cm10: a later correction of a comment moves it, so only the last of them says where it stood.
-    [Fact]
-    public async Task A_later_correction_of_a_comment_replaces_the_earlier()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "eol first"),
-            FormatOneComment("10", "pre second"),
-            FormatOneComment("10", "plate words"),
-            Correction("10", "Pre"),
-            Correction("10", "Pre", "pre second"),
-            Correction("10", "Plate", "plate words"));
-
-        Assert.Equal([(null, "eol first"), ("Pre", "pre second"), ("Plate", "plate words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        Assert.Empty(fold.Unsettled!);
-        Assert.Equal((3, 0), (fold.Records, fold.Superseded));
-    }
-
-    // Folded together, one would be the other's past, which no line says: a person's two guesses put them there.
-    [Fact]
-    public async Task Two_corrections_putting_two_comments_in_one_slot_settle_neither()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "first"),
-            FormatOneComment("10", "second"),
-            Correction("10", "Pre", "first"),
-            Correction("10", "Pre", "second"));
-
-        Assert.Equal([(null, "first"), (null, "second")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        Assert.Equal(
-            [("10", "Pre", "first", ReplayReason.SlotContested), ("10", "Pre", "second", ReplayReason.SlotContested)],
-            fold.Unsettled!.Select(Named));
-        Assert.All(fold.Unsettled!, unsettled => Assert.Equal(["first", "second"], unsettled.Standing));
-        Assert.Equal((0, 0), (fold.Records, fold.Superseded));
-    }
-
-    [Fact]
-    public async Task A_correction_naming_words_a_line_replaced_settles_nothing()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "old words"),
-            Comment("10", "Pre", "old words", "new words"),
-            Correction("10", "Plate", "old words"));
-
-        Assert.Equal([("Pre", "new words")], fold.Edits.Select(e => (e.Slot, e.Wanted)));
-        Assert.Equal(("10", "Plate", "old words", ReplayReason.NothingToSettle), Named(Assert.Single(fold.Unsettled!)));
-        Assert.Empty(fold.Unsettled![0].Standing);
-    }
-
-    [Fact]
-    public async Task A_format_1_comment_put_in_a_slot_a_later_line_wrote_is_that_lines_past()
-    {
-        var fold = await FoldAsync(FormatOneComment("10", "old words"), Comment("10", "Pre", null, "new words"), Correction("10", "Pre"));
-
-        var edit = Assert.Single(fold.Edits);
-        Assert.Equal(("Pre", "new words"), (edit.Slot, edit.Wanted));
-        Assert.Equal(["old words"], edit.HeldEarlier);
-        Assert.Equal(1, fold.Superseded);
-    }
-
-    // The fold meets addresses by their text alone, in AddressForm's form: whether ram:20 is 20 only the program can say,
-    // so a replay gives the fold each address as the program prints it (D-A2-15).
-    [Fact]
-    public async Task The_fold_meets_addresses_by_their_text_alone()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("0010", "old words"),
-            Correction("0x10", "Post"),
-            FormatOneComment("20", "other words"),
-            Correction("ram:20", "Post"));
-
-        Assert.Equal([("10", "Post"), ("20", null)], fold.Edits.Select(e => (e.Address, e.Slot)));
-        Assert.Equal(("ram:20", "Post", null, ReplayReason.NothingToSettle), Named(Assert.Single(fold.Unsettled!)));
-    }
-
-    [Fact]
-    public async Task A_correction_names_a_slot_as_the_comment_tool_reads_one()
-    {
-        // A replay reads "plate" as Plate, so kept as spelled it is a second edit of that slot, and by default its older
-        // text is written over the newer. "1" is no slot's name, though Enum.Parse would take it.
-        var fold = await FoldAsync(
-            FormatOneComment("10", "old words"),
-            Comment("10", "Plate", null, "new words"),
-            Correction("10", "plate"),
-            FormatOneComment("20", "other words"),
-            Correction("20", "1"));
-
-        Assert.Equal(
-            [("10", "Plate", "new words"), ("20", null, "other words")],
-            fold.Edits.Select(e => (e.Address, e.Slot, e.Wanted)));
-        Assert.Equal(["old words"], fold.Edits[0].HeldEarlier);
-        Assert.Equal((1, 1), (fold.Records, fold.Superseded));
-        Assert.Equal(("20", "1", null, ReplayReason.UnknownSlot), Named(Assert.Single(fold.Unsettled!)));
-    }
-
-    [Fact]
-    public async Task Taking_a_format_1_comment_out_keeps_the_order_of_what_came_after_it()
-    {
-        var fold = await FoldAsync(
-            FormatOneComment("10", "old words"),
-            SetType("20", "first"),
-            Comment("10", "Pre", null, "words"),
-            Comment("10", "Pre", "old words", "new words"),
-            SetType("30", "second"),
-            SetType("40", "third"));
-
-        Assert.Equal(["20", "30", "40", "10"], fold.Edits.Select(e => e.Address));
     }
 
     [Fact]

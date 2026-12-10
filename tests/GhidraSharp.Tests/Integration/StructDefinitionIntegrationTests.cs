@@ -275,44 +275,6 @@ public sealed class StructDefinitionIntegrationTests
         Assert.StartsWith("0x20a0: Rec of 12\n", await StandingAsync(bench, []), StringComparison.Ordinal);
     }
 
-    // The place at 0x20a8 is typed before a replace that grows the type of the data before it, and again after, as a server
-    // before the refusal above let a caller do after a read. Folded to its last line, the place stood empty when the replace
-    // came, Rec took the int's bytes, and the later line cleared Rec with nothing failed.
-    [Theory]
-    [InlineData("int")]
-    [InlineData("short")]
-    public async Task A_place_typed_on_both_sides_of_a_replace_replays_its_line_before_the_replace_and_loses_no_data(string later)
-    {
-        await using var bench = Bench();
-        await bench.OpenAsync();
-        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
-        await SetTypeAsync(bench, TableAt, "Rec");
-        await SetTypeAsync(bench, NextToTable, "int");
-        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true);
-        // The line such a server wrote for the call.
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, NextToTable, "/" + later, "data", "int", later);
-
-        await bench.RebuildAsync();
-        var report = await bench.ReplayAsync();
-
-        Assert.Equal(HeldShort, await StandingAsync(bench, []));
-        Assert.Empty(Bucket(report, "conflict"));
-        if (later == "int")
-        {
-            Assert.Empty(Bucket(report, "failed"));
-            Assert.Equal(1, Bucket(report, "existing")["set_type"]);
-        }
-        else
-        {
-            Assert.Equal(1, Bucket(report, "failed")["set_type"]);
-            var row = Assert.Single(((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items);
-            // The engine refused a type it has, which no line can make: not the type a script made and a rebuild lacks.
-            Assert.Equal("engine_refused", row.Reason);
-            Assert.Contains("Rec at 000020a0 holds 8 of its 12 bytes", row.Detail, StringComparison.Ordinal);
-        }
-        Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
-    }
-
     // A step leaves undefined4 at a place, a size with no claim, or nothing, a clear, before a replace grows Rec and a later
     // step takes it. Compared as the place reads, the program carrying the journal holds every step, and so does a store
     // rebuilt and replayed once. Compared otherwise, the steps from Rec's first line replayed over what the later ones left,
@@ -378,7 +340,7 @@ public sealed class StructDefinitionIntegrationTests
         await bench.OpenAsync();
         await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
         await SetTypeAsync(bench, TableAt, "Rec");
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, PastTable, "/made_by_a_script", "none", null, "made_by_a_script");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, PastTable, "/made_by_a_script", "none", null, "made_by_a_script", 1);
 
         await bench.RebuildAsync();
         var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);

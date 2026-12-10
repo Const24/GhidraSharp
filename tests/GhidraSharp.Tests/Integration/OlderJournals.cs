@@ -13,7 +13,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// Journal lines as a released server wrote them for calls this version took, which is what a store holds that a release
 /// marked up and this version then went on with; each form is that release's MarkupJournal at its commit. And the image
-/// and calls of the field journals such releases wrote, which the replay sweep's named rows take.
+/// and calls of the field journals such releases wrote.
 /// </summary>
 internal static class OlderJournals
 {
@@ -22,8 +22,6 @@ internal static class OlderJournals
     public const string V070 = "0.7.0";
     public const string Rc1 = "rc.1";
     public const string Rc2 = "rc.2";
-
-    public static readonly string[] Writers = [V070, Rc1, Rc2];
 
     // The commit each candidate was built from, which its lines name last. A line of 0.7.0 names none.
     private static readonly Dictionary<string, string> Revisions = new(StringComparer.Ordinal)
@@ -64,7 +62,7 @@ internal static class OlderJournals
             var spelled = spellings?.GetValueOrDefault(i);
             if (writer == V070)
             {
-                // A kind 0.7.0 had no line for is a call that release did not have, which the writer tier never takes.
+                // A kind 0.7.0 had no line for is a call that release did not have.
                 Assert.Contains(kind, FormatOneKinds);
                 formatOne.Add(FormatOne(line, files.Sha, spelled));
             }
@@ -120,67 +118,6 @@ internal static class OlderJournals
         return parts.FirstOrDefault(part => part.At is null).Name
             ?? (parts.Any(part => part.At < Offset(address)) ? null : "undefined");
     }
-
-    /// <summary>A set_type line of the journal as this version wrote it, and where it is older, as the release wrote it.</summary>
-    /// <param name="Address">Its place, in the journal's spelling.</param>
-    /// <param name="Type">The type as the call named it.</param>
-    /// <param name="Old">What this version wrote the clear took.</param>
-    /// <param name="Length">The bytes the data took, as this version wrote it.</param>
-    /// <param name="Writer">The release that wrote the line, or null for this version.</param>
-    public sealed record TypeLine(string Address, string Type, string? Old, int Length, string? Writer);
-
-    public static TypeLine TypeLineOf(JsonObject line, string? writer) => new(
-        (string)line["address"]!, (string)line["new"]!, (string?)line["old"], (int?)line["length"] ?? 0, writer);
-
-    /// <summary>
-    /// The places a replay may leave holding the type the journal's earlier line laid there in place of what live left: the
-    /// limit the docs name for a journal with a line in an older form. Each is a place whose data such a line took without
-    /// naming it, any for 0.7.0 and any past the eighth named for a candidate, that no later line laid again or took in a
-    /// way its line says; each maps to that earlier line's data as data_at gives it.
-    /// </summary>
-    public static Dictionary<string, string> Limit(IReadOnlyList<TypeLine> lines, IReadOnlyList<string> places)
-    {
-        var limit = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var i = 0; i < lines.Count; i++)
-        {
-            var line = lines[i];
-            if (line.Writer is null)
-            {
-                continue;
-            }
-            foreach (var at in Taken(line).Except(Named(line)))
-            {
-                var place = places.FirstOrDefault(place => Offset(place) == at);
-                if (place is null || lines.Skip(i + 1).Any(later => Offset(later.Address) == at || Said(later).Contains(at)))
-                {
-                    continue;
-                }
-                if (lines.Take(i).LastOrDefault(earlier => Offset(earlier.Address) == at) is { } laid)
-                {
-                    limit[place] = laid.Type == "undefined" ? $"{place}: undefined of 1" : $"{place}: {laid.Type} of {laid.Length}";
-                }
-            }
-        }
-        return limit;
-
-        // What a line says its clear took, as the release wrote it: 0.7.0 nothing, a candidate the places its old names.
-        static IEnumerable<ulong> Said(TypeLine line) => line.Writer is null ? Taken(line) : Named(line);
-    }
-
-    // Each place other than its own that the line's clear took, by what this version wrote: the places its old names and
-    // the bytes its data took.
-    private static IEnumerable<ulong> Taken(TypeLine line)
-    {
-        var at = Offset(line.Address);
-        return Parts(line.Old).Where(part => part.At is not null).Select(part => part.At!.Value)
-            .Concat(Enumerable.Range(1, Math.Max(line.Length - 1, 0)).Select(step => at + (ulong)step))
-            .Where(place => place != at)
-            .Distinct();
-    }
-
-    // The places other than its own the line names as the release wrote it: 0.7.0 none, a candidate the first eight.
-    private static IEnumerable<ulong> Named(TypeLine line) =>
-        line.Writer == V070 ? [] : Parts(line.Old).Where(part => part.At is not null).Select(part => part.At!.Value);
 
     private static IEnumerable<(string Name, ulong? At)> Parts(string? old)
     {

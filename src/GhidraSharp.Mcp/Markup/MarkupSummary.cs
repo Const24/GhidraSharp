@@ -83,7 +83,7 @@ internal sealed record MarkupSummary(
     internal static MarkupSummary Of(
         IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside, CopyOf? copy = null)
     {
-        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0;
+        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0, otherFormEdits = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
@@ -113,6 +113,7 @@ internal sealed record MarkupSummary(
                 edits++;
                 sinceImport++;
                 last = entry.Timestamp;
+                otherFormEdits += OtherForm.Of(entry) is null ? 0 : 1;
                 if (entry.Version == 1)
                 {
                     format1Edits++;
@@ -194,7 +195,7 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
+            Describe(edits, format1Edits, otherFormEdits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
             analyses,
             unrecorded);
 
@@ -244,7 +245,7 @@ internal sealed record MarkupSummary(
             : null;
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
+        int edits, int format1Edits, int otherFormEdits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
         int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded, CopyOf? copy)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
@@ -286,7 +287,8 @@ internal sealed record MarkupSummary(
         }
         if (fresh)
         {
-            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left, and replay_markup puts it back.");
+            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left, and replay_markup puts it back")
+                .Append(otherFormEdits > 0 ? ", but for the edits in another form." : ".");
         }
         else if (beforeImport > 0)
         {
@@ -296,6 +298,10 @@ internal sealed record MarkupSummary(
                     ? "Edits from before the last import, which the last replay_markup stopped part way through putting back, so some may not be in this project until a replay_markup completes"
                     : "Edits from before the last import, which are not in this project until replay_markup puts them back",
                 beforeImport);
+        }
+        if (otherFormEdits > 0)
+        {
+            Count(note, "Edits in a form this version does not write, 0.7.0's or a shape no tool of it writes, which replay_markup names by a row and never applies", otherFormEdits);
         }
         if (replayed > 0)
         {

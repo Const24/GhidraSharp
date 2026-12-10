@@ -620,20 +620,18 @@ public sealed partial class AnnotationTools
         "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
         "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
         "step of its own in that order, so data stands as it stood when each type changed; in one without, a set_type " +
-        "line whose data a later set_type took is superseded. A comment or bookmark line of v:1 names no slot or " +
-        "category, so it stands beside later lines until one's old holds its words: it goes where its words stand, " +
-        "else on Eol or in the empty category, and where another line takes that, a failed row with slot_ambiguous or " +
-        "category_ambiguous names its words and nothing is written; a v:1 bookmark with no note that a later bookmark " +
-        "line there may have replaced is never written, its row's reason maybe_replaced. A row naming a v:1 comment's " +
-        "words gives in correction the line to append once its slot is known: a correction line settles the v:1 " +
-        "comment its text names, or with no text the latest with words no correction settled, in its slot, unless the program holds the words " +
-        "in a slot no line naming its slot takes, and one that settles nothing is an existing row of kind correction. " +
+        "line whose data a later set_type took is superseded. Only lines in this version's own form are replayed: a " +
+        "line of v:1, as 0.7.0 wrote, or of another v, a line of a kind no tool of this version writes, a correction among them, and an " +
+        "edit without a field this version writes on every edit of its kind, as a set_type line without length that a " +
+        "release candidate wrote, are never applied: each has a row of outcome other_form giving its line, its offset in " +
+        "markup_history read unfiltered, and a reason: format_1, other_format, other_kind or missing_field. " +
+        "transfer_markup, not a replay, carries names and comments from a program such lines marked to another build. " +
         "Lines at one address are one place in every spelling the program reads as that address. " +
         "A set_type row's reason is unresolved_type only where no " +
         "type has the name, engine_refused where the engine refused a type it found. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
-        "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
-        "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
+        "find everything existing but the lines in another form. A pass with completed true counts every line under applied, existing, conflict, " +
+        "failed, unmapped, refused or other_form, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
         "clean has a row. conflict means the place holds another value than the journal's line wants there, on a " +
         "journal these tools wrote, one it never recorded, or that a type's bytes " +
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
@@ -665,7 +663,7 @@ public sealed partial class AnnotationTools
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var history = await MarkupReplay.ResolvedAsync(s, await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        var fold = MarkupFold.Of(history, await MarkupReplay.LengthsReadAsync(s, history, ct).ConfigureAwait(false));
+        var fold = MarkupFold.Of(history);
         var baseline = ImportLines.Compare(history);
         var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
         var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);

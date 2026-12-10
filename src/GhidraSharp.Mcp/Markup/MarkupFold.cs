@@ -7,21 +7,19 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <summary>The journal's last word on one place in a program: what a replay has to make true there.</summary>
 /// <param name="Kind">rename, comment, bookmark, set_type or define_function.</param>
 /// <param name="Address">Where, as the line gives it; in a replay, the program's own print of it in <see cref="AddressForm"/>'s form.</param>
-/// <param name="Slot">A comment's type; <c>null</c> on a format 1 comment, which did not record one, unless a correction line settled it.</param>
+/// <param name="Slot">A comment's type.</param>
 /// <param name="BookmarkType">A bookmark's type.</param>
-/// <param name="Category">A bookmark's category; <c>null</c> on a format 1 bookmark, which did not record one.</param>
+/// <param name="Category">A bookmark's category.</param>
 /// <param name="Wanted">What the last line wrote. An empty comment means cleared. On a function, the name it was given; <c>null</c> when Ghidra chose that or a later rename took over.</param>
 /// <param name="ResolvedType">A type's full path, where the line has one.</param>
 /// <param name="HeldEarlier">What the journal says this place held before <paramref name="Wanted"/>. Finding one of these is the journal's own past, not a conflict.</param>
 /// <param name="ImportBase">The image base of the import the last line was written under, where a line says.</param>
 /// <param name="Timestamp">When the last line was written.</param>
 /// <param name="InstructionSetBit">On a define_function: the function was decoded under the instruction set its address's low bit named, and is made again by giving the address with the bit.</param>
-/// <param name="MayBeReplaced">On a format 1 bookmark with no note: a later bookmark line of its type here says it replaced nothing, which is also what it says over a bookmark with no note, so nothing says whether this one still stands.</param>
 /// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
-/// <param name="ClearedAt">On a set_type in a journal replayed in its order: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers; on a format 1 line also the unit that reached its place.</param>
+/// <param name="ClearedAt">On a set_type in a journal replayed in its order: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers.</param>
 /// <param name="Repeated">On a set_type in a journal replayed in its order: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
 /// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
-/// <param name="Settled">On a comment: a format 1 line a correction line put in <paramref name="Slot"/>. A program that holds its words in a slot no line naming its slot takes outranks the correction.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -33,22 +31,74 @@ internal sealed record FoldedEdit(
     IReadOnlyList<string> HeldEarlier,
     string? ImportBase,
     string? Timestamp,
-    bool MayBeReplaced = false,
     bool InstructionSetBit = false,
     int Line = 0,
     IReadOnlyList<string>? ClearedAt = null,
     bool Repeated = false,
-    bool TookCode = false,
-    bool Settled = false);
+    bool TookCode = false);
 
-/// <summary>A correction line that settles no comment, which a replay names by a row and writes nothing for.</summary>
-/// <param name="Address">Where it points, as the line gives it; in a replay, the program's own print of it.</param>
-/// <param name="Slot">The slot it names, as written.</param>
-/// <param name="Text">The words it names, where it names any.</param>
-/// <param name="Reason"><c>nothing_to_settle</c>, <c>slot_contested</c> or <c>unknown_slot</c>.</param>
-/// <param name="Standing">The words of the format 1 comments standing at its address, each of which a text can name.</param>
-/// <param name="Line">Where it stands in the journal, counted from 0.</param>
-internal sealed record UnsettledCorrection(string Address, string? Slot, string? Text, string Reason, IReadOnlyList<string> Standing, int Line);
+/// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D-A2-16).</summary>
+/// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
+/// <param name="Address">Where it points, if it names a place; in a replay, the program's own print of it.</param>
+/// <param name="Line">Where it stands in the journal, counted from 0: its offset in markup_history read unfiltered and oldest first.</param>
+/// <param name="Reason">A reason of <see cref="OtherForm"/>.</param>
+/// <param name="Field">On <see cref="OtherForm.MissingField"/>, the field it lacks.</param>
+internal sealed record OtherFormLine(string Kind, string? Address, int Line, string Reason, string? Field = null);
+
+/// <summary>Why a line is in another form than this version's own.</summary>
+internal static class OtherForm
+{
+    /// <summary>A line with no <c>v</c>, as 0.7.0 wrote every line.</summary>
+    public const string FormatOne = "format_1";
+
+    /// <summary>A line whose <c>v</c> is neither 1 nor this version's 2.</summary>
+    public const string OtherFormat = "other_format";
+
+    /// <summary>A line of a kind no tool of this version writes, a correction among them.</summary>
+    public const string OtherKind = "other_kind";
+
+    /// <summary>An edit without a field this version writes on every edit of its kind, as a release candidate's set_type line has no length.</summary>
+    public const string MissingField = "missing_field";
+
+    private const int ThisFormat = 2;
+
+    // Every kind this version writes, and of the edits, the fields it writes on each line of the kind and a replay reads.
+    private static readonly HashSet<string> Written = new(StringComparer.Ordinal)
+    {
+        MarkupEntry.RenameKind, MarkupEntry.CommentKind, MarkupEntry.BookmarkKind, MarkupEntry.SetTypeKind,
+        MarkupEntry.DefineFunctionKind, MarkupEntry.DefineStructKind, MarkupEntry.AnalyzeKind, MarkupEntry.RunScriptKind,
+        MarkupEntry.ScriptResultKind, MarkupEntry.ImportKind, MarkupEntry.WritableOpenKind, MarkupEntry.SaveAttemptKind,
+        MarkupEntry.SaveKind, MarkupEntry.ReplayKind, MarkupEntry.QuarantineKind, MarkupEntry.JvmDeathKind,
+    };
+
+    private static readonly Dictionary<string, string[]> Fields = new(StringComparer.Ordinal)
+    {
+        [MarkupEntry.CommentKind] = ["slot"],
+        [MarkupEntry.BookmarkKind] = ["type", "category"],
+        [MarkupEntry.SetTypeKind] = ["length"],
+    };
+
+    /// <summary>Why <paramref name="entry"/> is in another form, with the field it lacks; <c>null</c> on a line in this version's own form.</summary>
+    public static (string Reason, string? Field)? Of(MarkupEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Version != ThisFormat)
+        {
+            return (entry.Version == 1 ? FormatOne : OtherFormat, null);
+        }
+        if (!Written.Contains(entry.Kind ?? ""))
+        {
+            return (OtherKind, null);
+        }
+        if (entry.Actor != MarkupEntry.Agent || !Fields.TryGetValue(entry.Kind!, out var fields))
+        {
+            return null;
+        }
+        return fields.FirstOrDefault(field => entry.Details?.TryGetValue(field, out var value) != true || value.ValueKind == JsonValueKind.Null) is { } missing
+            ? (MissingField, missing)
+            : null;
+    }
+}
 
 /// <summary>A struct as stated field by field, or the C source that declares one or more types: what a define_struct line holds.</summary>
 /// <param name="Name">The struct's name, where it is stated by fields.</param>
@@ -135,22 +185,21 @@ internal sealed record FoldedType(
 
 /// <summary>A script run on record. Its text is never run again, so this is what a reader needs to judge it by.</summary>
 /// <param name="Timestamp">When it ran.</param>
-/// <param name="Source">Where a format 2 line keeps its text.</param>
-/// <param name="FormatOneText">What a format 1 line held instead: the text, or only a path to it.</param>
+/// <param name="Source">Where the journal keeps its text; <c>null</c> where the text could not be read.</param>
 /// <param name="Outcome">How it ended, from its <c>script_result</c> line; <c>null</c> when no such line says.</param>
-internal sealed record RecordedScript(string? Timestamp, string? Source, string? FormatOneText, string? Outcome);
+internal sealed record RecordedScript(string? Timestamp, string? Source, string? Outcome);
 
 /// <summary>A journal folded into intent, with every line accounted for.</summary>
 /// <param name="Edits">One per place, in the order a replay writes them; where <paramref name="InJournalOrder"/>, one per set_type line.</param>
 /// <param name="Types">Every type definition, in the journal's order, which a replay keeps: each was made live in that order, so each meets there what it met then. The superseded ones too.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
-/// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, the corrections in <paramref name="Unsettled"/>, and the three counts below.</param>
-/// <param name="Records">Lines that are not intent: imports, saves, script results, corrections that settled a comment or name none, and anything another actor wrote.</param>
+/// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, the lines in <paramref name="InOtherForm"/>, and the three counts below.</param>
+/// <param name="Records">Lines that are not intent: imports, saves, script results, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
 /// <param name="Superseded">Edits a later line at the same place replaced, set_type lines whose place a later type's data took where no line is a step, and type definitions whose every type a later line states again.</param>
 /// <param name="Analyses">Runs of analysis among the records, which a replay does not run again.</param>
 /// <param name="InJournalOrder">The journal holds a type line, so its type lines and set_type lines replay as one journal of their own, line by line in its order.</param>
-/// <param name="Unsettled">The corrections of a comment that settle none, in the journal's order.</param>
+/// <param name="InOtherForm">The lines in a form this version does not write, in the journal's order, which a replay names and never applies.</param>
 internal sealed record JournalFold(
     IReadOnlyList<FoldedEdit> Edits,
     IReadOnlyList<FoldedType> Types,
@@ -161,7 +210,7 @@ internal sealed record JournalFold(
     int Superseded,
     int Analyses = 0,
     bool InJournalOrder = false,
-    IReadOnlyList<UnsettledCorrection>? Unsettled = null);
+    IReadOnlyList<OtherFormLine>? InOtherForm = null);
 
 /// <summary>The journal as intent. A function of its lines alone, so it holds without Ghidra.</summary>
 internal static partial class MarkupFold
@@ -169,31 +218,23 @@ internal static partial class MarkupFold
     private static readonly string[] Passes =
         [MarkupEntry.DefineFunctionKind, MarkupEntry.SetTypeKind, MarkupEntry.RenameKind, MarkupEntry.CommentKind, MarkupEntry.BookmarkKind];
 
-    /// <summary>
-    /// Folds the journal. <paramref name="lengthsRead"/> holds, by line, the length each type a line from before
-    /// <c>length</c> names takes at its place, read from the program for the lines <see cref="LinesWithoutLength"/> gives.
-    /// </summary>
-    public static JournalFold Of(IReadOnlyList<MarkupEntry> entries, IReadOnlyDictionary<int, int>? lengthsRead = null)
+    /// <summary>Folds the journal.</summary>
+    public static JournalFold Of(IReadOnlyList<MarkupEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        // A null value is a format 1 bookmark or comment a later line replaced, or a type a later type took: its entry stays
-        // so that the order below holds. A format 1 bookmark or comment named no category or slot, so its line is a place
-        // of its own, keyed by the line; every other place has -1 there.
-        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category, int FormatOneLine), FoldedEdit?>();
-        // Those lines' keys by kind, address and a bookmark's type, in the journal's order.
-        var formatOnes = new Dictionary<(string Kind, string Address, string? Type), List<(string, string, string?, string?, string?, int)>>();
+        // A null value is a type a later type took: its entry stays so that the order below holds.
+        var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         // A type line changes lengths, and data it lays out again grows as far as what stands after it lets it then, so
         // what a set_type did depends on every type line before it, and what it cleared on every set_type: in a journal
         // holding a type line each set_type line is a step of its own, none folded into a later one (D-A2-11).
-        var inJournalOrder = entries.Any(entry => entry.Actor == MarkupEntry.Agent && entry.Kind == MarkupEntry.DefineStructKind
-            && TypeDefinition.Of(entry) is { } stated && PathsOf(entry, stated).Count > 0);
-        var steps = new List<(FoldedEdit Edit, int Length, string? Old, bool FormatOne)>();
+        var inJournalOrder = entries.Any(entry => OtherForm.Of(entry) is null && entry.Actor == MarkupEntry.Agent
+            && entry.Kind == MarkupEntry.DefineStructKind && TypeDefinition.Of(entry) is { } stated && PathsOf(entry, stated).Count > 0);
+        var steps = new List<(FoldedEdit Edit, int Length, string? Old)>();
         var scripts = new List<RecordedScript>();
         var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At, int Line)>();
+        var otherForm = new List<OtherFormLine>();
         int records = 0, damaged = 0, superseded = 0, analyses = 0;
         string? importBase = null;
-        var corrections = CorrectionsOf(entries);
-        var unsettled = corrections.Unsettled.Select(correction => correction.Line).ToHashSet();
 
         for (var line = 0; line < entries.Count; line++)
         {
@@ -202,10 +243,10 @@ internal static partial class MarkupFold
             {
                 damaged++;
             }
-            else if (entry.Kind == MarkupEntry.CorrectionKind)
+            else if (OtherForm.Of(entry) is { } other)
             {
-                // From any actor, as no tool writes one (D109). One that settles no comment is counted by the replay's row.
-                records += unsettled.Contains(line) ? 0 : 1;
+                // From any actor: a line this version does not write says nothing it reads (D-A2-16).
+                otherForm.Add(new OtherFormLine(entry.Kind!, entry.Address, line, other.Reason, other.Field));
             }
             else if (entry.Actor != MarkupEntry.Agent)
             {
@@ -247,15 +288,10 @@ internal static partial class MarkupFold
                     damaged++;
                     continue;
                 }
-                // A format 1 comment a correction settled stands as a line stating its slot, here at its own place.
-                var settled = entry.Kind == MarkupEntry.CommentKind && corrections.SettledIn.ContainsKey(line);
-                var slot = entry.Kind == MarkupEntry.CommentKind ? (settled ? corrections.SettledIn[line] : entry.Detail("slot")) : null;
-                var type = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("type") ?? nameof(GhidraSharp.BookmarkType.Note) : null;
-                // A format 1 line recorded no category, which is not the empty one.
-                var category = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("category") ?? (entry.Version == 1 ? null : "") : null;
-                var annotation = entry.Kind is MarkupEntry.CommentKind or MarkupEntry.BookmarkKind;
-                var formatOne = (entry.Kind == MarkupEntry.CommentKind && slot is null) || (entry.Kind == MarkupEntry.BookmarkKind && category is null);
-                var key = (entry.Kind!, address, slot, type, category, formatOne ? line : -1);
+                var slot = entry.Kind == MarkupEntry.CommentKind ? entry.Detail("slot") : null;
+                var type = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("type") : null;
+                var category = entry.Kind == MarkupEntry.BookmarkKind ? entry.Detail("category") : null;
+                var key = (entry.Kind!, address, slot, type, category);
 
                 var held = new List<string>();
                 var stepped = inJournalOrder && entry.Kind == MarkupEntry.SetTypeKind;
@@ -268,44 +304,8 @@ internal static partial class MarkupFold
                 }
                 Keep(held, entry.Old);
 
-                // Only a line's old ties a format 1 bookmark or comment to a place: a later line here whose old holds its
-                // words, where the line before it in its own category or slot did not hold them, replaced it. Its old
-                // names the latest such line, as lines holding the same words come back the same. A line that does not
-                // say so leaves it standing, since its words may be in another category or slot. Comments are read so
-                // with the corrections, in the journal's order.
-                var replacedKey = entry.Kind == MarkupEntry.CommentKind
-                    ? corrections.Replacing.TryGetValue(line, out var replacedLine) ? FormatOneComment(address, replacedLine) : null
-                    : annotation && !string.IsNullOrEmpty(entry.Old) && earlier?.Wanted != entry.Old
-                        ? LatestFormatOne(entry.Kind!, address, type, edit => edit.Wanted == entry.Old)
-                        : null;
-                if (replacedKey is { } replacing && places.TryGetValue(replacing, out var replaced) && replaced is not null)
-                {
-                    superseded++;
-                    replaced.HeldEarlier.ToList().ForEach(value => Keep(held, value));
-                    places[replacing] = null;
-                }
-                // A bookmark line says it replaced nothing over a bookmark with no note too, so a format 1 one of its type
-                // here may be the one it replaced or may stand in another category.
-                if (entry.Kind == MarkupEntry.BookmarkKind && string.IsNullOrEmpty(entry.Old)
-                    && formatOnes.TryGetValue((MarkupEntry.BookmarkKind, address, type), out var marked))
-                {
-                    foreach (var markKey in marked.Where(markKey => places[markKey] is { Wanted: null or "" }))
-                    {
-                        places[markKey] = places[markKey]! with { MayBeReplaced = true };
-                    }
-                }
-                if (formatOne)
-                {
-                    var byPlace = (entry.Kind!, address, type);
-                    if (!formatOnes.TryGetValue(byPlace, out var lines))
-                    {
-                        formatOnes[byPlace] = lines = [];
-                    }
-                    lines.Add(key);
-                }
-
                 // A rename says what the function is called now, and that function's own line no longer does.
-                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null, -1);
+                var functionKey = (MarkupEntry.DefineFunctionKind, address, (string?)null, (string?)null, (string?)null);
                 if (entry.Kind == MarkupEntry.RenameKind && places.TryGetValue(functionKey, out var function) && function is not null)
                 {
                     places[functionKey] = function with { Wanted = null };
@@ -319,9 +319,9 @@ internal static partial class MarkupFold
                 if (entry.Kind == MarkupEntry.SetTypeKind && !inJournalOrder)
                 {
                     var typed = places.Where(place => place.Key.Kind == MarkupEntry.SetTypeKind && place.Value is not null).Select(place => place.Key.Address);
-                    foreach (var taken in ClearedBy(address, LengthOf(line), entry.Old, typed))
+                    foreach (var taken in ClearedBy(address, entry.DetailCount("length"), entry.Old, typed))
                     {
-                        var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null, -1);
+                        var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null);
                         if (places.TryGetValue(takenKey, out var there) && there is not null)
                         {
                             superseded++;
@@ -337,17 +337,16 @@ internal static partial class MarkupFold
                     entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
                     InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"),
                     Line: line,
-                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction",
-                    Settled: settled);
+                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction");
                 if (stepped)
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
-                    steps.Add((places[key]!, LengthOf(line), entry.Old, entry.Version == 1));
+                    steps.Add((places[key]!, entry.DetailCount("length"), entry.Old));
                 }
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
             {
-                scripts.Add(new RecordedScript(entry.Timestamp, entry.Detail("source"), entry.New, Outcome: null));
+                scripts.Add(new RecordedScript(entry.Timestamp, entry.Detail("source"), Outcome: null));
             }
             else
             {
@@ -378,7 +377,12 @@ internal static partial class MarkupFold
         var edits = places.Values
             .OfType<FoldedEdit>()
             .Where(edit => !inJournalOrder || edit.Kind != MarkupEntry.SetTypeKind)
-            .Concat(Stepped())
+            .Concat(steps.Select(step => step.Edit with
+            {
+                // A step's clear took what its old names elsewhere and the places its length covers.
+                ClearedAt = ClearedBy(step.Edit.Address, step.Length, step.Old, typedPlaces),
+                Repeated = RepeatedAt(step.Edit, step.Old, entries[step.Edit.Line].Detail("displaced")),
+            }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ThenBy(edit => edit.Kind == MarkupEntry.SetTypeKind ? edit.Line : 0)
@@ -386,197 +390,13 @@ internal static partial class MarkupFold
         // Never reordered: each line was taken live in the journal's order, so that order makes every type as it was made.
         // Every order computed from what lines name has met a journal it could not replay.
         var definitions = types.Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At, type.Line)).ToList();
-        return new JournalFold(edits, definitions, scripts, entries.Count, records, damaged, superseded, analyses, inJournalOrder, corrections.Unsettled);
-
-        // The line's own length, or the one read for a line written before lines had one.
-        int LengthOf(int line) =>
-            entries[line].DetailCount("length") is > 0 and var stated ? stated : lengthsRead?.GetValueOrDefault(line) ?? 0;
-
-        // A step's clear took what its old names elsewhere and the places its length covers. A format 1 line's old names
-        // the data at its own place alone, so a unit that started before the place and reached it is read from the steps
-        // before it, each reaching as far as its length while no later step took it.
-        IEnumerable<FoldedEdit> Stepped()
-        {
-            var reach = new Dictionary<string, ulong>(StringComparer.Ordinal);
-            foreach (var (edit, length, old, formatOne) in steps)
-            {
-                var start = Offset(edit.Address);
-                var cleared = ClearedBy(edit.Address, length, old, typedPlaces).ToList();
-                if (formatOne)
-                {
-                    cleared.AddRange(reach
-                        .Where(held => held.Key != edit.Address && SpaceOf(held.Key) == SpaceOf(edit.Address) && Offset(held.Key) < start && held.Value > start)
-                        .Select(held => held.Key));
-                }
-                cleared.ForEach(place => reach.Remove(place));
-                reach.Remove(edit.Address);
-                if (length > 0)
-                {
-                    reach[edit.Address] = start + (ulong)length;
-                }
-                yield return edit with
-                {
-                    ClearedAt = [.. cleared.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-                    Repeated = RepeatedAt(edit, old, entries[edit.Line].Detail("displaced")),
-                };
-            }
-        }
-
-        // The latest format 1 line standing of the kind at the address, and of the bookmark type, that matches.
-        (string, string, string?, string?, string?, int)? LatestFormatOne(string kind, string address, string? type, Func<FoldedEdit, bool> matches)
-        {
-            if (formatOnes.TryGetValue((kind, address, type), out var keys))
-            {
-                for (var i = keys.Count - 1; i >= 0; i--)
-                {
-                    if (places[keys[i]] is { } edit && matches(edit))
-                    {
-                        return keys[i];
-                    }
-                }
-            }
-            return null;
-        }
-
-        static (string, string, string?, string?, string?, int)? FormatOneComment(string address, int line) =>
-            (MarkupEntry.CommentKind, address, null, null, null, line);
+        return new JournalFold(edits, definitions, scripts, entries.Count, records, damaged, superseded, analyses, inJournalOrder, otherForm);
 
         static void Keep(List<string> held, string? value)
         {
             if (!string.IsNullOrEmpty(value) && !held.Contains(value))
             {
                 held.Add(value);
-            }
-        }
-    }
-
-    /// <summary>
-    /// What the corrections of comments settle. <paramref name="SettledIn"/> gives each format 1 comment line a correction
-    /// settled the slot the last of them names; <paramref name="Replacing"/> each comment line that replaced a format 1
-    /// one the line it replaced; <paramref name="Unsettled"/> the corrections that settle none.
-    /// </summary>
-    private sealed record Corrections(
-        IReadOnlyDictionary<int, string> SettledIn, IReadOnlyDictionary<int, int> Replacing, IReadOnlyList<UnsettledCorrection> Unsettled);
-
-    // A comment line as the corrections read it: Place is the slot it states or a correction settled it in.
-    private sealed class CommentLine(int line, string at, string? place, string words)
-    {
-        public int Line { get; } = line;
-        public string At { get; } = at;
-        public string? Place { get; set; } = place;
-        public string Words { get; } = words;
-        public int? SettledBy { get; set; }
-        public bool Replaced { get; set; }
-        public bool FormatOne => Place is null;
-    }
-
-    // A correction settles one format 1 comment at its address, read in the journal's order, so a line after it meets
-    // the comment in the slot it names: with text, the latest whose words are that text exactly, the whole string, and
-    // that no line before the correction replaced, one an earlier correction settled among them, which then goes where
-    // the later one says; with no text, the latest with words, never a clear, that no correction settled and no line
-    // replaced; with empty text none. Each settled comment then stands where the journal wrote it. Two in one slot are
-    // neither's past, as only a person's guess put them there: both corrections settle nothing (D-A2-15).
-    private static Corrections CorrectionsOf(IReadOnlyList<MarkupEntry> entries)
-    {
-        var comments = new List<CommentLine>();
-        var replacing = new Dictionary<int, int>();
-        var unsettled = new List<UnsettledCorrection>();
-        for (var line = 0; line < entries.Count; line++)
-        {
-            var entry = entries[line];
-            if (entry.Kind == MarkupEntry.CorrectionKind && entry.Detail("of") == MarkupEntry.CommentKind && entry.Address is { } corrected)
-            {
-                var text = entry.Detail("text");
-                if (SlotName(entry.Detail("slot")) is not { } slot)
-                {
-                    unsettled.Add(new UnsettledCorrection(corrected, entry.Detail("slot"), text, ReplayReason.UnknownSlot, StandingAt(corrected), line));
-                    continue;
-                }
-                bool Written(CommentLine comment) => comment.At == corrected && (comment.FormatOne || comment.SettledBy is not null) && !comment.Replaced;
-                var settled = text switch
-                {
-                    null => comments.FindLast(comment => Written(comment) && comment.SettledBy is null && comment.Words.Length > 0),
-                    "" => null,
-                    _ => comments.FindLast(comment => Written(comment) && string.Equals(comment.Words, text, StringComparison.Ordinal)),
-                };
-                if (settled is null)
-                {
-                    unsettled.Add(new UnsettledCorrection(corrected, slot, text, ReplayReason.NothingToSettle, StandingAt(corrected), line));
-                    continue;
-                }
-                settled.Place = slot;
-                settled.SettledBy = line;
-            }
-            else if (entry.Actor == MarkupEntry.Agent && entry.Kind == MarkupEntry.CommentKind && entry.Address is { } address)
-            {
-                var place = entry.Detail("slot") is { } stated ? SlotName(stated) ?? stated : null;
-                var before = place is null ? null : comments.FindLast(comment => comment.At == address && comment.Place == place);
-                if (!string.IsNullOrEmpty(entry.Old) && before?.Words != entry.Old
-                    && comments.FindLast(comment => comment.At == address && comment.FormatOne && !comment.Replaced && comment.Words == entry.Old) is { } replaced)
-                {
-                    replaced.Replaced = true;
-                    replacing[line] = replaced.Line;
-                }
-                comments.Add(new CommentLine(line, address, place, entry.New ?? ""));
-            }
-        }
-        foreach (var contested in comments.Where(comment => comment.SettledBy is not null).GroupBy(comment => (comment.At, comment.Place)).Where(slot => slot.Count() > 1).ToList())
-        {
-            foreach (var comment in contested)
-            {
-                var correction = entries[comment.SettledBy!.Value];
-                unsettled.Add(new UnsettledCorrection(comment.At, comment.Place, correction.Detail("text"), ReplayReason.SlotContested, [], comment.SettledBy.Value));
-                comment.Place = null;
-                comment.SettledBy = null;
-            }
-        }
-        var settledIn = comments.Where(comment => comment.SettledBy is not null).ToDictionary(comment => comment.Line, comment => comment.Place!);
-        return new Corrections(
-            settledIn,
-            replacing,
-            [.. unsettled.Select(correction => correction.Reason == ReplayReason.SlotContested ? correction with { Standing = StandingAt(correction.Address) } : correction).OrderBy(correction => correction.Line)]);
-
-        // The words a correction's text can name here now.
-        List<string> StandingAt(string address) =>
-            [.. comments.Where(comment => comment.At == address && (comment.FormatOne || comment.SettledBy is not null) && !comment.Replaced && comment.Words.Length > 0)
-                .Select(comment => comment.Words).Distinct(StringComparer.Ordinal)];
-    }
-
-    // A hand-written slot names the place in the server's spelling, since a replay reads "plate" as Plate and two keys
-    // would be two edits of one slot. Names only, as the comment tool reads them: Enum.Parse would also take "1" and
-    // "Eol,Pre". A slot that is no name settles nothing.
-    private static string? SlotName(string? slot) =>
-        Enum.GetNames<CommentType>().FirstOrDefault(name => string.Equals(name, slot, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// The set_type lines a version before <c>length</c> wrote whose length the program can tell: each lays a type no
-    /// define_struct line states, so the type is as long now as it was then, under the import the program stands at. A
-    /// clear lays nothing.
-    /// </summary>
-    internal static IEnumerable<(int Line, string Address, string Type, string? ImportBase)> LinesWithoutLength(IReadOnlyList<MarkupEntry> entries)
-    {
-        ArgumentNullException.ThrowIfNull(entries);
-        var stated = entries
-            .Where(entry => entry.Actor == MarkupEntry.Agent && entry.Kind == MarkupEntry.DefineStructKind)
-            .SelectMany(entry => (TypeDefinition.Of(entry) is { } definition ? PathsOf(entry, definition) : []).Select(TypeDefinition.NameOf))
-            .ToHashSet(StringComparer.Ordinal);
-        string? importBase = null;
-        for (var line = 0; line < entries.Count; line++)
-        {
-            var entry = entries[line];
-            if (entry.Actor != MarkupEntry.Agent)
-            {
-                continue;
-            }
-            if (entry.Kind == MarkupEntry.ImportKind)
-            {
-                importBase = entry.Detail("base");
-            }
-            else if (entry.Kind == MarkupEntry.SetTypeKind && entry.Address is { } address && entry.New is { Length: > 0 } type
-                && entry.DetailCount("length") <= 0 && TypeDefinition.NameOf(entry.Detail("resolved") ?? type) != "undefined"
-                && !TypeDefinition.WordsOf(type).Overlaps(stated))
-            {
-                yield return (line, address, type, importBase);
             }
         }
     }
@@ -632,8 +452,8 @@ internal static partial class MarkupFold
         }
     }
 
-    // The type the place held, laid again and taking nothing else: an older server wrote such a line where a read had
-    // cached a length the type no longer had, and one now is a call that changed nothing.
+    // The type the place held, laid again and taking nothing else: a repeated call, which changed nothing and still wrote
+    // its line.
     private static bool RepeatedAt(FoldedEdit edit, string? old, string? displaced) =>
         displaced == "data" && TakenAt(old, edit.Address).ToList() is [(var name, null)]
         && name == TypeDefinition.NameOf(edit.ResolvedType ?? edit.Wanted ?? "");

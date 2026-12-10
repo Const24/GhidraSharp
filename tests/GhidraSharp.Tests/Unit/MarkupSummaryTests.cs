@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Tests.Unit;
 /// </summary>
 public sealed class MarkupSummaryTests
 {
-    private static MarkupEntry Edit(string kind = "comment", int version = 2, string ts = "t") =>
+    private static MarkupEntry Edit(string kind = "rename", int version = 2, string ts = "t") =>
         new() { Version = version, Timestamp = ts, Kind = kind, Actor = "agent" };
 
     private static MarkupEntry Line(string kind, string actor = "agent", string ts = "t") =>
@@ -242,10 +242,12 @@ public sealed class MarkupSummaryTests
         Assert.Contains("names no slot or category", format1, StringComparison.Ordinal);
         Assert.DoesNotContain("old_captured", format1, StringComparison.Ordinal);
         Assert.Contains("whether they reached this project is unknown", format1, StringComparison.Ordinal);
+        Assert.Contains("which replay_markup names by a row and never applies: 1.", format1, StringComparison.Ordinal);
 
         var format2 = MarkupSummary.Of([Edit()]).Note;
         Assert.Contains("says what it replaced", format2, StringComparison.Ordinal);
         Assert.DoesNotContain("v:1", format2, StringComparison.Ordinal);
+        Assert.DoesNotContain("never applies", format2, StringComparison.Ordinal);
     }
 
     [Fact]

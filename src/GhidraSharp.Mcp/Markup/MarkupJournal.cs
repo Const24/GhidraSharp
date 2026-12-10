@@ -44,7 +44,7 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function, define_struct), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function, define_struct), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay. A line of another kind, as a correction a person appended, keeps its kind as written, and a replay names it and applies none.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
@@ -215,33 +215,20 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.
     /// <paramref name="length"/> is the bytes the data took: the clear took every unit that started in them, which
     /// <paramref name="old"/> names only up to a count, so a replay reads from it what the line left at each place.</summary>
-    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new, int? length = null) =>
-        length is { } bytes
-            ? AppendLineAsync(key, new
-            {
-                v = FormatVersion,
-                ts = Now(),
-                kind = "set_type",
-                actor = MarkupEntry.Agent,
-                address = AddressForm.Normalize(address),
-                resolved,
-                displaced,
-                old,
-                @new,
-                length = bytes,
-            })
-            : AppendLineAsync(key, new
-            {
-                v = FormatVersion,
-                ts = Now(),
-                kind = "set_type",
-                actor = MarkupEntry.Agent,
-                address = AddressForm.Normalize(address),
-                resolved,
-                displaced,
-                old,
-                @new,
-            });
+    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new, int length) =>
+        AppendLineAsync(key, new
+        {
+            v = FormatVersion,
+            ts = Now(),
+            kind = "set_type",
+            actor = MarkupEntry.Agent,
+            address = AddressForm.Normalize(address),
+            resolved,
+            displaced,
+            old,
+            @new,
+            length,
+        });
 
     /// <summary>
     /// Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.
