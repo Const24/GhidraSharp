@@ -5641,11 +5641,18 @@ version's lines alone: a line in another form is named and never applied, and pl
 - Rejected: the sweep or its named rows in every landing run. A generator and its tiers take hours and judge a
   population; a piece's landing run takes the plain tests below, one a property, and the sweep gates a release
   candidate.
+- Rejected: removing the sweep from the repository. It is the only check of P0 to P7 on this version's lines over a
+  population; the plain tests hold each property at the sequences they name, and fixes judged at named sequences
+  alone broke a neighbor in each of three rounds (D-A2-11).
 - **What holds it:** `ReplaySweepIntegrationTests`, the release check, with `StructBench`, `LayoutModel` and
   `ReplaySweepRegressions.txt`. In the landing run: P0 by `StructDefinitionIntegrationTests`' refused `set_type` and
   definition that cannot be made, each leaving the program and the journal as they stood; P1 to P4 by its replay
   theory and `ReplayIntegrationTests`' rebuilt project, clears and types; P5 by `ReplayIntegrationTests`' replays on
   the program that carries the journal; P6 and P7 by `AddressSpaceEdgeTests` and `ReplaySpellingIntegrationTests`.
+  The release check alone holds five named rows that ran in every landing run before the cut: `R4 I4 A0 T0`, D-A2-11's
+  control against the collapse it rejected; `R4 A0 I8 R8 A0` and `R8 TD I8 Y0 R12 Y0`, `Rec` held short through an
+  array and a typedef of it; `R8 R4 T0 I4 R12`, `Rec` held short at four and grown; and `T0 R8 T0 I8 R12 S8`, a
+  refused call first and last. No plain test types an array or a typedef of `Rec`.
 
 ## D-A2-14 — a 0.7.0 line's `old` is a read, and `markup_history` gives its row as a later one's
 
