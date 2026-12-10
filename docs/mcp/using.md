@@ -633,19 +633,20 @@ since the reply is then that value's only record: what it wrote up to there is c
 goes on from there (D119).
 
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
-`applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
-before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
-what the store holds that the journal does not. With `dryRun` false it writes, and `save_program` keeps that. A second replay writes nothing.
-The reply's `completed` is false for a pass that stopped part way, and it counts no line after the stop. After such a pass, the next
-`open_program` still counts `before_last_import`, and its note says a replay has to complete.
+`applied`, `existing`, `conflict`, `failed`, `unmapped`, `refused` and `other_form`, each counted by kind, with a row only for what was not
+clean. Run it before deleting a store as well: on a program that already carries its journal, everything but the lines in another form
+should come back `existing`, and anything else is what the store holds that the journal does not. With `dryRun` false it writes,
+and `save_program` keeps that. A second replay writes nothing. The reply's `completed` is false for a pass that stopped part way,
+and it counts no line after the stop. After such a pass, the next `open_program` still counts `before_last_import`, and its note
+says a replay has to complete.
 
 What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
 comes back as they left it, each place typed at the type and length they left and each type with the members they left, each
 bookmark and comment with its words where they left it, with no `failed` and no `conflict` row, and a second replay applies
-nothing. A line an earlier version wrote may come back otherwise, or a `failed` row name it, where it did not record what that
-takes: the items below on a `set_type` line written before `length` and on a format 1 bookmark or comment line say where.
+nothing. It replays only lines in this version's own form, the form its tools write; a line in another form is named by an
+`other_form` row and never applied (below).
 An address is the one the program reads: lines at `0x1000`, `1000`, `0x00001000` and `ram:1000`, where the program reads the four
-as one address, are lines at one place, of every kind and version, and the same offset in two address spaces is two places.
+as one address, are lines at one place, of every kind, and the same offset in two address spaces is two places.
 The replay asks the program for its own print of each address before it writes, and an edit's line holds that print.
 A dry run counts what a wet one would, kind by kind, since
 everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
@@ -669,11 +670,7 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
   stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code. A
   `set_type` line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal
   with no `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took
-  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live. A line written before
-  `length`, by 0.7.0 or a 0.8.0 release candidate, is read with the length its type takes at its place, read from the
-  program before anything is written. Where the program cannot lay that type there, as a type a script made, the line is
-  read by its `old` alone, and a place past what its `old` names, any but its own for 0.7.0 and past the eighth for a
-  release candidate, may come back as the journal's earlier line laid it.
+  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live.
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.
@@ -682,35 +679,15 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
-- **A format 1 bookmark or comment line** carries no category or slot, so a later line at its address, of its type for a
-  bookmark, replaced it only where that line's `old` holds its words and the line before it in its own category or slot did
-  not: until then it stands beside the later lines, as another category or slot may have held them. The comments of one
-  address, and the bookmarks of one type at one address, are placed together from one read taken before any of them is
-  written, so a dry run decides as a wet one. A line naming its slot or category takes it. A format 1 line takes the slot or
-  category holding its words that no other line takes, else `Eol` or the empty category where no other line takes that,
-  and else nothing: a `failed` row with `slot_ambiguous` or `category_ambiguous` names its words in `wanted`, and nothing
-  is written, as two lines in one slot or category would put one's words over the other's.
-- **A bookmark from a format 1 line** found with its words is `existing`, and one written goes in the empty category. One
-  with no note before a later bookmark line of its type at its address that says it replaced nothing is never written,
-  since a line says that over a bookmark with no note too: its row has reason `maybe_replaced`, `existing` and `assumed`
-  where the program holds a bookmark of that type there, `failed` where it holds none.
-- **A comment from a format 1 line** found with its words has a row saying `slot_recovered`, and one written on `Eol` a row
-  saying `slot_assumed` and `assumed`. The found one's row gives its words in `wanted`; a `slot_assumed` or `slot_ambiguous`
-  row gives them there and in `correction` the line that settles them, for whoever learned their slot from a store that
-  still showed it to append with `<slot>` made that slot, as it stands or with the time it was appended as `ts`:
-  `{"v":2,"kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre","text":"the words"}`. The server
-  writes no such line and reads it from any `actor`, in the journal's order.
-- **A correction** settles one format 1 comment at its `address`, which is read as the program reads it, in any spelling:
-  with `text`, the latest before it whose words are that text exactly, the whole string, and that no line replaced;
-  without `text`, the latest with words that no correction settled, never a clear; with an empty `text`, none. That
-  comment then stands as if its line had stated the slot, where it was written, so a later line there whose `old` holds
-  its words replaces it. A later correction of the same comment replaces the earlier, so a wrong one is repaired by
-  appending the right one, and two corrections that put two comments in one slot settle neither. The program outranks a
-  correction: where it holds the words in a slot no line naming its slot takes, they are found there and nothing is
-  written, with a `slot_recovered` row where that is not the correction's slot, and where it holds them nowhere, they go in
-  the correction's slot. A correction that settles nothing changes nothing and is an `existing` row of kind
-  `correction`: reason `nothing_to_settle`, with the words a `text` can name there in `standing`, `slot_contested`, or
-  `unknown_slot` where `slot` is none of the names `comment` lists for its `commentType`, which it takes in any case.
+- **`other_form`** counts the lines in a form this version does not write, which a replay names and never applies, dry or
+  wet, on the program that carries the journal or on a rebuilt one. Its reason says which: `format_1`, a line with no `v`,
+  as 0.7.0 wrote every line; `other_format`, a line of another `v`; `other_kind`, a line of a kind no tool of this version
+  writes, as the `correction` line rc.1 and rc.2 documented, with or without `text`; and `missing_field`, an edit without a
+  field this version writes on every edit of its kind, `slot` on a comment, `type` and `category` on a bookmark and
+  `length` on a `set_type`, as the release candidates' `set_type` lines, `clear_data`'s in rc.2 among them, have no
+  `length`, with `detail` naming the field. Each row gives the line's kind, its address and `line`, its offset in `markup_history` read
+  unfiltered. Such a line stays in the journal as written. The markup it made is in the program it was made on, and
+  `transfer_markup` carries names and comments from there to another build.
 
 `transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
 `replay_markup` has nothing to go by. It fingerprints both programs, makes every match before it carries anything, and writes

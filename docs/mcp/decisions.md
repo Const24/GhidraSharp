@@ -5475,14 +5475,10 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   that stood at the place among them and the others with their addresses, then a count of the rest; the line now holds
   `length` too, the bytes of the data it laid, as a `clear_data` line does. A step's clear takes each place its
   `old` names with an address and each place of the journal's `set_type` lines inside those bytes. A line without
-  `length`, as 0.7.0 and the 0.8.0 release candidates wrote one, is read with the length its type takes at its place,
-  read from the program before anything is written, so a dry run reads it too; where no `define_struct` line of the
-  journal states that type, as a type such a line states may have had another length then, and where the program can
-  read it. Otherwise it is read by its `old` alone. A 0.7.0 line's `old` names only the data that started at its
-  place, so its step's clear also takes the unit of an earlier step that started before the place and reached it.
+  `length`, as 0.7.0 and the 0.8.0 release candidates wrote one, is in a form this version does not write: a replay
+  names it by a row and applies none (D-A2-16).
 - **A line that laid its place's own type again took nothing.** A line whose `old` names only the type it lays, at its
-  own place, is a repeat: a server before D-A2-12 wrote one where a read had cached a length the type no longer had.
-  It changed nothing a replay writes, so it is counted `existing` and never written.
+  own place, is a repeat. It changed nothing a replay writes, so it is counted `existing` and never written.
 - **The store is judged before any write, against the journal's prefixes.** A replay finds the longest run of steps
   from the journal's start whose outcome the store holds: each type the run states standing as its last statement in
   the run states it, laid out around those a later line of the run states, and each place the run typed or cleared
@@ -5496,13 +5492,12 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   so one no line laid is no `conflict`. Code a clear took where it starts at the line's place is the journal's own
   past (D187): analysis decodes it again at every import, so the place reads as code, the step replays, and its clear
   takes the code with no `conflict`.
-- **A journal with no type line folds as before,** one line per place, the place's last: every journal of 0.7.0 is
-  one, as is any journal with no `define_struct` line. There D186 supersedes a `set_type` line whose place a later
-  `set_type` line's `old` names, and this extends it to the later line's `length`, its own or the one read as above:
-  a place of the journal's `set_type` lines inside the bytes that line laid is superseded too, past the places its
-  `old` names. Kept, it stayed
-  the journal's word on a place that held nothing once the later line laid its data, and came back on a rebuilt store
-  once a still later line laid a type that does not reach it.
+- **A journal with no type line folds as before,** one line per place, the place's last: any journal with no
+  `define_struct` line is one. There D186 supersedes a `set_type` line whose place a later `set_type` line's `old`
+  names, and this extends it to the later line's `length`: a place of the journal's `set_type` lines inside the bytes
+  that line laid is superseded too, past the places its `old` names. Kept, it stayed the journal's word on a place that
+  held nothing once the later line laid its data, and came back on a rebuilt store once a still later line laid a type
+  that does not reach it.
 - Rejected: the one-line fold, which met the sequence above.
 - Rejected: a place's lines folded between two type lines, the later judged past by its type's name. That fold kept a
   place's last line before each type line, and judged a later line `existing` where the place held the type it names.
@@ -5517,19 +5512,16 @@ the later `set_type` cleared it, and the report said `applied` with nothing `fai
   the collapse broke four sequences of the sweep on P2, and passed their controls `R8 I4 A0 T0` and `R4 I8 A0 T0`.
 - **What the sweep showed.** This design held the six properties D-A2-13 then had on each of the 3,916 sequences of its
   fixed seed and the 103 sequences taken beside them through a refused call, the named rows and the regression list
-  among them. Journals with no type line are among them: sequences of `set_type` and clear letters alone, and the
-  writer tier's. The sweep before this fix broke a property on 477 of its 4,019 rows, each on a class fixed above: a step
-  leaving `undefined4` or a clear compared by another reading than the place's, `undefined4` a line laid read as a
-  `conflict` where no line is a step, a 0.7.0 line's clear read without the unit before its place or its bookmark
-  without its category, and a line past the eight names with no `length` on the program that carries it.
+  among them. Journals with no type line are among them: sequences of `set_type` and clear letters alone. The sweep
+  before this fix broke a property on 477 of its 4,019 rows: a step leaving `undefined4` or a clear compared by
+  another reading than the place's, and `undefined4` a line laid read as a `conflict` where no line is a step, each
+  fixed above; the rest were on lines of older releases, which the 0.8.0 cut names and never applies (D-A2-16).
 - **What holds it:** `MarkupFoldTests`, for the steps, the places each step's clear took and its repeats, and the
   places a later line took in a journal with no type line; `StructDefinitionIntegrationTests`, for sequences taken live
   and replayed on a rebuilt store, dry and wet, and a step leaving `undefined4` or a clear, held on the program that
-  carries it; `ReplayIntegrationTests`, for a place a later type took in a journal with no type line, through lines
-  with no `length` and through the tools past the eight names an `old` gives, with the length read where a line has
-  none, `undefined4` a line laid, code a clear took where lines are steps, and the field journals of 0.7.0, rc.1 and
-  rc.2, and 0.7.0's with a `define_struct` line after it, on the program that carries each and on a rebuilt one;
-  `ReplaySweepIntegrationTests`, for the named rows on every run and the sweep behind its switch (D-A2-13).
+  carries it; `ReplayIntegrationTests`, for a place a later type took in a journal with no type line, through the
+  tools past the eight names an `old` gives, `undefined4` a line laid, and code a clear took where lines are steps;
+  `ReplaySweepIntegrationTests`, the release check (D-A2-13).
 
 ## D-A2-12 — `set_type` is refused where its clear would let data held short grow into the place
 
@@ -5561,51 +5553,31 @@ the program.
 found, and each next recheck found a neighbor (D-A2-11). The fold and the replay model what a type line does to data,
 and a sequence found by hand tests one point of that model. A sweep tests it over a population: every sequence up to
 a length over a small alphabet of calls, taken live, its journal replayed on a store rebuilt from the same binary.
-A check of the sweep found the replay losing the bookmarks and comments of journals 0.7.0 wrote, which no letter of the
-sweep made, so it takes bookmark and comment calls too, in every form a journal holds them. A later check found a
-correction line settling a clear, and one address in two spellings read as two places, so it takes correction lines
-and calls that spell an address otherwise than its letters do.
+It takes bookmark and comment calls too, and calls that spell an address otherwise than its letters do, since a later
+check found one address in two spellings read as two places (D-A2-15). Since 0.8.0's cut (D-A2-16) it takes this
+version's lines alone: a line in another form is named and never applied, and plain tests hold that.
 
+- **A release check.** `ReplaySweepIntegrationTests` carries `[Trait("Tier", "Release")]`, and both its tests, the
+  named rows and the whole sweep, skip unless `GHIDRASHARP_REPLAY_SWEEP` is on, so a piece's landing run takes neither.
+  It gates a release candidate only, run unattended before one with the integration tests' prerequisites and
+  `GHIDRASHARP_REPLAY_SWEEP=1 dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Release"`.
+  The landing run holds each property on this version's lines by a plain test (What holds it, below).
 - **Eight properties.** Each sequence is taken live through the tools on a bench of its own; its journal is replayed dry
   and wet on the live program, which carries it, then dry, wet and wet again on a rebuilt store. Bookmarks are read at
   0x20a0, 0x20c0 and each address a bookmark line names, comments over the program. P0: a refused live call changes
   neither the program nor the journal; for each refused call the sequence through it and the one before it are taken,
   and the two must leave the same program, its bookmarks and comments among it. P1: dry and wet on the rebuilt store
-  complete with no `failed`, `conflict`, `unmapped` or `refused` row but the `failed` rows P6's limit allows. P2: wet
-  leaves each struct, union, enum and typedef with the length and members live left, and each place of the alphabet
-  with the data type and length live left. P3: dry counts what wet counts, bucket by bucket and kind by kind. P4: a
-  second wet replay applies and conflicts nothing, fails only what the first failed under P6's limit, and changes no
-  place, type, bookmark or comment. P5: dry and wet on the live program complete, apply, fail and conflict nothing, and
-  leave each place, type, bookmark and comment as live left them. P6: wet on the rebuilt store leaves each bookmark
-  live holds, by address, type, category and note, and each comment, by address, slot and text, each matched by one of
-  its own, one to one, and nothing live does not hold. P7: lines at one address the program resolves alike are one
-  place, and the same offset in two spaces stays two; P1 to P6 hold on every sequence whose calls spell an address
-  otherwise than the letters do, and live's bookmarks and comments are read at the address the program resolves. The
-  judge keys each address by `AddressForm.Normalize` of the engine's own print of it, from `describe_address`.
-- **P2's one limit.** A line in an older form may take a place's data without naming it: a `set_type` line of 0.7.0
-  names nothing its clear took, and one of rc.1 or rc.2 names at most eight places and gives no length. At such a
-  place, where no later line lays it again or says it took it, the rebuilt store may hold instead the type the
-  journal's last line before that one laid there, at that line's length, and nothing else. P5 has no such limit: on
-  the live program the replay must leave each place as live left it.
-- **P6's one limit,** for a line in format 1, 0.7.0's, which names no category or slot. (a) The bookmark or comment
-  such a line wrote, where live still holds its words at its address, may stand there in another category of the same
-  type, or in another slot. (b) A `failed` row of both replays may name such a line with its words only where the store
-  cannot hold it: another line holds the one place a replay gives a format 1 line, at its address the empty category
-  of its type or `Eol`, its words standing there or, for a comment, its clear of that slot leaving it empty, the state
-  that line wants. (c) A format 1 bookmark with no note that a later bookmark line at its address and
-  type follows with a null `old` may be absent, whether or not live still holds it, where both replays name it by a
-  row, `failed` or `existing` and marked assumed: 0.7.0 journaled an empty note and no bookmark alike as null, so the
-  journal cannot say whether the later line replaced it. The replays on the live program then name it by an `existing`
-  row marked assumed, which P5 takes. Outside (b) and (c) a format 1 line's words are never absent and never named by
-  a `failed` row. A row names a line by its kind, its address and the words in `wanted`. A format 1 comment a
-  correction settles is outside the limit, and the store outranks the correction: on a store holding its words in a
-  slot no slot-naming line takes, the replay finds them there, writes nothing, and names them by an `existing` row
-  where that is not the correction's slot; on a store holding them nowhere, they stand only in the correction's slot,
-  whether or not live held them there. No replay on the live program writes for a correction. A correction that
-  settles nothing changes nothing and is named by one row in each replay, in a bucket P1, P4 and P5 take. The judge
-  reads corrections in the journal's order, a later one of a comment replacing the earlier: one with text settles the
-  latest format 1 comment at its address whose words are that text and that no later line replaced, one with no text
-  the latest with words that no correction settled, never a clear, and one with empty text none.
+  complete with no `failed`, `conflict`, `unmapped`, `refused` or `other_form` row. P2: wet leaves each struct, union,
+  enum and typedef with the length and members live left, and each place of the alphabet with the data type and length
+  live left. P3: dry counts what wet counts, bucket by bucket and kind by kind. P4: a second wet replay applies,
+  conflicts and fails nothing, and changes no place, type, bookmark or comment. P5: dry and wet on the live program
+  complete, apply, fail and conflict nothing, and leave each place, type, bookmark and comment as live left them. P6:
+  wet on the rebuilt store leaves each bookmark live holds, by address, type, category and note, and each comment, by
+  address, slot and text, each matched by one of its own, one to one, and nothing live does not hold. P7: lines at one
+  address the program resolves alike are one place, and the same offset in two spaces stays two; P1 to P6 hold on every
+  sequence whose calls spell an address otherwise than the letters do, and live's bookmarks and comments are read at the
+  address the program resolves. The judge keys each address by `AddressForm.Normalize` of the engine's own print of it,
+  from `describe_address`.
 - **The alphabet,** on `StructBench`, the bench of `StructDefinitionIntegrationTests`. The core letters: `R8`, `R12`
   and `R4` state `Rec` by fields at 8, 12 and 4 bytes, made where no call before made it and replaced otherwise; `T0`
   and `TC` type 0x20a0 and 0x20ac as `Rec`; `I4` and `I8` type 0x20a4 and 0x20a8 as `int`, and `S8` 0x20a8 as
@@ -5621,93 +5593,42 @@ and calls that spell an address otherwise than its letters do.
   `Bxa`'s note, `Be` over `Bc`'s in the empty category, `B` with neither, and `Bya`, `Bxa`'s words in a second
   category. A comment letter is its slot, `E` for `Eol`, `P` for `Pre` and `L` for `Plate`, then its words: `Ea`,
   `Pb`, `Lc`, `Ed` over `Ea`, `E` clearing `Eol`, and `Pa`, `Ea`'s words in a second slot. `Bxf` and `Ef` bookmark
-  and comment 0x20c0, where no data letter acts. For the named rows only: `I8'` appends by hand the `int` line a server
-  before D-A2-12 wrote after a read, and `XB` types 0x20b4 as `undefined`; and the calls of the cases that found a
-  0.7.0 bookmark or comment lost, with their words: `Kx`, `Ky`, `Kp` and `K` bookmark 0x20b0 in `x`, `y`, `probe` and
-  none, `Fe` and `Fp` comment 0x20a4 in `Eol` and `Pre`, and `Fc` appends the correction line `using.md` gives whoever
-  learned a format 1 comment's slot, naming 0x20a4 and `Pre`. The spelling letters spell an address otherwise, each
-  the letter it follows: `rEa`, `rPb`, `rBxa` and `rBc` at `ram:20a0`, `rI4` at `ram:20a4`, and `zEa` and `zBxa` at
-  `0x000020A0`. The correction letters append a correction line after 0.7.0's comment lines: `cP`, `cL` and `cE` name
-  0x20a0 and `Pre`, `Plate` and `Eol` with no text, `rcP` names `ram:20a0` and `Pre`, and `cPb` names `Pre` with
-  `Pb`'s words as its text, so that a texted letter never stands for the latest comment. For the named rows only, the
-  cases of A2's third check in their own words and spellings at 0x20d0 and 0x20e0.
-- **Tiers,** each sequence counted in the first that takes it. Named: the rows each run of the suite takes, with shapes
-  no letter writes, a type a script made, a line an older server wrote, and the field journals of releases: 0.7.0's with
-  one `define_struct` this version took after it, and rc.2's with its `clear_data` lines, each taken on the image those
-  journals were taken on and read at their places; and 0.7.0's bookmarks and comments, alone and with this version's
-  after them. Enumerated: every sequence of the core letters up to 3 calls and of the data letters up to 2, every
-  sequence of up to 2 calls that takes a bookmark, comment or spelling letter, and every sequence of the bookmark
-  letters at 0x20a0, and of the comment letters there, up to 3, but for a read right after a read or last. Held: every
-  sequence of the core letters up to 5 calls that a layout model of the calls says holds data short of its type's
-  length. Held-reaching: a sample of 300 such sequences of the data letters up to 5 calls that take a letter outside the
-  core. Retyped: every sequence of the data letters up to 4 calls that types a place twice around a replace. Writer: the
-  enumerated sequences split after a call that writes a line, the calls up to there ones a release had and their lines
-  written again in its form, as a store holds them that the release marked up and this version went on with; each
-  three-call sequence of the comment letters with one spelling letter, split after its calls; and each 0.7.0 three-call
-  comment sequence at 0x20a0 that names two slots and clears `Eol`, followed by each correction letter, 72 sequences and
-  360 rows. Regression: each sequence an earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`.
+  and comment 0x20c0, where no data letter acts. The spelling letters spell an address otherwise, each the letter it
+  follows: `rEa`, `rPb`, `rBxa` and `rBc` at `ram:20a0`, `rI4` at `ram:20a4`, and `zEa` and `zBxa` at `0x000020A0`.
+  For the named rows only: `XB` types 0x20b4 as `undefined`; `Kx` and `Ky` bookmark 0x20b0 in `x` and `y`; and `Ha`
+  and `Hb` comment 0x20e0 in `Eol`, at `0x20e0` and at `ram:000020e0`, the case of A2's third check.
+- **Tiers,** each sequence counted in the first that takes it. Named: the rows the release check's first test takes,
+  the ten sequences of `StructDefinitionIntegrationTests`' replay theory, with shapes no letter writes, and fifteen of
+  letters, each a case an earlier round found. Enumerated: every sequence of the core letters up to 3 calls and of the
+  data letters up to 2, every sequence of up to 2 calls that takes a bookmark, comment or spelling letter, and every
+  sequence of the bookmark letters at 0x20a0, and of the comment letters there, up to 3, but for a read right after a
+  read or last. Held: every sequence of the core letters up to 5 calls that a layout model of the calls says holds data
+  short of its type's length. Held-reaching: a sample of 300 such sequences of the data letters up to 5 calls that take
+  a letter outside the core. Retyped: every sequence of the data letters up to 4 calls that types a place twice around a
+  replace. Regression: each sequence an earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`.
   Random: 300 sequences of 6 to 8 calls over the data letters, and 150 over all letters, the spelling letters among
-  them, that take a bookmark or comment letter. Correction letters enter only the writer tier and the named rows. So the
-  held tier takes the core letters alone, the held-reaching, retyped and first random ones the data letters, and the
-  clear and bookmark and comment letters reach held-short sequences through the samples only. The model only picks
-  sequences: where it reads one otherwise than live took it, its data or its bookmarks and comments, the sweep fails
-  too, as the held tiers may have left such sequences out.
-- **The writer tier.** A release's letters are its `set_type` calls of a built-in type, `I4`, `I8`, `S8`, `IB`, `UB`,
-  `X8` and `N0`, and from rc.2 on `C0` and `C8`; for 0.7.0 its bookmark and comment calls too; a read writes no line.
-  A sequence names the release and the calls it journaled, then a slash and the calls this version took:
-  `0.7.0: I4 N0 / R8 T0`. Every call is taken by this version, and right after the release's last one its lines are
-  written again: 0.7.0's in format 1, in the file of its layout, where its `old` names only the data that started at
-  the place, a bookmark line names no category and a comment line no slot; rc.1's and rc.2's without `length` and
-  naming their own commit. Each form was held against the release's own build: 23 calls through 0.7.0's, 25 through
-  rc.1's and 35 through rc.2's, every letter it had and its names, comments and bookmarks, on one image, wrote the edit
-  lines the rewrite writes from this version's, byte for byte but for the time, and left the same data at each place;
-  and 22 bookmark and comment calls, every such letter, through 0.7.0's and rc.2's wrote the lines the rewrite writes
-  and left the bookmarks and comments this version leaves. The tier takes every split for 0.7.0, rc.2's that take a
-  clear, and rc.1's that a `define_struct` follows: a candidate's line reads as this version's but for its missing
-  `length`, which a replay reads from the program where no `define_struct` line states its type (D-A2-11), and in these
-  sequences no line a release had takes a typed place its `old` does not name; where a `define_struct` follows, each
-  line is a step, and the length is read at each. A sequence with a bookmark or comment letter is split for 0.7.0
-  alone: a candidate's bookmark and comment lines are this version's but for `source_revision`, which no replay reads.
-  A spelling letter's line keeps the address as its call spelled it: 0.7.0 kept the spelling, and rc.2 wrote it in
-  `AddressForm.Normalize`'s form, so a sequence with a spelling letter is split for rc.2 too, its bookmark and comment
-  letters among rc.2's. Held against the builds: 12 calls on one hand-built image, a comment and a bookmark at 0x20a0
-  in three spellings and `set_type` at two, through 0.7.0's and rc.2's MCP wrote the lines the rewrite writes from
-  this version's, 12 of 12 each, byte for byte but for the time, and left the bookmarks, comments and data this
-  version leaves.
-- **The sweep's size, and what time cut.** A sequence takes a bench of its own, opened and rebuilt: 10.5 seconds a row
-  for the 4,019 sequences before the bookmark and comment letters, 3 hours 55 minutes at 3 benches, and 13.5 on a
-  machine busy with other work. Every split of every sequence with a bookmark or comment letter would bring the sweep
-  near 9 hours at the first rate, so the time cuts it by rule, to about 7 at that rate. The three-call sequences take the letters at
-  0x20a0 alone, as a letter at 0x20c0 shares no address with them and its pairs with each letter are taken. The writer
-  tier splits a sequence with a bookmark or comment letter after its last call, and one of two calls after the first
-  too where that is a bookmark or comment. Left out: a three-call split after the first, which adds a second line of
-  this version, naming its category or slot, to a split the pairs take; and a split after a first data call, whose
-  `set_type` line the data letters' splits take, before a bookmark or comment of this version. At the fixed seed the
-  tiers take 7,217 sequences: named 39, enumerated 2,799, held 595, held-reaching 300, retyped 249, writer 2,493,
-  regression 402, random 190, and random with bookmarks or comments 150. Taken whole at 3 benches, they and the 126
-  sequences taken beside a refused call ran 8 hours 6 minutes, 11.9 seconds a row on a bench. The spelling and
-  correction letters brought the tiers to 11,348 sequences, past 10 hours 30 minutes at 3.6 seconds a row; one
-  sequence of each tier, measured on a machine busy with other work, took 17.3 seconds on a bench. So the time cuts,
-  in this order: the three-call comment sequences with a spelling letter in this version's lines, 513; of their
-  splits, those with more than one spelled call, 378; and a sequence with a spelling letter split after its first
-  call, 836. It never cuts a named row, a two-call sequence with a spelling letter in 0.7.0's or rc.2's lines, or a
-  correction letter after two slots and a clear. At the fixed seed the tiers take 9,621 sequences: named 56,
-  enumerated 3,407, held 595, held-reaching 300, retyped 249, writer 4,271, regression 403, random 190, and random
-  with bookmarks or comments 150. Taken whole at 3 benches with the 122 taken beside a refused call, they ran 10 hours
-  52 minutes at e174d19, 4.0 seconds a row, and 16 hours at 06cde5a on a machine other work loaded, 5.9 seconds a row.
+  them, that take a bookmark or comment letter. So the held tier takes the core letters alone, the held-reaching,
+  retyped and first random ones the data letters, and the clear and bookmark and comment letters reach held-short
+  sequences through the samples only. The model only picks sequences: where it reads one otherwise than live took it,
+  its data or its bookmarks and comments, the sweep fails too, as the held tiers may have left such sequences out.
+- **The sweep's size.** A sequence takes a bench of its own, opened and rebuilt. At the fixed seed the tiers take 5,317
+  sequences: named 25, enumerated 3,407, held 595, held-reaching 300, retyped 249, regression 401, random 190, and
+  random with bookmarks or comments 150; the sequences taken beside a refused call come on top. The last whole runs took
+  a tier of older releases' lines the cut removed, 9,621 sequences in all: 10 hours 52 minutes at e174d19 and 3
+  benches, 4.0 seconds a row, and 16 hours at 06cde5a on a machine other work loaded, 5.9 seconds a row.
 - **The seed is fixed for done.** The held-reaching sample and the random tiers are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
   sweep takes it.
-- **How to run it:** the integration tests' prerequisites, `GHIDRASHARP_REPLAY_SWEEP=1`, `GHIDRASHARP_REPLAY_SWEEP_SEED`
-  for the seed, and `--filter-method "*Every_sequence_up_to_a_length*"`. `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` sets the
-  benches at once, 6 unless set and 1 to 8; `GHIDRASHARP_REPLAY_SWEEP_TSV` names the TSV of failing sequences, a file
-  in the temp folder unless set, with `.log` beside it and `.model.tsv` the sequences the model misreads;
-  `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of sequences in place of the tiers, each spelled as the TSV spells it.
-  The tiers' bounds are `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED`, `_ANNOTATED`,
-  `_SAMPLE` and `_ANNOTATED_SAMPLE`. At the fixed seed and 3 benches the sweep takes about eleven hours, longer on a
-  machine other work loads. Without the
-  switch only the named rows run, with `--filter-method "*A_named_sequence*"`.
+- **How to run it:** the integration tests' prerequisites, `GHIDRASHARP_REPLAY_SWEEP=1`, and
+  `--filter-trait "Tier=Release"` for both tests, `--filter-method "*A_named_sequence*"` for the named rows alone, or
+  `--filter-method "*Every_sequence_up_to_a_length*"` for the whole sweep; `GHIDRASHARP_REPLAY_SWEEP_SEED` sets the
+  seed. `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` sets the benches at once, 6 unless set and 1 to 8;
+  `GHIDRASHARP_REPLAY_SWEEP_TSV` names the TSV of failing sequences, a file in the temp folder unless set, with `.log`
+  beside it and `.model.tsv` the sequences the model misreads; `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of
+  sequences in place of the tiers, each spelled as the TSV spells it. The tiers' bounds are
+  `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED`, `_ANNOTATED`, `_SAMPLE` and
+  `_ANNOTATED_SAMPLE`.
 - **A stopped sweep can be finished from its log.** The log's first line names the seed and the commit, and whether
   a tracked file differs from it; then comes a `scheduled` line for each sequence of the tiers, a `row` line for each
   as it ends, with its whole verdict, P0 by its partner and the model's reading among it, or the partner its P0 awaits,
@@ -5717,132 +5638,93 @@ and calls that spell an address otherwise than its letters do.
 - Rejected: more sequences found by hand, one a round. Each round's fix held for its sequence and broke a neighbor.
 - Rejected: the layout model as the oracle. It would judge the replay by the same kind of model that failed, so the
   sweep judges by what live left and uses the model only to choose sequences.
-- Rejected: a store a release's own build marked up, for the writer tier. Each sequence would need that build beside
-  this one; the rewrite was held against the three builds instead, and needs none of them to run.
-- Rejected: bookmark and comment lines in rc.1's and rc.2's form. They are this version's but for `source_revision`,
-  so they would repeat this version's sequences.
-- **What holds it:** `ReplaySweepIntegrationTests`, with `OlderJournals` for the releases' forms and field journals.
+- Rejected: the sweep or its named rows in every landing run. A generator and its tiers take hours and judge a
+  population; a piece's landing run takes the plain tests below, one a property, and the sweep gates a release
+  candidate.
+- **What holds it:** `ReplaySweepIntegrationTests`, the release check, with `StructBench`, `LayoutModel` and
+  `ReplaySweepRegressions.txt`. In the landing run: P0 by `StructDefinitionIntegrationTests`' refused `set_type` and
+  definition that cannot be made, each leaving the program and the journal as they stood; P1 to P4 by its replay
+  theory and `ReplayIntegrationTests`' rebuilt project, clears and types; P5 by `ReplayIntegrationTests`' replays on
+  the program that carries the journal; P6 and P7 by `AddressSpaceEdgeTests` and `ReplaySpellingIntegrationTests`.
 
-## D-A2-14 — a 0.7.0 bookmark or comment line stands until a later line says it replaced its words
+## D-A2-14 — a 0.7.0 line's `old` is a read, and `markup_history` gives its row as a later one's
 
-**Proposed (amends D84 and D86 for a format 1 comment, D86's "A `comment` call stating the words in a slot settles the
-row", D109's correction of the first format 1 comment, what D-A2-11 made of a 0.7.0 bookmark line, which it found in any
-category, and, at line 932, "`old: null` means not captured").** At its fixed seed D-A2-13's sweep broke a property on
-562 of its 7,343 rows at 3b12ec3. The fold keyed a 0.7.0 bookmark or comment line by its address, its bookmark type
-aside, so a later 0.7.0 line there took its place whether or not it said it replaced it: of two lines 0.7.0 left in two
-categories or slots one came back, on 334 bookmark rows and 182 comment rows (`Kx Ky`, `Fe Fp`). A 0.7.0 bookmark fell
-back to the empty category a later line of this version held, and the two fought over one bookmark, a dry run counting
-otherwise than a wet one and a second replay meeting a conflict, on 22 rows (`Kp / K`). One a line of this version had
-replaced in category `x` stood in the empty one too, on 9 (`Bxa / Bxd`), and a comment beside a later line in another
-slot was a `failed` row with `Eol` free, on 11 (`Ea / Pb`). Three rows were a judge defect fixed before this, and one a
-bench whose JVM died (`Byb Bya`).
+**Proposed (amends, at line 932, "`old: null` means not captured").** 0.7.0's `old` is a read. On a store 0.7.0 marked
+up with bookmark and comment calls, 22 lines, a comment line's `old` is the words of the slot the call named, null on
+five where it was empty, and a bookmark line's the note of the bookmark of its type and category, null on six where
+none stood or one stood with no note. `markup_history` said `old_captured: false` on those 11 lines, which none of them
+bears out. 0.7.0's `rename` and `set_type` read the name and the data they replaced before writing, as its source shows.
 
-0.7.0's `old` is a read. On a store 0.7.0 marked up with bookmark and comment calls, 22 lines, a comment line's `old`
-is the words of the slot the call named, null on five where it was empty, and a
-bookmark line's the note of the bookmark of its type and category, null on six where none stood or one stood with no
-note. `markup_history` said `old_captured: false` on those 11 lines, which none of them bears out. 0.7.0's `rename`
-and `set_type` read the name and the data they replaced before writing, as its source shows.
-
-- **Each 0.7.0 bookmark or comment line is a place of its own.** A later line at its address, of its type for a
-  bookmark, in any category or slot, replaced it only where that line's `old` holds its words and the line before it in
-  its own category or slot did not; it replaced the latest such line, as lines holding the same words come back the
-  same. A line saying nothing of it leaves it standing, as 0.7.0 may have written another category or slot.
-- **A bookmark line that says it replaced nothing may have replaced one with no note,** which 0.7.0 and this version
-  both journal as null. A 0.7.0 bookmark with no note before such a line, of its type at its address, is never
-  written: a row with reason `maybe_replaced` names it, `existing` and assumed where the program holds a bookmark of
-  its type there, `failed` where it holds none. That is P6's limit (c).
-- **One read places a group.** The comments of an address, and the bookmarks of one type at an address, are placed
-  from a read taken before any of them is written. A line naming its slot or category takes it, then each 0.7.0 line in
-  journal order takes the slot or category holding its words that no line took, else `Eol` or the empty category where
-  no line took that. A read for each line let a wet pass see what it had written at the address and decide otherwise
-  than the dry pass.
-- **Where another line takes `Eol` or the empty category, a row names the words:** `failed`, with `slot_ambiguous` or
-  `category_ambiguous` and the words in `wanted`, and nothing written, since one line's words over another's lose the
-  other's. That is P6's limit (b). The row gives the correction line that settles the comment it names (D-A2-15).
-- **Corrections settle the comment they name, as D-A2-15 has it.** Here each moved the latest 0.7.0 comment at its address,
-  a clear among them, to its slot, so a correction after a clear settled the clear. D109 left which of two wins undecided:
-  the first moved the comment, and the second found none.
-- **A `comment` call settles a row only over the words.** On a store that still holds them in their slot, a call over
-  them records them as its `old` and replaces the 0.7.0 line; on a rebuilt store it records none, and the 0.7.0 line
-  stands beside it.
 - **`old_captured` is gone.** A 0.7.0 row in `markup_history` reads as a later one does, with `v: 1`; the tool's
   description and `prior_markup`'s note say what a format 1 bookmark or comment row does not name.
-- **Left out:** a 0.7.0 line written after a line of this version, as by a session of 0.7.0 writing the `<aa>/` file
-  after this version wrote the flat one. Its `old` replaces no line of this version, so both may come back. The sweep's
-  splits put 0.7.0's calls first, so no sequence writes one.
-- Rejected: a later line in another slot or category replacing a 0.7.0 line. 0.7.0's calls in two slots or categories
-  left both live, and the replay lost one.
-- Rejected: D86's contest, a `failed` row for a 0.7.0 comment beside a later line that does not say it replaced it,
-  where its words stand in no slot. On a rebuilt store that is every such comment, `Ea / Pb`'s among them, with `Eol`
-  free.
-- Rejected: a 0.7.0 line whose `Eol` or empty category another line takes, put in another free slot or category. That
-  is a guess, and words where live never held them break P6.
-- **What the run showed.** The 562 rows that broke a property at 3b12ec3, run alone at the fixed seed and 3 benches at
-  355de34, broke none, in 34 minutes. The whole sweep at e509845, its 7,217 sequences and the 126 taken beside a refused
-  call, at the fixed seed and 3 benches, broke none, in 7 hours 23 minutes.
-- **What holds it:** `MarkupFoldTests`, for a line a place of its own, replaced by an `old` holding its words and of its
-  type, a bookmark with no note a later line may have replaced, and corrections (D-A2-15);
-  `ReplayIntegrationTests`, for a comment beside a later one on `Eol`, `slot_ambiguous` where `Eol` is another line's
-  and its correction, `category_ambiguous`, `maybe_replaced` on the program that carries the journal and on a rebuilt
-  one, and a group placed from the program before the pass wrote; `ReplaySweepIntegrationTests`, for the named rows of
-  0.7.0's bookmarks and comments and the sweep (D-A2-13); `MarkupJournalTests` and `MarkupSummaryTests`, for a 0.7.0
-  row with no `old_captured`.
+- **What this entry decided of the replay is gone at 0.8.0's cut (D-A2-16).** It placed a 0.7.0 bookmark or comment
+  line in a category or slot the line never named. A replay now names each 0.7.0 line by a row and applies none.
+- **What holds it:** `MarkupJournalTests` and `MarkupSummaryTests`, for a 0.7.0 row with no `old_captured`.
 
-## D-A2-15 — an address is the program's own print of it, and a correction settles the comment its words name
+## D-A2-15 — an address is the program's own print of it
 
-**Proposed (amends D109's correction, D-A2-14's corrections and its row's correction line, and an address kept in the
-caller's spelling, as D-A2-14 and `MarkupJournal` had it).** D-A2-13's sweep, widened with addresses spelled with their
-space's name (`ram:20a0`) and with `0x`, uppercase digits and leading zeros, and with correction lines appended by hand
-after 0.7.0's comments, broke a property on 803 of its 9,743 rows at e174d19, at its fixed seed and 3 benches, in 10 hours
-52 minutes. Each of the 803 carried a spelled address or a correction. The third piece's check had shown their three
-causes on stores 0.7.0 marked up:
-
-- 568 rows: a line kept its caller's spelling, so `0x20e0` and `ram:000020e0` were two places. A later line in one
-  spelling never replaced an earlier one in the other (`B rBc`), two 0.7.0 lines each took `Eol` or the empty category
-  (`Ea rPb`), one mark called twice was planned twice dry and found done wet (`I4 rI4`), a correction in another spelling
-  settled nothing, and a type's range missed one at another spelling (`rI4 N0`).
-- 146 rows: a correction with no `text` settled the latest 0.7.0 comment, a clear among them (`Pb E E / cP`), and one
-  naming its words was read without them (`Pb E Ea / cPb`).
-- 89 rows: the replay on live wrote a settled comment in the correction's slot where the program held its words in
-  another (`E E Pb / cL`). And a row's correction line named a slot alone, so on a store with two rows at one address
-  the line given for the earlier settled the later.
+**Proposed (amends an address kept in the caller's spelling, as `MarkupJournal` had it).** D-A2-13's sweep, widened
+with addresses spelled with their space's name (`ram:20a0`) and with `0x`, uppercase digits and leading zeros, broke a
+property on 803 of its 9,743 rows at e174d19, at its fixed seed and 3 benches, in 10 hours 52 minutes. Of the 803, 568
+came of a line keeping its caller's spelling, so `0x20e0` and `ram:000020e0` were two places: a later line in one
+spelling never replaced an earlier one in the other (`B rBc`), one mark called twice was planned twice dry and found
+done wet (`I4 rI4`), and a type's range missed one at another spelling (`rI4 N0`). The rest came of correction lines,
+which 0.8.0's cut names and never applies (D-A2-16).
 
 - **An address is the program's own print of it.** `replay_markup` asks the program for its print of each distinct
-  address once, between reading the journal and folding it, for every line with one, corrections included, and folds
-  each line at `AddressForm`'s form of that print. An address the program refuses, and a format 1 line's symbol name,
-  keep their text. `comment`, `bookmark`, `set_type` and `rename` journal that print, so a line of this version holds one
-  spelling. The proto and the wire revision are unchanged.
-- **A correction names its comment by `text`.** With `text`, it settles the latest format 1 comment at its address
-  before it whose words are exactly the text and that no later line replaced; an empty `text` names none. Without
-  `text`, the form rc.1 and rc.2 documented, it settles the latest one before it with words that no correction settled,
-  never a clear. Corrections are read in journal order, and a later one naming the same comment replaces the earlier.
-  Two that put two comments in one slot settle neither.
-- **The program outranks a correction.** A settled comment whose words the program holds in a slot no line naming that
-  slot takes is found there, and nothing is written; where that is not the correction's slot, an `existing` row,
-  `slot_recovered`, says so.
-  Where the program holds them nowhere, they go in the correction's slot alone. So no replay on live writes for a
-  correction, and one naming another slot than live's shows on a rebuilt store alone.
-- **A correction that settles nothing is a row:** `existing`, of kind `correction`, in each replay, with reason
-  `nothing_to_settle` and the words that stand at its address in `standing`, `slot_contested`, or `unknown_slot`. It
-  changes nothing.
-- **A row says which comment it names.** `slot_ambiguous` and `slot_assumed` rows carry the comment's words in `wanted`
-  and in `correction` the line that settles it, its `text` those words.
-- **What changes against D109:** the field `text`; a correction with none never settles a clear, and of two naming one
-  comment the later wins where D109 left it undecided; the program outranks a correction; a correction that settles
-  nothing is a row where D109 made it a silent record; and its address, as every line's, is read as the program prints it.
+  address once, between reading the journal and folding it, and folds each line at `AddressForm`'s form of that print.
+  An address the program refuses, and a format 1 line's symbol name, keep their text. `comment`, `bookmark`,
+  `set_type` and `rename` journal that print, so a line of this version holds one spelling. The proto and the wire
+  revision are unchanged.
 - Rejected: meeting spellings by their text, dropping a space's name. On a program with several spaces, or with an
   overlay, the same offset in two spaces is two places, and only the program says which space a bare offset reads in.
-- Rejected: a correction with no `text` settling the latest line, a clear included. A clear holds no words to place, and
-  the comment the row named stayed unsettled.
-- Rejected: a settled comment taking the correction's slot over the slot the program holds its words in. On live that
-  wrote over another comment's words.
 - **What the run showed.** The 803 rows that broke a property at e174d19, run alone at the fixed seed and 3 benches,
   579 at 4b66aef and the 224 left at 6469449, whose code differs only in its comments and tool descriptions, broke none.
   The whole sweep at 06cde5a, its 9,621 sequences and the 122 taken beside a refused call, at the fixed seed and 3
   benches, broke none: 9,741 rows ran in 16 hours on a machine other work loaded, two of them ending in an error of a
   bench and judging nothing, and two never ended once no Java process was left on the machine. Those four, run as a list
   at 06cde5a, broke none. None of its 958 P0 checks failed.
-- **What holds it:** `MarkupFoldTests`, for each correction rule; `ReplaySpellingIntegrationTests`, for one address in
-  two spellings, the corrections that name their comments, and a correction that settles nothing, on a rebuilt store and
-  on live; `AddressSpaceEdgeTests`, for one address in two spellings on a program that prints every address with its
-  space, and the same offset in another space; `ReplaySweepIntegrationTests`, for the named rows and the sweep (D-A2-13).
+- **What holds it:** `ReplaySpellingIntegrationTests`, for one address in two spellings, comments and a type, on the
+  program that carries the journal and on a rebuilt one; `AddressSpaceEdgeTests`, for one address in two spellings on a
+  program that prints every address with its space, and the same offset in another space; `ReplaySweepIntegrationTests`,
+  for the named rows and the sweep (D-A2-13).
+
+## D-A2-16 — a replay applies only lines in this version's own form, and names every other line
+
+**Proposed (the owner's cut of 2026-12-10; changes D109 whole, and D84's and D86's rules for a format 1 comment;
+amends D-A2-11, D-A2-13, D-A2-14 and D-A2-15 in place).** Four pieces of A2 taught the replay to place lines it could
+only guess at: 0.7.0's bookmarks and comments, which name no category or slot, and the release candidates' `set_type`
+lines, which give no length. Each fix met a neighbor, and a correction line, which no tool writes, had to be read to
+settle what a guess could not. 0.7.0 had no `replay_markup`, so a release that names those lines takes nothing a 0.7.0
+user had; the markup lives in the program, and `transfer_markup` moves it between programs.
+
+- **A line in this version's own form replays; any other is named and never applied.** `replay_markup` folds only a
+  line of `v: 2` whose kind a tool of this version writes and, on an edit a call made, every field this version writes
+  on each edit of its kind: `slot` on a comment, `type` and `category` on a bookmark, `length` on a `set_type`. Each
+  other line is a row of outcome `other_form` with its kind, its address, its `line`, which is its offset in
+  `markup_history` read unfiltered, and a reason: `format_1` for a line with no `v`, `other_format` for another `v`,
+  `other_kind` for a kind no tool of this version writes, a correction among them, and `missing_field`, its detail
+  naming the field. The report counts them by kind under `other_form`, a dry run as a wet one, and nothing is written
+  for them. `prior_markup`'s note counts the edits among them.
+- **What changes against D109:** a correction line settles nothing. It is a line of a kind no tool writes, so a replay
+  names it by an `other_form` row with reason `other_kind`, with or without `text`, and moves no comment. `using.md`
+  no longer gives a line to append.
+- **What changes against D84 and D86:** a format 1 comment is never placed, so no row says `slot_recovered`,
+  `slot_assumed` or `slot_ambiguous`, and nothing is written in a slot a line never named.
+- **An address's spelling is no form.** Every `v: 2` line's address is read as the program prints it (D-A2-15), the
+  release candidates' lines in their caller's spelling among them.
+- **No migration.** A journal is never rewritten (D84): a line in another form stays as written, and `markup_history`
+  reads it.
+- **The release candidates' lines, from their writers read side by side.** rc.1 (7cca90c) and rc.2 (9d99ba9) have the
+  same `MarkupJournal.cs`, byte for byte. Their `rename`, `comment` and `bookmark` lines have this version's shape, and
+  so does their `define_function` line, to which this version adds `instruction_set_bit` only where it is true; they
+  write no `define_struct`. Their `set_type` lines, rc.2's `clear_data` lines among them, give no `length`, and are
+  named `missing_field`.
+- Rejected: keeping the placement of lines in another form. It took four pieces and a sweep of eleven hours, and it
+  still guessed where a line named nothing.
+- Rejected: a migration of older journals to this version's form. It would write lines no call made, and the program
+  already holds the markup.
+- **What holds it:** `MarkupFoldTests`, for the reason each line in another form is named; `ReplayIntegrationTests`,
+  for a 0.7.0 journal named line by line on the program that carries it and on a rebuilt one, 0.7.0's lines then this
+  version's, the release candidates' lines, and a correction with or without its text; `MarkupSummaryTests`, for the
+  count in `prior_markup`'s note.

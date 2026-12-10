@@ -415,9 +415,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   whom; `quarantined` lists the folders in the store's quarantine that no line names and that hold anything, with a reason
   saying so. The `import` line carries `imported_at` for it, the time the store's record of the same import gives.
   ([D158](docs/mcp/decisions.md))
-- **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
-  still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…,"text":…}`, from any `actor`, `text`
-  optional. The server writes none. ([D109, D-A2-15](docs/mcp/decisions.md))
 - **`run_script` on a program opened read-only writes no line and no copy of the script,** as on a snapshot, so `scripts` in
   `prior_markup` counts runs on a writable program alone. ([D129](docs/mcp/decisions.md))
 - **A line of kind `analyze` records a run of `analyze`:** `start` and `end`, null for the whole program, `analyzers`,
@@ -657,19 +654,24 @@ below says what an older server answers, it is one that reports this client's wi
 #### New in the MCP server
 
 - **`replay_markup`** compares the journal with the program and, with `dryRun` false, writes the difference: each place's last
-  line, each `define_struct` and `set_type` line as a step in the order written where the journal has a `define_struct` line,
-  and each format 1 bookmark and comment line until a later line says it replaced its words. It defaults to a dry run,
+  line, and each `define_struct` and `set_type` line as a step in the order written where the journal has a `define_struct`
+  line. It replays only lines in this version's own form, the form its tools write. A line 0.7.0 wrote, with no `v`, is
+  never applied: a row of outcome `other_form` with reason `format_1` names it by its kind, its address and `line`, its
+  offset in `markup_history`, and the report counts it by kind, so a journal 0.7.0 wrote changes nothing in the program,
+  dry or wet. A line of another `v`, of a kind no tool of this version writes, or an edit without a field its kind
+  always carries is named the same way, with reason `other_format`, `other_kind` or `missing_field`. The markup a 0.7.x
+  session made stays in the program it made it on, and `transfer_markup` carries names and comments from that program
+  to another build. It defaults to a dry run,
   reports every line under a count, leaves script runs unexecuted, and answers `baseline`, comparing the functions and
   instructions of the last two imports. A dry run on a program carrying its journal is the check to run before deleting a store.
   A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal lacks, and a refused line
   holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped, which counts no line
   after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
   `replayed` count conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store,
-  as it was live; of a line an earlier version wrote, with no length in it, the length its type takes there is read from
-  the program, and where the program cannot lay that type, a place the line does not name may come back. A `set_type` row
+  as it was live. A `set_type` row
   that fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store rebuilt
   without it, and `engine_refused` where the engine refused a type it has.
-  ([D84, D86, D87, D119, D120, D-A2-11, D-A2-14](docs/mcp/decisions.md))
+  ([D84, D86, D87, D119, D120, D-A2-11, D-A2-16](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))
@@ -860,15 +862,6 @@ below says what an older server answers, it is one that reports this client's wi
 - **`data_at` takes `asType`,** which reads the bytes as that type with nothing written, as `ReadDataAsAsync` does. Its notice says
   what the program holds on every byte the type covers: a data item that starts below the address or further in, or code. On
   undefined bytes `data_at` points at `asType`. ([D106](docs/mcp/decisions.md))
-- **A `correction` line names the slot a format 1 comment held,** which its own line did not record. Appended to the journal by
-  whoever read the slot off a store that still showed it, from any `actor`, it makes `replay_markup` put a format 1 comment
-  standing at its address in that slot as stated, where it guesses `Eol` or, with `Eol` another line's, names it
-  `slot_ambiguous`: the latest whose words are its `text`, or with no `text` the latest with words that no correction
-  settled, never a clear. Its address is read as the program reads it, and a later correction of the same comment replaces
-  the earlier. The program outranks it where it holds the words in a slot no line naming its slot takes, and one that
-  settles nothing is a row. Each `slot_assumed` and `slot_ambiguous` row gives the line to append. `slot` is a comment
-  type's name in any case.
-  ([D109, D-A2-14, D-A2-15](docs/mcp/decisions.md))
 - **A journal older than the `placement` field gets it back by an appended line.** Only an import line's `placement` is read
   when a wiped store is opened, from any `actor`; `docs/mcp/using.md` shows the line to append.
 - **`call_graph` with `direction` `path` has `functions_not_disassembled`:** the start, or the functions the search reached with
@@ -1010,8 +1003,7 @@ below says what an older server answers, it is one that reports this client's wi
   the journal's fold now drops the line of a type taken that way: an array placed over a word and cleared later leaves
   neither on a project built again, where a replay put the word back. A line names at most 8 of the types it took, the
   one at its own place among them. A line `set_type` or `clear_data` writes now also holds `length`, the bytes of the
-  data it laid, so no place the journal typed inside them comes back either; of a line an earlier version wrote, a
-  replay reads that length from the program, and only where it cannot are the named alone dropped.
+  data it laid, so no place the journal typed inside them comes back either.
   ([D186, D-A2-11](docs/mcp/decisions.md))
 - **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
   `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
@@ -1020,24 +1012,10 @@ below says what an older server answers, it is one that reports this client's wi
 - **A replay finds `undefined4` a line laid.** Data that gives only a size claims nothing about its bytes: a line that
   laid it counts `existing`, where it was counted `applied` and written again at every pass, and a line wanting another
   type still writes over it with no `conflict`. ([D-A2-11](docs/mcp/decisions.md))
-- **A journal an earlier version wrote replays closer to what it left.** A `set_type` line of 0.7.0 or a release
-  candidate holds no `length`, so a replay reads the length its type takes at its place from the program before it
-  writes, and drops the journal's places inside it as for a line that holds one; where lines replay in order, a 0.7.0
-  line's clear, which names only the data that started at its place, also takes an earlier line's data that reached the
-  place from before it. ([D-A2-11](docs/mcp/decisions.md))
-- **A 0.7.0 bookmark or comment no later line replaced comes back, or a row names it.** Its line names no category or slot, and a
-  replay kept one line's words where 0.7.0 left two in two categories or slots, took the bookmark another line stood
-  for, so a second replay wrote it again, kept one a later line had replaced in a named category, and failed one a
-  later line left standing in another slot. Each such line now stands until a later line's `old` holds its words, and
-  the lines of one address are placed from one read before any is written: its words go where they stand, else in the
-  empty category or on `Eol`, and where another line takes that, the one place a replay gives such a line, a `failed`
-  row with `category_ambiguous` or `slot_ambiguous` names its words. One with no note a later line may have replaced
-  is a `maybe_replaced` row, never written. ([D-A2-14](docs/mcp/decisions.md))
-- **Lines at one address in two spellings are one place.** 0.7.0 kept each call's spelling, and every version kept a space
-  name a caller gave, so `0x1000` and `ram:1000` were two places: a replay wrote both, a dry run counted otherwise than a
-  wet one, a second replay met a conflict, and a later line did not replace an earlier one, a correction included. A replay
-  now reads each address as the program prints it, so lines the program reads as one address meet, and the same offset
-  in two spaces stays two. ([D-A2-15](docs/mcp/decisions.md))
+- **Lines at one address in two spellings are one place.** 0.7.0 kept each call's spelling, so `0x1000` and `ram:1000`
+  read as two places. An edit's line now holds the program's own print of its address, and a replay reads each address as
+  the program prints it, so lines the program reads as one address meet, and the same offset in two spaces stays two.
+  ([D-A2-15](docs/mcp/decisions.md))
 - **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,
