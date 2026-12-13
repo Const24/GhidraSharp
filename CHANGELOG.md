@@ -793,9 +793,6 @@ below says what an older server answers, it is one that reports this client's wi
   counts `undecodable_bytes`, `fill_bytes` and `data_bytes` apart. A page of any of the three ends where its size would
   pass what a host shows whole, and the census says in `left_out_for_size` how many rows its size kept out.
   ([D201, D202](docs/mcp/decisions.md))
-- **`docs/mcp/using.md` says that decompiled C drops a write to a register nothing reads again,** as one that masks
-  interrupts, and how to find such an instruction; the reply does not list them, since on compiled code the list is mostly
-  compares. ([D203](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
@@ -866,9 +863,10 @@ below says what an older server answers, it is one that reports this client's wi
 - **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
   `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
   race there: unpack a new version once before a host starts several sessions together. The C of `decompile` leaves out
-  a write to a register nothing later reads, a status register's interrupt mask among them, and `find_bytes`, `listing`
-  and `instruction_detail` show those instructions. And the base of a table in the C can be the table less a folded
-  offset, or a negative constant where a high address has no data defined.
+  a write to a register nothing later reads, a status register's interrupt mask among them, and `instruction_census`,
+  `find_bytes`, `listing` and `instruction_detail` show those instructions; the reply does not list them, since on
+  compiled code the list is mostly compares ([D203](docs/mcp/decisions.md)). And the base of a table in the C can be the
+  table less a folded offset, or a negative constant where a high address has no data defined.
 - **`docs/mcp/using.md` says what to give a client that passes on only part of the environment**: `JAVA_HOME` and
   `GHIDRA_INSTALL_DIR` in the entry's `env`, or `--java` and `--ghidra`, and a timeout for a call in minutes.
 - **An open refused because another process holds the project says who holds it.** Each open writes `.holder` beside the

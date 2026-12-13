@@ -71,7 +71,7 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   microcontroller's peripheral registers, stay at the processor's addresses, and one the image lies over is not made:
   `ImportReport.Warnings` names it. So do its entry points, ARM's vectors among them: analysis starts at the base, or at
   `entryPoint` where one is stated, and at the seeds, and not at the image's vector slots. A program imported by a server
-  before this fix, 0.8.0's candidates among them, has them moved with the base, and `ProgramInfo.DisplacedBlocks` and
+  before this fix has them moved with the base, and `ProgramInfo.DisplacedBlocks` and
   `ProgramInfo.DisplacedEntryPoints` list them on every open; import such a program again.
 - **Read-only code** lets the decompiler read a literal pool or a jump table as constants; a raw import's one block is
   writable, where it will not.

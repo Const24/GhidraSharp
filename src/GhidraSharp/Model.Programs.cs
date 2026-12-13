@@ -77,7 +77,7 @@ public sealed record ProgramInfo
 
     /// <summary>
     /// Blocks of the processor's definition that a raw image's base moved with it, as an import made by a server
-    /// before this was fixed left them, 0.8.0's candidates among them: code that reaches the processor's own addresses
+    /// before this was fixed left them: code that reaches the processor's own addresses
     /// resolves to the wrong block there, or to none. Empty for a program imported since, for one whose language places
     /// no blocks, and from an older server. Such a program is cured by importing it again.
     /// </summary>

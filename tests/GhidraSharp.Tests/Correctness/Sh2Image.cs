@@ -113,7 +113,6 @@ internal static class Sh2Image
         return image;
     }
 
-    /// <summary>The same image, except that it opens with words that decode to nothing, as a vector table can.</summary>
     /// <summary>
     /// Code to fingerprint, of which analysis from the entry reaches only the entry: pairs alike in everything, alike but
     /// for a constant and alike but for where they sit, a stub that jumps away, one falling into the next, one cut short
@@ -149,6 +148,7 @@ internal static class Sh2Image
         return image;
     }
 
+    /// <summary>The same image, except that it opens with words that decode to nothing, as a vector table can.</summary>
     public static byte[] OpeningWithNoCode()
     {
         var image = Build();

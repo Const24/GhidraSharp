@@ -555,23 +555,19 @@ A few are worth knowing about before you need them:
   under an index: `xrefs` has it where the program has memory at the address, and nothing has it where the program has
   none. Two things near that are rows: a local array under an index, on the stack pointer, and on a 64-bit target a table
   under a 32-bit index, with no base and the table's address as its `offset`.
-- **`decompile` and a write the C does not show** — the decompiler drops a write to a register nothing it can see reads
-  again, so an instruction that only sets a status or control register, as one that masks interrupts does, can be absent from
-  the C with nothing marking the place. The reply does not flag such instructions: measured on compiled code, the instructions
-  the C keeps no operation for are mostly compares folded into a branch (D203). Where one matters, `instruction_census`
-  counts the mnemonic over the range, `find_bytes` with the encoding, `??` for a byte that varies and `?` for a nibble, as
-  `4? 0E` for SuperH's `ldc rN,sr`, finds the sites, and `listing` shows each in its function.
+- **`decompile`, and what its C leaves out** — the decompiler drops a write to a register that nothing it follows reads
+  afterwards, and a processor's status or control register is the usual one. Code that raises the interrupt mask, does its
+  work and puts the mask back decompiles to the work alone, with nothing marking the place, and the saved mask can read as a
+  return value, so a critical section cannot be read from the C. The reply does not flag such instructions: measured on
+  compiled code, the instructions the C keeps no operation for are mostly compares folded into a branch (D203). They are in
+  the listing all the same: `instruction_census` counts the mnemonic over a range, `listing` prints each in its function,
+  `instruction_detail` shows the write in `pcode`, and `find_bytes` with a pattern, `??` for a byte that varies and `?` for
+  a nibble, finds the instructions of one encoding, as `4? 0E` with `alignment` 2 finds SuperH's `ldc rN,sr`, data that
+  looks like them included: `in_function` tells the two apart.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is
   there: an instruction no function covers, or the one it is inside, defined data, undefined bytes, or no memory at all.
   `define_function` makes a function where code is, on a program opened writable; `decompile`'s refusal names its own
   `asEntry` first, which reads that code with nothing written.
-- **`decompile`, and what its C leaves out** — the decompiler drops a write to a register that nothing it follows reads
-  afterwards, and a processor's status register is the usual one. Code that raises the interrupt mask, does its work and
-  puts the mask back decompiles to the work alone, and the saved mask can read as a return value, so a critical section
-  cannot be read from the C. The instructions are in the listing all the same: `listing` prints them,
-  `instruction_detail` shows the write in `pcode`, and `find_bytes` with a pattern of nibbles finds the instructions
-  of one encoding, as `4? 0E` with `alignment` 2 finds SuperH's `ldc rN,sr`, data that looks like them included:
-  `in_function` tells the two apart.
 - **`decompile`, and the base of a table** — the base the C prints is the constant the code holds, which can be the
   table less a folded offset: a reader that indexes from 1 names an address one element before the table, and still
   does once the table is typed. A high address with no data defined prints as a negative constant, `param_1 + -0x7f00`
@@ -748,12 +744,11 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
 - **`other_form`** counts the lines in a form this version does not write, which a replay names and never applies, dry or
   wet, on the program that carries the journal or on a rebuilt one. Its reason says which: `format_1`, a line with no `v`,
   as 0.7.0 wrote every line; `other_format`, a line of another `v`; `other_kind`, a line of a kind no tool of this version
-  writes, as the `correction` line rc.1 and rc.2 documented, with or without `text`; and `missing_field`, an edit without a
-  field this version writes on every edit of its kind, `slot` on a comment, `type` and `category` on a bookmark and
-  `length` on a `set_type`, as the release candidates' `set_type` lines, `clear_data`'s in rc.2 among them, have no
-  `length`, with `detail` naming the field. Each row gives the line's kind, its address and `line`, its offset in `markup_history` read
-  unfiltered. Such a line stays in the journal as written. The markup it made is in the program it was made on, and
-  `transfer_markup` carries names and comments from there to another build.
+  writes, one appended by hand among them; and `missing_field`, an edit without a field this version writes on every edit
+  of its kind, `slot` on a comment, `type` and `category` on a bookmark and `length` on a `set_type`, with `detail` naming
+  the field. Each row gives the line's kind, its address and `line`, its offset in `markup_history` read unfiltered. Such a
+  line stays in the journal as written. The markup it made is in the program it was made on, and `transfer_markup` carries
+  names and comments from there to another build.
 
 `transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
 `replay_markup` has nothing to go by. It fingerprints both programs, makes every match before it carries anything, and writes

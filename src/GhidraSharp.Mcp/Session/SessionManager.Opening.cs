@@ -302,7 +302,7 @@ public sealed partial class SessionManager
         var others = displaced.Count == 1 ? "" : $", and {displaced.Count - 1} more likewise";
         return new McpException(
             "This import was made by a server that moved the blocks the processor's definition places along with the image's " +
-            $"base, as servers before this fix did, 0.8.0's candidates among them: {first.Name} starts at {first.Address} " +
+            $"base, as servers before this fix did: {first.Name} starts at {first.Address} " +
             $"and the processor has it at {first.DefinedAddress}{others}. Code that reaches the processor's own addresses " +
             $"resolves to the wrong block there, or to none, so the import is not opened. {TheWayOut(storeEntry)} with " +
             "those blocks where the processor has them, and replay_markup puts the journal's edits back.");
@@ -316,7 +316,7 @@ public sealed partial class SessionManager
         var others = displaced.Count == 1 ? "" : $", and {displaced.Count - 1} more likewise";
         return new McpException(
             "This import was made by a server that moved the entry points the processor's definition names along with the " +
-            $"image's base, as servers before this fix did, 0.8.0's candidates among them: {first.Label} is an entry point at " +
+            $"image's base, as servers before this fix did: {first.Label} is an entry point at " +
             $"{first.Address} and the processor has it at {first.DefinedAddress}{others}. Its analysis started at the image's " +
             $"words there, which an import with this placement no longer does, so the import is not opened. {TheWayOut(storeEntry)} " +
             "with the entry points where the processor has them, and replay_markup puts the journal's edits back; where the " +
