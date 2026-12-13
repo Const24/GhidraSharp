@@ -57,7 +57,7 @@ internal static class OtherForm
     /// <summary>A line of a kind no tool of this version writes, a correction among them.</summary>
     public const string OtherKind = "other_kind";
 
-    /// <summary>An edit without a field this version writes on every edit of its kind, as a release candidate's set_type line has no length.</summary>
+    /// <summary>An edit without a field this version writes on every edit of its kind, as a set_type line with no length.</summary>
     public const string MissingField = "missing_field";
 
     private const int ThisFormat = 2;

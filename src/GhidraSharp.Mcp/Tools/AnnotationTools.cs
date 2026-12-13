@@ -621,9 +621,9 @@ public sealed partial class AnnotationTools
         "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
         "step of its own in that order, so data stands as it stood when each type changed; in one without, a set_type " +
         "line whose data a later set_type took is superseded. Only lines in this version's own form are replayed: a " +
-        "line of v:1, as 0.7.0 wrote, or of another v, a line of a kind no tool of this version writes, a correction among them, and an " +
-        "edit without a field this version writes on every edit of its kind, as a set_type line without length that a " +
-        "release candidate wrote, are never applied: each has a row of outcome other_form giving its line, its offset in " +
+        "line with no v, as 0.7.0 wrote each of its lines, or with a v other than 2, a line of a kind no tool of this version " +
+        "writes, a correction among them, and an edit without a field this version writes on every edit of its kind, as a " +
+        "set_type line without length, are never applied: each has a row of outcome other_form giving its line, its offset in " +
         "markup_history read unfiltered, and a reason: format_1, other_format, other_kind or missing_field. " +
         "transfer_markup, not a replay, carries names and comments from a program such lines marked to another build. " +
         "Lines at one address are one place in every spelling the program reads as that address. " +

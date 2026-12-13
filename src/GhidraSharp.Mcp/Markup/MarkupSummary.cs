@@ -83,7 +83,7 @@ internal sealed record MarkupSummary(
     internal static MarkupSummary Of(
         IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside, CopyOf? copy = null)
     {
-        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0, otherFormEdits = 0;
+        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0, otherFormEdits = 0, otherFormBeforeImport = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
@@ -195,7 +195,7 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, otherFormEdits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
+            Describe(edits, format1Edits, otherFormEdits, otherFormBeforeImport, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
             analyses,
             unrecorded);
 
@@ -204,6 +204,8 @@ internal sealed record MarkupSummary(
             imported = true;
             // What a replay puts back: one in another form it names and never applies, and the note counts that apart.
             beforeImport = edits - otherFormEdits;
+            // Not in this project, and no replay puts them back, so no replay clears this count.
+            otherFormBeforeImport = otherFormEdits;
             replayCutOff = false;
             replayed = 0;
             sinceImport = 0;
@@ -246,7 +248,7 @@ internal sealed record MarkupSummary(
             : null;
 
     private static string Describe(
-        int edits, int format1Edits, int otherFormEdits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
+        int edits, int format1Edits, int otherFormEdits, int otherFormBeforeImport, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
         int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded, CopyOf? copy)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
@@ -303,6 +305,10 @@ internal sealed record MarkupSummary(
         if (otherFormEdits > 0)
         {
             Count(note, "Edits in a form this version does not write, 0.7.0's or a shape no tool of it writes, which replay_markup names by a row and never applies", otherFormEdits);
+            if (otherFormBeforeImport > 0)
+            {
+                Count(note, "Of those, the ones from before the last import, which are not in this project", otherFormBeforeImport);
+            }
         }
         if (replayed > 0)
         {

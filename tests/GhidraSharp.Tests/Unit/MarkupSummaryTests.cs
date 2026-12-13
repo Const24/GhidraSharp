@@ -243,6 +243,29 @@ public sealed class MarkupSummaryTests
         Assert.Contains("which replay_markup names by a row and never applies: 1.", summary.Note, StringComparison.Ordinal);
     }
 
+    // Left out of before_last_import, an edit in another form above the import was counted only as one a replay never
+    // applies, and no sentence said that its markup is not in this project.
+    [Theory]
+    [InlineData("v1_edit import edit", 1, 1)]
+    [InlineData("v1_edit import edit replay", 1, 1)]
+    [InlineData("v1_edit v1_edit import v1_edit edit", 3, 2)]
+    [InlineData("import v1_edit edit", 1, 0)]
+    public void The_note_says_how_many_edits_in_another_form_stand_above_the_last_import(string journal, int otherForm, int above)
+    {
+        var note = Summary(journal).Note;
+
+        const string Above = "Of those, the ones from before the last import, which are not in this project";
+        Assert.Contains($"never applies: {otherForm}.", note, StringComparison.Ordinal);
+        if (above == 0)
+        {
+            Assert.DoesNotContain(Above, note, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains($"never applies: {otherForm}. {Above}: {above}.", note, StringComparison.Ordinal);
+        }
+    }
+
     [Theory]
     [InlineData("writable_open edit edit writable_open save edit save", "Edits that no save reached before the JVM holding them went away, so they are not in this project: 2.")]
     [InlineData("import edit save import", "none of that markup is in it")]
