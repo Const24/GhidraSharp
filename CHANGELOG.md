@@ -1295,6 +1295,12 @@ below says what an older server answers, it is one that reports this client's wi
 - `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
   a `bin/` folder, and this dist keeps its launchers at its root.
 
+### Known issues
+
+- `find_values`, and `find_bytes` with `runs`, at their largest `limit` of 1000 can answer past the 50,000 characters a host
+  shows whole, and the host then keeps the reply in a file. Until 0.8.1 ends such a reply where its size does, as the walks'
+  replies end, pass a lower `limit`. ([D131](docs/mcp/decisions.md))
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls
