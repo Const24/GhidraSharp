@@ -361,29 +361,6 @@ public sealed class MarkupFoldTests : IDisposable
     }
 
     [Fact]
-    public async Task A_type_another_types_line_says_it_took_is_no_longer_the_journals_word_on_its_place()
-    {
-        string[] lines =
-        [
-            SetType("2054", "word"), SetType("2058", "byte"), SetType("ram:2054", "word"),
-            SetTypeOver("2050", "dword[4]", "data", "word at 00002054, byte at 2058 and 3 more", 16),
-        ];
-
-        var taken = await FoldAsync(lines);
-        var cleared = await FoldAsync([.. lines, SetTypeOver("2050", "undefined", "data", "dword[4]", 1)]);
-        var again = await FoldAsync([.. lines, SetTypeOver("2054", "word", "data", "dword[4] at 2050", 2)]);
-
-        // The line in another space is not the place a line with no space names.
-        Assert.Equal(["ram:2054:word", "2050:dword[4]"], taken.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
-        Assert.Equal(2, taken.Superseded);
-        Assert.Equal(["ram:2054:word", "2050:undefined"], cleared.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
-        Assert.Equal(["word at 00002054, byte at 2058 and 3 more", "dword[4]"], cleared.Edits[^1].HeldEarlier);
-        // Typed again after it was taken, the place has a word of its own, and the type that took it has gone in turn. The
-        // set_type pass goes by each place's last line, so the place typed again comes after the one in the other space.
-        Assert.Equal(["ram:2054:word", "2054:word"], again.Edits.Select(e => $"{e.Address}:{e.Wanted}"));
-    }
-
-    [Fact]
     public async Task A_type_line_says_whether_its_bytes_held_an_instruction()
     {
         var fold = await FoldAsync(

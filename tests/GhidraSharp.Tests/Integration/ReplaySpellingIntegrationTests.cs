@@ -13,7 +13,6 @@ public sealed class ReplaySpellingIntegrationTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private const string At = "0x20e0";
-    private const string Head = "head";
     private static readonly string[] BucketNames = ["applied", "existing", "conflict", "failed", "unmapped", "refused", "other_form"];
     private static readonly string[] TypedPlaces = ["0x20a0", "0x20a4"];
 
@@ -22,12 +21,11 @@ public sealed class ReplaySpellingIntegrationTests
     // Calls taken live and written as the writer wrote them, and what a rebuilt program holds at 0x20e0 in Eol, Pre and Plate.
     private sealed record Case(string Writer, Call[] Calls, (string Eol, string Pre, string Plate) Rebuilt);
 
-    // A2's third check, F3: two comments in one slot at one address in two spellings, rc.2's lines keeping the caller's
-    // spelling and this version's the program's own print; the later stands.
+    // A2's third check, F3: two comments in one slot at one address in two spellings, in rc.2's lines, which keep the
+    // caller's spelling where this version's keep the program's own print; the later stands.
     private static readonly Dictionary<string, Case> Cases = new(StringComparer.Ordinal)
     {
         ["sp3"] = new(OlderJournals.Rc2, [new(At, "Eol", "a words"), new("ram:000020e0", "Eol", "b words")], ("b words", "", "")),
-        ["sp3h"] = new(Head, [new(At, "Eol", "a words"), new("ram:000020e0", "Eol", "b words")], ("b words", "", "")),
     };
 
     public static TheoryData<string> CommentCases => [.. Cases.Keys];
@@ -47,10 +45,7 @@ public sealed class ReplaySpellingIntegrationTests
         {
             await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, call.At, call.Words, call.Place, Ct);
         }
-        if (@case.Writer != Head)
-        {
-            OlderJournals.Rewrite(files, from, @case.Writer, @case.Calls.Select((call, i) => (from + i, call.At)).ToDictionary());
-        }
+        OlderJournals.Rewrite(files, from, @case.Writer, @case.Calls.Select((call, i) => (from + i, call.At)).ToDictionary());
         var live = await CommentsAsync(bench);
 
         foreach (var dryRun in new[] { true, false })

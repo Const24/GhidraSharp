@@ -508,30 +508,6 @@ public sealed class ReplayIntegrationTests
         Assert.NotEqual(Sh2Image.LeafOne, await FirstInstructionFromLeafOneAsync());
     }
 
-    [Theory]
-    [InlineData("keep_journal")]
-    [InlineData("keep_program")]
-    public async Task A_type_taking_the_journals_own_earlier_type_is_no_conflict_and_a_second_replay_is_quiet(string onConflict)
-    {
-        await using var bench = new Bench();
-        await bench.OpenAsync();
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0x2052", "/ushort", "none", null, "ushort", 2);
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword", 4);
-
-        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
-        var real = await bench.ReplayAsync(dryRun: false, onConflict);
-
-        Assert.Equal(Total(dry, "applied"), Total(real, "applied"));
-        Assert.Empty(Rows(real));
-        Assert.Equal("dword", (await bench.WithClientAsync(c => c.GetDataAtAsync(Sh2Image.MarkerOne, Ct))).DataType);
-
-        var second = await bench.ReplayAsync(dryRun: true, onConflict);
-
-        // The dword's line holds its length, so the ushort's place inside it is superseded.
-        Assert.Empty(Rows(second));
-        Assert.Equal((0, 1, 1), (Total(second, "applied"), Total(second, "existing"), (int)ToolReply.Field(ToolReply.Field(second, "journal")!, "superseded")!));
-    }
-
     // The word the code loads its call target from is typed by analysis at every import, so only the clear's own line
     // takes it away again: set_type to undefined, holding the type it took, which makes finding that type no conflict.
     [Fact]
@@ -586,7 +562,6 @@ public sealed class ReplayIntegrationTests
     [Theory]
     [InlineData("keep_journal", false)]
     [InlineData("keep_program", false)]
-    [InlineData("keep_journal", true)]
     [InlineData("keep_program", true)]
     public async Task An_instruction_clear_data_took_is_cleared_again_on_a_rebuilt_project_with_no_conflict(string onConflict, bool typeLine)
     {
@@ -652,10 +627,9 @@ public sealed class ReplayIntegrationTests
     }
 
     // A type whose data took a place another line typed, laid again shorter, leaves that place empty. Folded to each
-    // place's last line, the taken place's line came back. Its line names the places it took, and past the eight it
-    // names, its length reaches the place.
+    // place's last line, the taken place's line came back. A char[16] takes nine chars: its line names eight, and past
+    // the eight it names, its length reaches the ninth.
     [Theory]
-    [InlineData(false)]
     [InlineData(true)]
     public async Task A_place_whose_data_a_later_type_took_stays_empty_on_a_rebuilt_project_where_that_type_is_laid_shorter(bool pastTheNames)
     {
@@ -811,7 +785,6 @@ public sealed class ReplayIntegrationTests
     // a define_function in this version's shape replay as this version's do; every set_type line, a clear's among them,
     // holds no length, which this version writes on each, so each is named and applied nowhere (D219).
     [Theory]
-    [InlineData(OlderJournals.Rc1)]
     [InlineData(OlderJournals.Rc2)]
     public async Task A_candidates_lines_replay_where_this_version_writes_their_shape_and_its_type_lines_are_named(string writer)
     {

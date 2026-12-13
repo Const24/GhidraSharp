@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -20,13 +19,11 @@ internal static class OlderJournals
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public const string V070 = "0.7.0";
-    public const string Rc1 = "rc.1";
     public const string Rc2 = "rc.2";
 
     // The commit each candidate was built from, which its lines name last. A line of 0.7.0 names none.
     private static readonly Dictionary<string, string> Revisions = new(StringComparer.Ordinal)
     {
-        [Rc1] = "7cca90c455a0a69c724b8f4f9eb0420e31a766a7",
         [Rc2] = "9d99ba9f3f0148c6014dbd514e0f21d5cf52a134",
     };
 
@@ -87,8 +84,8 @@ internal static class OlderJournals
         return taken;
     }
 
-    // 0.7.0's line: the record it serialized with the default encoder, its address as the call spelled it, and for a type
-    // the name of the data that started at the address before, or none where the address was inside data.
+    // 0.7.0's line: the record it serialized with the default encoder, its address as the call spelled it, and the old
+    // this version wrote, which no replay reads: a line of format 1 is named and never applied.
     private static string FormatOne(JsonObject line, string sha, string? spelled)
     {
         var kind = (string)line["kind"]!;
@@ -102,43 +99,9 @@ internal static class OlderJournals
             ["tool"] = kind,
             ["action"] = kind,
             ["address"] = spelled ?? ("0x" + address),
-            ["old"] = kind == SetTypeKind ? FormatOneOld(old, address) : old,
+            ["old"] = old,
             ["new"] = (string?)line["new"],
         }.ToJsonString();
-    }
-
-    /// <summary>
-    /// What 0.7.0 wrote as a type line's <c>old</c>, from what this version wrote: the data that started at the address,
-    /// named alone; <c>undefined</c> where the bytes there were undefined; none where the address was inside data that
-    /// started before it. Nothing of what the clear took elsewhere.
-    /// </summary>
-    public static string? FormatOneOld(string? old, string address)
-    {
-        var parts = Parts(old).ToList();
-        return parts.FirstOrDefault(part => part.At is null).Name
-            ?? (parts.Any(part => part.At < Offset(address)) ? null : "undefined");
-    }
-
-    private static IEnumerable<(string Name, ulong? At)> Parts(string? old)
-    {
-        if (string.IsNullOrEmpty(old))
-        {
-            yield break;
-        }
-        var more = old.LastIndexOf(" and ", StringComparison.Ordinal);
-        var named = more >= 0 && old.EndsWith(" more", StringComparison.Ordinal) ? old[..more] : old;
-        foreach (var part in named.Split(", ", StringSplitOptions.RemoveEmptyEntries))
-        {
-            var at = part.LastIndexOf(" at ", StringComparison.Ordinal);
-            yield return at < 0 ? (part, null) : (part[..at], Offset(part[(at + 4)..]));
-        }
-    }
-
-    private static ulong Offset(string address)
-    {
-        var digits = address[(address.LastIndexOf(':') + 1)..];
-        digits = digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? digits[2..] : digits;
-        return ulong.Parse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
     }
 
     /// <summary>The image the field journals were taken on: SH-2, 0x200 bytes at 0x2000, a return at the entry, a function at 0x2070, and words from 0x20a0 on.</summary>
