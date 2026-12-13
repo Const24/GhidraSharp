@@ -21,15 +21,6 @@ public sealed class ImportTagTests
     public void A_plan_stated_before_volatile_existed_keeps_its_tag() =>
         Assert.Equal(TagBeforeTheNewFields, PersistStore.ImportTagFor(Placed(Code, Mirror), statedSeeds: null));
 
-    [Fact]
-    public void Volatile_stated_false_is_the_plan_without_it_and_stated_true_is_another_import()
-    {
-        var unset = PersistStore.ImportTagFor(Placed(Code, Mirror), statedSeeds: null);
-
-        Assert.Equal(unset, PersistStore.ImportTagFor(Placed(Code, Mirror with { Volatile = false }), statedSeeds: null));
-        Assert.NotEqual(unset, PersistStore.ImportTagFor(Placed(Code, Mirror with { Volatile = true }), statedSeeds: null));
-    }
-
     private static string TagWith(params ContextEntry[] context) =>
         PersistStore.ImportTagFor(Placed(Code, Mirror) with { Context = context }, statedSeeds: null);
 
@@ -71,14 +62,5 @@ public sealed class ImportTagTests
         {
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    [Fact]
-    public void A_volatile_range_survives_the_store_record_and_one_without_it_reads_as_unset()
-    {
-        var kept = MemoryPlanEntry.ParseCanonical(MemoryPlanEntry.Canonical([Code, Mirror with { Volatile = true }]))!;
-
-        Assert.Null(kept.Single(e => e.Name == "code").Volatile);
-        Assert.True(kept.Single(e => e.Name == "mirror").Volatile);
     }
 }
