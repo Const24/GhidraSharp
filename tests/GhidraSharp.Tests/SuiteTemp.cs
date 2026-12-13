@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 [assembly: AssemblyFixture(typeof(Const24.GhidraSharp.Tests.SuiteTemp))]
 
 namespace Const24.GhidraSharp.Tests;
@@ -36,18 +34,6 @@ public sealed class SuiteTemp : IDisposable
     internal static string Machine { get; private set; } = Path.GetTempPath();
 
     internal static string Home { get; private set; } = "";
-
-    /// <summary>
-    /// Gives a tool the temp folder the suite was started with: the compiler and build servers a build leaves running outlive
-    /// the suite, and would hold files in its home.
-    /// </summary>
-    internal static void GiveMachineTemp(ProcessStartInfo start)
-    {
-        foreach (var variable in Variables)
-        {
-            start.Environment[variable] = Machine;
-        }
-    }
 
     public void Dispose()
     {

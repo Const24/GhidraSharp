@@ -24,7 +24,10 @@ internal static class CommandLine
             psi.ArgumentList.Add(arg);
         }
 
-        SuiteTemp.GiveMachineTemp(psi);
+        // A build takes the suite's temp home as the rest do, so it must leave no server running that holds files in it (D230).
+        psi.Environment["UseSharedCompilation"] = "false";
+        psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        psi.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
         foreach (var variable in withoutVariables ?? [])
         {
             psi.Environment.Remove(variable);

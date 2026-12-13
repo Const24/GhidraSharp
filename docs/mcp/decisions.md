@@ -6191,3 +6191,17 @@ Ghidra's `ghidra` folder and the JVM's `hsperfdata_` folder.
   `PersistStoreKeptTests` and one `HeldProjectTests` test, which starts two servers, leaves that folder empty; with the
   removal reverted it named the run's home and, in it, Ghidra's folder, the JVM's, the held project's and twelve store
   folders.
+
+## D231 — a build the test suite runs takes its temp home too, and leaves no server running
+
+**Accepted (changes D230, whose bullet gave what `CommandLine` runs the machine's temp folder).** Given the machine's
+temp folder, the `dotnet` runs of `DatedChangelogHeadingTests`, `MappedSourcePathsTests`, `PublishedCopyTests`,
+`ServerPackageTests` and `ToolPackageTests`, each class run alone in a temp folder of its own, left between 7 and 36 entries
+there, `NuGetScratch` and the SDK's workload logs among them.
+
+- **What `CommandLine` runs, `dotnet` and `git`, takes the home as the rest do,** with the compiler server, MSBuild's node
+  reuse and its server turned off, `UseSharedCompilation=false`, `MSBUILDDISABLENODEREUSE=1` and
+  `DOTNET_CLI_USE_MSBUILD_SERVER=0` in its environment: a server a build leaves running outlives the suite, and would hold
+  files in the home past its end.
+- D230's other bullets stand, the replay sweep's TSV in the machine's temp folder among them.
+- **What holds it:** the five classes, run alone again in temp folders of their own, left nothing there.
