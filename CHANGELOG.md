@@ -757,8 +757,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`function` and `call_graph` answer `unattributed_call_refs` and `unresolved_call_sites`, and `survey_program` answers
   `unresolved_computed_jumps`.** They count what is known to be missing, and zero does not mean complete.
 - **The import and `survey_program` answer `undecodable_flow_targets`,** the places a flow goes on to that the program's language
-  does not decode, and above zero `undecodable`, with the lowest ten and `decoded_by_variants`, the other languages of the
-  processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
+  does not decode, and above zero `undecodable`, with the lowest ten in `samples` and `decoded_by_variants`, the other languages
+  of the processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
 - **An import that found no code says where to look.** On a defaulted entry, `import.entry.head_pointers` counts the words at the
   entry that are addresses inside the image outside those words, and a `note` says when they may be the head of a table of addresses,
@@ -773,7 +773,8 @@ below says what an older server answers, it is one that reports this client's wi
   1024 places, with `context_tried_targets` beside it where there are more. `survey_program` takes `languageIds`, languages
   of any processor to try beside the variants, and answers `flows_into_instructions` and `misaligned_instructions`, code
   that was read wrong. Each flow count comes with its lowest ten addresses, as `unresolved_computed_jump_samples` and
-  `flows_into_instruction_samples` for two that had none. ([D199](docs/mcp/decisions.md))
+  `flows_into_instruction_samples` for two that had none. Above zero, `misaligned` gives the `alignment` the program's
+  instructions keep and the lowest ten of those off it in `samples`. ([D199](docs/mcp/decisions.md))
 - **`function`, `call_graph` and `survey_program` answer `calls_into_no_function`,** the calls to a known address where no
   function starts, which are no edge, with the lowest call sites in `calls_into_no_function_samples`, and an empty walk no
   longer says no call is recorded beside one. **`flow_gaps`** is a new tool: the instructions behind six of the flow counts,

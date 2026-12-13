@@ -308,7 +308,7 @@ host shows whole, and `next_start` is the first instruction left out.
 
 The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
 jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
-decode. Above zero, `undecodable` gives the lowest ten and says what decodes them. `constant_fill` counts the places whose 16 bytes
+decode. Above zero, `undecodable` gives the lowest ten in `samples` and says what decodes them. `constant_fill` counts the places whose 16 bytes
 are one value repeated: fill decodes under a wider language as readily as code does, so those are credited to nothing.
 `decoded_under_context` counts the places the program's own language decodes once one field of its context register holds another
 value, as `TMode=1` does for Thumb code imported as ARM: when one setting decodes most of them, the context the import decoded
@@ -324,7 +324,8 @@ as it comes, so an empty `decoded_by_variants` does not clear the language: `dec
 inside an instruction, the lowest ten in `flows_into_instruction_samples`: one of the two readings is wrong.
 `misaligned_instructions` counts the instructions that start off the alignment the program's instructions keep, measured from the
 instructions and not taken from the language, so an instruction at an odd address counts on a processor whose every instruction is
-two bytes even where the language declares an alignment of 1.
+two bytes even where the language declares an alignment of 1. Above zero, `misaligned` gives that `alignment`, the greatest power of
+two up to 16 that divides the length of every instruction, and the lowest ten instructions off it in `samples`.
 
 `undefined_code_runs` on `survey_program` counts the other direction, code no flow reached: runs of bytes in initialized executable
 blocks that hold no instruction and no defined data, and decode from their start for at least three instructions to a return, a

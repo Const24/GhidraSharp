@@ -257,6 +257,52 @@ public sealed class GraphToolsTests
         Assert.Null(ToolReply.Field(none, "unresolved_computed_jump_samples"));
     }
 
+    // survey_program's fields as 0.7.0 answered them: a user updating from it learns the rest from the two documents.
+    private static readonly string[] SurveyFieldsOf070 = ["memory", "function_count", "symbol_count", "import_libraries", "top_functions_by_size", "note"];
+
+    // Both documents named misaligned_instructions and neither the misaligned beside it, with the alignment and the
+    // samples. A note explains itself and is not held.
+    [Fact]
+    public async Task Each_survey_field_new_since_0_7_0_is_named_in_the_changelog_and_in_using_md_with_the_fields_it_holds()
+    {
+        var root = RepoLayout.Root;
+        Prerequisite.Require(root is not null, "needs this checkout's docs, beside the source this test was built from");
+        // A block is one entry of the changelog, or one paragraph of using.md.
+        var docs = new[]
+        {
+            ("CHANGELOG.md", System.Text.RegularExpressions.Regex.Split(
+                File.ReadAllText(Path.Combine(root!, "CHANGELOG.md")), @"\r?\n(?=- |#)|(?:\r?\n){2,}")),
+            ("docs/mcp/using.md", System.Text.RegularExpressions.Regex.Split(
+                File.ReadAllText(Path.Combine(root!, "docs", "mcp", "using.md")), @"(?:\r?\n){2,}")),
+        };
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
+
+        static bool Names(string block, string field) =>
+            System.Text.RegularExpressions.Regex.IsMatch(block, $@"`(?:[a-z_]+\.)*{System.Text.RegularExpressions.Regex.Escape(field)}`");
+        static bool Prose(string field) => field == "note" || field.EndsWith("_note", StringComparison.Ordinal);
+
+        var unnamed = new List<string>();
+        foreach (var field in survey.GetType().GetProperties().Where(f => !SurveyFieldsOf070.Contains(f.Name) && !Prose(f.Name)))
+        {
+            // The fields of an object the survey builds, not of a list, a dictionary or a value.
+            var value = field.GetValue(survey);
+            List<string> held = value is not null && value.GetType().IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)
+                ? [.. value.GetType().GetProperties().Select(p => p.Name).Where(n => !Prose(n))]
+                : [];
+            foreach (var (doc, blocks) in docs)
+            {
+                var beside = blocks.Where(b => Names(b, field.Name)).ToList();
+                if (beside.Count == 0)
+                {
+                    unnamed.Add($"{doc} never names {field.Name}");
+                }
+                unnamed.AddRange(held.Where(h => !beside.Any(b => Names(b, h))).Select(h => $"{doc} names {h} nowhere beside {field.Name}"));
+            }
+        }
+        Assert.Empty(unnamed);
+    }
+
     // "No call is recorded out of this function" stood beside a call on record to an address where no function starts (D200).
     [Fact]
     public async Task An_empty_walk_down_says_no_call_into_a_function_and_names_the_calls_no_function_takes()
