@@ -636,51 +636,6 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
-    void listResources_passes_its_filters_and_maps_strings_a_version_and_a_damaged_entry() {
-        ListResourcesReply r = stub.listResources(
-                ListResourcesRequest.newBuilder().setType("STRINGTABLE").setId("7").build());
-
-        assertEquals("STRINGTABLE", engine.resourcesType);
-        assertEquals("7", engine.resourcesId);
-        assertTrue(r.getSuccess());
-        assertTrue(r.getPortableExecutable());
-        assertEquals("Portable Executable (PE)", r.getExecutableFormat());
-        assertEquals("00405000", r.getDirectoryAddress());
-        assertEquals(3, r.getResourcesCount());
-
-        PeResource table = r.getResources(0);
-        assertEquals(6, table.getTypeId());
-        assertEquals("RT_STRING", table.getTypeName());
-        assertEquals(7, table.getId());
-        assertEquals(1033, table.getLanguage());
-        assertEquals(0x40, table.getSize());
-        assertEquals(97, table.getStrings(0).getId());
-        assertEquals("Ready", table.getStrings(0).getText());
-        assertEquals("00405104", table.getStrings(0).getAddress());
-        assertFalse(table.hasVersion());
-
-        PeResource version = r.getResources(1);
-        assertEquals(1200, version.getCodePage());
-        FixedFileInfo fixed = version.getVersion().getFixed();
-        assertEquals("1.2.3.4", fixed.getFileVersion());
-        assertEquals("5.6.7.8", fixed.getProductVersion());
-        assertEquals(0x3f, fixed.getFileFlagsMask());
-        assertEquals(0x40004, fixed.getFileOs());
-        assertEquals(0x1_0000_0002L, fixed.getFileDate());
-        assertEquals("FileDescription", version.getVersion().getStrings(0).getKey());
-        assertEquals("Sample tool", version.getVersion().getStrings(0).getValue());
-        assertEquals("040904B0", version.getVersion().getStrings(0).getTable());
-        assertEquals(List.of("040904B0"), version.getVersion().getTranslationsList());
-
-        // A named type and resource keep their names, and an entry that could not be read says why.
-        PeResource damaged = r.getResources(2);
-        assertEquals("CONFIG", damaged.getTypeName());
-        assertEquals("DEFAULTS", damaged.getName());
-        assertEquals("its data entry is not in program memory", damaged.getError());
-        assertFalse(damaged.hasVersion());
-    }
-
-    @Test
     void openProgram_passes_the_hash_it_picks_a_program_by_and_maps_the_path_it_opened() {
         OpenProgramReply r = stub.openProgram(OpenProgramRequest.newBuilder()
                 .setProjectPath("/work/prog.gpr").setProgramSha256("cd".repeat(32)).build());

@@ -5969,3 +5969,20 @@ characters, past the 40,000 the rows of a reply may take under D131's ceiling.
   journal holds a line for each function made.
 - **What holds it:** `PointedFunctionsReplyTests`, on 4,096 rows written as the engine wrote them: red with the rows cut
   by count alone, at 41,473 characters.
+
+## D221 — an import's entry no longer counts the addresses at its head
+
+**Accepted (supersedes D170's bullet on the count at a defaulted entry and D175 whole; the rest of D170 stands).** The count read
+eight words at a defaulted entry through `ReadBytes` and said, in its note, that the image opens with a table of
+addresses. That is a reading of raw bytes that GhidraSharp made itself, with no decoder of Ghidra's behind it: an
+identification heuristic over raw bytes, which is no part of a bridge to Ghidra. It was never published: 0.7.0 had no
+such field, so it leaves before publication, with no line in the changelog of its own.
+
+- **The count leaves `entry`, with its note.** `entry.decoded` stays and still says only whether an instruction of
+  the language decodes at the entry, and `open_program`'s description still says that true is no proof of code, since a
+  dense encoding decodes a table of addresses too.
+- **`decode_sample` stays.** It counts what Ghidra's decoder makes of places spread over the image, under the program's
+  language, and says so as a lead.
+- **What a caller does instead:** read the head with `read_bytes` or `data_at`, or decode it with `decode`, and judge it.
+- **What holds it:** `Sh2ImageTests` still reads `decoded` true and false on the image that opens with a table, and no
+  sample on an import that decoded; `ToolsListTests` measures the description without the sentence.

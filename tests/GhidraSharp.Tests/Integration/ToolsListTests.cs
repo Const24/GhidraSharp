@@ -178,7 +178,7 @@ public sealed class ToolsListTests
         "field_access", "find_bytes", "find_strings", "find_undefined_code", "find_values", "flow_gaps", "function",
         "function_fingerprint", "function_fingerprints", "imports", "instruction_census", "instruction_detail", "list_bookmarks",
         "list_comments", "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing",
-        "markup_history", "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources",
+        "markup_history", "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup",
         "save_program", "server_info", "set_type", "survey_program", "transfer_markup", "verify_image", "xrefs",
     ];
 
@@ -260,7 +260,6 @@ public sealed class ToolsListTests
         ["read_string"] = Reads,
         ["rename"] = new(false, true, true, false),
         ["replay_markup"] = new(false, true, true, false),
-        ["resources"] = Reads,
         ["run_script"] = new(false, true, false, true),
         ["save_program"] = new(false, true, true, false),
         ["server_info"] = new(false, false, true, false),

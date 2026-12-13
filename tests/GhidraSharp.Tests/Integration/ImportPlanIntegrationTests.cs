@@ -570,7 +570,7 @@ public sealed class ImportPlanIntegrationTests
         Assert.Contains("list_store", unknown.Message, StringComparison.Ordinal);
 
         // A container states its own placement, and the import of one records none for another image to take.
-        var container = (string)ToolReply.Field(await bench.OpenOtherAsync(PeImage.WithResources(), placementFrom: null), "program_id")!;
+        var container = (string)ToolReply.Field(await bench.OpenOtherAsync(PeImage.Build(), placementFrom: null), "program_id")!;
         var sibling = Sh2Image.Build();
         sibling[^1] ^= 0xFF;
         var nothing = await Assert.ThrowsAsync<McpException>(() => bench.OpenOtherAsync(sibling, placementFrom: container));

@@ -61,12 +61,12 @@ public sealed class Sh2ImageTests
         Assert.Equal(false, ToolReply.Field(entry, "function_created"));
     }
 
-    // A language with a dense encoding decodes a table of addresses, so decoded true said "opens with code" of a vector
-    // table. The words at the head are addresses inside the image under any language (D170).
+    // A language with a dense encoding decodes a table of addresses, so decoded true says only that an instruction of this
+    // language decodes at the entry, never that the image opens with code (D170).
     [Theory]
     [InlineData(Sh2Image.Sh2A, true)]
     [InlineData(Sh2Image.Language, false)]
-    public async Task A_defaulted_entry_on_a_vector_table_counts_its_words_as_addresses_inside_the_image_whatever_decodes(
+    public async Task A_defaulted_entry_on_a_vector_table_reads_decoded_by_whether_the_language_decodes_its_words(
         string language, bool decodes)
     {
         await using var bench = Bench.Create();
@@ -74,77 +74,18 @@ public sealed class Sh2ImageTests
         var entry = EntryReport(await bench.OpenAsync(Sh2Image.OpeningWithAVectorTable(), entry: null, language));
 
         Assert.Equal(decodes, ToolReply.Field(entry, "decoded"));
-        var head = ToolReply.Field(entry, "head_pointers")!;
-        Assert.Equal(8, ToolReply.Field(head, "words"));
-        Assert.Equal(8, ToolReply.Field(head, "into_image"));
-        Assert.Contains("table of addresses", (string)ToolReply.Field(head, "note")!, StringComparison.Ordinal);
     }
 
-    // Code holds addresses too: the first function's literal is one of the eight words. One of eight is no table.
     [Fact]
-    public async Task A_defaulted_entry_on_code_is_no_table_and_an_import_that_decoded_has_no_sample()
+    public async Task An_import_that_decoded_has_no_sample()
     {
         await using var bench = Bench.Create();
 
         var import = ToolReply.Field(await bench.OpenAsync(Sh2Image.Build(), entry: null), "import")!;
 
-        var head = ToolReply.Field(ToolReply.Field(import, "entry")!, "head_pointers")!;
-        Assert.Equal(8, ToolReply.Field(head, "words"));
-        Assert.Equal(1, ToolReply.Field(head, "into_image"));
-        Assert.Null(ToolReply.Field(head, "note"));
         Assert.Null(ToolReply.Field(import, "decode_sample"));
         Assert.Null(ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "decode_sample"));
-        await using var stated = Bench.Create();
-        Assert.Null(ToolReply.Field(EntryReport(await stated.OpenAsync(Sh2Image.Build(), Sh2Image.Base)), "head_pointers"));
     }
-
-    // At base 0 a word of zero or a small number is an address inside the image, and a run of one instruction read as words
-    // is one address repeated: each read as a table, and the note sent the caller to state an entry among its "targets".
-    [Theory]
-    [InlineData("zeros")]
-    [InlineData("small numbers")]
-    [InlineData("one instruction repeated")]
-    public async Task A_head_of_zeros_small_numbers_or_one_value_repeated_at_base_0_is_no_table(string head)
-    {
-        await using var bench = Bench.Create();
-        var image = new byte[head == "one instruction repeated" ? 0x10_0000 : 0x800];
-        if (head == "small numbers")
-        {
-            byte[] numbers = [5, 3, 2, 7, 1, 4, 6, 8];
-            for (var word = 0; word < numbers.Length; word++)
-            {
-                image[(4 * word) + 3] = numbers[word];
-            }
-        }
-        else if (head == "one instruction repeated")
-        {
-            // Sixteen nops and an rts with its slot: eight words of 0x00090009, an address inside a 1 MiB image at 0.
-            for (var nop = 0; nop < 16; nop++)
-            {
-                image[(2 * nop) + 1] = 0x09;
-            }
-            image[0x21] = 0x0B;
-            image[0x23] = 0x09;
-        }
-
-        var report = ToolReply.Field(EntryReport(await bench.OpenAsync(image, entry: null, baseAddress: "0x0")), "head_pointers")!;
-
-        Assert.Equal(8, ToolReply.Field(report, "words"));
-        var note = (string?)ToolReply.Field(report, "note");
-        if (head == "one instruction repeated")
-        {
-            Assert.Equal(8, ToolReply.Field(report, "into_image"));
-            Assert.Contains("one value repeated", note, StringComparison.Ordinal);
-            Assert.DoesNotContain("entryPoint", note, StringComparison.Ordinal);
-        }
-        else
-        {
-            // Every word points among the eight read, where no table's target lies.
-            Assert.Equal(0, ToolReply.Field(report, "into_image"));
-            Assert.Null(note);
-        }
-    }
-
     // An import that decoded nothing read the same for another processor's image and for a wrong entry. Sixteen places
     // spread over the image tell them apart: the table image has code of SH-2 at six of them, and of PowerPC at none.
     [Theory]
@@ -190,7 +131,6 @@ public sealed class Sh2ImageTests
         Assert.Equal(16, ToolReply.Field(sample, "uniform_fill"));
         Assert.Null(ToolReply.Field(sample, "first"));
         Assert.Contains("says nothing of the language", (string)ToolReply.Field(sample, "note")!, StringComparison.Ordinal);
-        Assert.Equal(0, ToolReply.Field(ToolReply.Field(ToolReply.Field(import, "entry")!, "head_pointers")!, "into_image"));
     }
 
     [Fact]

@@ -11,16 +11,6 @@ namespace Const24.GhidraSharp.Mcp.Tools;
 [McpServerToolType]
 public sealed class ProgramTools
 {
-    private const string HeadIsATableNote =
-        "most of the words at this entry are addresses inside the image outside them, of more than one value, as at the head of " +
-        "a table of addresses such as a vector table: a lead, whatever decoded says, since a language with a dense " +
-        "encoding decodes a table too. If it is one, state entryPoint, one of the table's targets, or give the table to " +
-        "seedFile as a pointers row.";
-
-    private const string HeadRepeatsOneValueNote =
-        "most of the words at this entry are one value repeated, as fill or a run of one instruction leaves: that it lies " +
-        "inside the image says nothing of a table.";
-
     private const string BaseTakenFromAnotherImageNote =
         "base_address was taken from an import of another image. A base belongs to each image, and at a wrong one the import " +
         "succeeds and analyzes to almost nothing rather than failing: few functions for the image's size is the sign. Where " +
@@ -50,9 +40,7 @@ public sealed class ProgramTools
         "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
         "says only whether an instruction of this language decodes there. False on an entry defaulted to the base means " +
         "the image opens with data, or its code is another language's; true is no proof of code, since a language with a " +
-        "dense encoding decodes a table of addresses and fill too. On a defaulted entry, entry.head_pointers says how many " +
-        "of the first eight address-size words there are addresses inside the image outside them, as a vector table's are " +
-        "under any language, and its note says when they read as a table. A stated entry that decodes nothing is refused. An import that decodes no instruction at all adds " +
+        "dense encoding decodes a table of addresses and fill too. A stated entry that decodes nothing is refused. An import that decodes no instruction at all adds " +
         "decode_sample: places spread over the image's bytes, how many were fill and not tried, and how many start eight " +
         "instructions in a row under this language, with the first. Runs elsewhere point at the entry, none at the " +
         "language, and either is a lead, since data decodes too. survey_program gives the same sample for a program with " +
@@ -248,10 +236,7 @@ public sealed class ProgramTools
         var imports = counted ? await lease.Session.Client.ListImportsAsync(null, ct).ConfigureAwait(false) : null;
         // On the open that imported, where the language was just chosen and a wrong one shows as code that stops (D126).
         var gaps = imported is not null && counted ? await lease.Session.Client.GetFlowGapsAsync(null, ct).ConfigureAwait(false) : null;
-        // Two places where the import's own numbers read two ways: an entry left to the base, and no code at all (D170).
-        var head = counted && imported?.Placed is { Stated: false } defaulted
-            ? await ImportLeads.HeadPointersAsync(lease.Session.Client, s.Language, defaulted.Address, ct).ConfigureAwait(false)
-            : null;
+        // Where the import's own numbers read two ways: no code at all (D170).
         var sample = counted && imported is { Instructions: 0 }
             ? await ImportLeads.DecodeSampleAsync(lease.Session.Client, ct).ConfigureAwait(false)
             : null;
@@ -318,14 +303,6 @@ public sealed class ProgramTools
                     stated = e.Stated,
                     decoded = e.Decoded,
                     function_created = e.FunctionCreated,
-                    head_pointers = head is null ? null : new
-                    {
-                        words = head.Words,
-                        into_image = head.IntoImage,
-                        note = head.IntoImage * 2 <= head.Words ? null
-                            : head.Values > 1 ? HeadIsATableNote
-                            : HeadRepeatsOneValueNote,
-                    },
                 },
                 decode_sample = sample is null ? null : ImportLeads.Reply(sample, s.Language),
             },

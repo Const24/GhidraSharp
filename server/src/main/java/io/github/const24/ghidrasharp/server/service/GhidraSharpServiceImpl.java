@@ -116,16 +116,9 @@ import io.github.const24.ghidrasharp.proto.ListLanguagesReply;
 import io.github.const24.ghidrasharp.proto.ListLanguagesRequest;
 import io.github.const24.ghidrasharp.proto.ListMemoryBlocksReply;
 import io.github.const24.ghidrasharp.proto.ListMemoryBlocksRequest;
-import io.github.const24.ghidrasharp.proto.FixedFileInfo;
 import io.github.const24.ghidrasharp.proto.ListProjectProgramsReply;
 import io.github.const24.ghidrasharp.proto.ListProjectProgramsRequest;
-import io.github.const24.ghidrasharp.proto.ListResourcesReply;
-import io.github.const24.ghidrasharp.proto.ListResourcesRequest;
-import io.github.const24.ghidrasharp.proto.PeResource;
 import io.github.const24.ghidrasharp.proto.ProjectProgram;
-import io.github.const24.ghidrasharp.proto.ResourceString;
-import io.github.const24.ghidrasharp.proto.VersionResource;
-import io.github.const24.ghidrasharp.proto.VersionString;
 import io.github.const24.ghidrasharp.proto.VariantDecodes;
 import io.github.const24.ghidrasharp.proto.VariantGap;
 import io.github.const24.ghidrasharp.proto.MemoryBlockInfo;
@@ -1002,61 +995,6 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setValue(ec.value())
                     .setComment(nullToEmpty(ec.comment()))
                     .build());
-        }
-        responseObserver.onNext(reply.build());
-        responseObserver.onCompleted();
-    }
-
-    @Override
-    public void listResources(ListResourcesRequest request, StreamObserver<ListResourcesReply> responseObserver) {
-        GhidraEngine.ResourcesResult r = engine.listResources(request.getType(), request.getId());
-        ListResourcesReply.Builder reply = ListResourcesReply.newBuilder()
-                .setSuccess(r.success())
-                .setError(nullToEmpty(r.error()))
-                .setExecutableFormat(nullToEmpty(r.executableFormat()))
-                .setPortableExecutable(r.portableExecutable())
-                .setDirectoryAddress(nullToEmpty(r.directoryAddress()));
-        for (GhidraEngine.PeResource res : r.resources()) {
-            PeResource.Builder out = PeResource.newBuilder()
-                    .setTypeId(res.typeId())
-                    .setTypeName(nullToEmpty(res.typeName()))
-                    .setId(res.id())
-                    .setName(nullToEmpty(res.name()))
-                    .setLanguage(res.language())
-                    .setAddress(nullToEmpty(res.address()))
-                    .setSize((int) res.size())
-                    .setCodePage(res.codePage())
-                    .setError(nullToEmpty(res.error()));
-            for (GhidraEngine.ResourceString s : res.strings()) {
-                out.addStrings(ResourceString.newBuilder()
-                        .setId(s.id())
-                        .setText(nullToEmpty(s.text()))
-                        .setAddress(nullToEmpty(s.address())));
-            }
-            if (res.version() != null) {
-                VersionResource.Builder version = VersionResource.newBuilder()
-                        .addAllTranslations(res.version().translations());
-                GhidraEngine.FixedFileInfo fixed = res.version().fixed();
-                if (fixed != null) {
-                    version.setFixed(FixedFileInfo.newBuilder()
-                            .setFileVersion(nullToEmpty(fixed.fileVersion()))
-                            .setProductVersion(nullToEmpty(fixed.productVersion()))
-                            .setFileFlagsMask(fixed.fileFlagsMask())
-                            .setFileFlags(fixed.fileFlags())
-                            .setFileOs(fixed.fileOs())
-                            .setFileType(fixed.fileType())
-                            .setFileSubtype(fixed.fileSubtype())
-                            .setFileDate(fixed.fileDate()));
-                }
-                for (GhidraEngine.VersionString s : res.version().strings()) {
-                    version.addStrings(VersionString.newBuilder()
-                            .setTable(nullToEmpty(s.table()))
-                            .setKey(nullToEmpty(s.key()))
-                            .setValue(nullToEmpty(s.value())));
-                }
-                out.setVersion(version);
-            }
-            reply.addResources(out);
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();

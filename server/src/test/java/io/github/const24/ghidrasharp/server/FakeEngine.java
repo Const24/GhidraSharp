@@ -494,26 +494,6 @@ class FakeEngine implements GhidraEngine {
                 List.of(), "");
     }
 
-    /** The filters the last resources query was given, so a service test can pin that they reached the engine. */
-    String resourcesType;
-    String resourcesId;
-
-    @Override
-    public ResourcesResult listResources(String type, String id) {
-        resourcesType = type;
-        resourcesId = id;
-        return new ResourcesResult(true, "Portable Executable (PE)", true, "00405000", List.of(
-                new PeResource(6, "RT_STRING", 7, "", 1033, "00405100", 0x40, 0, "",
-                        List.of(new ResourceString(97, "Ready", "00405104")), null),
-                new PeResource(16, "RT_VERSION", 1, "", 1033, "00405200", 0x2a0, 1200, "", List.of(),
-                        new VersionResource(
-                                new FixedFileInfo("1.2.3.4", "5.6.7.8", 0x3f, 0x1, 0x40004, 1, 0, 0x1_0000_0002L),
-                                List.of(new VersionString("040904B0", "FileDescription", "Sample tool")),
-                                List.of("040904B0"))),
-                new PeResource(0, "CONFIG", 0, "DEFAULTS", 0, "", 0, 0, "its data entry is not in program memory",
-                        List.of(), null)), "");
-    }
-
     /** The path the last project listing was given. */
     String listedProject;
 

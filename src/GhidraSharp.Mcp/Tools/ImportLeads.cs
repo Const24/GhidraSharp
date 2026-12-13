@@ -3,15 +3,11 @@ using System.Globalization;
 namespace Const24.GhidraSharp.Mcp.Tools;
 
 /// <summary>
-/// What an import's reply adds where the listing alone reads two ways: what the head of a defaulted entry holds, and, for
-/// an import that decoded nothing, whether its language decodes anything elsewhere in the image (D170). Both are leads,
-/// read off bytes with no listing behind them.
+/// What an import's reply adds where the listing alone reads two ways: for an import that decoded nothing, whether its
+/// language decodes anything elsewhere in the image (D170). A lead, decoded by Ghidra with no listing behind it.
 /// </summary>
 internal static class ImportLeads
 {
-    /// <summary>How many address-size words at a defaulted entry are read as addresses.</summary>
-    internal const int HeadWords = 8;
-
     /// <summary>How many places an import that decoded nothing is sampled at.</summary>
     internal const int SamplePlaces = 16;
 
@@ -24,66 +20,12 @@ internal static class ImportLeads
     // Every place is a multiple of this from its block's start: where a fixed-width instruction of two or four bytes can begin.
     private const ulong PlaceAlignment = 4;
 
-    /// <summary>
-    /// Of the words read at a defaulted entry, how many hold an address inside the image outside those words, and how many
-    /// values those are.
-    /// </summary>
-    internal sealed record HeadPointers(int Words, int IntoImage, int Values);
-
     /// <summary>The sample of an import that decoded nothing: the places tried, those that were fill, and those that start a run.</summary>
     internal sealed record DecodeSample(int Places, int UniformFill, int StartingARun, string? First);
 
     private readonly record struct Range(ulong Start, ulong End)
     {
         public ulong Length => End - Start + 1;
-    }
-
-    /// <summary>
-    /// How many of the first <see cref="HeadWords"/> address-size words at <paramref name="entry"/> point into the image's
-    /// own bytes outside those words, in the byte order and address size <paramref name="language"/> names. A word that points
-    /// among the words read is not counted: a table's targets lie outside it, and zeros or small numbers at an image placed
-    /// at 0 point there. <c>null</c> where the language id gives no whole number of bytes, or the image or the entry has no
-    /// plain address to compare.
-    /// </summary>
-    internal static async Task<HeadPointers?> HeadPointersAsync(GhidraClient client, string? language, string entry, CancellationToken ct)
-    {
-        var parts = (language ?? "").Split(':');
-        if (parts.Length < 3
-            || parts[1] is not ("LE" or "BE")
-            || !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var bits)
-            || bits is < 16 or > 64
-            || bits % 8 != 0
-            || !ulong.TryParse(
-                entry.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? entry[2..] : entry,
-                NumberStyles.HexNumber,
-                CultureInfo.InvariantCulture,
-                out var at))
-        {
-            return null;
-        }
-        var image = await ImageAsync(client, ct).ConfigureAwait(false);
-        if (image.Count == 0)
-        {
-            return null;
-        }
-        var size = bits / 8;
-        var head = await client.ReadBytesAsync(entry, HeadWords * size, ct).ConfigureAwait(false);
-        var words = head.Length / size;
-        var past = at + (ulong)(words * size);
-        var into = new List<ulong>(words);
-        for (var w = 0; w < words; w++)
-        {
-            ulong value = 0;
-            for (var b = 0; b < size; b++)
-            {
-                value = (value << 8) | head[(w * size) + (parts[1] == "BE" ? b : size - 1 - b)];
-            }
-            if ((value < at || value >= past) && image.Any(r => value >= r.Start && value <= r.End))
-            {
-                into.Add(value);
-            }
-        }
-        return new HeadPointers(words, into.Count, into.Distinct().Count());
     }
 
     /// <summary>

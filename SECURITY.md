@@ -21,16 +21,6 @@ program is journaled with its source and how it ended. One on a program opened r
 snapshot is not, as nothing it changes there can reach the project the journal is of: the call itself
 is the record, in the host's transcript.
 
-## The one parser of its own
-
-Ghidra's loaders and decoders parse a binary; this project parses one structure in it itself.
-`ListResources` (the MCP `resources` tool) finds a PE image's resource directory from its headers and reads the directory, its
-string tables and its version resources out of the image's bytes itself, not through Ghidra's PE types.
-One call may spend 32 MiB, counting the bytes it reads from the image and the characters it replies with
-together; past that it fails with an error that says so. A malformed or hostile image that crashes that
-reader, hangs it, or takes a call past that budget without the error is a vulnerability in this project.
-Report it privately, as below.
-
 ## Reporting a vulnerability
 
 Use GitHub's private vulnerability reporting: "Report a vulnerability" on the repository's Security tab,
@@ -39,7 +29,7 @@ channel is private until an advisory is published; please use it rather than a p
 exploitable.
 
 Include what you ran, what you expected, and what happened; do not hold a report back for lack of a
-reproduction. A report about an engine call (the PE resource reader above, an import, `run_script`) is
+reproduction. A report about an engine call (an import, `run_script`) is
 reproduced by the call and the image it ran on, or a way to make that image, against a server with Ghidra.
 For one about the transport or the wire, a reproduction against the stub engine is the most useful form:
 the stub answers `Ping`, acknowledges `CloseProgram`, having nothing to close, and reports every other call
@@ -74,5 +64,4 @@ newer than its client is taken, and no mix of versions is supported.
   not the absence of the capability.
 - **Ghidra's own behavior** on a malformed or hostile input. Report those to
   [Ghidra](https://github.com/NationalSecurityAgency/ghidra/security); this project passes the bytes
-  through to Ghidra's loaders and decoders. Its one parser of its own, the PE resource reader, is
-  [above](#the-one-parser-of-its-own), with where to report it.
+  through to Ghidra's loaders and decoders, and adds no parser of a file format of its own.

@@ -616,13 +616,6 @@ below says what an older server answers, it is one that reports this client's wi
   parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`; **`GhidraInstruction.Constants`** gives the
   constants in a row's operands as its text prints them: a scalar with no register beside it and no reference made from its
   operand. Both are empty where there are none, and from an older server. ([D107, D108](docs/mcp/decisions.md))
-- **`ListResourcesAsync(type, id)`** reads a PE image's resource directory from program memory, not from the loader's markup. Each
-  string of a string table comes with the id a program loads it by and its address; a version resource gives its fixed part, its
-  string tables and its translations; any other resource gives where its data is and its size. A resource that cannot be read in
-  full says why in `Error` and keeps what was read before it. A program that is not a PE image is an answer, not an error:
-  `IsPortableExecutable` is false and `ExecutableFormat` names what it is. What one call reads of the image and the characters it
-  replies with count against 32 MB together; past that it fails and says to ask for one type, or one type and id.
-  ([B31](docs/bridge/decisions.md))
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
   SHA-256 of the file it was imported from. It reads the project under its lock, which it lets go before it returns; a project
   another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names.
@@ -764,13 +757,11 @@ below says what an older server answers, it is one that reports this client's wi
   does not decode, and above zero `undecodable`, with the lowest ten in `samples` and `decoded_by_variants`, the other languages
   of the processor that decode them. **`list_languages` with a `filter` answers `not_decoded`** for each language it matches: what each
   other variant decodes that it does not, the first 12 mnemonics and `mnemonics_total`. ([D126](docs/mcp/decisions.md))
-- **An import that found no code says where to look.** On a defaulted entry, `import.entry.head_pointers` counts the words at the
-  entry that are addresses inside the image outside those words, and a `note` says when they may be the head of a table of addresses,
-  which a dense encoding decodes as code, and when they are one value repeated, which is no table. An import that decoded nothing
-  adds `import.decode_sample`, and `survey_program` gives it for a program with no function: up to 16 places over the image,
-  those that are fill, and those that start eight instructions in a row under the language. Runs point at the entry, none at the
-  language. `open_program` no longer says that `entry.decoded` false means the image does not open with code: code of another
-  language answers the same. ([D170](docs/mcp/decisions.md), [D175](docs/mcp/decisions.md))
+- **An import that found no code says where to look.** An import that decoded nothing adds `import.decode_sample`, and
+  `survey_program` gives it for a program with no function: up to 16 places over the image, those that are fill, and those that
+  start eight instructions in a row under the language. Runs point at the entry, none at the language. `open_program` no longer
+  says that `entry.decoded` false means the image does not open with code: code of another language answers the same.
+  ([D170](docs/mcp/decisions.md), [D221](docs/mcp/decisions.md))
 - **`undecodable` says what its places are:** `constant_fill`, the ones that are fill and credited to no language, and
   `decoded_under_context`, the ones the program's own language decodes under another setting of its context register, as
   `TMode=1` for Thumb code imported as ARM: a lead, since data decodes under another mode too, and counted among the lowest
@@ -862,7 +853,7 @@ below says what an older server answers, it is one that reports this client's wi
   ([D195](docs/mcp/decisions.md))
 - **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
   in Gradle, which was handed the folder on its command line. ([B55](docs/bridge/decisions.md))
-- **`tools/list` lists 55 tools, 54 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+- **`tools/list` lists 54 tools, 53 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
   from about 20 KB of JSON to about 120 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
@@ -896,9 +887,10 @@ below says what an older server answers, it is one that reports this client's wi
   bit open. ([D141, D145, D146](docs/mcp/decisions.md), [B41](docs/bridge/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
-  can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that on a
-  PE image `resources` gives the strings of its string tables by id. With no defined string in the program, the scope says the
-  search is no evidence either way. ([D102](docs/mcp/decisions.md))
+  can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that the
+  strings a format keeps in tables of its own, as a PE image's resource strings, are outside the search where Ghidra defined none
+  over them, and found by `find_bytes` with `text` and `encoding` `utf-16le`. With no defined string in the program, the scope
+  says the search is no evidence either way. ([D102](docs/mcp/decisions.md), [B65](docs/bridge/decisions.md))
 - **A reference names the function it sits in.** An `xrefs` row carries `from_function` and `from_function_entry`, and a row
   without them comes from outside every function. A `find_strings` row lists in `xref_functions` each function that references
   the string, once, with its entry, and counts in `xrefs_outside_functions` the references from outside every function.
@@ -919,9 +911,6 @@ below says what an older server answers, it is one that reports this client's wi
 - **`call_graph` with `direction` `path` has `functions_not_disassembled`:** the start, or the functions the search reached with
   no call out of them, that have no code decoded. It is there only with `stopped_by: "not_disassembled"`.
   ([D112](docs/mcp/decisions.md))
-- **`resources`** lists a PE image's resources: a row per string of a string table, found by the id a program loads it by, and a
-  version resource's fields. An empty reply carries `absence`, which says whether the program is a PE image.
-  ([B31](docs/bridge/decisions.md))
 - **A `run_script` that throws says where and what it printed first:** its frames down to its own deepest one, a run of one
   frame folded to a count, and what it wrote to stdout and stderr before it threw. An inline snippet keeps its line numbers in
   javac's errors and in the frames. A stack past 7,500 characters is cut there, with its length said.

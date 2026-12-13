@@ -1688,3 +1688,24 @@ so the entry put that family's calls in every batch's `.anchors.tsv`, and any ot
   calls in every batch's anchors are noise to all the others.
 - **What holds it:** `BatchAnchorRowsTests`, which holds the default set fragment by fragment under its four families,
   and is red with the fragment back.
+
+## B65 — the resource directory's RPC leaves before publication, and B31 with it
+
+**Accepted (supersedes B31).** The RPC B31 describes walked a PE image's resource directory itself, from the header's data
+directory entry, and decoded its string tables and version resources with a reader of its own, using no type of
+Ghidra's. That is a parser of a file format beside Ghidra's loaders, not a bridge to what Ghidra decodes, and it was
+the one such parser in the project. It was never published: 0.7.0 had neither the RPC nor the MCP `resources` tool, so
+both leave before publication, with no line in the changelog of their own.
+
+- **What leaves, whole:** the RPC and its messages, the client's method for it and its records, the server's
+  reader, its handler and the engine's method and records, the stub's and the fakes' answers, the `resources` tool,
+  and their tests and documents.
+- **The wire revision stays 2.** Revision 2 was raised once for this release's proto changes and has not been
+  published, so no client or server that speaks it is left with the RPC; `WireRevisionTests` pins the pair again to
+  the proto without it.
+- **What a caller does instead:** the program model already holds what Ghidra's PE loader marks up, a label and a type
+  on each resource and a comment naming each string's id, which `list_data`, `data_at` and `list_comments` read; and
+  `find_bytes` with `text` and `encoding` `utf-16le` finds a string in the raw bytes. `find_strings`' description and
+  its two scope notes say that, where they named `resources`.
+- **What holds it:** `ToolsListTests`, for the list of tools and its count in the documents; `SearchToolsTests`, for
+  the scope notes; `WireRevisionTests`, for the pair.

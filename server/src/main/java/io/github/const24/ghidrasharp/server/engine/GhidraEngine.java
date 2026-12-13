@@ -316,14 +316,6 @@ public interface GhidraEngine {
     DataTypeLayoutResult getDataType(String name);
 
     /**
-     * A PE image's resources, read from its resource directory; another format answers with none.
-     *
-     * @param type empty for every type, else a number, a predefined name or a named type's own name.
-     * @param id empty for every resource of the type, else a number or a named resource's own name.
-     */
-    ResourcesResult listResources(String type, String id);
-
-    /**
      * The programs a project on disk holds, read under the project's lock without opening it; one another process holds
      * is refused, naming who Ghidra's lock file says holds it.
      */
@@ -1301,59 +1293,6 @@ public interface GhidraEngine {
 
         public static DataTypeLayoutResult failure(String error) {
             return new DataTypeLayoutResult(false, "", "", 0, false, List.of(), List.of(), error);
-        }
-    }
-
-    /** One string of a string table block, by the id a program loads it with. */
-    record ResourceString(int id, String text, String address) {
-    }
-
-    /** VS_FIXEDFILEINFO, with each version pair written out as text. */
-    record FixedFileInfo(
-            String fileVersion,
-            String productVersion,
-            int fileFlagsMask,
-            int fileFlags,
-            int fileOs,
-            int fileType,
-            int fileSubtype,
-            long fileDate) {
-    }
-
-    /** One StringFileInfo entry, under the string table that holds it. */
-    record VersionString(String table, String key, String value) {
-    }
-
-    /** A decoded version resource; {@code fixed} is null when it carries none. */
-    record VersionResource(FixedFileInfo fixed, List<VersionString> strings, List<String> translations) {
-    }
-
-    /** One resource, as the directory's three levels and its data entry describe it. */
-    record PeResource(
-            int typeId,
-            String typeName,
-            int id,
-            String name,
-            int language,
-            String address,
-            long size,
-            int codePage,
-            String error,
-            List<ResourceString> strings,
-            VersionResource version) {
-    }
-
-    /** Result of a resources query. */
-    record ResourcesResult(
-            boolean success,
-            String executableFormat,
-            boolean portableExecutable,
-            String directoryAddress,
-            List<PeResource> resources,
-            String error) {
-
-        public static ResourcesResult failure(String error) {
-            return new ResourcesResult(false, "", false, "", List.of(), error);
         }
     }
 

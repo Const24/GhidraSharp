@@ -53,8 +53,8 @@ public sealed class SearchToolsTests
 
         var scope = (string)ToolReply.Field(ToolReply.Field(reply, "absence")!, "scope")!;
         Assert.Equal(saysNoneDefined, scope.Contains("defined no string", StringComparison.Ordinal));
-        // A PE string table's text is where a caller looks next, and either scope has to lead there.
-        Assert.Contains("resources gives", scope, StringComparison.Ordinal);
+        // Text a format keeps in tables of its own is where a caller looks next, and either scope has to say how to reach it.
+        Assert.Contains("find_bytes with text and encoding utf-16le", scope, StringComparison.Ordinal);
     }
 
     // With function and function_entry dropped as null, a match in data read like one whose function was left out.

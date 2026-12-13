@@ -347,11 +347,7 @@ says `complete` false and `stopped_at` when the count is of a part of the progra
 
 A raw image's import says two more things where its numbers read two ways. `entry.decoded` says only whether an instruction of the
 language decodes at the entry: false on a defaulted entry means data at the base or another language's code, and true is no proof
-of code, since a dense encoding decodes a table of addresses too. On a defaulted entry `entry.head_pointers` counts, of the first
-eight address-size words there, those that hold an address inside the image outside the eight, `into_image` of `words`: a zero or a
-small number in an image placed at 0 points among them and is not counted. When most do, with more than one value among them, its
-`note` says the image may open with a table, as a vector table does: if it does, state `entryPoint`, or give the table to
-`seedFile` as a `pointers` row. One value repeated, as fill or a run of one instruction leaves, is no table, and the note says so. An
+of code, since a dense encoding decodes a table of addresses too. An
 import that decoded no instruction at all adds `decode_sample`, and `survey_program` gives the same for a program with no function:
 up to 16 places spread over the image's bytes, `places` of them, since a small image has fewer distinct ones, `uniform_fill` of
 them one byte value repeated and not tried, and `starting_a_run`, those that start eight instructions in a row under the program's
@@ -394,7 +390,7 @@ back reopens the program rather than importing a copy.
 
 - **program**: `open_program` `close_program` `save_program` `list_programs` `list_languages` `memory_map` `list_store`
   `verify_image` `server_info`
-- **navigate**: `list_functions` `list_symbols` `imports` `exports` `resources` `xrefs` `find_strings` `find_bytes`
+- **navigate**: `list_functions` `list_symbols` `imports` `exports` `xrefs` `find_strings` `find_bytes`
   `find_values` `read_bytes` `compare_bytes` `read_string` `data_at` `list_data` `data_type` `instruction_detail`
   `list_comments` `list_bookmarks`
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
@@ -504,16 +500,11 @@ A few are worth knowing about before you need them:
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
-  still hold text no string was defined for: a PE's resources hold strings its loader defined and text it did not.
-  On a PE image, `resources` gives the strings of its string tables by id, read from the resource directory whatever
-  the loader defined. `find_bytes` with `text` and `encoding`, `utf-16le` for a Windows resource, finds text whether it
-  was defined or not, in the loaded blocks it walks; `ignoreCase` matches ASCII letters in either case, as `find_strings`
-  always does.
+  still hold text no string was defined for: a PE's resources hold strings its loader defined and text it did not,
+  and a format's own tables are outside the search where Ghidra defined no string over them. `find_bytes` with `text`
+  and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or not, in the loaded blocks it
+  walks; `ignoreCase` matches ASCII letters in either case, as `find_strings` always does.
   `find_bytes` skips a block that is not loaded, so there only a defined string is found.
-- **`resources`** — a PE image's string tables and version resource, read from program memory. A string's `id` is the
-  number a program loads it by, and `id` with type `STRINGTABLE` finds that one string, though the directory files it under
-  `block` `id / 16 + 1`. An empty reply carries `absence`, which says whether the program is a PE image at all. A
-  directory that would take more than 32 MB to read and reply with fails and says to ask for one type, or one type and id.
 - **`data_at`** — undefined bytes come back as one byte of type `undefined` with `defined` false. `asType` reads the
   bytes as a type, a value and a pointer target included, with nothing written: `defined` stays false and the notice
   says what the program holds on every byte the type covers, a data item that starts below the address or further in,
