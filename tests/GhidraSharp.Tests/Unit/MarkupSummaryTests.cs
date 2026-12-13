@@ -17,14 +17,16 @@ public sealed class MarkupSummaryTests
     private static MarkupEntry Line(string kind, string actor = "agent", string ts = "t") =>
         new() { Version = 2, Timestamp = ts, Kind = kind, Actor = actor };
 
-    // A journal written as its kinds in order: "edit" is a format 2 edit, "v1_edit" a format 1 one, and
-    // "migrated_import" the line a migration appends; any other word is a line of that kind.
+    // A journal written as its kinds in order: "edit" is a format 2 edit, "v1_edit" a format 1 one,
+    // "migrated_import" the line a migration appends, and "cut_off_replay" a replay that did not complete; any other
+    // word is a line of that kind, a "replay" one that completed.
     private static MarkupSummary Summary(string journal) =>
         MarkupSummary.Of([.. journal.Split(' ').Select(word => word switch
         {
             "edit" => Edit(),
             "v1_edit" => Edit(version: 1),
             "migrated_import" => Line("import", actor: "migration"),
+            "cut_off_replay" => Line("replay") with { Details = new() { ["completed"] = JsonSerializer.SerializeToElement(false) } },
             _ => Line(word),
         })]);
 
@@ -213,8 +215,9 @@ public sealed class MarkupSummaryTests
     // Format 1 recorded no saves, so those sessions may have saved, and a save now says nothing about them.
     [InlineData("v1_edit writable_open", "edits 1, save_unknown 1")]
     [InlineData("v1_edit v1_edit save edit", "edits 3, unsaved 1, save_unknown 2")]
-    // A project imported after every edit cannot hold any of them, whatever became of them.
-    [InlineData("import edit v1_edit save edit run_script import", "edits 3, before_last_import 3, freshly_imported 1")]
+    // A project imported after every edit cannot hold any of them, whatever became of them; a replay puts back all but
+    // the format 1 one.
+    [InlineData("import edit v1_edit save edit run_script import", "edits 3, before_last_import 2, freshly_imported 1")]
     // Anything since the import, an edit or a script, means the project is no longer fresh.
     [InlineData("edit import edit", "edits 2, unsaved 1, before_last_import 1")]
     [InlineData("edit import run_script", "edits 1, before_last_import 1")]
@@ -225,6 +228,20 @@ public sealed class MarkupSummaryTests
     [InlineData("import edit", "edits 1, unsaved 1")]
     public void An_edit_is_counted_by_what_became_of_it(string journal, string counts) =>
         Assert.Equal(counts, Counts(Summary(journal)));
+
+    [Theory]
+    // A replay never applies an edit in another form, so before_last_import counting a 0.7.0 one promised it back, and a
+    // completed replay then cleared the count while that edit was still not in the project.
+    [InlineData("v1_edit import edit", "edits 2, unsaved 1")]
+    [InlineData("v1_edit import edit replay", "edits 2, unsaved 1")]
+    [InlineData("v1_edit edit import edit cut_off_replay", "edits 3, unsaved 1, before_last_import 1")]
+    public void An_edit_in_another_form_above_the_import_is_counted_apart_from_what_a_replay_puts_back(string journal, string counts)
+    {
+        var summary = Summary(journal);
+
+        Assert.Equal(counts, Counts(summary));
+        Assert.Contains("which replay_markup names by a row and never applies: 1.", summary.Note, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData("writable_open edit edit writable_open save edit save", "Edits that no save reached before the JVM holding them went away, so they are not in this project: 2.")]

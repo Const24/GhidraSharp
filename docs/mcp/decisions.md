@@ -5712,7 +5712,8 @@ user had; the markup lives in the program, and `transfer_markup` moves it betwee
   `markup_history` read unfiltered, and a reason: `format_1` for a line with no `v`, `other_format` for another `v`,
   `other_kind` for a kind no tool of this version writes, a correction among them, and `missing_field`, its detail
   naming the field. The report counts them by kind under `other_form`, a dry run as a wet one, and nothing is written
-  for them. `prior_markup`'s note counts the edits among them.
+  for them. `prior_markup`'s note counts the edits among them, and its `before_last_import` leaves them out, as a
+  replay never applies them.
 - **What changes against D109:** a correction line settles nothing. It is a line of a kind no tool writes, so a replay
   names it by an `other_form` row with reason `other_kind`, with or without `text`, and moves no comment. `using.md`
   no longer gives a line to append.

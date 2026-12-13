@@ -17,7 +17,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Unsaved">Edits since the last writable open with no save after them.</param>
 /// <param name="Lost">Edits since the last import that no save reached before the next writable open.</param>
 /// <param name="SaveUnknown">Edits since the last import that no line says a save reached or missed: format 1 recorded no saves, and a save attempt with no save after it may have landed.</param>
-/// <param name="BeforeLastImport">Edits above the last import, which this project does not hold until a replay that completes puts them back.</param>
+/// <param name="BeforeLastImport">Edits in this version's form above the last import, which this project does not hold until a replay that completes puts them back. One in another form is not among them: a replay never applies it.</param>
 /// <param name="Replayed">Edits replays have written into this project since its import, applied or kept over a conflict; they count as unsaved until a save.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
@@ -202,7 +202,8 @@ internal sealed record MarkupSummary(
         void StartImport()
         {
             imported = true;
-            beforeImport = edits;
+            // What a replay puts back: one in another form it names and never applies, and the note counts that apart.
+            beforeImport = edits - otherFormEdits;
             replayCutOff = false;
             replayed = 0;
             sinceImport = 0;
