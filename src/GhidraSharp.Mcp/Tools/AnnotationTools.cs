@@ -114,8 +114,8 @@ public sealed partial class AnnotationTools
         "address's low bit (ARM's Thumb) the bit sets it for the code the pointer leads to. Code that already stands is " +
         "not decoded again, and a function already there is existing. Decoding follows the flow from each target and " +
         "nothing is re-analyzed: analyze follows what the new functions call. The reply counts created, existing and " +
-        "failed, and pointers has a row for each in table order, the first 256 of them, with pointers_total when there are " +
-        "more: pointer is where it is, target " +
+        "failed, and pointers has a row for each in table order, the first of them up to 256 or as many as the reply's size " +
+        "holds, with pointers_total when it lists fewer than there are: pointer is where it is, target " +
         "the code it leads to with the bit taken off, and a failed row's reason is null_pointer, no_bytes, bad_address " +
         "or one of define_function's refusals. Each function made is journaled as a define_function line, so " +
         "replay_markup puts it back without the table being read again; code decoded where no function could be made " +
@@ -137,6 +137,11 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var made = await s.Client.DefinePointedFunctionsAsync(address, count, turn.Closing).ConfigureAwait(false);
+        return await AnswerPointedFunctionsAsync(s, journal, made).ConfigureAwait(false);
+    }
+
+    internal static async Task<object> AnswerPointedFunctionsAsync(ProgramSession s, MarkupJournal journal, PointedFunctions made)
+    {
         if (made.Changed)
         {
             s.NoteEdit();
@@ -167,22 +172,27 @@ public sealed partial class AnnotationTools
         {
             notice = notice is null ? DecodedUnrecorded : notice + " " + DecodedUnrecorded;
         }
+        var rows = made.Pointers.Take(MostPointerRows).Select(row => new
+        {
+            pointer = row.Address,
+            target = row.Target,
+            outcome = row.Outcome,
+            name = row.Name,
+            reason = row.Reason,
+            detail = row.Detail,
+            carved_from = row.CarvedFrom,
+        }).ToList();
+        // A failed row carries define_function's refusal text, as long as it is, so 256 rows passed what a reply holds
+        // (D131): the list ends where its size does too, and the counts stay of every pointer (D220).
+        var budget = SizeCut.RowsChars;
+        var listed = SizeCut.Fitting(rows, ref budget);
         return new
         {
             created = made.Pointers.Count(row => row.Outcome == "created"),
             existing = made.Pointers.Count(row => row.Outcome == "existing"),
             failed = made.Pointers.Count(row => row.Outcome == "failed"),
-            pointers = made.Pointers.Take(MostPointerRows).Select(row => new
-            {
-                pointer = row.Address,
-                target = row.Target,
-                outcome = row.Outcome,
-                name = row.Name,
-                reason = row.Reason,
-                detail = row.Detail,
-                carved_from = row.CarvedFrom,
-            }).ToList(),
-            pointers_total = made.Pointers.Count > MostPointerRows ? made.Pointers.Count : (int?)null,
+            pointers = rows.Take(listed).ToList(),
+            pointers_total = made.Pointers.Count > listed ? made.Pointers.Count : (int?)null,
             notice,
         };
     }

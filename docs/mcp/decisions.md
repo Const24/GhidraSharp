@@ -5955,3 +5955,17 @@ user had; the markup lives in the program, and `transfer_markup` moves it betwee
   for a 0.7.0 journal named line by line on the program that carries it and on a rebuilt one, 0.7.0's lines then this
   version's, the release candidates' lines, and a correction with or without its text; `MarkupSummaryTests`, for the
   count in `prior_markup`'s note.
+
+## D220 — `define_pointed_functions` lists the rows a reply's size holds, as the walks do
+
+**Accepted (changes one line of D210).** D210 lists at most 256 rows. A failed row carries `define_function`'s refusal
+text, as long as it is, and a table of 4,096 pointers into defined data, made by hand at landing, gave 256 rows in 41,549
+characters, past the 40,000 the rows of a reply may take under D131's ceiling.
+
+- **The rows end where their size does too.** `pointers` lists the first rows in table order, up to 256 or as many as
+  `SizeCut.RowsChars` holds, whichever is fewer, as `flow_gaps` and `find_undefined_code` cut theirs; `pointers_total` is
+  every pointer whenever it lists fewer. The three counts stay of every slot.
+- **No page.** The call writes, so it is not made again for the rest: what it made, `list_functions` lists, and the
+  journal holds a line for each function made.
+- **What holds it:** `PointedFunctionsReplyTests`, on 4,096 rows written as the engine wrote them: red with the rows cut
+  by count alone, at 41,473 characters.

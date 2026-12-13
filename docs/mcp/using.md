@@ -295,14 +295,16 @@ journal kept it, states nothing. To give such a binary its placement back, appen
 
 `function` and `call_graph` answer `unattributed_call_refs`, calls into them from code in no function, `unresolved_call_sites`, their
 calls with no known target, and `calls_into_no_function`, their calls to a known address where no function starts, with the lowest
-call sites. Such a call is on record and is no edge until `define_function` makes its target a function, so read the three before
-believing an empty walk or an empty callers list. They count what is known to be missing, and zero does not mean complete.
-`survey_program` answers `calls_into_no_function` for the whole program and `unresolved_computed_jumps`: each jump may hide code
-behind it, and on a raw image a writable block is the first suspect. Each count comes with its lowest ten addresses, and
-`flow_gaps` lists the instructions behind six of the counts, by kind and over a range, each with the function holding it;
-`unattributed_call_refs` has no kind there. A call to an address where no function starts can still land in a function, in its
-middle: the row then names it as `target_function`, and `define_function` at the target splits it. A page of `flow_gaps` ends
-between two instructions where its size would pass what a host shows whole, and `next_start` is the first instruction left out.
+call sites in `calls_into_no_function_samples`. Such a call is on record and is no edge until `define_function` makes its target a
+function, so read the three before believing an empty walk or an empty callers list. They count what is known to be missing, and
+zero does not mean complete. `survey_program` answers `calls_into_no_function` for the whole program and
+`unresolved_computed_jumps`: each jump may hide code behind it, and on a raw image a writable block is the first suspect. Each
+count comes with its lowest ten addresses, in `calls_into_no_function_samples` and `unresolved_computed_jump_samples`, and
+`flow_gaps` lists the instructions behind six of the counts, by kind and over a range, each with the function holding it as
+`function` and `function_entry`; `unattributed_call_refs` has no kind there. A call to an address where no function starts can
+still land in a function, in its middle: the row then names it as `target_function`, with its entry as `target_function_entry`, and
+`define_function` at the target splits it. A page of `flow_gaps` ends between two instructions where its size would pass what a
+host shows whole, and `next_start` is the first instruction left out.
 
 The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
 jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
@@ -319,16 +321,19 @@ some language too, so a count is a lead and not a verdict. An instruction set th
 as it comes, so an empty `decoded_by_variants` does not clear the language: `decode` with a `context` asks.
 
 `survey_program` answers two more counts of code that was read wrong. `flows_into_instructions` counts the places a flow lands
-inside an instruction: one of the two readings is wrong. `misaligned_instructions` counts the instructions that start off the
-alignment the program's instructions keep, measured from the instructions and not taken from the language, so an instruction at an
-odd address counts on a processor whose every instruction is two bytes even where the language declares an alignment of 1.
+inside an instruction, the lowest ten in `flows_into_instruction_samples`: one of the two readings is wrong.
+`misaligned_instructions` counts the instructions that start off the alignment the program's instructions keep, measured from the
+instructions and not taken from the language, so an instruction at an odd address counts on a processor whose every instruction is
+two bytes even where the language declares an alignment of 1.
 
 `undefined_code_runs` on `survey_program` counts the other direction, code no flow reached: runs of bytes in initialized executable
 blocks that hold no instruction and no defined data, and decode from their start for at least three instructions to a return, a
 jump or a call that does not return. `find_undefined_code` lists them a page at a time, over a range and with the floor you give in
-`minInstructions`. It is a lead: a routine reached only through a table looks like this, and so does data on a processor whose
-every word is an instruction, so raise the floor there. Fill is never a run. A program with no instruction at all is read at the
-width its language's instructions decode to, two bytes on SuperH and four on ARM, and not at the alignment the language declares.
+`minInstructions`, each with its `address`, its `length` in bytes, its `instructions` and `ends_with`, what ends it: `return`,
+`jump`, `computed_jump`, or `call` for a call that does not return. It is a lead: a routine reached only through a table looks
+like this, and so does data on a processor whose every word is an instruction, so raise the floor there. Fill is never a run. A
+program with no instruction at all is read at the width its language's instructions decode to, two bytes on SuperH and four on
+ARM, and not at the alignment the language declares.
 
 A full page ends the sweep at the first run past it, which is `next_start`; a sweep that reads as much as one call reads before
 it meets one stops there, and `next_start` is that place, which need not start a run. `total`, the runs from `start` to the end
@@ -403,13 +408,19 @@ A few are worth knowing about before you need them:
 - **`survey_program`** — one-call triage. Call it first instead of chaining `list_functions` and
   `imports`.
 - **`instruction_census`** — what the instructions of a range are, counted on the server, where a script over the listing was
-  the only way. `mnemonics` counts them by mnemonic, an instruction in a delay slot under the name it has outside one.
-  `loads` counts the reads from an address the instruction itself fixes, as a load relative to the program counter is, by the
-  range the loaded value lies in, `valueBits` wide, with sample loads: a literal pool's addresses show as a few ranges. With a
+  the only way. `mnemonics` counts them by mnemonic, an instruction in a delay slot under the name it has outside one, with
+  `mnemonics_total` how many mnemonics there are; `instructions` and `instruction_bytes` count them whole. `loads` counts the
+  reads from an address the instruction itself fixes, as a load relative to the program counter is: `total` of them,
+  `without_value` the ones that read where the program has no bytes or read more than 8, and `value_ranges`, by the range the
+  loaded value lies in, `valueBits` wide, each with its `start`, `end`, `loads` and sample loads, a sample's `address` the
+  instruction, `read_address` where it reads and `value` what it reads there, with `value_ranges_total` how many ranges there
+  are: a literal pool's addresses show as a few ranges. With a
   `languageId` that is not the program's, `variant_only` gives the instructions that language reads where the program's reads
   none, by mnemonic with the lowest addresses. `walked` says what was counted: `listing`, the instructions the listing holds,
   with those off the alignment counted apart, or `bytes`, every initialized executable byte the listing does not hold as data,
-  where data in code reads as instructions too, so the counts are a lead. Under another language the bytes are read at the
+  where data in code reads as instructions too, so the counts are a lead; a walk of bytes counts apart `undecodable_bytes`, at
+  places that read as nothing, `fill_bytes`, fill passed over, and `data_bytes`, what the listing holds as data and the walk
+  does not read. Under another language the bytes are read at the
   alignment that language's own instructions keep, which `alignment` gives. `next_start` says one call read as much as it reads:
   pass it as `start` and add the counts. `limit` bounds each of the three lists, at 100 rows at most, and `left_out_for_size`
   says how many of those rows the size of the reply kept out, the ones that count least: a narrower range, a lower `limit` or a
@@ -431,8 +442,9 @@ A few are worth knowing about before you need them:
   stricter one: the bytes of the same instructions with nothing masked, so equal means the same bytes, and two callers of
   one function that sit at different distances from it differ here and match in `code_hash`. Bytes of the body that are no
   instruction, a literal pool among them, are in neither. With `asEntry`, an address no function holds is fingerprinted as
-  if a function started there, on a read-only program too: nothing is written, the reply says `no_function`, and
-  `decoding_stopped` lists where the flow went on and decoding could not. The values are the ones `define_function` there
+  if a function started there, on a read-only program too: nothing is written, the reply says `no_function`,
+  `decoded_instructions` counts the instructions decoded for it where the listing held none, and `decoding_stopped` lists
+  where the flow went on and decoding could not. The values are the ones `define_function` there
   and this tool then give, except for code that only jumps away: `define_function` makes of it a thunk, the stub alone, and
   `asEntry` follows the jump.
 - **`read_bytes` and `compare_bytes`** — a reply holds at most 8192 bytes, and a range larger than that never needs to
@@ -481,8 +493,9 @@ A few are worth knowing about before you need them:
     in, as `find_strings` gives them, with `xrefs_total` when there are more. Both are empty until `analyze` has made
     the references, which decoding alone does not on every processor.
   - **A value is found as the bytes store it.** One the code sign-extends from a shorter word is stored at that size:
-    `ffff8000` loaded by a 16-bit move is `0x8000` with `size` 2, and an empty reply's `absence.shorter_forms` names
-    those forms for one value. One the code computes from a base and a displacement is in no bytes.
+    `ffff8000` loaded by a 16-bit move is `0x8000` with `size` 2. An empty reply's `absence` says so in `stored_form`, and
+    `absence.shorter_forms` names those forms for one value. One the code computes from a base and a displacement is in no
+    bytes.
 - **`runs`**, on `find_bytes` and `find_values` — starts that overlap are each a match, so a fill of one byte matches a
   pattern of that byte at every address and `limit` counts each. With `runs` true, matches that follow one another, each
   one `alignment` after the last, are one row: `address` the first, `run_count` how many, `run_last` the last, the
@@ -585,8 +598,9 @@ A few are worth knowing about before you need them:
     already stands at `0x8000` the call is refused with `other_instruction_set`.
 - **`define_pointed_functions`** — reads `count` code pointers at an address, a vector or handler table, and makes a
   function where each leads: what a `pointers` row of the seed file does at an import, for a table found once the program
-  is open. `pointers` has a row for each slot in table order, `{pointer, target, outcome, name, reason}`, the first 256 of
-  them, with `pointers_total` when there are more; `created`, `existing` and `failed` count every slot. A slot that holds 0
+  is open. `pointers` has a row for each slot in table order, `{pointer, target, outcome, name, reason}`, the first of
+  them up to 256 or as many as the reply's size holds, with `pointers_total` when it lists fewer than there are; `created`,
+  `existing` and `failed` count every slot. A slot that holds 0
   is `null_pointer`, one outside initialized memory `no_bytes`, and a pointer whose low bit is set leads to Thumb code on
   ARM. Each function made is a `define_function` line in the journal, so `replay_markup` puts it back without reading the
   table again. Call `analyze` afterwards for what the new functions call.

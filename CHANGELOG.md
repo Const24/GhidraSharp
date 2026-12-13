@@ -699,8 +699,10 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_pointed_functions` is a new tool:** it reads a table of code pointers on an open writable program and makes a
   function where each leads, as a `pointers` row of the seed file does at an import. A table the code installs at run
   time is learned from the open program, and stating it in the seed file meant another import with its own journal.
-  Each function made is journaled as a `define_function` line. `open_program`'s `seedFile` description now says that no
-  table is read unless a row states it. ([D210](docs/mcp/decisions.md))
+  Each function made is journaled as a `define_function` line. The reply counts `created`, `existing` and `failed`, and
+  lists a row for each pointer up to 256 or as many as its size holds, with `pointers_total` when it lists fewer.
+  `open_program`'s `seedFile` description now says that no table is read unless a row states it.
+  ([D210, D220](docs/mcp/decisions.md))
 - **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
   Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
   entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D210](docs/mcp/decisions.md))
@@ -770,20 +772,27 @@ below says what an older server answers, it is one that reports this client's wi
   `TMode=1` for Thumb code imported as ARM: a lead, since data decodes under another mode too, and counted among the lowest
   1024 places, with `context_tried_targets` beside it where there are more. `survey_program` takes `languageIds`, languages
   of any processor to try beside the variants, and answers `flows_into_instructions` and `misaligned_instructions`, code
-  that was read wrong. Each flow count comes with its lowest ten addresses. ([D199](docs/mcp/decisions.md))
+  that was read wrong. Each flow count comes with its lowest ten addresses, as `unresolved_computed_jump_samples` and
+  `flows_into_instruction_samples` for two that had none. ([D199](docs/mcp/decisions.md))
 - **`function`, `call_graph` and `survey_program` answer `calls_into_no_function`,** the calls to a known address where no
-  function starts, which are no edge, and an empty walk no longer says no call is recorded beside one. **`flow_gaps`** is a
-  new tool: the instructions behind six of the flow counts, by kind and over a range, each with the function holding it,
-  and a call that lands in the middle of a function with that function as `target_function`.
+  function starts, which are no edge, with the lowest call sites in `calls_into_no_function_samples`, and an empty walk no
+  longer says no call is recorded beside one. **`flow_gaps`** is a new tool: the instructions behind six of the flow counts,
+  by kind and over a range, each with the function holding it as `function` and `function_entry`, and a call that lands in
+  the middle of a function with that function as `target_function` and its entry as `target_function_entry`.
   ([D200](docs/mcp/decisions.md))
 - **`find_undefined_code`** is a new tool: runs of undefined bytes in executable blocks that decode from their start to a
-  return or a jump, code no flow reached, with a floor you set and a note that it is a lead. A full page ends its sweep, and
-  `countAll` has it count on, with `stopped_at` where the count ended. `survey_program` carries the count as
-  `undefined_code_runs`, from one such sweep in every call: it reads two million instructions at most, which takes seconds
-  on megabytes of undefined bytes, and says `complete` false and `stopped_at` when it did not reach the end.
-  **`instruction_census`** is a new tool: the instructions of a range by mnemonic, the ones only a language you name reads,
-  and the values loaded from fixed addresses by range, counted on the server, 100 rows a list at most. A page of any of the
-  three ends where its size would pass what a host shows whole. ([D201, D202](docs/mcp/decisions.md))
+  return or a jump, code no flow reached, with a floor you set and a note that it is a lead. Each run says in `ends_with`
+  what ends it. A full page ends its sweep, and `countAll` has it count on, with `stopped_at` where the count ended.
+  `survey_program` carries the count as `undefined_code_runs`, from one such sweep in every call: it reads two million
+  instructions at most, which takes seconds on megabytes of undefined bytes, and its `undefined_code` gives the lowest runs
+  and says `complete` false and `stopped_at` when it did not reach the end.
+  **`instruction_census`** is a new tool: the instructions of a range by mnemonic, with `instruction_bytes` and
+  `mnemonics_total`, the ones only a language you name reads as `variant_only`, and the values loaded from fixed addresses
+  as `loads.value_ranges`, ranges `valueBits` wide, each sample with the `read_address` it reads, `value_ranges_total`
+  ranges in all and `without_value` loads in none, counted on the server, 100 rows a list at most. A walk of the bytes
+  counts `undecodable_bytes`, `fill_bytes` and `data_bytes` apart. A page of any of the three ends where its size would
+  pass what a host shows whole, and the census says in `left_out_for_size` how many rows its size kept out.
+  ([D201, D202](docs/mcp/decisions.md))
 - **`docs/mcp/using.md` says that decompiled C drops a write to a register nothing reads again,** as one that masks
   interrupts, and how to find such an instruction; the reply does not list them, since on compiled code the list is mostly
   compares. ([D203](docs/mcp/decisions.md))
@@ -930,10 +939,11 @@ below says what an older server answers, it is one that reports this client's wi
   bytes hold it, and `searched` says what was covered. ([D134, D145](docs/mcp/decisions.md))
 - **A `find_values` match names the functions that refer to it.** `in_function` is about the body, and a literal pool lies in
   no body, so a pool word came back with no function at all. A match that data or an undefined byte holds now carries
-  `xref_from`, the referring addresses, and `xref_functions`, the functions they sit in, as `find_strings` does; both are
-  empty until `analyze` has made the references. The description also says what a value search cannot find: a value is
-  searched as the bytes store it, so one the code sign-extends from a shorter word is found at that size, and an empty
-  reply's `absence.shorter_forms` names those forms. ([D207](docs/mcp/decisions.md))
+  `xref_from`, the referring addresses, and `xref_functions`, the functions they sit in, as `find_strings` does, with
+  `xrefs_total` when there are more; both are empty until `analyze` has made the references. The description also says
+  what a value search cannot find: a value is searched as the bytes store it, so one the code sign-extends from a shorter
+  word is found at that size, and an empty reply's `absence` says so in `stored_form` and names those forms in
+  `shorter_forms`. ([D207](docs/mcp/decisions.md))
 - **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
   last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
   it was a row per address and a call per thousand of them. ([D206](docs/mcp/decisions.md))
@@ -953,8 +963,9 @@ below says what an older server answers, it is one that reports this client's wi
   bytes with nothing masked, and a column of the `toFile` file beside `code_hash`: equal means the same bytes, so it tells
   apart two functions `code_hash` holds equal because only an address in them differs. ([D208](docs/mcp/decisions.md))
 - **`function_fingerprint` takes `asEntry`:** where no function holds the address, it fingerprints the code followed from
-  it as if a function started there, writing nothing, so on a read-only program too. The reply says `no_function`, and its
-  values are the ones `define_function` there would lead to, except for code that only jumps away, which Ghidra makes a
+  it as if a function started there, writing nothing, so on a read-only program too. The reply says `no_function` and
+  counts in `decoded_instructions` the instructions decoded for it, and its values are the ones `define_function` there
+  would lead to, except for code that only jumps away, which Ghidra makes a
   thunk of and `asEntry` follows through the jump. ([D209](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes where one function on each side holds a `code_hash`, both call the same number of functions and
