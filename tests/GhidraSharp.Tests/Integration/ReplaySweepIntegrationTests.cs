@@ -328,7 +328,7 @@ public sealed class ReplaySweepIntegrationTests
         var seed = Number("GHIDRASHARP_REPLAY_SWEEP_SEED", Random.Shared.Next());
         var tsv = Environment.GetEnvironmentVariable("GHIDRASHARP_REPLAY_SWEEP_TSV") is { Length: > 0 } named
             ? Path.GetFullPath(named)
-            : Path.Combine(Path.GetTempPath(), $"replay-sweep-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}.tsv");
+            : Path.Combine(SuiteTemp.Machine, $"replay-sweep-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}.tsv");
 
         var population = Environment.GetEnvironmentVariable("GHIDRASHARP_REPLAY_SWEEP_LIST") is { Length: > 0 } list
             ? Tiered("list", Listed(await File.ReadAllLinesAsync(list, Ct)))

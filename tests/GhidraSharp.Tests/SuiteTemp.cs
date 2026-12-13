@@ -1,0 +1,95 @@
+using System.Diagnostics;
+
+[assembly: AssemblyFixture(typeof(Const24.GhidraSharp.Tests.SuiteTemp))]
+
+namespace Const24.GhidraSharp.Tests;
+
+/// <summary>
+/// The suite's temp folder: one home made before the first test runs, which the temp variables then name, so what a test, the
+/// code under test or a server it starts puts in the temp folder lands in it, and the home goes when the suite ends (D230).
+/// </summary>
+public sealed class SuiteTemp : IDisposable
+{
+    private static readonly string[] Variables = ["TMP", "TEMP", "TMPDIR"];
+
+    private readonly string _home;
+    private readonly Dictionary<string, string?>? _variablesBefore;
+
+    public SuiteTemp()
+    {
+        _variablesBefore = Variables.ToDictionary(variable => variable, Environment.GetEnvironmentVariable);
+        Machine = Path.GetTempPath();
+        _home = Home = Directory.CreateTempSubdirectory("ghs_suite_").FullName;
+        foreach (var variable in Variables)
+        {
+            Environment.SetEnvironmentVariable(variable, Home);
+        }
+    }
+
+    /// <summary>Takes a folder to remove as the suite's home is, leaving the temp variables as they are.</summary>
+    internal SuiteTemp(string home)
+    {
+        _home = home;
+    }
+
+    /// <summary>The temp folder the suite was started with, for what has to outlive it.</summary>
+    internal static string Machine { get; private set; } = Path.GetTempPath();
+
+    internal static string Home { get; private set; } = "";
+
+    /// <summary>
+    /// Gives a tool the temp folder the suite was started with: the compiler and build servers a build leaves running outlive
+    /// the suite, and would hold files in its home.
+    /// </summary>
+    internal static void GiveMachineTemp(ProcessStartInfo start)
+    {
+        foreach (var variable in Variables)
+        {
+            start.Environment[variable] = Machine;
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var (variable, value) in _variablesBefore ?? [])
+        {
+            Environment.SetEnvironmentVariable(variable, value);
+        }
+
+        // A server stopped as the suite ends lets go of its files a moment later on Windows.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(_home))
+                {
+                    Directory.Delete(_home, recursive: true);
+                }
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 60)
+            {
+                ClearReadOnly();
+                Thread.Sleep(500);
+            }
+        }
+    }
+
+    // A read-only file refuses a delete on Windows. What this cannot clear the next attempt reports.
+    private void ClearReadOnly()
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_home, "*", SearchOption.AllDirectories))
+            {
+                if (File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

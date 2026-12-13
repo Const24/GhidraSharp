@@ -6161,3 +6161,33 @@ option's name: `nameContains` for `list_functions`' `nameFilter`, `start` for `l
 - **What holds it:** `ToolOptionsTests` finds the nearest by each way, and none for a name near no option; `ToolsListTests`
   sends the six guesses to a real server process, and holds that the two now taken bind and each other is refused in the one
   shape naming its nearest, and an entry's `file_offset` in the same shape.
+
+## D230 — the test suite keeps what it puts in the temp folder in one home of its own, removed when it ends
+
+**Accepted.** The tests took their folders in the machine's temp folder, each through `Directory.CreateTempSubdirectory`
+with a `ghs_` prefix, in 182 places in 79 files, and what a test did not remove stayed. Run alone in a temp folder of its own,
+`PersistStoreKeptTests` left twelve `ghs_store_kept_` folders there, and `HeldProjectTests` nine `ghs_held_` folders,
+Ghidra's `ghidra` folder and the JVM's `hsperfdata_` folder.
+
+- **Which code makes `ghs_` folders:** the tests above; `run_script`, whose MCP server writes inline text into a
+  `ghs_script_` folder and whose server copies a Java script into one to compile it alone (B37), each removing it after
+  the run as far as it can, so a server killed in the middle of a script leaves its copy; and the bench's
+  `GhidraSharp.HeldProjectView` (`ghs_held_view_`) and `verify.py` (`ghs_<target>_`).
+- **One home per run:** `SuiteTemp`, an assembly fixture, makes a `ghs_suite_` folder in the machine's temp folder before
+  the first test and points `TMP`, `TEMP` and `TMPDIR` at it. A test takes a temporary folder the usual way, and it lands in
+  the home; so does what the code under test and every process it starts, the servers and the MCP server, put in their
+  temp folder, because they inherit the variables. Its dispose puts the variables back and removes the home, clearing a
+  read-only file and trying again for up to 30 seconds while a stopped server's files are still held.
+- **A build keeps the machine's temp folder:** what `CommandLine` runs, `dotnet` and `git`, gets the variables back,
+  because the compiler server and the build nodes a build leaves running outlive the suite and would hold files in its
+  home. The replay sweep's TSV, read after the run, goes to the machine's temp folder when none is named (D216).
+- Rejected: a helper at each of the 182 places. A test written the usual way would still have escaped it, and nothing the
+  code under test or a server makes would have gone through it.
+- Rejected: making the home as the test assembly loads. A run that runs no test, `-?` among them, made a home and never
+  built the fixture that removes it.
+- Folders earlier runs left in the temp folder are not removed by it. Measured on Windows only.
+- **What holds it:** `SuiteTempTests` holds that a folder a test makes is in the home and that the temp variable names the home, that
+  the home goes with a read-only file in it, and that the suite run as a process of its own in a temp folder of its own, on
+  `PersistStoreKeptTests` and one `HeldProjectTests` test, which starts two servers, leaves that folder empty; with the
+  removal reverted it named the run's home and, in it, Ghidra's folder, the JVM's, the held project's and twelve store
+  folders.

@@ -90,6 +90,10 @@ failure: run that way before believing a green run touched Ghidra. `Prerequisite
 that skips on its own. A platform limit (no job objects off Windows, no byte-range locks on macOS) stays a
 plain skip with `OperatingSystem` as its whole condition, because no install would cure it.
 
+A test takes a temporary folder the usual way, `Directory.CreateTempSubdirectory`: the suite points the temp variables at a
+home of its own, which it removes when it ends, so what outlives a run, a report, goes to `SuiteTemp.Machine`
+([D230](docs/mcp/decisions.md)).
+
 `global.json` selects the Microsoft.Testing.Platform runner, so a filter that matches nothing exits 8
 rather than running the suite. The correctness tier, `[Trait("Tier","Correctness")]`, gives exact answers
 on images whose every instruction is written in the test, with controls that must be refused. It needs

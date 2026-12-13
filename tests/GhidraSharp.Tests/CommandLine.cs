@@ -24,6 +24,7 @@ internal static class CommandLine
             psi.ArgumentList.Add(arg);
         }
 
+        SuiteTemp.GiveMachineTemp(psi);
         foreach (var variable in withoutVariables ?? [])
         {
             psi.Environment.Remove(variable);

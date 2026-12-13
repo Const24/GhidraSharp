@@ -1302,6 +1302,9 @@ below says what an older server answers, it is one that reports this client's wi
 - `TrackedFilesTests` refuses a NUL byte in any tracked file but the Gradle wrapper jar, on disk and in the staged copy. A raw
   NUL inside a string literal had made git keep `ImportPlanIntegrationTests.cs` as binary, outside the line-ending rule; the
   literal now says `\0`, and the compiled string is the same.
+- The test suite keeps what it puts in the temp folder in one folder of its own, and removes it when it ends, with what the
+  servers it starts put there: a run had left behind each `ghs_` folder a test made and did not remove.
+  ([D230](docs/mcp/decisions.md))
 - `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
   a `bin/` folder, and this dist keeps its launchers at its root.
 
