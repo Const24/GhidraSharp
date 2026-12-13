@@ -279,6 +279,14 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   refuse by: write a value as its `enum` lists it. Every schema in `tools/list` has `additionalProperties: false`, as does the
   schema of a `memoryPlan` entry. Each `limit` states its ceiling of 1000, and no order of tools is promised.
   ([D32, D38, D118, D160](docs/mcp/decisions.md))
+- **`decompile`, `function` and `rename` take the place they act on as `address`,** which 0.7.0 named `nameOrAddress` and
+  `addressOrCurrentName`. A call in 0.7.0's spelling still binds, but `tools/list` lists `address` alone, so a client that
+  validates a call against it refuses the older name itself: write `address`. `call_graph` and `function_fingerprint` take a
+  function's name in `address` too, read as `decompile` reads one: a value that starts with `0x` is an address, any other is
+  looked up as a name first, then read as an address, and a name several functions have is refused with their entries. In
+  those two, an address without `0x` that is also a function's name now reads as that function: prefix it with `0x`.
+  `listing` takes an address alone, and refuses a name saying so, where it said only `bad address`.
+  ([D228](docs/mcp/decisions.md))
 - **`call_graph` returns paged edge rows, not a tree.** `root` is `{name, entry}`, and `items` holds
   `{from, from_entry, to, to_entry, level}`, from caller to callee in either direction, paged by `offset` and `limit`. There is no
   node cap, and functions are told apart by entry. `stopped_by` says why a walk ended, and a row with `edges_past_depth` says how
@@ -915,9 +923,10 @@ below says what an older server answers, it is one that reports this client's wi
   frame folded to a count, and what it wrote to stdout and stderr before it threw. An inline snippet keeps its line numbers in
   javac's errors and in the frames. A stack past 7,500 characters is cut there, with its length said.
   ([D130, D146](docs/mcp/decisions.md))
-- **`xrefs` takes `end`:** with it, `to` or `from` gives every reference into the range from `address` to `end` or made from it,
-  in the rows `xrefs` gives for one address, at most `limit` a page, going on from `next_start` and `next_offset` passed as
-  `address` and `offset`. `function` with `end` is refused. ([D132](docs/mcp/decisions.md))
+- **`xrefs` takes a range, `start` and `end`, end included:** in place of `address`, `to` or `from` gives every reference into
+  the range or made from it, in the rows `xrefs` gives for one address, at most `limit` a page, going on from `next_start` and
+  `next_offset` passed as `start` and `offset`. `function` with a range is refused, and so are `address` with either end and
+  one end alone. ([D132, D228](docs/mcp/decisions.md))
 - **`xrefs` and `anchors` rows carry `tail_call`,** true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a
   call because it does not come back. A jump overridden to a plain call is not one. ([D132](docs/mcp/decisions.md),
   [B42](docs/bridge/decisions.md))
@@ -1063,7 +1072,7 @@ below says what an older server answers, it is one that reports this client's wi
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,
   `define_function` at that start or `analyze`, as the description says. ([D182](docs/mcp/decisions.md))
-- **`xrefs` takes `byFunction` with a range, and names the function at the `to` end.** With `end` and `byFunction` the
+- **`xrefs` takes `byFunction` with a range, and names the function at the `to` end.** With a range and `byFunction` the
   references of a region come as one row per function that holds a source, with its `references`, `calls`,
   `tail_calls`, `jumps`, `data` and `other` counts and its first 5 `sites`, and `outside_functions` for the sources no
   function holds, so a caller does not count that from pages of rows. One call reads at most 50,000

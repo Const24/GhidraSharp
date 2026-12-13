@@ -318,7 +318,7 @@ public sealed class NavigationToolsTests
     public async Task An_xrefs_range_refuses_function_before_any_session_is_touched()
     {
         var refused = await Assert.ThrowsAsync<McpException>(
-            () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", "function", end: "0x1fff", ct: Ct));
+            () => NavigationTools.Xrefs(null!, "prog_1", direction: "function", start: "0x1000", end: "0x1fff", ct: Ct));
 
         Assert.Contains("'to' or 'from'", refused.Message, StringComparison.Ordinal);
     }
@@ -330,7 +330,24 @@ public sealed class NavigationToolsTests
         var refused = await Assert.ThrowsAsync<McpException>(
             () => NavigationTools.Xrefs(null!, "prog_1", "0x1000", byFunction: true, ct: Ct));
 
-        Assert.Contains("give end", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("give start and end", refused.Message, StringComparison.Ordinal);
+    }
+
+    // A range is start and end, as on list_comments and clear_data (D228). address with end, the range before, would be
+    // read as one place or as a range from it, and either answers a question not asked; half a range bounds nothing.
+    [Theory]
+    [InlineData("0x1000", null, "0x1fff", "give address alone, or start and end")]
+    [InlineData("0x1000", "0x1000", "0x1fff", "give address alone, or start and end")]
+    [InlineData(null, "0x1000", null, "give end too")]
+    [InlineData(null, null, "0x1fff", "give start too")]
+    [InlineData(null, null, null, "give address, the one place to look up, or start and end")]
+    public async Task An_xrefs_call_names_one_place_or_a_whole_range_before_any_session_is_touched(
+        string? address, string? start, string? end, string refusal)
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => NavigationTools.Xrefs(null!, "prog_1", address, start: start, end: end, ct: Ct));
+
+        Assert.Contains(refusal, refused.Message, StringComparison.Ordinal);
     }
 
     [Theory]

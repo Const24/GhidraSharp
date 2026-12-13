@@ -421,29 +421,29 @@ public sealed partial class NavigationTools
         "An empty reply carries absence, saying what the address is: " +
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
         "containing_function with its function_entry, where a reference to a function names that entry, and scope. " +
-        "With end, address and end bound a range: 'to' gives every reference into it, in target order, and 'from' every " +
+        "Instead of address, start and end bound a range, end included: 'to' gives every reference into it, in target order, and 'from' every " +
         "reference made from it, in source order, the graph of a region in one call. That page holds at most limit rows " +
-        "and goes on from next_start and next_offset, passed as address and offset: it can end inside one address's " +
+        "and goes on from next_start and next_offset, passed as start and offset: it can end inside one address's " +
         "references, as on a function's entry with many callers, and next_offset is how many of them came before. " +
-        "With end and byFunction the range's references come as one row per function that holds a from, in the order the " +
+        "With a range and byFunction the range's references come as one row per function that holds a from, in the order the " +
         "walk meets them: function, function_entry, references, with calls, tail_calls among the calls, jumps, data and other " +
         "counted apart, and the first 5 sites, each with to_function. outside_functions is that row for the sources no " +
         "function holds. total counts the functions, offset and limit page them, and references counts what was read. One " +
         "call reads at most 50000 references: a range with more answers partial true, counting every address before " +
-        "next_start, and a call with next_start as address counts the rest. One address with more than 50000 is counted " +
+        "next_start, and a call with next_start as start counts the rest. One address with more than 50000 is counted " +
         "whole or not at all, so it is refused, with the flat call that pages its references.")]
     public static async Task<object> Xrefs(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("The address (hex) to look up references for, or the first address of the range with end.")] string address,
+        [Description("The address (hex) to look up references for.")] string? address = null,
         [Description("'to', 'from', or 'function'; a range takes 'to' or 'from'."), AllowedValues("to", "from", "function")]
         string direction = "to",
-        [Description("Row offset to start the page at; with end, how many of address's own references to pass over, " +
+        [Description("Row offset to start the page at; with a range, how many of start's own references to pass over, " +
             "the next_offset of the page before; with byFunction, the row offset among the functions.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
-        [Description("The last address of a range, hex, to list the references of every address from address to " +
-            "here.")] string? end = null,
-        [Description("With end, group the range's references by the function that holds each from: one row per function, " +
+        [Description("The first address of a range, hex, instead of address; with end.")] string? start = null,
+        [Description("The last address of a range, hex, included; with start.")] string? end = null,
+        [Description("With a range, group the range's references by the function that holds each from: one row per function, " +
             "with counts by kind and its first sites, instead of one row per reference.")] bool byFunction = false,
         CancellationToken ct = default)
     {
@@ -452,22 +452,38 @@ public sealed partial class NavigationTools
         {
             throw new McpException($"unknown direction '{direction}'; use to, from, or function");
         }
+        // One place and a range in one call ask two questions, and a half range no one (D228).
+        if (address is not null && (start is not null || end is not null))
+        {
+            throw new McpException("address names one place, and start and end a range: give address alone, or start and end");
+        }
+        if ((start is null) != (end is null))
+        {
+            throw new McpException(start is null
+                ? "end closes a range that start opens: give start too, the first address of it"
+                : "start opens a range that end closes: give end too, the last address of it");
+        }
+        if (address is null && start is null)
+        {
+            throw new McpException("give address, the one place to look up, or start and end, a range");
+        }
+        var range = start is not null;
         // Refused rather than read as the one address: a range of 'function' has no one answer.
-        if (end is not null && kind == "function")
+        if (range && kind == "function")
         {
             throw new McpException("a range takes direction 'to' or 'from'; 'function' lists one function's references");
         }
         // Refused rather than ignored: one address's rows would read as the grouping that was asked for.
-        if (byFunction && end is null)
+        if (byFunction && !range)
         {
-            throw new McpException("byFunction groups the references of a range: give end, the last address of it");
+            throw new McpException("byFunction groups the references of a range: give start and end instead of address");
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return end is null
-            ? await XrefsOf(lease.Session.Client, address, kind, offset, limit, ct).ConfigureAwait(false)
+        return !range
+            ? await XrefsOf(lease.Session.Client, address!, kind, offset, limit, ct).ConfigureAwait(false)
             : byFunction
-                ? await XrefsByFunction(lease.Session.Client, address, end, kind, offset, limit, GroupedReferencesAtMost, ct).ConfigureAwait(false)
-                : await XrefsInRange(lease.Session.Client, address, end, kind, offset, limit, ct).ConfigureAwait(false);
+                ? await XrefsByFunction(lease.Session.Client, start!, end!, kind, offset, limit, GroupedReferencesAtMost, ct).ConfigureAwait(false)
+                : await XrefsInRange(lease.Session.Client, start!, end!, kind, offset, limit, ct).ConfigureAwait(false);
     }
 
     internal static async Task<object> XrefsInRange(

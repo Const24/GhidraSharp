@@ -404,6 +404,14 @@ back reopens the program rather than importing a copy.
   `define_pointed_functions` `analyze` `markup_history` `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
+A tool calls the one place it reads or writes `address`, and a range `start` and `end`, end included; a second place in the
+same call goes by its role, as `otherAddress` in `compare_bytes` or `target` in `call_graph` (D228). Where a tool acts on a
+function, as `decompile`, `function`, `call_arguments`, `call_graph` and `function_fingerprint` do, `address` takes the
+function's name too: a value that starts with `0x` is an address, and any other is looked up as a name first, then read as
+an address, so `dead` is the function named `dead` where there is one, and `0xdead` is always the address. A name several
+functions have is refused with their entries. `rename` takes a symbol's address or its current name in `address`, and
+refuses a value without `0x` that names both. `listing` reads from an address alone, and refuses a name.
+
 A few are worth knowing about before you need them:
 
 - **`survey_program`** — one-call triage. Call it first instead of chaining `list_functions` and
@@ -469,12 +477,12 @@ A few are worth knowing about before you need them:
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
   find it. A row without one comes from outside every function, as a pointer in data does. Ghidra types a jump that
   does not come back as a call, so a tail call by `bra` or `jmp @r1` reads `UNCONDITIONAL_CALL` or `COMPUTED_CALL`, the
-  types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. With `end`, `address` and `end`
-  bound a range, and `to` or `from` gives every reference into it or made from it, the reference graph of a region in
-  one call. That reply holds at most `limit` rows and goes on from `next_start` and `next_offset`, passed as `address`
-  and `offset`: a page can end inside one address's references, as on a function's entry with many callers. A row
-  names the function that holds its `to` as well, in `to_function` and `to_function_entry`. With `end` and `byFunction`
-  the range comes as one row per function that holds a `from`: its `references`, counted apart as `calls`, with
+  types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. Instead of `address`,
+  `start` and `end` bound a range, end included, and `to` or `from` gives every reference into it or made from it, the
+  reference graph of a region in one call. That reply holds at most `limit` rows and goes on from `next_start` and
+  `next_offset`, passed as `start` and `offset`: a page can end inside one address's references, as on a function's entry
+  with many callers. A row names the function that holds its `to` as well, in `to_function` and `to_function_entry`. With
+  a range and `byFunction` the range comes as one row per function that holds a `from`: its `references`, counted apart as `calls`, with
   `tail_calls` among them, `jumps`, `data` and `other`, and its first 5 `sites`; `outside_functions` is the same row
   for the sources no function holds, such as pointers in data. A call reads at most 50,000 references: past that the
   reply says `partial`, counts every address before `next_start` whole, and a call from `next_start` counts the rest

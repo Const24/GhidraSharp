@@ -103,7 +103,7 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
         var bench = await fixture.BenchAsync();
 
         var page = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", end: ReferencesImage.Target, ct: Ct);
+            bench.Sessions, bench.ProgramId, direction: "to", start: ReferencesImage.Branches, end: ReferencesImage.Target, ct: Ct);
 
         var rows = Edges(page);
         Assert.Equal(
@@ -123,7 +123,7 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
         var bench = await fixture.BenchAsync();
 
         var page = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, ReferencesImage.Caller, "from", end: "00002013", ct: Ct);
+            bench.Sessions, bench.ProgramId, direction: "from", start: ReferencesImage.Caller, end: "00002013", ct: Ct);
 
         Assert.Equal(
             [
@@ -142,7 +142,7 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
         var bench = await fixture.BenchAsync();
 
         var first = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", limit: 3, end: ReferencesImage.Target, ct: Ct);
+            bench.Sessions, bench.ProgramId, direction: "to", limit: 3, start: ReferencesImage.Branches, end: ReferencesImage.Target, ct: Ct);
         Assert.Equal(["00002002>00002020", "00002006>00002030", "00002030>00002038"], Edges(first));
         Assert.Equal(ReferencesImage.Target, ToolReply.Field(first, "next_start"));
         Assert.Equal(0, ToolReply.Field(first, "next_offset"));
@@ -156,7 +156,7 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
             var offset = (int)ToolReply.Field(next, "next_offset")!;
             offsets.Add(offset);
             next = await NavigationTools.Xrefs(
-                bench.Sessions, bench.ProgramId, start, "to", offset, limit: 2, end: ReferencesImage.Target, ct: Ct);
+                bench.Sessions, bench.ProgramId, direction: "to", offset: offset, limit: 2, start: start, end: ReferencesImage.Target, ct: Ct);
             pages.Add(Edges(next));
         }
 
@@ -304,10 +304,10 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
     {
         var bench = await fixture.BenchAsync();
         var flat = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", end: ReferencesImage.Target, ct: Ct);
+            bench.Sessions, bench.ProgramId, direction: "to", start: ReferencesImage.Branches, end: ReferencesImage.Target, ct: Ct);
 
         var grouped = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, ReferencesImage.Branches, "to", end: ReferencesImage.Target, byFunction: true, ct: Ct);
+            bench.Sessions, bench.ProgramId, direction: "to", start: ReferencesImage.Branches, end: ReferencesImage.Target, byFunction: true, ct: Ct);
 
         // In the order the walk, which goes by target, first meets each function.
         Assert.Equal(
@@ -374,7 +374,7 @@ public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClas
         var bench = await fixture.BenchAsync();
 
         var page = await NavigationTools.Xrefs(
-            bench.Sessions, bench.ProgramId, ReferencesImage.Thunk, "from", end: "0000206b", ct: Ct);
+            bench.Sessions, bench.ProgramId, direction: "from", start: ReferencesImage.Thunk, end: "0000206b", ct: Ct);
 
         var targets = ToolReply.Items(page).ToDictionary(
             r => $"{ToolReply.Field(r, "from")}>{ToolReply.Field(r, "to")}",

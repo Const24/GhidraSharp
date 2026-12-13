@@ -602,10 +602,116 @@ public sealed class ToolsListTests
         Assert.Contains("list_store", Text(reply), StringComparison.Ordinal);
     }
 
+    // A second place in one call goes by its role (D228). Each is a place an option's first clause names, so a change to the
+    // list is a change to the rule.
+    private static readonly string[] RoleNamedPlaces =
+    [
+        "compare_bytes.otherAddress", "open_program.baseAddress", "open_program.entryPoint", "open_program.memoryPlan[].fileOffset",
+    ];
+
+    // The parameter rule (D228): a place a caller names is address, a range start and end, and no name says what the
+    // value may be. The first clause of a description says what the value is, so an option it calls a place, under any
+    // other name, is held here before a caller has to guess it: nameOrAddress, a location or an at.
+    [Fact]
+    public async Task An_option_naming_one_place_is_address_and_a_second_place_goes_by_its_role()
+    {
+        var placesNamedOtherwise = new List<string>();
+        var namesSayingWhatItMayBe = new List<string>();
+        foreach (var tool in await ToolsAsync("--dangerously-allow-scripts"))
+        {
+            EachOption(tool.Name, tool.JsonSchema, (path, name, option) =>
+            {
+                var description = option.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
+                if (TakesText(option) && NamesAPlace(FirstClause(description)) && name is not ("address" or "start" or "end"))
+                {
+                    placesNamedOtherwise.Add(path);
+                }
+                if ((name.Contains("address", StringComparison.OrdinalIgnoreCase) && name != "address")
+                    || Regex.IsMatch(name, "[a-z](?:Or|And)[A-Z]"))
+                {
+                    namesSayingWhatItMayBe.Add(path);
+                }
+            });
+        }
+
+        Assert.Equal(RoleNamedPlaces, placesNamedOtherwise.Order(StringComparer.Ordinal));
+        Assert.Empty(namesSayingWhatItMayBe.Except(RoleNamedPlaces));
+    }
+
+    private static void EachOption(string at, JsonElement schema, Action<string, string, JsonElement> visit)
+    {
+        if (!schema.TryGetProperty("properties", out var properties))
+        {
+            return;
+        }
+        foreach (var option in properties.EnumerateObject())
+        {
+            visit($"{at}.{option.Name}", option.Name, option.Value);
+            if (option.Value.TryGetProperty("items", out var entries))
+            {
+                EachOption($"{at}.{option.Name}[]", entries, visit);
+            }
+        }
+    }
+
+    private static bool TakesText(JsonElement option) =>
+        new[] { option, option.TryGetProperty("items", out var entries) ? entries : default }
+            .Where(schema => schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("type", out _))
+            .Select(schema => schema.GetProperty("type"))
+            .Any(type => type.ValueKind == JsonValueKind.Array
+                ? type.EnumerateArray().Any(t => t.GetString() == "string")
+                : type.GetString() == "string");
+
+    // What the value is comes before how it is read, and "e.g." ends no clause.
+    private static string FirstClause(string description) =>
+        Regex.Split(description.Replace("e.g.", "eg", StringComparison.Ordinal), @"[.;:](?:\s|$)")[0];
+
+    private static bool NamesAPlace(string clause) =>
+        Regex.IsMatch(clause, @"\baddress\b", RegexOptions.IgnoreCase) || clause.StartsWith("Where ", StringComparison.Ordinal);
+
+    // 0.7.0 published nameOrAddress on decompile and function, and addressOrCurrentName on rename. A call in that spelling
+    // still binds (D223), and tools/list names address alone, so no client learns the older name from it (D228).
+    [Theory]
+    [InlineData("decompile", "nameOrAddress")]
+    [InlineData("function", "nameOrAddress")]
+    [InlineData("rename", "addressOrCurrentName")]
+    public async Task A_name_0_7_0_published_still_binds_and_tools_list_names_address_alone(string tool, string older)
+    {
+        await using var client = await StartAsync();
+        var schema = Properties((await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == tool));
+        Assert.True(schema.TryGetProperty("address", out _));
+        Assert.False(schema.TryGetProperty(older, out _));
+
+        var arguments = new Dictionary<string, object?> { ["programId"] = "no_such_program", [older] = "f" };
+        if (tool == "rename")
+        {
+            arguments["name"] = "g";
+        }
+        var reply = await client.CallToolAsync(tool, arguments, cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
+    }
+
+    // Taken as one of them, the other would be dropped as the filter drops nothing else (D38).
+    [Fact]
+    public async Task A_name_0_7_0_published_given_with_address_is_refused()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync(
+            "decompile",
+            new Dictionary<string, object?> { ["programId"] = "no_such_program", ["address"] = "0x1000", ["nameOrAddress"] = "f" },
+            cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.Contains("'decompile' takes 'address', and 'nameOrAddress' is 0.7.0's name for it", Text(reply), StringComparison.Ordinal);
+    }
+
     // Every required option, against a program that does not exist: past the check, a call fails on that.
     private static Dictionary<string, object?> RealArguments(string tool) => tool switch
     {
-        "function" => new() { ["programId"] = "no_such_program", ["nameOrAddress"] = "f" },
+        "function" => new() { ["programId"] = "no_such_program", ["address"] = "f" },
         "comment" => new() { ["programId"] = "no_such_program", ["address"] = "0x1000", ["text"] = "c" },
         "xrefs" => new() { ["programId"] = "no_such_program", ["address"] = "0x1000" },
         _ => throw new ArgumentOutOfRangeException(nameof(tool), tool, null),

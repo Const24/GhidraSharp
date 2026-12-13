@@ -212,7 +212,7 @@ public sealed class PublishedCopyTests
             await CallAsync(client, "decompile", new()
             {
                 ["programId"] = opened.GetProperty("program_id").GetString(),
-                ["nameOrAddress"] = "0x1000",
+                ["address"] = "0x1000",
             });
         }
 

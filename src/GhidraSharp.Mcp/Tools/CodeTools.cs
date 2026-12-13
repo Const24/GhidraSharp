@@ -15,6 +15,14 @@ public sealed class CodeTools
     // How far a read with no count goes where no function bounds it. It has to end somewhere, and the reply says so.
     private const int DefaultWindow = 64;
 
+    /// <summary>
+    /// The one way every tool that acts on a function reads the place it is given (D228): <see cref="ResolveFunctionAsync"/>.
+    /// </summary>
+    internal const string FunctionPlace =
+        "A function's name, or its entry or any address in it (e.g. 0x401000). A value that starts with 0x is an address; " +
+        "any other is looked up as a name first, then read as an address. A name several functions have is refused with " +
+        "their entries, because it does not say which.";
+
     internal const string CallersScope =
         "no function has a recorded call to this one. An indirect call analysis did not resolve is not " +
         "counted, nor is code outside any function: xrefs with direction 'to' lists every recorded reference.";
@@ -24,7 +32,7 @@ public sealed class CodeTools
     public static async Task<object> Decompile(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function name (e.g. FUN_00401000) or an address in it (e.g. 0x401000). A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
+        [Description(FunctionPlace)] string address,
         [Description("Character offset to resume a previously truncated decompilation.")] int offset = 0,
         [Description("Where no function holds the address, decompile from it as an entry instead of refusing; takes an address, not a name.")] bool asEntry = false,
         CancellationToken ct = default)
@@ -32,8 +40,8 @@ public sealed class CodeTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var stamp = new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec);
         return asEntry
-            ? await DecompileFromAddressOf(lease.Session.Client, stamp, nameOrAddress, offset, ct).ConfigureAwait(false)
-            : await DecompileOf(lease.Session.Client, stamp, nameOrAddress, offset, ct).ConfigureAwait(false);
+            ? await DecompileFromAddressOf(lease.Session.Client, stamp, address, offset, ct).ConfigureAwait(false)
+            : await DecompileOf(lease.Session.Client, stamp, address, offset, ct).ConfigureAwait(false);
     }
 
     internal const string NoFunctionNote =
@@ -59,9 +67,9 @@ public sealed class CodeTools
         };
     }
 
-    internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, CancellationToken ct)
+    internal static async Task<object> DecompileOf(GhidraClient client, ProgramStamp stamp, string address, int offset, CancellationToken ct)
     {
-        var function = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct, ownAsEntry: true).ConfigureAwait(false);
+        var function = await ResolveOrSayWhatIsThereAsync(client, address, includeCallers: false, ct, ownAsEntry: true).ConfigureAwait(false);
         if ((function.ThunkTargetEntry is not null || function.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
             && await WhyNoCodeAsync(client, function.EntryPoint, ct).ConfigureAwait(false) == "imported")
         {
@@ -185,7 +193,7 @@ public sealed class CodeTools
     public static async Task<object> Function(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function name or an address in it. A name several functions have is refused with their entries, because it does not say which.")] string nameOrAddress,
+        [Description(FunctionPlace)] string address,
         [Description("'summary' (default), 'full' or 'calls'."), AllowedValues("summary", "full", "calls")] string detail = "summary",
         [Description("Character offset to resume a truncated decompilation (detail='full' only).")] int offset = 0,
         [Description("With detail 'full', false gives parameters, locals and callers without the decompiled C, whose text can run to tens of thousands of characters.")] bool decompile = true,
@@ -195,8 +203,8 @@ public sealed class CodeTools
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var client = lease.Session.Client;
         return level == Detail.Calls
-            ? await CallsOf(client, nameOrAddress, ct).ConfigureAwait(false)
-            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, level == Detail.Full, offset, decompile, ct).ConfigureAwait(false);
+            ? await CallsOf(client, address, ct).ConfigureAwait(false)
+            : await FunctionOf(client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), address, level == Detail.Full, offset, decompile, ct).ConfigureAwait(false);
     }
 
     internal enum Detail { Summary, Full, Calls }
@@ -222,9 +230,9 @@ public sealed class CodeTools
         "no function starts at, which call_graph has no edge for.";
 
     // What the code calls, reads and compares against, without the decompile (D108).
-    internal static async Task<object> CallsOf(GhidraClient client, string nameOrAddress, CancellationToken ct)
+    internal static async Task<object> CallsOf(GhidraClient client, string address, CancellationToken ct)
     {
-        var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        var fd = await ResolveOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
         if (fd.EntryPoint.StartsWith("EXTERNAL:", StringComparison.Ordinal))
         {
             throw new McpException(
@@ -322,13 +330,13 @@ public sealed class CodeTools
         value.Length == 0 ? null : value.Length <= ValueAtMost ? value : value[..ValueAtMost] + "...";
 
     internal static Task<object> FunctionOf(
-        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, CancellationToken ct) =>
-        FunctionOf(client, stamp, nameOrAddress, full, offset, decompile: true, ct);
+        GhidraClient client, ProgramStamp stamp, string address, bool full, int offset, CancellationToken ct) =>
+        FunctionOf(client, stamp, address, full, offset, decompile: true, ct);
 
     internal static async Task<object> FunctionOf(
-        GhidraClient client, ProgramStamp stamp, string nameOrAddress, bool full, int offset, bool decompile, CancellationToken ct)
+        GhidraClient client, ProgramStamp stamp, string address, bool full, int offset, bool decompile, CancellationToken ct)
     {
-        var fd = await ResolveOrSayWhatIsThereAsync(client, nameOrAddress, full, ct).ConfigureAwait(false);
+        var fd = await ResolveOrSayWhatIsThereAsync(client, address, full, ct).ConfigureAwait(false);
         var gaps = await client.GetFlowGapsAsync([fd.EntryPoint], ct).ConfigureAwait(false);
 
         if (!full)
@@ -391,7 +399,7 @@ public sealed class CodeTools
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("With a count, where to start (hex); with none, any address in the function.")] string address,
+        [Description("With a count, where to start (hex); with none, any address in the function. An address only: a function's name is refused here.")] string address,
         [Description("Maximum instructions to read; 0 or less reads the containing function.")] int count = 0,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 200,
@@ -399,12 +407,12 @@ public sealed class CodeTools
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         var client = lease.Session.Client;
-        var holding = count > 0 ? null : await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+        var holding = count > 0 ? null : await AtAnAddress(address, () => client.DescribeAddressAsync(address, ct)).ConfigureAwait(false);
         var holdingFunction = holding?.FunctionName;
         var bound = count > 0 ? count : DefaultWindow;
         // One past the bound, which is the only way to tell stopping at it from running out exactly there.
         var asked = holdingFunction is not null ? 0 : bound == int.MaxValue ? bound : bound + 1;
-        var listing = await client.ReadListingAsync(address, asked, ct).ConfigureAwait(false);
+        var listing = await AtAnAddress(address, () => client.ReadListingAsync(address, asked, ct)).ConfigureAwait(false);
         var read = listing.Instructions;
         var rows = (holdingFunction is not null ? read : read.Take(bound)).Select(i => new ListingRow
         {
@@ -474,19 +482,19 @@ public sealed class CodeTools
     // and fall back to the address: one extra round trip, only on input that could be either. A name
     // several functions have is an answer, and not a reason to try it as an address.
     internal static async Task<FunctionDetail> ResolveFunctionAsync(
-        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct)
+        GhidraClient client, string address, bool includeCallers, CancellationToken ct)
     {
-        if (nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        if (address.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
         {
-            return await client.GetFunctionAtAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
+            return await client.GetFunctionAtAsync(address, includeCallers, ct).ConfigureAwait(false);
         }
         try
         {
-            return await client.GetFunctionByNameAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
+            return await client.GetFunctionByNameAsync(address, includeCallers, ct).ConfigureAwait(false);
         }
-        catch (GhidraException e) when (e is not AmbiguousFunctionNameException && CouldBeAnAddress(nameOrAddress))
+        catch (GhidraException e) when (e is not AmbiguousFunctionNameException && CouldBeAnAddress(address))
         {
-            return await client.GetFunctionAtAsync(nameOrAddress, includeCallers, ct).ConfigureAwait(false);
+            return await client.GetFunctionAtAsync(address, includeCallers, ct).ConfigureAwait(false);
         }
     }
 
@@ -495,10 +503,10 @@ public sealed class CodeTools
     /// calling tool takes <c>asEntry</c>, and the refusal names that way on (D178).
     /// </summary>
     internal static Task<FunctionDetail> ResolveOrSayWhatIsThereAsync(
-        GhidraClient client, string nameOrAddress, bool includeCallers, CancellationToken ct, bool ownAsEntry = false) =>
+        GhidraClient client, string address, bool includeCallers, CancellationToken ct, bool ownAsEntry = false) =>
         OrWhatIsThereAsync(
-            client, nameOrAddress, !nameOrAddress.StartsWith("0x", StringComparison.OrdinalIgnoreCase),
-            () => ResolveFunctionAsync(client, nameOrAddress, includeCallers, ct), ownAsEntry, ct);
+            client, address, !address.StartsWith("0x", StringComparison.OrdinalIgnoreCase),
+            () => ResolveFunctionAsync(client, address, includeCallers, ct), ownAsEntry, ct);
 
     /// <summary>The function holding an address, or a refusal that says what is there instead.</summary>
     internal static Task<FunctionDetail> FunctionAtOrSayWhatIsThereAsync(
@@ -567,6 +575,22 @@ public sealed class CodeTools
                     : "define_function disassembles from there and makes a function, where they hold code."),
             _ => $"{where}, in block {at.MemoryBlock}.",
         };
+    }
+
+    // listing reads from a place, and a function's name is none (D228): the server's "bad address" alone does not say
+    // the value was a name, read as an address.
+    private static async Task<T> AtAnAddress<T>(string address, Func<Task<T>> read)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException && !AddressForm.ReadsAsAddress(address))
+        {
+            throw new McpException(
+                $"listing takes an address, not a name, and '{address}' does not read as one. function, decompile and " +
+                "call_graph take a function's name; list_functions and list_symbols give its address.", e);
+        }
     }
 
     private static bool IsAddressShaped(string value) =>

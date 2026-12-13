@@ -16,8 +16,10 @@ internal static class ToolOptions
         (context, ct) =>
         {
             if (context.MatchedPrimitive is McpServerTool { ProtocolTool: var tool }
-                && context.Params?.Arguments is { Count: > 0 } arguments)
+                && context.Params?.Arguments is { Count: > 0 } given)
             {
+                var arguments = TakeOlderSpellings(tool.Name, given);
+                context.Params.Arguments = arguments;
                 var known = KnownNames(tool);
                 var unknown = arguments.Keys.Where(name => !known.Contains(name, StringComparer.Ordinal)).ToList();
                 if (unknown.Count > 0)
@@ -38,6 +40,34 @@ internal static class ToolOptions
             }
             return next(context, ct);
         };
+
+    // 0.7.0 published these names, and a published spelling keeps binding on the tool that had it (D223). Each is taken
+    // as the option the parameter rule names that place by, which the schema lists alone (D228).
+    private static readonly Dictionary<(string Tool, string Option), string> OlderSpellings = new()
+    {
+        [("decompile", "nameOrAddress")] = "address",
+        [("function", "nameOrAddress")] = "address",
+        [("rename", "addressOrCurrentName")] = "address",
+    };
+
+    private static Dictionary<string, JsonElement> TakeOlderSpellings(string tool, IDictionary<string, JsonElement> given)
+    {
+        var arguments = new Dictionary<string, JsonElement>(given, StringComparer.Ordinal);
+        foreach (var (name, value) in given)
+        {
+            if (OlderSpellings.TryGetValue((tool, name), out var takenAs))
+            {
+                // Refused rather than one of them winning: a caller who gave both meant something by each.
+                if (given.ContainsKey(takenAs))
+                {
+                    throw new McpException($"'{tool}' takes '{takenAs}', and '{name}' is 0.7.0's name for it: give one of them");
+                }
+                arguments.Remove(name);
+                arguments[takenAs] = value;
+            }
+        }
+        return arguments;
+    }
 
     // An entry of an option drops a field it does not have, as the tool drops an option: an entry of memoryPlan stated with
     // file_offset, as a reply spells the field (D55), left an unmapped range with no bytes. Unlike an option, an entry binds its

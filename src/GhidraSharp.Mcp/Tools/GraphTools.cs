@@ -48,7 +48,7 @@ public sealed partial class GraphTools
     public static async Task<object> CallGraph(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function entry address, or any address inside it. For an import, xref_address from imports.")] string address,
+        [Description(CodeTools.FunctionPlace + " For an import, xref_address from imports.")] string address,
         [Description("'up' for callers, 'down' for callees, or 'path' to search for target."), AllowedValues("up", "down", "path")] string direction = "up",
         [Description("How many edges to walk, at most 50. Omitted, 1 for 'up' and 'down', and 50 for 'path'.")] int? depth = null,
         [Description(
@@ -88,7 +88,7 @@ public sealed partial class GraphTools
         GhidraClient client, string address, string direction, int? depth, string? target, int offset, int limit, CancellationToken ct)
     {
         var limitDepth = Math.Clamp(depth ?? (direction == "path" ? MaxDepth : 1), 0, MaxDepth);
-        var detail = await CodeTools.FunctionAtOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
+        var detail = await CodeTools.ResolveOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
 
         // One RPC gives every call edge, so the walk costs one ListFunctions whichever way it goes.
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);

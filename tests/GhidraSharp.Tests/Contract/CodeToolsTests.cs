@@ -124,6 +124,9 @@ public sealed class CodeToolsTests
         {
             () => CodeTools.FunctionOf(server.Client, default, name, full: false, offset: 0, Ct),
             () => CodeTools.DecompileOf(server.Client, default, name, offset: 0, Ct),
+            // These two read a name as every tool that acts on a function does (D228), and took an address only before.
+            () => GraphTools.FingerprintOf(server.Client, name, Ct),
+            () => GraphTools.CallGraphOf(server.Client, name, "down", depth: null, target: null, offset: 0, limit: 100, Ct),
         })
         {
             var refused = await Assert.ThrowsAsync<AmbiguousFunctionNameException>(read);

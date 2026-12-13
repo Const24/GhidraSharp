@@ -30,21 +30,21 @@ public sealed partial class GraphTools
     public static async Task<object> CallArguments(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function name, or its entry or any address in it (e.g. 0x401000).")] string nameOrAddress,
+        [Description(CodeTools.FunctionPlace)] string address,
         [Description("Call sites to skip, in address order.")] int offset = 0,
         [Description("Call sites to read, at most 1000. Each caller is decompiled, and a page the server's time ran out on is shorter and says where the next starts.")] int limit = CallSitesByDefault,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
         return await CallArgumentsOf(
-            lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), nameOrAddress, offset, limit, ct)
+            lease.Session.Client, new ProgramStamp(lease.Session.Language, lease.Session.CompilerSpec), address, offset, limit, ct)
             .ConfigureAwait(false);
     }
 
     internal static async Task<object> CallArgumentsOf(
-        GhidraClient client, ProgramStamp stamp, string nameOrAddress, int offset, int limit, CancellationToken ct)
+        GhidraClient client, ProgramStamp stamp, string address, int offset, int limit, CancellationToken ct)
     {
-        var function = await CodeTools.ResolveOrSayWhatIsThereAsync(client, nameOrAddress, includeCallers: false, ct).ConfigureAwait(false);
+        var function = await CodeTools.ResolveOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
         offset = Math.Max(0, offset);
         limit = limit <= 0 ? CallSitesByDefault : Math.Min(limit, Paginate.MaxLimit);
         var read = await client.GetCallArgumentsAsync(function.EntryPoint, offset, limit, ct: ct).ConfigureAwait(false);

@@ -6088,3 +6088,44 @@ this one renamed it into place, and this one's rename then failed.
   a store, and it comes back to another process once its own has ended.
 - **What holds it:** `PersistStoreKeptTests` keeps a binary whose source was last written two days before, and reads the
   kept file's write time as the time of the keep.
+
+## D228 — a place a caller names is `address` on every tool, a range `start` and `end`, and a function's name is read one way
+
+**Accepted (changes D132's range spelling, which was never published; D223 keeps 0.7.0's spellings binding).** Each tool
+had chosen its own name for the place a call acts on: `nameOrAddress` on `decompile`, `function` and `call_arguments`,
+`addressOrCurrentName` on `rename`, `address` elsewhere, and `xrefs` bounded a range by `address` and `end` where
+`list_comments` and `clear_data` take `start` and `end`. A caller who had learned one tool guessed the next one's name
+wrong, and a name that lists what its value may be reads as two options.
+
+- **The parameter rule.** A place a caller names is `address`. A range is `start` and `end`, end included. A second place
+  in one call is named by its role: `otherAddress` in `compare_bytes`, `baseAddress` and `entryPoint` in `open_program`, a
+  `memoryPlan` entry's `fileOffset`, `target` in `call_graph`, `functions` in `field_access`. No name says what the value may
+  be: that is the description's to say.
+- **A function's name is read one way.** Where a tool acts on a function, `address` takes the function's name too, read by
+  `CodeTools.ResolveFunctionAsync` for `decompile`, `function`, `call_arguments`, `call_graph`, `function_fingerprint` and
+  each of `field_access`' `functions`: a value that starts with 0x is an address, even where a function has that text for a name; any other is looked up as a name
+  first, then read as an address where it could be one; a name several functions have is refused with their entries (B14).
+  `call_graph` and `function_fingerprint` read an address only before, so a bare hex value there is tried as a name first
+  now. Their `asEntry`, and `decompile`'s, take an address: a name is held by a function already.
+- **`rename` keeps its stricter reading.** It renames a label or a global as well as a function, and it writes, so a value
+  without 0x that names one symbol and is the address of another is refused, as are a name several symbols have and a value
+  that is neither. Only its option's name changes.
+- **`listing` stays address-only.** It reads from a place, and a function's name read as an address came back as the
+  server's `bad address`, which says neither that a name is not taken there nor where one is. Its refusal says both.
+- **`xrefs`' range is `start` and `end`,** as on `list_comments` and `clear_data`, in place of `address` and `end`.
+  `address` with either end is refused, and so is one end alone: each reads as a question that was not asked.
+- **0.7.0's spellings keep binding, unlisted.** By D223, `nameOrAddress` on `decompile` and `function` and
+  `addressOrCurrentName` on `rename` still bind: the call filter takes each as `address` before it looks for unknown names
+  (D38), and `tools/list` lists `address` alone. Both in one call are refused rather than one winning. `call_arguments`'
+  `nameOrAddress` was never published, and leaves with no line.
+- Rejected: listing the older names in the schema too. A client then sees two options for one place, and one that validates
+  a call cannot tell that they exclude each other.
+- Rejected: keeping `address` with `end` for `xrefs`' range. One tool would read `address` as a range's start where every
+  other reads it as the one place.
+- **What holds it:** `ToolsListTests` reads every text option of every tool, and holds that one whose description's first
+  clause names a place is `address`, `start` or `end` unless it is one of the four role names it lists, and that no other
+  name says `address` or joins words by `Or`, red on 0.7.0's names; that 0.7.0's spellings bind on their three tools and are
+  not listed, and are refused given with `address`. `CodeToolsTests` refuses a name two functions have from `call_graph` and
+  `function_fingerprint` with both entries; `GraphToolsTests` reads `0x0000dead` as the address where a function has that
+  name, and `dead` as the function named so; `ListingRepliesTests` reads `listing`'s refusal of a function's name, with and
+  without a count; `NavigationToolsTests` refuses `address` with an end, one end alone, and neither.

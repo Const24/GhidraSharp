@@ -42,11 +42,11 @@ public sealed partial class AnnotationTools
         MarkupJournal journal,
         [Description("The program_id to edit.")] string programId,
         [Description(
-            "Address of the symbol (hex, with or without 0x — the form other tools return works), or " +
+            "The symbol's address (hex, with or without 0x — the form other tools return works), or " +
             "its current name. Prefix an address with 0x when a symbol of that literal name may also " +
             "exist; an unprefixed value that means both is refused rather than guessed, as is a name " +
             "several symbols have.")]
-        string addressOrCurrentName,
+        string address,
         [Description("The new name.")] string name,
         CancellationToken ct = default)
     {
@@ -55,10 +55,10 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         // The turn first: those reads queue behind whatever holds the engine, and only a call waiting on a turn gives way to a forced close.
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
-        var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
-        var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
+        var target = await ResolveTargetAsync(s.Client, address, ct).ConfigureAwait(false);
+        var replaced = await s.Client.RenameSymbolAtAsync(target, name, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
+        var at = await PrintedAsync(s.Client, target, turn.Closing).ConfigureAwait(false);
         var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.StoreKey, at, replaced, name), EditUnrecorded).ConfigureAwait(false);
         return WithNotice($"renamed (was {replaced ?? "unnamed"})", unrecorded);
     }

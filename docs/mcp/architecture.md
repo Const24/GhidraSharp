@@ -245,7 +245,9 @@ A function count has one meaning in every reply (D36): the functions this progra
 `list_functions` lists. Imported functions are always counted apart.
 
 A function is identified by its entry address, and a name is for reading. `call_graph` walks entries, and a read given a
-name several functions have refuses it with their entries (B14). The walk is `CallEdges`, built from one `ListFunctions`
+name several functions have refuses it with their entries (B14). Every tool that acts on a function reads the `address` it
+is given one way, in `CodeTools.ResolveFunctionAsync`: a value that starts with 0x is an address, and any other is looked
+up as a name first, then read as an address (D228). The walk is `CallEdges`, built from one `ListFunctions`
 and tested without Ghidra: breadth-first, each function expanded once, every edge reached in a paged row. A row and the reply
 say what the walk left out and why, so an empty answer is never just empty (D56). A search's `target` is looked up among functions
 and imports both: a stub's name means its import, and a name that still stands for several is refused (D58).
@@ -266,7 +268,9 @@ A JVM dying under a call is the filter's other job: the caller hears how it died
 what that cost the program (D45). A caller who has canceled gets no reply, so the report waits for the next call (D50).
 
 An option under a name the tool does not have is refused in the same filter chain, before the tool runs,
-with the names it does have (D38). One filter holds all the tools to their schemas, so a new tool needs nothing.
+with the names it does have (D38). One filter holds all the tools to their schemas, so a new tool needs nothing. The same
+filter takes a name 0.7.0 published for an option as the name the schema lists, so a published spelling keeps binding while
+`tools/list` gives each option one name (D228).
 
 A call that came with a progress token gets a report every ten seconds from another filter, so a new tool needs nothing there
 either (D83). What an agent should know before its first call is sent at `initialize`, as the server's instructions.

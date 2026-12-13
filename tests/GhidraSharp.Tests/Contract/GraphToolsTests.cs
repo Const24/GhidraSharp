@@ -855,6 +855,22 @@ public sealed class GraphToolsTests
         Assert.Contains("nothing was written", (string)ToolReply.Field(print, "note")!, StringComparison.Ordinal);
     }
 
+    // call_graph and function_fingerprint read the place they are given as every tool that acts on a function does (D228):
+    // a value that starts with 0x is an address, though a function has it for a name, and any other a name first.
+    [Theory]
+    [InlineData("0x0000dead", "at_0000dead", "0000dead")]
+    [InlineData("dead", "dead", NamedOrPlacedFake.Named)]
+    public async Task Call_graph_and_a_fingerprint_take_a_name_and_read_0x_as_an_address(string address, string name, string entry)
+    {
+        await using var server = await FakeServer.StartAsync<NamedOrPlacedFake>();
+
+        var root = ToolReply.Field(await Walk(server, address, "down"), "root")!;
+        var print = await GraphTools.FingerprintOf(server.Client, address, Ct);
+
+        Assert.Equal((name, entry), ((string)ToolReply.Field(root, "name")!, (string)ToolReply.Field(root, "entry")!));
+        Assert.Equal((name, entry), ((string)ToolReply.Field(print, "name")!, (string)ToolReply.Field(print, "entry")!));
+    }
+
     // A function's fingerprint carries both hashes, and the bytes one is of the instructions' bytes.
     [Fact]
     public async Task A_fingerprint_carries_the_hash_of_its_instruction_bytes()
@@ -1088,12 +1104,17 @@ internal sealed class ChainFake : CurrentWireFake
     public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListImportsReply { Success = true });
 
+    // A name finds no function but by its name, as on the engine, where call_graph tries a value without 0x as one first.
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
-        Task.FromResult(new FunctionDetailReply
-        {
-            Success = true,
-            Function = new Protocol.FunctionDetail { Name = "f_" + request.Address, EntryAddress = request.Address },
-        });
+        Task.FromResult(request.Name.Length > 0 && !request.Name.StartsWith("f_", StringComparison.Ordinal)
+            ? new FunctionDetailReply { Success = false, Error = "no function found" }
+            : new FunctionDetailReply
+            {
+                Success = true,
+                Function = request.Name.Length > 0
+                    ? new Protocol.FunctionDetail { Name = request.Name, EntryAddress = request.Name[2..] }
+                    : new Protocol.FunctionDetail { Name = "f_" + request.Address, EntryAddress = request.Address },
+            });
 
     public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListFunctionsReply
@@ -1389,6 +1410,45 @@ internal sealed class ListedFunctionFake : CurrentWireFake
         {
             Success = true,
             Functions = { new FunctionInfo { Name = "fn", EntryAddress = "00001000", Calls = { "FUN_00003000", "helper", "thunk_FUN_00005000" }, CallEntries = { "00003000", "00004000", "00005000" } } },
+        });
+}
+
+/// <summary>
+/// A function at any address asked for, named for it, and one named dead at <see cref="Named"/>, which a name lookup of
+/// 0x0000dead finds too: the engine looks a name up as it is given.
+/// </summary>
+internal sealed class NamedOrPlacedFake : CurrentWireFake
+{
+    public const string Named = "00009000";
+    private const string Placed = "0000dead";
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context)
+    {
+        var (name, entry) = request.Name is "dead" or "0x0000dead"
+            ? ("dead", Named)
+            : request.Name.Length == 0 && request.Address.Replace("0x", "", StringComparison.Ordinal).PadLeft(8, '0') == Placed
+                ? ("at_" + Placed, Placed)
+                : (null, null);
+        return Task.FromResult(name is null
+            ? new FunctionDetailReply { Success = false, Error = "no function found" }
+            : new FunctionDetailReply { Success = true, Function = new Protocol.FunctionDetail { Name = name, EntryAddress = entry, Size = 2 } });
+    }
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions = { new FunctionInfo { Name = "dead", EntryAddress = Named }, new FunctionInfo { Name = "at_" + Placed, EntryAddress = Placed } },
+        });
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply
+        {
+            Success = true,
+            Instructions = { new Protocol.Instruction { Address = request.Address, Representation = "RTS", MaskedRepresentation = "RTS" } },
         });
 }
 

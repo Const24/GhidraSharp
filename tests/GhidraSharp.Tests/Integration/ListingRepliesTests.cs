@@ -168,4 +168,20 @@ public sealed class ListingRepliesTests
             Assert.Equal("imported", ToolReply.Field(page, "StoppedBy"));
         }
     }
+
+    // listing reads from an address, and a function's name read as one came back as the server's bad address, which does not
+    // say a name is not taken there or where one is (D228). A count reads from the address, and none asks what holds it.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task Listing_refuses_a_functions_name_saying_it_takes_an_address(int count)
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctions(), writable: false);
+        var named = (await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct))).First(f => f.EntryPoint == ReturnsOne).Name;
+
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
+            () => CodeTools.Listing(bench.Sessions, bench.ProgramId, named, count: count, ct: Ct));
+
+        Assert.StartsWith($"listing takes an address, not a name, and '{named}' does not read as one.", refused.Message, StringComparison.Ordinal);
+    }
 }

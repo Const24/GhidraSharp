@@ -38,8 +38,8 @@ public sealed partial class GraphTools
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function entry address, or any address inside it. One no function holds is refused with what is there, unless asEntry is set.")] string address,
-        [Description("Where no function holds the address, fingerprint the code from it as an entry instead of refusing.")] bool asEntry = false,
+        [Description(CodeTools.FunctionPlace + " An address no function holds is refused with what is there, unless asEntry is set.")] string address,
+        [Description("Where no function holds the address, fingerprint the code from it as an entry instead of refusing; takes an address, not a name.")] bool asEntry = false,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -57,7 +57,8 @@ public sealed partial class GraphTools
         var body = await client.GetFlowBodyAsync(address, ct: ct).ConfigureAwait(false);
         if (body.HeldBy is not null)
         {
-            return await FingerprintOf(client, body.HeldBy, ct).ConfigureAwait(false);
+            var holder = await CodeTools.FunctionAtOrSayWhatIsThereAsync(client, body.HeldBy, includeCallers: false, ct).ConfigureAwait(false);
+            return await FingerprintOf(client, holder, ct).ConfigureAwait(false);
         }
         if (body.Truncated)
         {
@@ -94,9 +95,13 @@ public sealed partial class GraphTools
         };
     }
 
-    internal static async Task<object> FingerprintOf(GhidraClient client, string address, CancellationToken ct)
+    internal static async Task<object> FingerprintOf(GhidraClient client, string address, CancellationToken ct) =>
+        await FingerprintOf(
+            client, await CodeTools.ResolveOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
+
+    private static async Task<object> FingerprintOf(GhidraClient client, FunctionDetail detail, CancellationToken ct)
     {
-        var detail = await CodeTools.FunctionAtOrSayWhatIsThereAsync(client, address, includeCallers: false, ct).ConfigureAwait(false);
         var functions = await client.ListFunctionsAsync(includeCalls: true, ct).ConfigureAwait(false);
         // The lookup by address also finds an imported function or its placeholder, and the list holds
         // neither. Without this, callees of 0 read as a leaf.
