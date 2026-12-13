@@ -404,14 +404,14 @@ back reopens the program rather than importing a copy.
   `define_pointed_functions` `analyze` `markup_history` `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
-A tool calls the one place it reads or writes `address`, and a range `start` and `end`, end included; a second place in the
-same call goes by its role, as `otherAddress` in `compare_bytes` or `target` in `call_graph` (D228). Where a tool acts on a
-function, as `decompile`, `function`, `call_arguments`, `call_graph` and `function_fingerprint` do, `address` takes the
-function's name too: a value that starts with `0x` is an address, and any other is looked up as a name first, then read as
-an address, so `dead` is the function named `dead` where there is one, and `0xdead` is always the address. A name several
-functions have is refused with their entries. `rename` takes a symbol's address or its current name in `address`, and
-refuses a value without `0x` that names both. `listing` reads from an address alone, and refuses a name. An option under a
-name the tool does not have is refused, and the refusal names the option nearest to it where one is near (D229).
+A tool calls the one place it reads or writes `address`, and a range `start` and `end`, end included; a second place in the same call goes
+by its role, as `otherAddress` in `compare_bytes` or `target` in `call_graph` (D228). Where a tool acts on a function, as `decompile`,
+`function`, `call_arguments`, `call_graph` and `function_fingerprint` do, `address` takes the function's name too: a value that starts with
+`0x` is an address, and any other is looked up as a name first, then read as an address, so `dead` is the function named `dead` where there
+is one, and `0xdead` is always the address. A name several functions have is refused with their entries. `rename` takes a symbol's address
+or its current name in `address`, and refuses a value without `0x` that names both. `listing` reads from an address alone: a name that does
+not read as hex is refused, and one that does is read as an address. An option under a name the tool does not have is refused, and the
+refusal names the option nearest to it where one is near (D229).
 
 A few are worth knowing about before you need them:
 

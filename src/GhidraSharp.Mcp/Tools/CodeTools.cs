@@ -399,7 +399,7 @@ public sealed class CodeTools
     public static async Task<object> Listing(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("With a count, where to start (hex); with none, any address in the function. An address only: a function's name is refused here.")] string address,
+        [Description("With a count, where to start (hex); with none, any address in the function. An address only: a name that does not read as hex is refused here, and one that does is read as an address.")] string address,
         [Description("Maximum instructions to read; 0 or less reads the containing function.")] int count = 0,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 200,

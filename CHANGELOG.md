@@ -286,7 +286,7 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   function's name in `address` too, read as `decompile` reads one: a value that starts with `0x` is an address, any other is
   looked up as a name first, then read as an address, and a name several functions have is refused with their entries. In
   those two, an address without `0x` that is also a function's name now reads as that function: prefix it with `0x`.
-  `listing` takes an address alone, and refuses a name saying so, where it said only `bad address`.
+  `listing` takes an address alone, reading a hex-shaped name as one, and refuses any other name saying so, where it said `bad address`.
   ([D228](docs/mcp/decisions.md))
 - **`call_graph` returns paged edge rows, not a tree.** `root` is `{name, entry}`, and `items` holds
   `{from, from_entry, to, to_entry, level}`, from caller to callee in either direction, paged by `offset` and `limit`. There is no
@@ -1310,8 +1310,8 @@ below says what an older server answers, it is one that reports this client's wi
 
 ### Known issues
 
-- `find_values`, and `find_bytes` with `runs`, at their largest `limit` of 1000 can answer past the 50,000 characters a host
-  shows whole, and the host then keeps the reply in a file. Until 0.8.1 ends such a reply where its size does, as the walks'
+- `find_values` and `find_bytes`, with `runs` or without, at their largest `limit` of 1000 can answer past the 50,000 characters
+  a host shows whole, and the host then keeps the reply in a file. Until 0.8.1 ends such a reply where its size does, as the walks'
   replies end, pass a lower `limit`. ([D131](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
