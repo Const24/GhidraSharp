@@ -720,7 +720,7 @@ public sealed class ReplayIntegrationTests
 
     // 0.7.0's journal of the field run, each line in format 1 in the file of its layout, and a second bookmark at the
     // field run's, whose line holds the note it replaced: on the program that carries it and on a rebuilt one, dry and
-    // wet, every line has a row of its own and none is applied (D-A2-16).
+    // wet, every line has a row of its own and none is applied (D219).
     [Fact]
     public async Task A_journal_0_7_0_wrote_is_named_line_by_line_and_changes_no_program_live_or_rebuilt()
     {
@@ -801,7 +801,7 @@ public sealed class ReplayIntegrationTests
 
     // A candidate's lines as its writer wrote them, side by side with this version's: a rename, a comment, a bookmark and
     // a define_function in this version's shape replay as this version's do; every set_type line, a clear's among them,
-    // holds no length, which this version writes on each, so each is named and applied nowhere (D-A2-16).
+    // holds no length, which this version writes on each, so each is named and applied nowhere (D219).
     [Theory]
     [InlineData(OlderJournals.Rc1)]
     [InlineData(OlderJournals.Rc2)]

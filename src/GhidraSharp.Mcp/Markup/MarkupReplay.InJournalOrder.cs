@@ -1,7 +1,7 @@
 namespace Const24.GhidraSharp.Mcp.Markup;
 
 // A journal holding a type line replays its type lines and set_type lines as a journal of their own, line by line in its
-// order: each was taken live on what the lines before it left, and replayed in that order it meets that again (D-A2-11).
+// order: each was taken live on what the lines before it left, and replayed in that order it meets that again (D214).
 internal sealed partial class MarkupReplay
 {
     private sealed record TypeStep(int Line, FoldedType? Type, FoldedEdit? Edit);

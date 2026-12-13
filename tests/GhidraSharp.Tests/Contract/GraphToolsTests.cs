@@ -192,7 +192,7 @@ public sealed class GraphToolsTests
         Assert.Contains("decoded_by_variants", (string)ToolReply.Field(undecodable, "note")!, StringComparison.Ordinal);
     }
 
-    // Fill and a context refusal were credited to a variant like any instruction it has (D-A1-1).
+    // Fill and a context refusal were credited to a variant like any instruction it has (D199).
     [Fact]
     public async Task Undecodable_places_say_which_are_fill_and_which_a_context_setting_decodes_and_the_note_names_each()
     {
@@ -211,7 +211,7 @@ public sealed class GraphToolsTests
         Assert.Contains("decoded_under_context", note, StringComparison.Ordinal);
         Assert.Contains("default context", note, StringComparison.Ordinal);
         Assert.Contains("a lead, not a verdict", note, StringComparison.Ordinal);
-        // A setting that decodes the places is a lead too: the note stated it as the cause (D-A1-1).
+        // A setting that decodes the places is a lead too: the note stated it as the cause (D199).
         Assert.Contains("the refusal likely comes from the context", note, StringComparison.Ordinal);
         Assert.Contains("data decodes under another mode too", note, StringComparison.Ordinal);
         // Every place that is not fill was tried, so the counts need no bound beside them.
@@ -219,7 +219,7 @@ public sealed class GraphToolsTests
         Assert.DoesNotContain("context_tried_targets", note, StringComparison.Ordinal);
     }
 
-    // The settings are tried at a bounded number of places, and a count out of fewer read as one out of all (D-A1-1).
+    // The settings are tried at a bounded number of places, and a count out of fewer read as one out of all (D199).
     [Fact]
     public async Task Context_settings_tried_at_fewer_places_than_there_are_say_at_how_many()
     {
@@ -257,7 +257,7 @@ public sealed class GraphToolsTests
         Assert.Null(ToolReply.Field(none, "unresolved_computed_jump_samples"));
     }
 
-    // "No call is recorded out of this function" stood beside a call on record to an address where no function starts (D-A1-2).
+    // "No call is recorded out of this function" stood beside a call on record to an address where no function starts (D200).
     [Fact]
     public async Task An_empty_walk_down_says_no_call_into_a_function_and_names_the_calls_no_function_takes()
     {
@@ -306,7 +306,7 @@ public sealed class GraphToolsTests
         Assert.Equal("FUN_00002000", ToolReply.Field(site, "function"));
         Assert.Equal("00002000", ToolReply.Field(site, "function_entry"));
         Assert.Equal("0x20ff", ToolReply.Field(site, "target"));
-        // The function whose body holds the target, which a call into the middle of one goes into (D-A1-2).
+        // The function whose body holds the target, which a call into the middle of one goes into (D200).
         Assert.Equal(
             ("FUN_00002080", "00002080"),
             (ToolReply.Field(site, "target_function"), ToolReply.Field(site, "target_function_entry")));
@@ -319,7 +319,7 @@ public sealed class GraphToolsTests
     }
 
     // The fake stands for a sweep that read as much as one call reads: next_start was given as where it stopped, and
-    // "total counts the runs up to there" was false wherever the sweep met a run past the page (D-A1-3).
+    // "total counts the runs up to there" was false wherever the sweep met a run past the page (D201).
     [Fact]
     public async Task A_sweep_that_stopped_short_says_where_it_stopped_apart_from_where_the_next_page_starts()
     {
@@ -360,7 +360,7 @@ public sealed class GraphToolsTests
         Assert.Contains("stopped at 00004000: the count is of the runs below it", note, StringComparison.Ordinal);
     }
 
-    // A sweep that stopped short with no run so far left a bare 0, which read as no such code anywhere (D-A1-3).
+    // A sweep that stopped short with no run so far left a bare 0, which read as no such code anywhere (D201).
     [Fact]
     public async Task A_survey_whose_sweep_stopped_short_with_no_run_says_its_zero_is_of_a_part()
     {

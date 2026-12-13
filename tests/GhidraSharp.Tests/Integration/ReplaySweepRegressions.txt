@@ -626,7 +626,7 @@ Ed rEa
 
 # The widened sweep at e174d19: a row of each class it showed failing in this version's lines that no row above or named
 # row stands for: a line in one spelling never replacing one in another, one mark twice, and a type's range across
-# spellings (D-A2-15).
+# spellings (D218).
 B rBc
 I4 rI4
 Ea rEa

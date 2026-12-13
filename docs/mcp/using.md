@@ -545,7 +545,7 @@ A few are worth knowing about before you need them:
 - **`decompile` and a write the C does not show** — the decompiler drops a write to a register nothing it can see reads
   again, so an instruction that only sets a status or control register, as one that masks interrupts does, can be absent from
   the C with nothing marking the place. The reply does not flag such instructions: measured on compiled code, the instructions
-  the C keeps no operation for are mostly compares folded into a branch (D-A1-5). Where one matters, `instruction_census`
+  the C keeps no operation for are mostly compares folded into a branch (D203). Where one matters, `instruction_census`
   counts the mnemonic over the range, `find_bytes` with the encoding, `??` for a byte that varies and `?` for a nibble, as
   `4? 0E` for SuperH's `ldc rN,sr`, finds the sites, and `listing` shows each in its function.
 - **`function`, `decompile`, `function_fingerprint` and `call_graph`** — an address no function holds is refused with what is

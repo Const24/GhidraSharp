@@ -18,7 +18,7 @@ public sealed class FlowWalkImageTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // Zero fill reached by a computed call was credited to SH-2A like the floating-point word beside it (D-A1-1).
+    // Zero fill reached by a computed call was credited to SH-2A like the floating-point word beside it (D199).
     [Fact]
     public async Task Fill_a_flow_reaches_is_counted_apart_and_credited_to_no_variant()
     {
@@ -90,7 +90,7 @@ public sealed class FlowWalkImageTests
     }
 
     // Each place was decoded again under every setting of the context register, with no bound: 20,000 places took
-    // the count from half a second to nearly six (D-A1-1).
+    // the count from half a second to nearly six (D199).
     [Fact]
     public async Task Context_settings_are_tried_at_the_lowest_places_up_to_a_bound_and_the_reply_says_at_how_many()
     {
@@ -119,7 +119,7 @@ public sealed class FlowWalkImageTests
         Assert.Contains("context_tried_targets says", (string)ToolReply.Field(undecodable, "note")!, StringComparison.Ordinal);
     }
 
-    // A call into the middle of a function was said to go to code no function holds, and one holds it (D-A1-2).
+    // A call into the middle of a function was said to go to code no function holds, and one holds it (D200).
     [Fact]
     public async Task A_call_into_the_middle_of_a_function_names_the_function_whose_body_holds_its_target()
     {
@@ -207,7 +207,7 @@ public sealed class FlowWalkImageTests
         Assert.Empty((await bench.WithClientAsync(c => c.ListFlowGapSitesAsync(ct: Ct))).Sites);
     }
 
-    // call_graph answered "no call is recorded out of this function" beside a call on record, and no count held it (D-A1-2).
+    // call_graph answered "no call is recorded out of this function" beside a call on record, and no count held it (D200).
     [Fact]
     public async Task A_call_into_code_no_function_holds_is_counted_named_and_listed_until_its_target_is_a_function()
     {
@@ -247,7 +247,7 @@ public sealed class FlowWalkImageTests
         Assert.Equal(0, ToolReply.Field(edges, "calls_into_no_function"));
     }
 
-    // Three handlers a table would reach sat undefined in an executable block, and nothing pointed at them (D-A1-3).
+    // Three handlers a table would reach sat undefined in an executable block, and nothing pointed at them (D201).
     private static byte[] ImageWithUndefinedCode() => FlowImage.Of(
         0x600,
         (0x000, [0xD0DF, 0x000B, 0x0009]),          // mov.l @(0x2380),r0; rts; nop: the one function, whose pool word is data
@@ -343,7 +343,7 @@ public sealed class FlowWalkImageTests
     }
 
     // With no instruction to measure, the walks read at the alignment the language declares: SuperH at every byte and
-    // ARM at every second, so each found code that is none (D-A1-3).
+    // ARM at every second, so each found code that is none (D201).
     [Fact]
     public async Task A_program_with_no_instruction_is_read_at_the_width_its_language_decodes_to()
     {
@@ -378,7 +378,7 @@ public sealed class FlowWalkImageTests
     }
 
     // A sweep that meets a run past its page and then reads on to its budget stopped megabytes past next_start, and said
-    // next_start was where it stopped: a count taken on from there counted the runs between twice (D-A1-3).
+    // next_start was where it stopped: a count taken on from there counted the runs between twice (D201).
     [Fact]
     public async Task A_sweep_that_read_as_much_as_one_call_reads_says_where_it_stopped_and_a_count_goes_on_from_there()
     {
@@ -413,7 +413,7 @@ public sealed class FlowWalkImageTests
         Assert.Equal((false, counted.StoppedAt), (ToolReply.Field(undefined, "complete"), ToolReply.Field(undefined, "stopped_at")));
     }
 
-    // Counting instructions by mnemonic, the ones only a variant reads and what the literal pools hold took a script each (D-A1-4).
+    // Counting instructions by mnemonic, the ones only a variant reads and what the literal pools hold took a script each (D202).
     private static byte[] ImageForACensus() => FlowImage.Of(
         0x220,
         (0x000, [0xD004, 0xD105, 0x920A, 0x7001, 0x7101, 0x0009, 0x000B, 0xD304]),  // mov.l pool,r0; mov.l pool,r1; mov.w pool,r2; add #1,r0; add #1,r1; nop; rts; mov.l pool,r3 in the slot
@@ -496,7 +496,7 @@ public sealed class FlowWalkImageTests
     }
 
     // Under a SuperH language over another processor's program the census read byte by byte, as SuperH declares, and
-    // what it read off the alignment came back as rows only that language reads (D-A1-4).
+    // what it read off the alignment came back as rows only that language reads (D202).
     [Fact]
     public async Task A_census_under_another_processors_language_reads_at_the_width_that_language_decodes_to()
     {

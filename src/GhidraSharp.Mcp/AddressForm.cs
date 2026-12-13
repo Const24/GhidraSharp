@@ -4,7 +4,7 @@ namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>
 /// One text per address as written: <c>0x00FF</c> and <c>ff</c> compare equal. Whether <c>ram:ff</c> is <c>ff</c> only
-/// the program can say, so the journal's lines meet as one place by the program's own print of each (D-A2-15).
+/// the program can say, so the journal's lines meet as one place by the program's own print of each (D218).
 /// </summary>
 internal static partial class AddressForm
 {

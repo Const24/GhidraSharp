@@ -278,7 +278,7 @@ public sealed class StructDefinitionIntegrationTests
     // A step leaves undefined4 at a place, a size with no claim, or nothing, a clear, before a replace grows Rec and a later
     // step takes it. Compared as the place reads, the program carrying the journal holds every step, and so does a store
     // rebuilt and replayed once. Compared otherwise, the steps from Rec's first line replayed over what the later ones left,
-    // where the grown Rec holds the int's place, and the int's line was refused (D-A2-11).
+    // where the grown Rec holds the int's place, and the int's line was refused (D214).
     [Theory]
     [InlineData("undefined4")]
     [InlineData("undefined")]

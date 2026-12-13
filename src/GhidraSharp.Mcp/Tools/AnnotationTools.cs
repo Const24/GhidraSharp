@@ -334,7 +334,7 @@ public sealed partial class AnnotationTools
     }
 
     // An edit's line holds the address as the program prints it, so that two spellings of one address journal one place
-    // (D-A2-15). The edit has landed by then: a print the engine does not give leaves the caller's spelling, and the line
+    // (D218). The edit has landed by then: a print the engine does not give leaves the caller's spelling, and the line
     // still follows.
     private static async Task<string> PrintedAsync(GhidraClient client, string address, CancellationToken ct)
     {

@@ -85,7 +85,7 @@ public sealed class MarkupFoldTests : IDisposable
     }
 
     // A line in a form this version does not write says nothing a replay reads: it is named by its kind, its place in the
-    // journal and its address, and folds into no edit (D-A2-16).
+    // journal and its address, and folds into no edit (D219).
     [Theory]
     [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"comment","action":"comment","address":"0x10","old":null,"new":"words"}""", "comment", "format_1", null)]
     [InlineData("""{"ts":"t","sha256":"x","actor":"agent","tool":"bookmark","action":"bookmark","address":"0x10","old":null,"new":"note"}""", "bookmark", "format_1", null)]

@@ -3,7 +3,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <summary>
 /// What the replay sweep's calls do to the struct bench's data, as Ghidra lays it out: data whose type grows takes its new
 /// length cut at the next defined unit, and set_type and clear_data refuse where their clear would let data held short
-/// reach the place (D-A2-12); and to its bookmarks and comments, which no data call touches. The sweep picks by it the
+/// reach the place (D215); and to its bookmarks and comments, which no data call touches. The sweep picks by it the
 /// sequences that hold data short or type a place twice around a replace, and checks it against every one it takes live.
 /// </summary>
 internal sealed class LayoutModel
@@ -188,7 +188,7 @@ internal sealed class LayoutModel
     }
 
     // The clear takes what stands from the unit the place is in; the unit just before that is held short, and its type
-    // reaches the place (D-A2-12).
+    // reaches the place (D215).
     private bool GrowsInto(int at)
     {
         var cleared = Containing(at)?.At ?? at;

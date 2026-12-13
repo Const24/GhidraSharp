@@ -37,7 +37,7 @@ internal sealed record FoldedEdit(
     bool Repeated = false,
     bool TookCode = false);
 
-/// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D-A2-16).</summary>
+/// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
 /// <param name="Address">Where it points, if it names a place; in a replay, the program's own print of it.</param>
 /// <param name="Line">Where it stands in the journal, counted from 0: its offset in markup_history read unfiltered and oldest first.</param>
@@ -226,7 +226,7 @@ internal static partial class MarkupFold
         var places = new Dictionary<(string Kind, string Address, string? Slot, string? Type, string? Category), FoldedEdit?>();
         // A type line changes lengths, and data it lays out again grows as far as what stands after it lets it then, so
         // what a set_type did depends on every type line before it, and what it cleared on every set_type: in a journal
-        // holding a type line each set_type line is a step of its own, none folded into a later one (D-A2-11).
+        // holding a type line each set_type line is a step of its own, none folded into a later one (D214).
         var inJournalOrder = entries.Any(entry => OtherForm.Of(entry) is null && entry.Actor == MarkupEntry.Agent
             && entry.Kind == MarkupEntry.DefineStructKind && TypeDefinition.Of(entry) is { } stated && PathsOf(entry, stated).Count > 0);
         var steps = new List<(FoldedEdit Edit, int Length, string? Old)>();
@@ -245,7 +245,7 @@ internal static partial class MarkupFold
             }
             else if (OtherForm.Of(entry) is { } other)
             {
-                // From any actor: a line this version does not write says nothing it reads (D-A2-16).
+                // From any actor: a line this version does not write says nothing it reads (D219).
                 otherForm.Add(new OtherFormLine(entry.Kind!, entry.Address, line, other.Reason, other.Field));
             }
             else if (entry.Actor != MarkupEntry.Agent)
@@ -314,7 +314,7 @@ internal static partial class MarkupFold
                 // A type that took a type starting elsewhere left nothing of that one, and its line names where, and its
                 // length how far it reached past those names: the journal's line for that place no longer says what stands
                 // there. Kept, it would come back on a rebuild once a later line here replaces this type with one that does
-                // not reach that far, as a clear does (D186, D-A2-11). Where each line is a step, the step's own clear takes
+                // not reach that far, as a clear does (D186, D214). Where each line is a step, the step's own clear takes
                 // it again instead.
                 if (entry.Kind == MarkupEntry.SetTypeKind && !inJournalOrder)
                 {

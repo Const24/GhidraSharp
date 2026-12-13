@@ -159,7 +159,7 @@ What the lines say beyond their fields:
 A null means nothing there, or not known yet. Every address read from a line goes through one normalizer (`AddressForm`), and
 a format 1 `address` that does not read as one, such as a symbol name a caller passed, is left as it was written. An
 edit's line holds the program's own print of its address, and a replay reads every line's address as that print before
-the fold, so spellings the program reads as one address are one place and one offset in two spaces is two (D-A2-15).
+the fold, so spellings the program reads as one address are one place and one offset in two spaces is two (D218).
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
 `writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
@@ -169,14 +169,14 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
 what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
-`MarkupReplay` replays with the type lines in the journal's order (D-A2-11). A line in a form this version does not write
+`MarkupReplay` replays with the type lines in the journal's order (D214). A line in a form this version does not write
 folds into no intent: format 1, another `v`, a kind no tool writes, as the `correction` line two release candidates
 documented, or an edit without a field this version writes on every edit of its kind, as a `set_type` line without
-`length`. `MarkupReplay` names each by an `other_form` row and applies none (D-A2-16). Only `agent` edits are intent.
+`length`. `MarkupReplay` names each by an `other_form` row and applies none (D219). Only `agent` edits are intent.
 A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old` there is what the
-call read as it wrote, as on a new line (D-A2-14). A file under the earlier `<aa>/` folder is still
+call read as it wrote, as on a new line (D217). A file under the earlier `<aa>/` folder is still
 read, and this version never writes it, though a session of an earlier version still can. Its lines are read among
 the flat file's by `ts`, each file keeping its own order and a line with no time staying after the line above it, so
 an edit made there after this version's `import` reads as after it. A new file has no byte order mark, and the reader tolerates one.

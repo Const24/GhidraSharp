@@ -14,7 +14,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// Sequences of define_struct, set_type, clear_data, bookmark and comment calls taken live on the struct bench, each
 /// journal replayed on the live program and on a rebuilt store, and judged by eight properties: a release check, run
 /// with GHIDRASHARP_REPLAY_SWEEP before a release candidate, its named rows and a population in tiers, with a failing
-/// sequence's row written to a TSV (D-A2-13).
+/// sequence's row written to a TSV (D216).
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Release")]

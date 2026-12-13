@@ -18,7 +18,7 @@ public sealed partial class GraphTools
     private const int TargetsShown = 20;
 
     // "No call is recorded out of this function" was false wherever it called an address where no function starts:
-    // the call is on record, and only the edge is missing (D-A1-2).
+    // the call is on record, and only the edge is missing (D200).
     private const string CalleesScope =
         "no call into a function is recorded out of this function. A call to an address where no function starts is no " +
         "edge, and calls_into_no_function counts those: function with detail 'calls' lists every call on record from the " +

@@ -218,7 +218,7 @@ public sealed class AddressSpaceEdgeTests
     ];
 
     // Here the program prints every address with its space, so lines written as 0x40 and as code:0040 are one place
-    // only by the program's own print of each (D-A2-15), as they were live, and the same offset in the data space stays
+    // only by the program's own print of each (D218), as they were live, and the same offset in the data space stays
     // a place of its own. Rebuilt from the journal as rc.2 wrote it, each line in the caller's spelling and in this
     // version's shape, dry and wet agree, a second replay writes nothing, and the comments and bookmarks come back as
     // live left them.

@@ -52,7 +52,7 @@ public sealed record MarkupEntry
 
     /// <summary>
     /// The address an edit applies to, in <see cref="AddressForm"/>'s form. A line this version writes holds the program's
-    /// own print of it, and a replay reads every line's as that print, so two spellings of one address meet (D-A2-15).
+    /// own print of it, and a replay reads every line's as that print, so two spellings of one address meet (D218).
     /// </summary>
     [JsonPropertyName("address")] public string? Address { get; init; }
 

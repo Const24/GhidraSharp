@@ -1418,10 +1418,10 @@ puts them there.
   relative; `ReleasedOlderServerTests` for the server of 0.7.0 refused by name; `ToolPackageTests` for the
   installed tool.
 
-## B-A1-1 — the flow walk's new counts, and three walks the server makes behind their own RPCs
+## B56 — the flow walk's new counts, and three walks the server makes behind their own RPCs
 
 **Accepted (adds fields and three RPCs under wire revision 2, and changes no meaning an older peer reads).** The wire behind
-D-A1-1 to D-A1-4 of `docs/mcp/decisions.md`. Each of these was a script over the listing before; each is now a walk the server
+D199 to D202 of `docs/mcp/decisions.md`. Each of these was a script over the listing before; each is now a walk the server
 makes under the engine's lock. The three new walks are bounded by a range and a limit and say where they stopped; the flow
 walk reads what it read before, and what it gained is bounded where it is not that read.
 
@@ -1459,7 +1459,7 @@ walk reads what it read before, and what it gained is bounded where it is not th
   has only its budget to stop it, and the site list only its page.
 - **The limits are the server's.** A page is at most 1000 rows, a sweep or a census reads two million instructions in one
   call, and the context settings of `GetFlowGaps` are tried at 1024 places at most, so that the engine's lock is held for a
-  bounded read; the measured cost is in D-A1-1, D-A1-3 and D-A1-4. The rest of `GetFlowGaps` walks the instructions of what
+  bounded read; the measured cost is in D199, D201 and D202. The rest of `GetFlowGaps` walks the instructions of what
   it was asked about, the functions named or the whole program, with no page, as it did before.
 - **An older server.** The three RPCs and the new fields ride wire revision 2, which the client asks for before its first
   call (B52), so a server without them is refused at the start and not asked. A build from between commits of revision 2
@@ -1469,7 +1469,7 @@ walk reads what it read before, and what it gained is bounded where it is not th
   of its own in each; `ErrorContractTests` holds a failed reply of each RPC to a `GhidraException`; the Java
   `GhidraSharpServiceImplTest` holds the service to the same fields; `WireRevisionTests` pins revision 2 to the proto's hash.
 
-## B-A2-1 — a raw image's base moves the image, and the processor's blocks and labels stay
+## B57 — a raw image's base moves the image, and the processor's blocks and labels stay
 
 **Accepted.** `CreateProject` placed a raw image by calling Ghidra's `setImageBase` after the load, and that moves every
 address of the default space. The raw loader has by then made what the language's definition places: memory blocks such
@@ -1500,14 +1500,14 @@ true peripheral address was refused as overlapping something else, and nothing i
   definition that sits exactly one image base from where the definition places it, on a raw program whose base is not
   0. The definition says where a block goes only by making it, so the engine makes the blocks in a program nothing
   keeps and reads their starts. The client gives it as `ProgramInfo.DisplacedBlocks` and leaves the choice to the
-  caller; the MCP server refuses such a program (D-A2-2). `displaced_entry_points` does the same for the
+  caller; the MCP server refuses such a program (D205). `displaced_entry_points` does the same for the
   definition's entry points, as `ProgramInfo.DisplacedEntryPoints`: one that sits a base away where none sits at the
   definition's address, which only the old move leaves, since an import now makes each at the definition's address.
 - **What holds it:** `ImportPlanIntegrationTests` compares the processor's blocks of an import at base 0 with one at
   `0x80000000`, block by block, and the label of a timer register, and reads Cortex-M's entry points of an import at
   `0x08000000`, and the refusal of one whose base moved them.
 
-## B-A2-2 — `GetFlowBody` follows a function's body from an address without making the function
+## B58 — `GetFlowBody` follows a function's body from an address without making the function
 
 **Accepted.** What a function at an address would hold was known only after `DefineFunction` wrote it. A client that
 wants the instructions of code no function holds, to hash or to read, had `DecodeInstructions`, which goes in address
@@ -1523,7 +1523,7 @@ order and so runs through a literal pool and past a return.
   a language that keeps its instruction set in the low bit is taken as `DecodeInstructions` takes it.
 - **What it does not do: Ghidra's thunk test.** `CreateFunctionCmd` makes a thunk of code that only jumps away, by a
   test that reads listing instructions and their effects. It is not mirrored, and such code is followed through its
-  jump. The MCP decision (D-A2-6) states the difference to its caller.
+  jump. The MCP decision (D209) states the difference to its caller.
 - **Bounded, and it says so.** `max_instructions` is 16384 when 0 and at most 65536; a body that reaches it comes back
   with `truncated`, and `CodeFingerprint.Of` refuses it.
 - **A function that holds the address is named, not walked:** `held_by` is its entry and the rest is empty, since its
@@ -1540,7 +1540,7 @@ order and so runs through a literal pool and past a return.
   image, with part of the code already in the listing and with none of it; the Java service test and
   `DecodeContractTests` hold the mapping of every field.
 
-## B-A2-3 — `DefinePointedFunctions` reads a pointer table by the import's rule, and `DefineFunction` takes the low bit
+## B59 — `DefinePointedFunctions` reads a pointer table by the import's rule, and `DefineFunction` takes the low bit
 
 **Accepted.** `PointerTables` read a table only inside an import's placement, and `DefineFunction` took an address as
 written: under ARM an odd one was refused as unaligned, so a client could not make a Thumb function where no Thumb code
@@ -1562,7 +1562,7 @@ stood yet.
 - **What holds it:** `PointedFunctionsIntegrationTests` and the service test
   `definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer`.
 
-## B-A2-4 — `DefineStruct` builds every type before it writes one, and a replace is asked for
+## B60 — `DefineStruct` builds every type before it writes one, and a replace is asked for
 
 **Accepted.** The bridge read data types and applied them by name; none could be made without a script.
 
@@ -1603,15 +1603,15 @@ stood yet.
   `defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type`, and `RefusalCodesTests` for the lists
   of codes.
 
-## B-A2-5 — `CreateProject` and `DecodeInstructions` take context register values
+## B61 — `CreateProject` and `DecodeInstructions` take context register values
 
 **Accepted.** The wire had no way to say a context register value, and an instruction set that only a context bit
-names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-9 in `docs/mcp/decisions.md`).
+names, PowerPC VLE for one, decoded as the plain set under every language (D212 in `docs/mcp/decisions.md`).
 
 - **One message, `ContextValue`,** on both requests: `register`, `value`, and `start` and `end`, both empty for
   everywhere the program has memory. The value is `uint64` and is read as unsigned, so a field wider than 64 bits
   takes only the values that fit in them. The widest field of Ghidra 12.2's languages is 32 bits (Hexagon's
-  `packetBits`), so every value a field takes fits, and how the MCP server reads one past them is D-A2-9's.
+  `packetBits`), so every value a field takes fits, and how the MCP server reads one past them is D212's.
 - **Checked against the language before any is used.** The register must be a field of the context register under its
   own name, and not the context register itself, which would set every field at once. A value
   past the field's width, a range stated by one bound, an end before its start, and two entries for one field that
@@ -1632,10 +1632,10 @@ names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-
   `decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop`, and
   `WireRevisionTests` for the pinned proto.
 
-## B-A2-6 — `DefineStruct` completes an empty type it made for a tag, and a `differs` names what differs
+## B62 — `DefineStruct` completes an empty type it made for a tag, and a `differs` names what differs
 
-**Accepted.** B-A2-4 compared every type the call states with what stands, so the empty type it made for a tag the
-program lacked, C's incomplete type, took `replace` to receive its own definition (D-A2-10 in `docs/mcp/decisions.md`).
+**Accepted.** B60 compared every type the call states with what stands, so the empty type it made for a tag the
+program lacked, C's incomplete type, took `replace` to receive its own definition (D213 in `docs/mcp/decisions.md`).
 
 - **The empty type says what it is.** Where a tag of `c_source` names no type the program has and the parse's empty
   type is kept, as C's incomplete type, its description is set to say so before it is written. Ghidra keeps a
@@ -1657,12 +1657,12 @@ program lacked, C's incomplete type, took `replace` to receive its own definitio
   that is not the same, as it stands and as stated. `stood` keeps the whole layout.
 - **What holds it:** `StructDefinitionIntegrationTests`, and `RefusalCodesTests` for the lists of codes.
 
-## B-A2-7 — `ApplyDataType` and `PreviewDataType` say when no type has the name asked for
+## B63 — `ApplyDataType` and `PreviewDataType` say when no type has the name asked for
 
 **Accepted.** Both refused with words alone, and a caller told a type the program lacks from a refusal of a type it has
 only by reading them. `replay_markup` has to tell the two apart: a type a script made is missing from a program rebuilt
 without that script, which the journal cannot help, while the engine's refusal of a type it found, data held short
-(D-A2-12) or bytes past the memory, is the program's answer to that line (D-A2-11 in `docs/mcp/decisions.md`).
+(D215) or bytes past the memory, is the program's answer to that line (D214 in `docs/mcp/decisions.md`).
 
 - **An error with data, as `ambiguous_entries` is (B14).** Both replies carry `unknown_type`, set with the refusal
   where no type has the name or spelling asked for. The client throws `UnknownDataTypeException`, a `GhidraException`

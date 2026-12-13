@@ -133,7 +133,7 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
 - **A type no name or spelling resolves throws `UnknownDataTypeException`** from `ApplyDataTypeAsync` and
   `PreviewDataTypeAsync`, a `GhidraException` carrying `DataType`, where they threw `GhidraException` itself; their other
   refusals still do. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to
-  change. ([B-A2-7](docs/bridge/decisions.md))
+  change. ([B63](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named. The
   signature of 0.7.0 is gone, so code compiled against 0.7.0 that calls it has to be rebuilt.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
@@ -372,7 +372,7 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   among others, so their raw imports with a base are refused too. Only an import that has a displaced block or entry point
   is refused: one under a language that places and names neither, SuperH and PowerPC among them, opens as before. A library
   reads the same from `ProgramInfo.DisplacedBlocks` and `ProgramInfo.DisplacedEntryPoints`, and is not refused.
-  ([D-A2-2](docs/mcp/decisions.md), [B-A2-1](docs/bridge/decisions.md))
+  ([D205](docs/mcp/decisions.md), [B57](docs/bridge/decisions.md))
 - **Under those languages a raw image at a base is no longer analyzed from the processor's entry points moved onto it.**
   The processor's entry points now stay where the processor has them, as Ghidra's own raw import at that base leaves them,
   so a Cortex-M image at `0x08000000` is no longer analyzed from its vector slots, which the old move put its entry points
@@ -380,7 +380,7 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   words say where code starts, say so: `entryPoint`, `code` rows in `seedFile` for code, one for each slot of a classic
   ARM vector table of branches, and a `pointers` row for a table of addresses, or `define_pointed_functions` on the open
   program.
-  ([B-A2-1](docs/bridge/decisions.md))
+  ([B57](docs/bridge/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -393,7 +393,7 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   bookmark's `null` there is no bookmark or one with no note, as a new one's is. `comment` records its `slot`, `bookmark`
   its `type` and `category`, and an edit's `address` is the program's own print of it, lowercase, with no `0x` or leading
   zeros and with its space where the program prints one, so each address has one spelling.
-  ([D-A2-14, D-A2-15](docs/mcp/decisions.md))
+  ([D217, D218](docs/mcp/decisions.md))
 - **Every new line ends with `source_revision`,** the commit the server that wrote it was built from, 40 hexadecimal digits, or
   null where its build read none. A `markup_history` row has it too; a line from 0.7.x has none.
   ([D164](docs/mcp/decisions.md))
@@ -457,11 +457,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`DefinePointedFunctionsAsync`** reads a table of code pointers at an address of the open program and makes a function
   where each leads, by the rule a pointer table of an `ImportPlan` is read by: a slot that holds 0 is unused, one with no
   bytes is a row, and code that already stands is not decoded again. It returns a `SeedOutcome` for each pointer, in the
-  order they stand. ([B-A2-3](docs/bridge/decisions.md))
+  order they stand. ([B59](docs/bridge/decisions.md))
 - **`DefineFunctionAsync` takes an odd address as Thumb** under a language that keeps its instruction set in an address's
   low bit: the function is made at the even address, decoded under the set the bit names, and refused with
   `other_instruction_set` where code decoded under the other set already stands there. `DefineFunctionOutcome` and a
-  pointer's `SeedOutcome` carry `InstructionSetBit`, which says the code stands under that set. ([B-A2-3](docs/bridge/decisions.md))
+  pointer's `SeedOutcome` carry `InstructionSetBit`, which says the code stands under that set. ([B59](docs/bridge/decisions.md))
 - **`ImportPlan.Context` states context register values for an import, and `DecodeInstructionsAsync` takes `context`.**
   A `ContextValue` names a field of the language's context register, its value, and a range or none for everywhere the
   program has memory. An import sets them after the memory plan and before the first instruction is decoded; a decode
@@ -469,14 +469,14 @@ below says what an older server answers, it is one that reports this client's wi
   language Ghidra ships starts with PowerPC's `vle` bit set, so a VLE image decoded as plain PowerPC under every one of
   them, and only a script could set the bit. A name the context register has no field of fails the call and lists the
   fields, and a value past the field's width fails it naming the width. `DecodeInstructionsAsync` gained the parameter before `ct`, so a call
-  that passes the token by position names it now. ([B-A2-5](docs/bridge/decisions.md))
+  that passes the token by position names it now. ([B61](docs/bridge/decisions.md))
 - **`DefineStructAsync` and `DefineTypesFromSourceAsync`** make data types on the open program: a struct from fields at
   stated offsets, or every struct, union, enum and typedef that C declarations declare, read by Ghidra's C parser.
   `ApplyDataTypeAsync` took a type by name only, so a struct the program lacked could be made only by a script. A
   definition that cannot be made is a `Refusal` on the outcome and writes nothing; a name standing with another layout
   is `differs` unless `replace` is set, which gives it the stated layout with its data following; `checkOnly` writes
   nothing; `keepStanding` names the types of a source stated again that keep the layout they stand with, as after one
-  was replaced. ([B-A2-4](docs/bridge/decisions.md))
+  was replaced. ([B60](docs/bridge/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
@@ -487,11 +487,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`FindBytesAsync` and `FindValuesAsync` take `runs`.** Starts that overlap are each a match, so a fill matched at every
   address is a match per byte. With `runs`, matches that follow one another, each one `alignment` after the last, come back
   as one: `RunCount` says how many and `RunLast` where the last starts, the rest is the first's, and `limit` counts runs.
-  Without it `RunCount` is 1 and `RunLast` the match's own address. ([D-A2-3](docs/mcp/decisions.md))
+  Without it `RunCount` is 1 and `RunLast` the match's own address. ([D206](docs/mcp/decisions.md))
 - **A `FoundValue` names what refers to it.** `Referrers` lists up to 32 references to the data item or undefined byte
   holding the match, each with the function whose body holds the referring address, and `ReferrerCount` says how many there
   are. A literal pool lies in no function's body, so this is where the code loading a pool word is named. It is empty for a
-  match inside an instruction, and until analysis has made the references. ([D-A2-4](docs/mcp/decisions.md))
+  match inside an instruction, and until analysis has made the references. ([D207](docs/mcp/decisions.md))
 - **`FunctionIndex.Holding(start, end)`** gives the functions whose body holds an address between two bounds, both included,
   from an index already read, for bounds in the form the server prints. ([D135](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
@@ -509,7 +509,7 @@ below says what an older server answers, it is one that reports this client's wi
   `ContextTriedTargets` says; an overload takes `languageIds`, of any processor, each with a row in `DecodedByVariants`.
   **`ListFlowGapSitesAsync`** lists the instructions behind six of the counts, by kind and over a range, each with its
   function, and a call to an address where no function starts with the function whose body holds the target, when one
-  does. ([D-A1-1, D-A1-2](docs/mcp/decisions.md), [B-A1-1](docs/bridge/decisions.md))
+  does. ([D199, D200](docs/mcp/decisions.md), [B56](docs/bridge/decisions.md))
 - **`FindUndefinedCodeAsync`** sweeps the executable blocks for runs of undefined bytes that decode from their start to a
   return or a jump, code no flow reached, a page at a time: a full page ends the sweep at `NextStart`, the next run, or
   where the sweep has read all one call reads before meeting one, and `NextStart` is then that place, which need not start
@@ -517,8 +517,8 @@ below says what an older server answers, it is one that reports this client's wi
   with `StoppedAt`, where the sweep stopped and `Total` ends, while the next page starts at `NextStart`.
   **`GetInstructionCensusAsync`** counts the instructions of a range by mnemonic, the ones only a language you name reads,
   and the values loaded from addresses the instructions fix, over the listing or over the bytes. Both are leads the server
-  walks under a bound, where a script was the only way. ([D-A1-3, D-A1-4](docs/mcp/decisions.md),
-  [B-A1-1](docs/bridge/decisions.md))
+  walks under a bound, where a script was the only way. ([D201, D202](docs/mcp/decisions.md),
+  [B56](docs/bridge/decisions.md))
 - **`ListLanguagesAsync(nameContains, compareVariants: true)`** fills `GhidraLanguage.NotDecoded`: for each other language of
   the same processor, byte order and size, how many of 65,536 encodings tried it decodes and this one does not, and the
   mnemonics they decode to that this one has none of, most encodings first. ([D126](docs/mcp/decisions.md),
@@ -566,12 +566,12 @@ below says what an older server answers, it is one that reports this client's wi
   `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
 - **`CodeFingerprint.InstructionBytesHash`** is the hash of a body's instruction bytes with nothing masked, `b1:` and 16
   hex digits, and the `instruction_bytes_hash` column of `<stem>.functions.tsv`: equal means the same bytes, where an equal
-  `CodeHash` means the same text once addresses are masked. ([D-A2-5](docs/mcp/decisions.md))
+  `CodeHash` means the same text once addresses are masked. ([D208](docs/mcp/decisions.md))
 - **`GetFlowBodyAsync`** follows the code from an address no function holds by the rule Ghidra makes a function's body with,
   and writes nothing: the body's ranges and size, its instructions, the functions it calls, how many instructions it decoded
   because the listing had none there, and where decoding stopped. `CodeFingerprint.Of` takes that `FlowBody`, and refuses
   one cut at `maxInstructions`. Code that only jumps away is followed through its jump, where `DefineFunctionAsync` makes
-  a thunk of it. ([B-A2-2](docs/bridge/decisions.md))
+  a thunk of it. ([B58](docs/bridge/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
   counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
   masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
@@ -667,7 +667,7 @@ below says what an older server answers, it is one that reports this client's wi
   `wire-revision` resource in the server jar holds. ([B52](docs/bridge/decisions.md))
 - **`MemoryRange.Volatile`** marks a range of an `ImportPlan` as changing without the program writing it, as peripheral
   registers do, and `GhidraMemoryBlock.Volatile` says which blocks carry the mark. The decompiler then keeps every read of the
-  range and every write to it. ([D-A2-1](docs/mcp/decisions.md))
+  range and every write to it. ([D204](docs/mcp/decisions.md))
 
 #### New in the MCP server
 
@@ -689,7 +689,7 @@ below says what an older server answers, it is one that reports this client's wi
   as it was live. A `set_type` row
   that fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store rebuilt
   without it, and `engine_refused` where the engine refused a type it has.
-  ([D84, D86, D87, D119, D120, D-A2-11, D-A2-16](docs/mcp/decisions.md))
+  ([D84, D86, D87, D119, D120, D214, D219](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))
@@ -700,10 +700,10 @@ below says what an older server answers, it is one that reports this client's wi
   function where each leads, as a `pointers` row of the seed file does at an import. A table the code installs at run
   time is learned from the open program, and stating it in the seed file meant another import with its own journal.
   Each function made is journaled as a `define_function` line. `open_program`'s `seedFile` description now says that no
-  table is read unless a row states it. ([D-A2-7](docs/mcp/decisions.md))
+  table is read unless a row states it. ([D210](docs/mcp/decisions.md))
 - **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
   Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
-  entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D-A2-7](docs/mcp/decisions.md))
+  entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D210](docs/mcp/decisions.md))
 - **`open_program` and `decode` take `context`,** values for fields of the language's context register: each entry a
   `register`, a `value`, and `start` and `end` or neither for everywhere the program has memory. An image in an
   instruction set that a context bit names, and no language variant starts in, can now be imported and read: PowerPC VLE
@@ -713,7 +713,7 @@ below says what an older server answers, it is one that reports this client's wi
   `list_store` give it back, the journal's import line keeps it, and a wiped store is imported again under it. On
   `decode` it holds for that call and writes nothing. A register the context has no field of is refused, and the
   refusal lists the fields; a value past the field's width is refused naming the width, and one below zero or past 64
-  bits names its entry before a server starts. ([D-A2-9](docs/mcp/decisions.md))
+  bits names its entry before a server starts. ([D212](docs/mcp/decisions.md))
 - **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
   offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
   and a table of records could be typed only one field at a time. A name that stands with another layout is refused as
@@ -732,7 +732,7 @@ below says what an older server answers, it is one that reports this client's wi
   refused, naming the data, until it is typed again. In a journal with a `define_struct` line, each `define_struct` and
   `set_type` line replays as a step of its own in the journal's order, so the data stands as it stood when each type
   changed.
-  ([D-A2-8, D-A2-10, D-A2-11, D-A2-12](docs/mcp/decisions.md))
+  ([D211, D213, D214, D215](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
@@ -770,12 +770,12 @@ below says what an older server answers, it is one that reports this client's wi
   `TMode=1` for Thumb code imported as ARM: a lead, since data decodes under another mode too, and counted among the lowest
   1024 places, with `context_tried_targets` beside it where there are more. `survey_program` takes `languageIds`, languages
   of any processor to try beside the variants, and answers `flows_into_instructions` and `misaligned_instructions`, code
-  that was read wrong. Each flow count comes with its lowest ten addresses. ([D-A1-1](docs/mcp/decisions.md))
+  that was read wrong. Each flow count comes with its lowest ten addresses. ([D199](docs/mcp/decisions.md))
 - **`function`, `call_graph` and `survey_program` answer `calls_into_no_function`,** the calls to a known address where no
   function starts, which are no edge, and an empty walk no longer says no call is recorded beside one. **`flow_gaps`** is a
   new tool: the instructions behind six of the flow counts, by kind and over a range, each with the function holding it,
   and a call that lands in the middle of a function with that function as `target_function`.
-  ([D-A1-2](docs/mcp/decisions.md))
+  ([D200](docs/mcp/decisions.md))
 - **`find_undefined_code`** is a new tool: runs of undefined bytes in executable blocks that decode from their start to a
   return or a jump, code no flow reached, with a floor you set and a note that it is a lead. A full page ends its sweep, and
   `countAll` has it count on, with `stopped_at` where the count ended. `survey_program` carries the count as
@@ -783,10 +783,10 @@ below says what an older server answers, it is one that reports this client's wi
   on megabytes of undefined bytes, and says `complete` false and `stopped_at` when it did not reach the end.
   **`instruction_census`** is a new tool: the instructions of a range by mnemonic, the ones only a language you name reads,
   and the values loaded from fixed addresses by range, counted on the server, 100 rows a list at most. A page of any of the
-  three ends where its size would pass what a host shows whole. ([D-A1-3, D-A1-4](docs/mcp/decisions.md))
+  three ends where its size would pass what a host shows whole. ([D201, D202](docs/mcp/decisions.md))
 - **`docs/mcp/using.md` says that decompiled C drops a write to a register nothing reads again,** as one that masks
   interrupts, and how to find such an instruction; the reply does not list them, since on compiled code the list is mostly
-  compares. ([D-A1-5](docs/mcp/decisions.md))
+  compares. ([D203](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
@@ -933,10 +933,10 @@ below says what an older server answers, it is one that reports this client's wi
   `xref_from`, the referring addresses, and `xref_functions`, the functions they sit in, as `find_strings` does; both are
   empty until `analyze` has made the references. The description also says what a value search cannot find: a value is
   searched as the bytes store it, so one the code sign-extends from a shorter word is found at that size, and an empty
-  reply's `absence.shorter_forms` names those forms. ([D-A2-4](docs/mcp/decisions.md))
+  reply's `absence.shorter_forms` names those forms. ([D207](docs/mcp/decisions.md))
 - **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
   last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
-  it was a row per address and a call per thousand of them. ([D-A2-3](docs/mcp/decisions.md))
+  it was a row per address and a call per thousand of them. ([D206](docs/mcp/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.
@@ -951,11 +951,11 @@ below says what an older server answers, it is one that reports this client's wi
   ([D136, D146, D169](docs/mcp/decisions.md))
 - **`function_fingerprint` and `function_fingerprints` give `instruction_bytes_hash`**, a hash of the body's instruction
   bytes with nothing masked, and a column of the `toFile` file beside `code_hash`: equal means the same bytes, so it tells
-  apart two functions `code_hash` holds equal because only an address in them differs. ([D-A2-5](docs/mcp/decisions.md))
+  apart two functions `code_hash` holds equal because only an address in them differs. ([D208](docs/mcp/decisions.md))
 - **`function_fingerprint` takes `asEntry`:** where no function holds the address, it fingerprints the code followed from
   it as if a function started there, writing nothing, so on a read-only program too. The reply says `no_function`, and its
   values are the ones `define_function` there would lead to, except for code that only jumps away, which Ghidra makes a
-  thunk of and `asEntry` follows through the jump. ([D-A2-6](docs/mcp/decisions.md))
+  thunk of and `asEntry` follows through the jump. ([D209](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions. Functions that share a hash, or are shorter than that, are matched
@@ -1044,18 +1044,18 @@ below says what an older server answers, it is one that reports this client's wi
   neither on a project built again, where a replay put the word back. A line names at most 8 of the types it took, the
   one at its own place among them. A line `set_type` or `clear_data` writes now also holds `length`, the bytes of the
   data it laid, so no place the journal typed inside them comes back either.
-  ([D186, D-A2-11](docs/mcp/decisions.md))
+  ([D186, D214](docs/mcp/decisions.md))
 - **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
   `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
   In a journal with a `define_struct` line, whose lines replay in order, the code such a line took where it starts at
-  its place now clears again with no `conflict` too. ([D187, D-A2-11](docs/mcp/decisions.md))
+  its place now clears again with no `conflict` too. ([D187, D214](docs/mcp/decisions.md))
 - **A replay finds `undefined4` a line laid.** Data that gives only a size claims nothing about its bytes: a line that
   laid it counts `existing`, where it was counted `applied` and written again at every pass, and a line wanting another
-  type still writes over it with no `conflict`. ([D-A2-11](docs/mcp/decisions.md))
+  type still writes over it with no `conflict`. ([D214](docs/mcp/decisions.md))
 - **Lines at one address in two spellings are one place.** 0.7.0 kept each call's spelling, so `0x1000` and `ram:1000`
   read as two places. An edit's line now holds the program's own print of its address, and a replay reads each address as
   the program prints it, so lines the program reads as one address meet, and the same offset in two spaces stays two.
-  ([D-A2-15](docs/mcp/decisions.md))
+  ([D218](docs/mcp/decisions.md))
 - **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,
@@ -1119,7 +1119,7 @@ below says what an older server answers, it is one that reports this client's wi
   peripheral registers. Without it a loop that waits on a register decompiles to "Do nothing block with infinite loop" and the
   code after it is dropped, and a register write from a function that never returns is lost once the code is marked `rx`. It is
   part of the import's identity: a plan that differs only in it is another import, and a plan stated without it, or with
-  `false`, opens the import it always did. `memory_map` gives `volatile` for each block. ([D-A2-1](docs/mcp/decisions.md))
+  `false`, opens the import it always did. `memory_map` gives `volatile` for each block. ([D204](docs/mcp/decisions.md))
 
 ### Fixed
 
@@ -1132,7 +1132,7 @@ below says what an older server answers, it is one that reports this client's wi
 - `ApplyDataType` over a unit that held the data before it short of its type's length, as after that type grew, cleared
   the unit and then failed with the data grown over the place, or applied with the data left short where an earlier
   read of it had come first. It refuses before clearing, naming that data, and `PreviewDataType` alike.
-  ([D-A2-12](docs/mcp/decisions.md))
+  ([D215](docs/mcp/decisions.md))
 - A `LinkageError` from any call reached the client as a bare `UNKNOWN`; it carries its cause, and one a script throws is that
   script's failure.
 - One caller's timeout stopped an import or a resume another caller was waiting on. ([D82](docs/mcp/decisions.md))
@@ -1270,7 +1270,7 @@ below says what an older server answers, it is one that reports this client's wi
   has at `f0000000` sat at `70000000` with their labels, so a peripheral access resolved to another block's names or to no
   block. The image's block now goes to the base and the processor's blocks, labels and entry points stay; one the image lies
   over is not made, and the import's warnings say so. The reported base is still the stated one. A program imported before
-  the fix is not repaired: import it again (What you have to change, above). ([B-A2-1](docs/bridge/decisions.md))
+  the fix is not repaired: import it again (What you have to change, above). ([B57](docs/bridge/decisions.md))
 
 ### Under the hood
 

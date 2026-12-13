@@ -130,7 +130,7 @@ internal sealed partial class MarkupReplay(
     /// </summary>
     public async Task<bool> RunAsync(CancellationToken caller)
     {
-        // Named before anything is written, so a pass that stops still names each (D-A2-16).
+        // Named before anything is written, so a pass that stops still names each (D219).
         foreach (var other in fold.InOtherForm ?? [])
         {
             Count(InOtherForm, other.Kind, new ReplayRow
@@ -701,7 +701,7 @@ internal sealed partial class MarkupReplay(
     }
 
     // Only a type no name or spelling resolves is unresolved, as one a script made is on a rebuilt program; the engine's
-    // refusal of a type it found, data held short (D-A2-12) or bytes past the memory, is its own.
+    // refusal of a type it found, data held short (D215) or bytes past the memory, is its own.
     private static string TypeRefusal(GhidraException refused) =>
         refused is UnknownDataTypeException ? ReplayReason.UnresolvedType : ReplayReason.EngineRefused;
 
@@ -715,7 +715,7 @@ internal sealed partial class MarkupReplay(
     /// <summary>
     /// The journal with each address a line carries made the program's own print of it, in <see cref="AddressForm"/>'s
     /// form, asked once per address before anything is written: two spellings the program reads as one address are one
-    /// place, and one offset in two spaces stays two (D-A2-15). An address the engine refuses keeps its text, and so
+    /// place, and one offset in two spaces stays two (D218). An address the engine refuses keeps its text, and so
     /// does a format 1 line's symbol name.
     /// </summary>
     internal static async Task<IReadOnlyList<MarkupEntry>> ResolvedAsync(ProgramSession session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)

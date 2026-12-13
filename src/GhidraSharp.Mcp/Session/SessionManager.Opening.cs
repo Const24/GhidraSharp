@@ -294,7 +294,7 @@ public sealed partial class SessionManager
         return opened;
     }
 
-    // An import made before a raw image's base stopped moving the processor's blocks (D-A2-2). It keeps its key, and
+    // An import made before a raw image's base stopped moving the processor's blocks (D205). It keeps its key, and
     // what the key opens would answer for the processor's addresses with another block's names, so it is not opened.
     internal static McpException DisplacedBlocksRefusal(IReadOnlyList<DisplacedBlock> displaced, string storeEntry)
     {
@@ -308,7 +308,7 @@ public sealed partial class SessionManager
             "those blocks where the processor has them, and replay_markup puts the journal's edits back.");
     }
 
-    // The same imports under a language that names entry points and places no blocks (D-A2-2): what the key opens is not
+    // The same imports under a language that names entry points and places no blocks (D205): what the key opens is not
     // what an import under it makes now, since analysis started at the image's words and not at the processor's.
     internal static McpException DisplacedEntryPointsRefusal(IReadOnlyList<DisplacedEntryPoint> displaced, string storeEntry)
     {

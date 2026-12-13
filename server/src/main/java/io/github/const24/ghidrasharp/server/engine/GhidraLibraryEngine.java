@@ -3745,7 +3745,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     // What a write that clears the place refuses, and its preview alike. Ghidra lays data out over its type's length cut
     // at the next defined unit, so data just before the place can be held short by a unit the clear takes; createData
-    // then met that data grown into the place, or did not where an earlier read had cached its old length (D-A2-12).
+    // then met that data grown into the place, or did not where an earlier read had cached its old length (D215).
     private DataTypeFit fitToClear(String address, String dataType) throws Exception {
         DataTypeFit fit = fitDataType(address, dataType);
         if (fit.refusal() != null) {
