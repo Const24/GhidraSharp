@@ -63,6 +63,10 @@ it is started again.
 
 - `--store-dir`: the next open re-imports what is gone from it, but what was saved in a project is only there.
 - `--journal-dir`: one `<sha>.jsonl` per program, `<sha>-<tag>.jsonl` for an import after the first, and script sources under `scripts/`.
+- `--export-dir`: `exports` under `--data-dir`, which is `ghidrasharp-mcp` in the user's local application data. On Windows
+  that is the folder the system keeps for the user, so a host that replaces `LOCALAPPDATA` in the server's environment does
+  not move it, and the exports land in the user's own `AppData\Local`; a host that replaces `USERPROFILE` moves it to
+  `AppData\Local` under that folder. Name `--data-dir` or `--export-dir` to put them where the host wants them.
 - `--source-dir`: needed only for a sha whose binary the store does not keep: one it never imported, or one imported before
   it kept binaries and not opened by path since. The store keeps the binary of every import it makes, under `binaries/`, so
   another placement of a sha it holds opens by the sha alone ([D168](decisions.md)).

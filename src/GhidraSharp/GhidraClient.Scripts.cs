@@ -173,7 +173,8 @@ public sealed partial class GhidraClient
     /// </param>
     /// <param name="limit">Rows per page, at most 1000; 0 or less takes the server's default of 100.</param>
     /// <param name="countAll">
-    /// False, the sweep stops once the page is full and the next run is known, so paging costs one sweep in all.
+    /// False, the sweep stops at the first run past a full page, or, meeting none, once it has read as many instructions
+    /// as one call reads, so a page costs what its runs and the next cost to find, one call's reading at most.
     /// True, it goes on past a full page, to the end of the range or to as many instructions as one call reads, and
     /// <see cref="UndefinedCodePage.Total"/> counts every run it met: seconds on megabytes of undefined bytes.
     /// </param>

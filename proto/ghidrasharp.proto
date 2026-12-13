@@ -938,9 +938,10 @@ message UndefinedCodeRequest {
   uint32 min_instructions = 3;
   // How many rows at most. 0 => 100; more than 1000 is refused.
   uint32 limit = 4;
-  // False: the sweep stops once the page is full and the next run is known, so a page costs what its runs cost to
-  // find. True: it goes on past a full page, to the end of the range or to as many instructions as one call reads,
-  // and total counts every run it met.
+  // False: the sweep stops at the first run past a full page, or, meeting none, once it has read as many instructions
+  // as one call reads, so a page costs what its runs and the next cost to find, one call's reading at most. True: it
+  // goes on past a full page, to the end of the range or to as many instructions as one call reads, and total counts
+  // every run it met.
   bool count_all = 5;
 }
 
