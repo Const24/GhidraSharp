@@ -394,6 +394,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   ARM vector table of branches, and a `pointers` row for a table of addresses, or `define_pointed_functions` on the open
   program.
   ([B57](docs/bridge/decisions.md))
+- **`decompile` and `function` read a bare hexadecimal `nameOrAddress` as an address when no function has that name,** where
+  0.7.0 answered that it found no function of that name: `nameOrAddress: "0000cafe"` now gives the function at `0000cafe`.
+  ([D228](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -1313,6 +1316,10 @@ below says what an older server answers, it is one that reports this client's wi
 - `find_values` and `find_bytes`, with `runs` or without, at their largest `limit` of 1000 can answer past the 50,000 characters
   a host shows whole, and the host then keeps the reply in a file. Until 0.8.1 ends such a reply where its size does, as the walks'
   replies end, pass a lower `limit`. ([D131](docs/mcp/decisions.md))
+- A call that leaves out an option the tool requires is still answered in the MCP SDK's own words, as `ArgumentException: The
+  arguments dictionary is missing a value for the required parameter 'address'`, and not in the shape an option the tool does
+  not have is refused in, which names the options it takes. Until 0.8.1 answers it in that shape, add the option the message
+  names as the required parameter. ([D229](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 
