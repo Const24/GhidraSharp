@@ -144,6 +144,36 @@ public sealed class HeldProjectTests
         Assert.DoesNotContain("the process that holds the project", note, StringComparison.Ordinal);
     }
 
+    // A killed holder leaves Ghidra's lock file behind with no lock on it, and a look that took the file for the lock sent
+    // the snapshot's reader to a process that had died with the edit.
+    [Fact]
+    public async Task A_snapshot_of_a_project_whose_holder_was_killed_says_its_edit_with_no_save_after_it_is_gone()
+    {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "macOS takes no byte-range lock, so a lock file there tells nothing");
+        await using var two = await TwoServers.StartAsync("ghs_held_killed_");
+        var held = await two.OpenAsync(two.Holder, writable: true);
+        await AnnotationTools.Rename(two.Holder, two.HolderJournal, held.ProgramId, "0x" + X86Image.ReturnsOne, "never_saved", Ct);
+        using (var jvm = Process.GetProcessById(held.Server!.ProcessId))
+        {
+            jvm.Kill();
+            await jvm.WaitForExitAsync(Ct);
+        }
+        var projectDir = two.Holder.Store.DirectoryFor(held.StoreKey);
+        Assert.True(File.Exists(Path.Combine(projectDir, PersistStore.ProjectName + ".lock~")));
+        // The system lets go of a dead process's lock in its own time, not as the process ends (LockFileEx): in one run of
+        // the class the snapshot came before it had.
+        for (var waited = 0; ProjectHolder.HeldNow(projectDir) is not false && waited < 300; waited++)
+        {
+            await Task.Delay(100, Ct);
+        }
+
+        var copy = await ProgramTools.OpenProgram(two.Other, two.OtherJournal, two.Image, snapshot: true, ct: Ct);
+
+        var note = (string)ToolReply.Field(ToolReply.Field(copy, "prior_markup")!, "note")!;
+        Assert.Contains("a copy of its project as last saved, which no process held open as it was taken", note, StringComparison.Ordinal);
+        Assert.Contains("no process held the project as the copy was taken, so they are gone: 1.", note, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_snapshot_of_an_entry_whose_name_marker_went_opens_its_copy_by_the_binarys_hash()
     {

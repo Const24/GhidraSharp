@@ -6039,3 +6039,52 @@ themselves, as the count of addresses at an entry's head that D221 takes out.
   language or a processor. That answer carries GhidraSharp's own confidence beside Ghidra's, a caller cannot tell the two
   apart, and each new kind of image would need another rule.
 - **Applied first:** D221.
+
+## D225 — a lock file the system will not share reads as held, and one the user may not write tells nothing
+
+**Accepted (amends D197's bullet "Three answers, three wordings", on what is not told; the rest of D197 stands).** D197
+put "where the file cannot be opened" under not told. The look reads the two ways the system refuses an open apart, and
+D197's words did not.
+
+- **Held: an open or a lock the system refuses as in use.** A handle that shares the file with no other, and a byte-range
+  lock another handle holds, are each how the system says a process has the file, and .NET gives both as an
+  `IOException`. So the look reads an `IOException` at the open or at the lock as held. A fault of the disk at that
+  moment reads as held too: the wording is of the moment the copy was taken, and the next snapshot looks again.
+- **Not told: an open the user may not make, and a system with no byte-range lock.** A file the user may not open to
+  write, as one marked read-only, comes back as `UnauthorizedAccessException`, which says nothing of a holder, and so
+  does macOS, where .NET takes no byte-range lock.
+- **Not held** stays as D197 has it: no lock file, one gone since the look, or one nobody locks.
+- **What holds it:** `ProjectHolderTests` reads, on Windows, a lock file another handle opened sharing nothing as held
+  and as no holder once that handle is closed, and a read-only one as not told; `HeldProjectTests` kills the JVM that
+  holds a project with an unsaved rename, finds Ghidra's lock file left behind, and reads that a snapshot then says no
+  process held the project and the edit is gone.
+
+## D226 — a keep whose folder cannot be listed says why it kept nothing, and the import goes on
+
+**Accepted (amends D198's bullet "A folder the sweep cannot list holds no keep back"; the rest of D198 stands).** D198's
+sweep gives up on a folder it cannot list, as it says, but the look for a kept binary that follows it lists the same
+folder, and it stood outside the keep's catch: the keep threw, and so did the import or the open that asked for it, after
+its program was in hand.
+
+- **The sweep and the look are inside the keep's catch.** A folder the keep cannot list is a reason it kept nothing,
+  which an import's reply gives as its warning that the store could not keep a copy of the binary, and the open goes on.
+  A later keep sweeps again, and keeps once the folder can be listed.
+- **The look after a failed keep throws nothing either:** a folder it cannot list holds nothing it can name as kept, so
+  the keep says why it kept nothing.
+- **What holds it:** `PersistStoreKeptTests` keeps, on Windows, into a folder its owner may write and not list, beside a
+  part two hours old, and reads a reason; then lifts the rule, and reads the next keep sweep the part and keep the binary.
+
+## D227 — a kept binary's copy carries the time it was written, not its source's
+
+**Accepted (adds to D198's bullet "Every keep sweeps first", whose age it makes true; D168's copy through a temporary
+file stands).** D198 ages a `.copying.` part by its write time, and takes a part more than an hour old for one a killed
+server left. `File.Copy` gives the copy its source's write time, so the copy of a source last written more than an hour
+before was such a part from its first byte, to another server's keep of the same sha: that keep could delete it before
+this one renamed it into place, and this one's rename then failed.
+
+- **The keep writes the copy itself,** from a stream of the source into a file it creates, so a part's write time is when
+  it was written, and a part under way is never an hour old. The binary kept carries the time it was kept.
+- **Rejected: aging a part by the process id in its name.** A process id is read on one machine only, where two can share
+  a store, and it comes back to another process once its own has ended.
+- **What holds it:** `PersistStoreKeptTests` keeps a binary whose source was last written two days before, and reads the
+  kept file's write time as the time of the keep.

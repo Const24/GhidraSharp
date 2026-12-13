@@ -92,28 +92,35 @@ public sealed partial class PersistStore
     internal string? KeepBinary(string sha256, string sourcePath)
     {
         var dir = BinaryDirectoryFor(sha256);
-        // Before the look below: a server killed while it copied leaves its part beside the whole copy a later open keeps,
-        // and once one is kept no later keep gets past the look.
-        if (Directory.Exists(dir))
-        {
-            SweepAbandonedCopies(dir);
-        }
-        if (KeptBinaryPath(sha256) is not null)
-        {
-            return null;
-        }
         var temp = Path.Combine(dir, $"{CopyingPrefix}{Environment.ProcessId}.{Guid.NewGuid():N}");
         try
         {
+            // Before the look below: a server killed while it copied leaves its part beside the whole copy a later open
+            // keeps, and once one is kept no later keep gets past the look.
+            if (Directory.Exists(dir))
+            {
+                SweepAbandonedCopies(dir);
+            }
+            // Inside the try: a folder this keep cannot list is a reason it kept nothing, not the import's failure (D226).
+            if (KeptBinaryPath(sha256) is not null)
+            {
+                return null;
+            }
             Directory.CreateDirectory(dir);
-            File.Copy(sourcePath, temp);
+            // Written here and not by File.Copy, which gives the copy its source's write time: a part whose source was an
+            // hour old read to another keep's sweep as abandoned while this one still held it (D227).
+            using (var from = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var to = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                from.CopyTo(to);
+            }
             // The file can have changed since it was hashed for the key: what is kept must be what the sha names.
             if (!string.Equals(Sha256OfFile(temp), sha256, StringComparison.Ordinal))
             {
                 File.Delete(temp);
                 return $"{sourcePath} no longer hashes to {sha256}";
             }
-            // The copy is new and takes today's times; the name is the one the import named the program by.
+            // The name is the one the import named the program by.
             File.Move(temp, Path.Combine(dir, Path.GetFileName(sourcePath)));
             return null;
         }
@@ -121,7 +128,20 @@ public sealed partial class PersistStore
         {
             TryDeleteFile(temp);
             // Another process kept it between the look and the move.
-            return KeptBinaryPath(sha256) is null ? e.Message : null;
+            return KeptNow(sha256) ? null : e.Message;
+        }
+    }
+
+    // The look again, after a keep failed: a folder it cannot list keeps nothing it can name.
+    private bool KeptNow(string sha256)
+    {
+        try
+        {
+            return KeptBinaryPath(sha256) is not null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

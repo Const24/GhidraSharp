@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Tests.Unit;
@@ -256,5 +259,57 @@ public sealed class PersistStoreKeptTests
         Assert.False(File.Exists(abandoned));
         Assert.True(File.Exists(underWay));
         Assert.Equal("image.bin", Path.GetFileName(store.KeptBinaryPath(sha)));
+    }
+
+    // D198 said a folder the sweep cannot list holds no keep back, and the look after the sweep listed it again and threw
+    // out of the import that asked for the keep.
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void A_keep_into_a_folder_it_cannot_list_says_why_and_a_later_keep_sweeps_it_and_keeps()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder its owner may write and not list is made by an access rule");
+        var store = NewStore();
+        var binary = Path.Combine(store.BaseDirectory, "image.bin");
+        File.WriteAllText(binary, "the bytes an import read");
+        var sha = PersistStore.Sha256OfFile(binary);
+        var folder = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, PersistStore.BinariesFolder, sha[..2], sha));
+        var abandoned = Path.Combine(folder.FullName, ".copying.4242.0123");
+        File.WriteAllText(abandoned, "the bytes an import");
+        File.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddHours(-2));
+        var noListing = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var rules = folder.GetAccessControl();
+        rules.AddAccessRule(noListing);
+        folder.SetAccessControl(rules);
+        try
+        {
+            Assert.NotNull(store.KeepBinary(sha, binary));
+        }
+        finally
+        {
+            rules.RemoveAccessRule(noListing);
+            folder.SetAccessControl(rules);
+        }
+
+        Assert.Null(store.KeepBinary(sha, binary));
+
+        Assert.False(File.Exists(abandoned));
+        Assert.Equal("image.bin", Path.GetFileName(store.KeptBinaryPath(sha)));
+    }
+
+    // File.Copy gave the copy its source's write time, so a copy of a source an hour old was, to another server's keep of
+    // the same sha, a part a killed server left, and that keep could delete it before this one moved it into place.
+    [Fact]
+    public void A_binary_is_kept_with_the_time_it_was_copied_not_its_sources()
+    {
+        var store = NewStore();
+        var binary = Path.Combine(store.BaseDirectory, "image.bin");
+        File.WriteAllText(binary, "the bytes an import read");
+        File.SetLastWriteTimeUtc(binary, DateTime.UtcNow.AddDays(-2));
+        var sha = PersistStore.Sha256OfFile(binary);
+        var before = DateTime.UtcNow.AddMinutes(-1);
+
+        Assert.Null(store.KeepBinary(sha, binary));
+
+        Assert.InRange(File.GetLastWriteTimeUtc(store.KeptBinaryPath(sha)!), before, DateTime.UtcNow.AddMinutes(1));
     }
 }

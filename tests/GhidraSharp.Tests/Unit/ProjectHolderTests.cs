@@ -134,4 +134,48 @@ public sealed class ProjectHolderTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    // D197 said a lock file that cannot be opened tells nothing, where the look reads an open the system refuses as in use
+    // as a holder: a handle that shares nothing is a process that has the file.
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void A_lock_file_another_handle_will_not_share_is_a_holder()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "a share mode bars another handle of the same process only on Windows");
+        var dir = Directory.CreateTempSubdirectory("ghs_holder_").FullName;
+        try
+        {
+            using (new FileStream(Path.Combine(dir, PersistStore.ProjectName + ".lock~"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.True(ProjectHolder.HeldNow(dir));
+            }
+            Assert.False(ProjectHolder.HeldNow(dir));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // A file the user may not write says nothing of whether a process has it: the look cannot take the lock to find out.
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void A_lock_file_the_user_may_not_write_tells_nothing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "a read-only attribute refuses an open for writing to its owner only on Windows");
+        var dir = Directory.CreateTempSubdirectory("ghs_holder_").FullName;
+        var channelLock = Path.Combine(dir, PersistStore.ProjectName + ".lock~");
+        try
+        {
+            File.WriteAllText(channelLock, "");
+            File.SetAttributes(channelLock, FileAttributes.ReadOnly);
+
+            Assert.Null(ProjectHolder.HeldNow(dir));
+        }
+        finally
+        {
+            File.SetAttributes(channelLock, FileAttributes.Normal);
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

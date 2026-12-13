@@ -112,8 +112,9 @@ internal sealed record ProjectHolder(int HostPid, DateTime HostStarted, int JvmP
     /// <summary>
     /// Whether a process holds the project in <paramref name="projectDir"/> now, as Ghidra's lock says: a byte-range lock on
     /// <c>&lt;name&gt;.lock~</c>, which the system lets go of when its holder dies. <c>false</c> with no such file, or with
-    /// one nobody locks, as a killed holder leaves it; <c>null</c> where that cannot be told, as on macOS, which takes no
-    /// byte-range lock. Nothing is deleted, and the lock is taken for no longer than the look.
+    /// one nobody locks, as a killed holder leaves it; <c>true</c> where the system refuses the open or the lock as in use;
+    /// <c>null</c> where that cannot be told: on macOS, which takes no byte-range lock, and where the user may not open the
+    /// file to write it (D225). Nothing is deleted, and the lock is taken for no longer than the look.
     /// </summary>
     internal static bool? HeldNow(string projectDir)
     {

@@ -1151,7 +1151,8 @@ below says what an older server answers, it is one that reports this client's wi
   followed, which a copy never holds. Its `note` says what the copy holds of the counts, and the unsaved line names the
   program whose `list_programs` row shows them. On a `snapshot` both say whether another process held the project as the
   copy was taken: if one did, those edits are alive only in it; if none did, they are gone; and where the server cannot
-  tell, on macOS, the line says so. ([D167](docs/mcp/decisions.md), [D197](docs/mcp/decisions.md))
+  tell, on macOS or where the user may not write Ghidra's lock file, the line says so. ([D167](docs/mcp/decisions.md),
+  [D197](docs/mcp/decisions.md), [D225](docs/mcp/decisions.md))
 - A server killed while it saved could leave a program no open could read. Ghidra writes a database file's header last and
   opens the newest file, so the killed save's file, with no header, stood in front of the save before it, and every open
   failed with `Unrecognized file format`. The next open drops that file and opens the program as the save before left it:
