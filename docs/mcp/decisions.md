@@ -6103,8 +6103,9 @@ wrong, and a name that lists what its value may be reads as two options.
   be: that is the description's to say.
 - **A function's name is read one way.** Where a tool acts on a function, `address` takes the function's name too, read by
   `CodeTools.ResolveFunctionAsync` for `decompile`, `function`, `call_arguments`, `call_graph`, `function_fingerprint` and
-  each of `field_access`' `functions`: a value that starts with 0x is an address, even where a function has that text for a name; any other is looked up as a name
-  first, then read as an address where it could be one; a name several functions have is refused with their entries (B14).
+  each of `field_access`' `functions`: a value that starts with 0x is an address, even where a function has that text for a
+  name; any other is looked up as a name first, then read as an address where it could be one; a name several functions
+  have is refused with their entries (B14).
   `call_graph` and `function_fingerprint` read an address only before, so a bare hex value there is tried as a name first
   now. Their `asEntry`, and `decompile`'s, take an address: a name is held by a function already.
 - **`rename` keeps its stricter reading.** It renames a label or a global as well as a function, and it writes, so a value
@@ -6129,3 +6130,34 @@ wrong, and a name that lists what its value may be reads as two options.
   `function_fingerprint` with both entries; `GraphToolsTests` reads `0x0000dead` as the address where a function has that
   name, and `dead` as the function named so; `ListingRepliesTests` reads `listing`'s refusal of a function's name, with and
   without a count; `NavigationToolsTests` refuses `address` with an end, one end alone, and neither.
+
+## D229 — an unknown option's refusal names the option nearest it, in one shape at every depth
+
+**Accepted (adds to D38, whose refusal lists every name the tool takes, and stands).** Six calls in the field each guessed an
+option's name: `nameContains` for `list_functions`' `nameFilter`, `start` for `listing`'s `address`, `value` for
+`find_values`' `min` and `max`, `address` for the names `rename` and `decompile` had then, and `nameOrAddress` for
+`call_graph`'s `address`. D38 refused each with every option the tool takes, and left the caller to pick one from the list.
+
+- **The refusal names the nearest:** `'listing' has no option 'start' (nearest: 'address'); it takes programId, address, ...`,
+  and inside an entry `'open_program' has no option 'file_offset' in memoryPlan[0] (nearest: 'fileOffset'); it takes ...
+  there`. Several unknown names in one call each carry their own, joined by `or`. Where none is near, none is named, and
+  the list stands alone.
+- **The nearest is found by the first of four ways that finds any,** in `ToolOptions.Nearest`: the same letters in another
+  case or with `_` or `-`; a word of the name shared with an option, or one the start of the other (`nameContains` and
+  `nameFilter`, `details` and `detail`); a word for what the parameter rule names one way on every tool (D228), so a place
+  (`location`, `at`, `name`) is `address`, or `start` where the tool takes a range instead, a range's ends (`from`, `to`)
+  are `start` and `end`, or `address` for the first where the tool takes one place, and a value a search bounds is `min` and
+  `max`; last, an option at most a third of the name's letters away, or one for a short name.
+- **One shape, measured.** The six guesses and a `memoryPlan` entry's `file_offset` were sent to a server built before this
+  change, whose call filter is the one the field's build had, and to one built after: each came back as a tool result with
+  `isError` true and one text block, worded alike at the top level and in an entry, and only an unknown tool came back as a
+  JSON-RPC error, -32602. So the field counter's split of the six, three and three, did not come from two shapes of the
+  server's reply; what it read apart was not measured here. 0.7.0, which had no such filter, answered four of the six with
+  an `ArgumentException` for a required option it never got, dropped `nameContains` and went on as if no filter was given,
+  and had no `find_values`.
+- **Two of the six bind now:** `rename` and `decompile` take `address` (D228).
+- Rejected: binding a guess to its nearest. A guess bound silently answers a question the caller may not have asked, which
+  is what D38 refuses.
+- **What holds it:** `ToolOptionsTests` finds the nearest by each way, and none for a name near no option; `ToolsListTests`
+  sends the six guesses to a real server process, and holds that the two now taken bind and each other is refused in the one
+  shape naming its nearest, and an entry's `file_offset` in the same shape.

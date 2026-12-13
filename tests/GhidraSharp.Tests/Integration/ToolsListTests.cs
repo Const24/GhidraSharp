@@ -504,9 +504,10 @@ public sealed class ToolsListTests
         var reply = await client.CallToolAsync("open_program", OpenStatingAnEntryWith("file_offset"), cancellationToken: Ct);
 
         Assert.True(reply.IsError);
-        var text = Text(reply);
-        Assert.Contains("'file_offset' in memoryPlan[0]", text, StringComparison.Ordinal);
-        Assert.Contains("fileOffset", text, StringComparison.Ordinal);
+        // In the shape an option is refused in, the nearest named too (D229).
+        Assert.Matches(
+            @"^An error occurred invoking 'open_program': 'open_program' has no option 'file_offset' in memoryPlan\[0\] \(nearest: 'fileOffset'\); it takes [a-zA-Z, ]+ there$",
+            Text(reply));
     }
 
     [Fact]
@@ -706,6 +707,36 @@ public sealed class ToolsListTests
 
         Assert.True(reply.IsError);
         Assert.Contains("'decompile' takes 'address', and 'nameOrAddress' is 0.7.0's name for it", Text(reply), StringComparison.Ordinal);
+    }
+
+    // The six names callers reached for in the field, each on the tool it was sent to: the two the parameter rule gave
+    // those tools bind (D228), and each other is refused in the one shape, naming the option the tool takes for it (D229).
+    [Theory]
+    [InlineData("list_functions", "nameContains", "'nameFilter'")]
+    [InlineData("listing", "start", "'address'")]
+    [InlineData("find_values", "value", "'min' and 'max'")]
+    [InlineData("rename", "address", null)]
+    [InlineData("decompile", "address", null)]
+    [InlineData("call_graph", "nameOrAddress", "'address'")]
+    public async Task Each_name_callers_guessed_binds_or_is_refused_naming_the_option_taken_for_it(string tool, string guess, string? nearest)
+    {
+        await using var client = await StartAsync();
+        var arguments = new Dictionary<string, object?> { ["programId"] = "no_such_program", [guess] = "0x1000" };
+        if (tool == "rename")
+        {
+            arguments["name"] = "g";
+        }
+
+        var text = Text(await client.CallToolAsync(tool, arguments, cancellationToken: Ct));
+
+        if (nearest is null)
+        {
+            Assert.Contains("no program", text, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Matches($@"^An error occurred invoking '{tool}': '{tool}' has no option '{guess}' \(nearest: {nearest}\); it takes [a-zA-Z, ]+$", text);
+        }
     }
 
     // Every required option, against a program that does not exist: past the check, a call fails on that.

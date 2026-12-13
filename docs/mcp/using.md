@@ -410,7 +410,8 @@ function, as `decompile`, `function`, `call_arguments`, `call_graph` and `functi
 function's name too: a value that starts with `0x` is an address, and any other is looked up as a name first, then read as
 an address, so `dead` is the function named `dead` where there is one, and `0xdead` is always the address. A name several
 functions have is refused with their entries. `rename` takes a symbol's address or its current name in `address`, and
-refuses a value without `0x` that names both. `listing` reads from an address alone, and refuses a name.
+refuses a value without `0x` that names both. `listing` reads from an address alone, and refuses a name. An option under a
+name the tool does not have is refused, and the refusal names the option nearest to it where one is near (D229).
 
 A few are worth knowing about before you need them:
 

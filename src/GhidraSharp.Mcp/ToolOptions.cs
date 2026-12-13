@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -7,7 +8,7 @@ using ModelContextProtocol.Server;
 namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>Holds a call to the options its tool advertises, and says so in the schema (D38).</summary>
-internal static class ToolOptions
+internal static partial class ToolOptions
 {
     // The SDK binds an argument by its exact name and drops the rest, so `details: "full"` looked like a
     // success and answered a question nobody asked.
@@ -24,17 +25,14 @@ internal static class ToolOptions
                 var unknown = arguments.Keys.Where(name => !known.Contains(name, StringComparer.Ordinal)).ToList();
                 if (unknown.Count > 0)
                 {
-                    var takes = known.Count > 0 ? $"it takes {string.Join(", ", known)}" : "it takes none";
-                    throw new McpException(
-                        $"'{tool.Name}' has no option {string.Join(", ", unknown.Select(name => $"'{name}'"))}; {takes}");
+                    throw new McpException(Refusal(tool.Name, unknown, known, path: null));
                 }
                 var properties = tool.InputSchema.GetProperty("properties");
                 foreach (var (name, value) in arguments)
                 {
                     if (UnknownField(value, properties.GetProperty(name), name) is { } field)
                     {
-                        throw new McpException(
-                            $"'{tool.Name}' has no option '{field.Name}' in {field.Path}; it takes {string.Join(", ", field.Known)} there");
+                        throw new McpException(Refusal(tool.Name, [field.Name], field.Known, field.Path));
                     }
                 }
             }
@@ -67,6 +65,104 @@ internal static class ToolOptions
             }
         }
         return arguments;
+    }
+
+    // One shape for an unknown name wherever it stands, each with the options it may have meant (D229).
+    private static string Refusal(string tool, List<string> unknown, List<string> known, string? path)
+    {
+        var names = unknown.Select(name => Nearest(name, known) is { Count: > 0 } nearest
+            ? $"'{name}'{(path is null ? "" : $" in {path}")} (nearest: {string.Join(" and ", nearest.Select(n => $"'{n}'"))})"
+            : $"'{name}'{(path is null ? "" : $" in {path}")}");
+        var takes = known.Count > 0 ? $"it takes {string.Join(", ", known)}" : "it takes none";
+        return $"'{tool}' has no option {string.Join(" or ", names)}; {takes}{(path is null ? "" : " there")}";
+    }
+
+    /// <summary>
+    /// The options of <paramref name="known"/> a caller who sent <paramref name="asked"/> most likely meant, in the first of
+    /// four ways that finds any: the same letters in another case or with separators; a word of the name shared, or one
+    /// the start of the other; a word for what the parameter rule names one way, a place, a range's end or a value bound;
+    /// a name a typo away.
+    /// </summary>
+    internal static IReadOnlyList<string> Nearest(string asked, IReadOnlyList<string> known)
+    {
+        var folded = Fold(asked);
+        if (known.FirstOrDefault(option => Fold(option) == folded) is { } same)
+        {
+            return [same];
+        }
+
+        var words = Words(asked);
+        var shared = known
+            .Select(option => (Option: option, Score: Words(option).Count(word => words.Any(w => SameWord(w, word)))))
+            .Where(o => o.Score > 0)
+            .ToList();
+        if (shared.Count > 0)
+        {
+            var best = shared.Max(o => o.Score);
+            return [.. shared.Where(o => o.Score == best).Select(o => o.Option)];
+        }
+
+        foreach (var (said, options) in RoleWords)
+        {
+            if (said.Contains(folded))
+            {
+                // A place is the one option where the tool takes one, and a range's start where it takes a range instead.
+                var taken = options.Where(known.Contains).ToList();
+                if (taken.Count > 0)
+                {
+                    return options[0] is "address" or "start" ? [taken[0]] : taken;
+                }
+            }
+        }
+
+        var near = known
+            .Select(option => (Option: option, Distance: EditDistance(folded, Fold(option))))
+            .Where(o => o.Distance <= Math.Max(1, folded.Length / 3))
+            .ToList();
+        return near.Count == 0 ? [] : [.. near.Where(o => o.Distance == near.Min(n => n.Distance)).Select(o => o.Option)];
+    }
+
+    // The words callers have used for what the parameter rule names one way on every tool (D228): a place, which is
+    // address; a range's two ends, start and end; and the value a search for numbers bounds by min and max.
+    private static readonly (HashSet<string> Said, string[] Options)[] RoleWords =
+    [
+        (["address", "addr", "location", "loc", "at", "ea", "place", "entry", "name", "function", "func", "functionname", "symbol", "nameoraddress", "addressorcurrentname", "addressorname"], ["address", "start"]),
+        (["start", "from", "begin", "first", "low", "startaddress", "fromaddress"], ["start", "address"]),
+        (["end", "to", "stop", "until", "last", "high", "endaddress", "toaddress"], ["end"]),
+        (["value", "val", "constant", "number", "needle"], ["min", "max"]),
+    ];
+
+    private static readonly HashSet<string> Joiners = ["or", "and", "of", "the", "id"];
+
+    private static string Fold(string name) => name.Replace("_", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
+
+    // programId is program and id, comment_type comment and type, and the joining words say nothing of what is meant.
+    private static List<string> Words(string name) =>
+        [.. WordBreak().Split(name)
+            .Select(word => word.ToLowerInvariant())
+            .Where(word => word.Length > 0 && !Joiners.Contains(word))];
+
+    [GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])|[_-]")]
+    private static partial Regex WordBreak();
+
+    private static bool SameWord(string a, string b) =>
+        a == b || (Math.Min(a.Length, b.Length) >= 3 && (a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal)));
+
+    private static int EditDistance(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var diagonal = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var above = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+                diagonal = above;
+            }
+        }
+        return row[b.Length];
     }
 
     // An entry of an option drops a field it does not have, as the tool drops an option: an entry of memoryPlan stated with

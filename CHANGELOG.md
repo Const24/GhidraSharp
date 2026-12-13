@@ -270,15 +270,16 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `engine_version`, `script_path` and `stdout_bytes`; the journal file keeps the names it was written with. A memory plan given
   back by `open_program`, `list_store` or `markup_history` says `file_offset` for the `fileOffset` that `open_program` takes.
   ([D55](docs/mcp/decisions.md))
-- **Every tool refuses an option under a name it does not have,** and says which names it has. So does a `memoryPlan` entry for
-  a field it does not have, matched in any case as the entry binds it, where a `file_offset` was dropped and left an unmapped
+- **Every tool refuses an option under a name it does not have,** and says which names it has, first the one nearest the name
+  given where one is near, as `(nearest: 'nameFilter')` for a `nameContains`. So does a `memoryPlan` entry for a field it does
+  not have, matched in any case as the entry binds it, where a `file_offset` was dropped and left an unmapped
   range with no bytes. `detail`, `direction`, `commentType` and `encoding` list the values they take in an `enum`, and the tool
   refuses an unknown value and names the ones it takes, where `function` in 0.7.0 answered an unknown `detail` as `summary` and
   `comment` took `1` or `Eol,Pre` as a `commentType`. A client that validates a call against `tools/list` sends only a
   spelling the `enum` lists and refuses any other itself, `FULL`, `eol` or `UTF8` among them, which 0.7.0 had no `enum` to
   refuse by: write a value as its `enum` lists it. Every schema in `tools/list` has `additionalProperties: false`, as does the
   schema of a `memoryPlan` entry. Each `limit` states its ceiling of 1000, and no order of tools is promised.
-  ([D32, D38, D118, D160](docs/mcp/decisions.md))
+  ([D32, D38, D118, D160, D229](docs/mcp/decisions.md))
 - **`decompile`, `function` and `rename` take the place they act on as `address`,** which 0.7.0 named `nameOrAddress` and
   `addressOrCurrentName`. A call in 0.7.0's spelling still binds, but `tools/list` lists `address` alone, so a client that
   validates a call against it refuses the older name itself: write `address`. `call_graph` and `function_fingerprint` take a
