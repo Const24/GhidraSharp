@@ -108,6 +108,18 @@ service GhidraSharpService {
   // What the program's call and flow records cannot show, as counts.
   rpc GetFlowGaps(FlowGapsRequest) returns (FlowGapsReply);
 
+  // The places GetFlowGaps counts, a page at a time in address order: each is an instruction, with the function that
+  // holds it and, for a kind that has one, the place its flow goes to.
+  rpc ListFlowGapSites(FlowGapSitesRequest) returns (FlowGapSitesReply);
+
+  // Runs of bytes the listing holds as nothing, in initialized executable memory, that read as instructions from their
+  // start to one that ends a flow: code no flow reached, as a lead. On a dense instruction set data reads so too.
+  rpc FindUndefinedCode(UndefinedCodeRequest) returns (UndefinedCodeReply);
+
+  // What the instructions of a range are, counted on the server: by mnemonic, the ones another language reads and the
+  // program's does not, and the values loaded from addresses the instructions fix.
+  rpc GetInstructionCensus(InstructionCensusRequest) returns (InstructionCensusReply);
+
   // What the decompiler passes at each recorded call to a function, a page of call sites at a time: each argument's
   // value where it folds to a constant, decompiling each caller.
   rpc CallArguments(CallArgumentsRequest) returns (CallArgumentsReply);
@@ -739,6 +751,10 @@ message ScriptEffectRow {
 message FlowGapsRequest {
   // Any address in each function to count over. Empty counts the whole program.
   repeated string addresses = 1;
+  // Languages to decode the undecodable places under, beside the other variants of the program's processor: any
+  // processor, byte order or size. Each gets a row in decoded_by_variants, a count of 0 included. An id no language
+  // has fails the call.
+  repeated string language_ids = 2;
 }
 
 message FlowGapsReply {
@@ -756,13 +772,206 @@ message FlowGapsReply {
   uint32 undecodable_flow_targets = 6;
   repeated string undecodable_flow_samples = 7;  // the lowest of them, at most 10
   // Each other language of this processor, byte order and address size that decodes the bytes at any of them, with how
-  // many. A language missing part of its processor's instructions shows here as the variant that has them.
+  // many, under that language's default context. A language missing part of its processor's instructions shows here
+  // as the variant that has them. A language the request names has a row whatever it decodes. A place counted in
+  // undecodable_fill_targets is credited to no language.
   repeated VariantDecodes decoded_by_variants = 8;
+
+  // Of undecodable_flow_targets, the places whose 16 bytes are one value repeated: fill, which a wider language
+  // decodes as readily as code. They are in no row of decoded_by_variants or decoded_under_context.
+  uint32 undecodable_fill_targets = 9;
+  // The program's own language with one field of its context register set to another value, where that decodes the
+  // bytes at any of the places: a lead that the refusal there is the context's and not the instruction set's, and no
+  // more, since data decodes under another mode too. Most places first.
+  repeated ContextDecodes decoded_under_context = 10;
+
+  // Places code flows on to that lie inside an instruction, not at its start: one of the two readings is wrong.
+  // Counted by place, with the lowest of them, at most 10.
+  uint32 flows_into_instructions = 11;
+  repeated string flows_into_instruction_samples = 12;
+
+  // Instructions that start off the alignment the program's instructions keep, with the lowest of them, at most 10.
+  // instruction_alignment is the greatest power of two, at most 16, that divides the length of every instruction of
+  // the program, whatever alignment the language declares; an instruction is off it when its start, modulo it,
+  // differs from where most start. 1 leaves nothing to count, and a program with no instruction has the alignment
+  // its language's instructions keep under its default context.
+  uint32 misaligned_instructions = 13;
+  repeated string misaligned_instruction_samples = 14;
+  uint32 instruction_alignment = 15;
+
+  // Calls whose target is known and no function starts there: no call edge shows them. The lowest call sites, at
+  // most 10.
+  uint32 calls_into_no_function = 16;
+  repeated string calls_into_no_function_samples = 17;
+
+  // The lowest instructions counted in unresolved_computed_jumps and in unresolved_call_sites, at most 10 of each.
+  repeated string unresolved_computed_jump_samples = 18;
+  repeated string unresolved_call_site_samples = 19;
+
+  // How many of the places the settings of decoded_under_context were tried at: the lowest of those not counted in
+  // undecodable_fill_targets, at most 1024, which bounds what the trial costs. 0 where the language has no context
+  // register.
+  uint32 context_tried_targets = 20;
 }
 
 message VariantDecodes {
   string language_id = 1;
   uint32 flow_targets = 2;
+}
+
+message ContextDecodes {
+  string field = 1;         // a field of the language's context register, as the language names it
+  uint64 value = 2;         // the value it was set to
+  uint32 flow_targets = 3;  // how many of the places decode with it
+}
+
+message FlowGapSitesRequest {
+  // Which kinds to list; empty lists every kind. unresolved_computed_jump, unresolved_call_site,
+  // undecodable_flow_target, call_into_no_function, flow_into_instruction, misaligned_instruction. Another is refused.
+  repeated string kinds = 1;
+  // The instructions to walk, both ends included. Empty start: the lowest address. Empty end: the highest.
+  string start = 2;
+  string end = 3;
+  // How many rows at most. 0 => 100; more than 1000 is refused.
+  uint32 limit = 4;
+}
+
+message FlowGapSite {
+  string kind = 1;
+  string address = 2;         // the instruction
+  string function_entry = 3;  // the function holding it; empty when none does
+  string function_name = 4;
+  // Where its flow goes: the place that does not decode, the address inside an instruction, or the called address
+  // no function starts at. Empty for the other kinds.
+  string target = 5;
+  // call_into_no_function: the function whose body holds the target, when one does. The call then goes into the
+  // middle of that function, and a function defined at the target is carved out of it. Empty when no function holds
+  // the target, and for the other kinds.
+  string target_function_entry = 6;
+  string target_function_name = 7;
+}
+
+message FlowGapSitesReply {
+  bool success = 1;
+  string error = 2;
+  repeated FlowGapSite sites = 3;
+  // Where the next page starts, as a start; empty when the walk reached the end of the range.
+  string next_start = 4;
+}
+
+message UndefinedCodeRequest {
+  // The bytes to sweep, both ends included. Empty start: the lowest address. Empty end: the highest.
+  string start = 1;
+  string end = 2;
+  // The fewest instructions a run holds, the one that ends it and its delay slots counted. 0 => 3; more than 4096 is
+  // refused.
+  uint32 min_instructions = 3;
+  // How many rows at most. 0 => 100; more than 1000 is refused.
+  uint32 limit = 4;
+  // False: the sweep stops once the page is full and the next run is known, so a page costs what its runs cost to
+  // find. True: it goes on past a full page, to the end of the range or to as many instructions as one call reads,
+  // and total counts every run it met.
+  bool count_all = 5;
+}
+
+message UndefinedCodeRun {
+  string address = 1;       // where the run starts
+  uint64 length = 2;        // its bytes, to the end of the instruction that ends it or of that one's delay slots
+  uint32 instructions = 3;
+  string ends_with = 4;     // return, jump, computed_jump or call (one that does not return)
+}
+
+message UndefinedCodeReply {
+  bool success = 1;
+  string error = 2;
+  repeated UndefinedCodeRun runs = 3;  // the lowest, in address order
+  // Where the next page starts, as a start: the first run not in runs, or stopped_at when the sweep met none past
+  // them. Empty when runs holds every run of the range.
+  string next_start = 4;
+  // How many runs the sweep found from start to stopped_at, or to the end of the range when complete; the ones in
+  // runs are among them.
+  uint32 total = 5;
+  // False when the sweep stopped short of the end of the range: at the first run past a full page without count_all,
+  // or having read as many instructions as one call reads, a page full or not.
+  bool complete = 6;
+  // Where a sweep that is not complete stopped: no run at or above it is in total. With count_all it lies past
+  // next_start when the sweep met a run past the page, and a count goes on from here while the pages go on from
+  // next_start. Empty when complete.
+  string stopped_at = 7;
+}
+
+message InstructionCensusRequest {
+  // The range to count over, both ends included. Empty start: the lowest address. Empty end: the highest.
+  string start = 1;
+  string end = 2;
+  // The language to read the bytes under; empty for the program's own. Another language is read under its default
+  // context, and takes a walk of bytes.
+  string language_id = 3;
+  // "listing": the instructions the listing holds. "bytes": every initialized executable byte the listing does not
+  // hold as data, read as instructions from the start of each run. Empty: listing with no language named, bytes
+  // with one. Another word is refused, and so is listing with a language that is not the program's.
+  string walk = 4;
+  // Loaded values are counted by range, each range the values that agree above this many low bits. 0 => 16; more
+  // than 64 is refused.
+  uint32 value_bits = 5;
+  // How many rows at most in each of mnemonics, variant_only and value_ranges. 0 => 100; more than 1000 is refused.
+  uint32 limit = 6;
+}
+
+message CensusMnemonic {
+  string mnemonic = 1;          // an instruction in a delay slot counts under the name it has outside one
+  uint64 count = 2;
+  repeated string samples = 3;  // variant_only: the lowest addresses, at most 5
+}
+
+message CensusLoad {
+  string address = 1;       // the instruction
+  string read_address = 2;  // the address it reads
+  uint64 value = 3;         // what the program's bytes hold there, in the language's byte order
+  uint32 size = 4;          // how many bytes it reads
+}
+
+message CensusValueRange {
+  uint64 start = 1;
+  uint64 end = 2;                   // included
+  uint64 loads = 3;
+  repeated CensusLoad samples = 4;  // the lowest, at most 3
+}
+
+message InstructionCensusReply {
+  bool success = 1;
+  string error = 2;
+  string language_id = 3;  // the language read under
+  string walk = 4;         // listing or bytes: what was walked
+  // A listing walk: the alignment the program's instructions keep, as GetFlowGaps measures it. A walk of bytes: the
+  // alignment the walk reads at, and how far it steps past a place that reads as nothing. Under the program's
+  // language that is the program's; under another, the one that language's instructions keep under its default
+  // context, whatever it declares.
+  uint32 alignment = 5;
+  uint64 instructions = 6;         // the instructions counted
+  uint64 instruction_bytes = 7;
+  // A walk of bytes: bytes at places that read as no instruction, bytes of fill passed over, and bytes the listing
+  // holds as data, which are not read.
+  uint64 undecodable_bytes = 8;
+  uint64 fill_bytes = 9;
+  uint64 data_bytes = 10;
+  // A listing walk: instructions that start off the alignment, counted here and in nothing else.
+  uint64 misaligned_instructions = 11;
+  uint32 mnemonics_total = 12;
+  repeated CensusMnemonic mnemonics = 13;  // most first
+  // Under a language that is not the program's: the instructions it reads where the program's language reads none.
+  uint64 variant_only_instructions = 14;
+  uint32 variant_only_mnemonics = 15;
+  repeated CensusMnemonic variant_only = 16;  // most first
+  // Reads from an address the instruction fixes, as a load relative to the program counter is: how many, and how many
+  // of them read where the program has no bytes, or more than 8, and are in no range.
+  uint64 loads = 17;
+  uint64 loads_without_value = 18;
+  uint32 value_ranges_total = 19;
+  repeated CensusValueRange value_ranges = 20;  // most loads first
+  // Where the next call goes on, as a start: the walk stopped there, having read as many instructions as one call
+  // reads. Empty when it reached the end of the range.
+  string next_start = 21;
 }
 
 message CreateProjectRequest {

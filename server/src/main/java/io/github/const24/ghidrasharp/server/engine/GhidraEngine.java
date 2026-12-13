@@ -155,8 +155,44 @@ public interface GhidraEngine {
      * Count what the call and flow records cannot show.
      *
      * @param addresses any address in each function to count over; empty counts the whole program.
+     * @param languageIds languages to decode the undecodable places under, beside the processor's own variants.
      */
-    FlowGapsResult flowGaps(List<String> addresses);
+    FlowGapsResult flowGaps(List<String> addresses, List<String> languageIds);
+
+    /**
+     * The gaps {@link #flowGaps} counts, at the instructions of a range, a page at a time in address order.
+     *
+     * @param kinds which kinds to list; empty lists every kind.
+     * @param start the first address walked; empty for the lowest.
+     * @param end the last address walked; empty for the highest.
+     * @param limit how many rows at most; 0 for 100.
+     */
+    FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit);
+
+    /**
+     * Runs of undefined bytes in initialized executable memory that read as instructions from their start to one that
+     * ends a flow, a page at a time in address order.
+     *
+     * @param start the first address swept; empty for the lowest.
+     * @param end the last address swept; empty for the highest.
+     * @param minInstructions the fewest instructions a run holds; 0 for 3.
+     * @param limit how many rows at most; 0 for 100.
+     * @param countAll whether the sweep goes on past a full page to count the runs beyond it.
+     */
+    UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll);
+
+    /**
+     * Count the instructions of a range by mnemonic, the ones another language reads and the program's does not, and
+     * the values loaded from addresses the instructions fix.
+     *
+     * @param start the first address counted; empty for the lowest.
+     * @param end the last address counted; empty for the highest.
+     * @param languageId the language to read under; empty for the program's own.
+     * @param walk {@code listing}, {@code bytes}, or empty for the one the language takes.
+     * @param valueBits the low bits a range of loaded values spans; 0 for 16.
+     * @param limit how many rows at most in each list; 0 for 100.
+     */
+    CensusResult instructionCensus(String start, String end, String languageId, String walk, int valueBits, int limit);
 
     /**
      * What the decompiler passes at each recorded call to the function holding {@code address}, from {@code offset}
@@ -793,17 +829,85 @@ public interface GhidraEngine {
     record ScriptEffectRow(String kind, String address, String oldValue, String newValue, String commentSlot) {
     }
 
+    /** A count, and the lowest addresses counted, at most 10. */
+    record Tally(int count, List<String> samples) {
+        public static final Tally NONE = new Tally(0, List.of());
+    }
+
     /** What the call and flow records of a program cannot show. */
-    record FlowGapsResult(boolean success, String error, int unresolvedComputedJumps, int unresolvedCallSites, int unattributedCallRefs,
-                          int undecodableFlowTargets, List<String> undecodableFlowSamples, List<VariantDecodes> decodedByVariants) {
+    record FlowGapsResult(boolean success, String error, Tally unresolvedComputedJumps, Tally unresolvedCallSites, int unattributedCallRefs,
+                          Tally undecodableFlowTargets, int undecodableFillTargets, List<VariantDecodes> decodedByVariants,
+                          List<ContextDecodes> decodedUnderContext, Tally flowsIntoInstructions, Tally misalignedInstructions,
+                          int instructionAlignment, Tally callsIntoNoFunction, int contextTriedTargets) {
 
         public static FlowGapsResult failure(String error) {
-            return new FlowGapsResult(false, error, 0, 0, 0, 0, List.of(), List.of());
+            return new FlowGapsResult(false, error, Tally.NONE, Tally.NONE, 0, Tally.NONE, 0, List.of(), List.of(), Tally.NONE,
+                    Tally.NONE, 0, Tally.NONE, 0);
         }
     }
 
-    /** How many of the places flow went on to and could not decode another variant of the processor decodes. */
+    /** How many of the places flow went on to and could not decode a language decodes, under its default context. */
     record VariantDecodes(String languageId, int flowTargets) {
+    }
+
+    /** How many of those places the program's own language decodes with one field of its context set to a value. */
+    record ContextDecodes(String field, long value, int flowTargets) {
+    }
+
+    /**
+     * One gap at one instruction: the function holding it, where its flow goes for a kind that has a place, and for a
+     * call to where no function starts, the function whose body holds that place; empty where there is none.
+     */
+    record FlowGapSite(String kind, String address, String functionEntry, String functionName, String target,
+                       String targetFunctionEntry, String targetFunctionName) {
+    }
+
+    /** A page of gaps in address order; nextStart is empty when the walk reached the end of its range. */
+    record FlowGapSitesResult(boolean success, String error, List<FlowGapSite> sites, String nextStart) {
+
+        public static FlowGapSitesResult failure(String error) {
+            return new FlowGapSitesResult(false, error, List.of(), "");
+        }
+    }
+
+    /** A run of undefined bytes that reads as instructions to one that ends a flow. */
+    record UndefinedCodeRun(String address, long length, int instructions, String endsWith) {
+    }
+
+    /**
+     * A page of such runs. complete is false when the sweep stopped short of the end of its range, and stoppedAt is
+     * then where: total counts the runs below it, and nextStart is where the next page starts.
+     */
+    record UndefinedCodeResult(boolean success, String error, List<UndefinedCodeRun> runs, String nextStart, int total, boolean complete,
+                               String stoppedAt) {
+
+        public static UndefinedCodeResult failure(String error) {
+            return new UndefinedCodeResult(false, error, List.of(), "", 0, false, "");
+        }
+    }
+
+    /** A mnemonic and how many instructions have it; samples are the lowest addresses, where a list gives them. */
+    record CensusMnemonic(String mnemonic, long count, List<String> samples) {
+    }
+
+    /** One read from an address its instruction fixes, and the value the program's bytes hold there. */
+    record CensusLoad(String address, String readAddress, long value, int size) {
+    }
+
+    /** The loads whose values lie in one range, both ends included. */
+    record CensusValueRange(long start, long end, long loads, List<CensusLoad> samples) {
+    }
+
+    /** What the instructions of a range are, by count. */
+    record CensusResult(boolean success, String error, String languageId, String walk, int alignment, long instructions, long instructionBytes,
+                        long undecodableBytes, long fillBytes, long dataBytes, long misalignedInstructions, int mnemonicsTotal,
+                        List<CensusMnemonic> mnemonics, long variantOnlyInstructions, int variantOnlyMnemonics,
+                        List<CensusMnemonic> variantOnly, long loads, long loadsWithoutValue, int valueRangesTotal,
+                        List<CensusValueRange> valueRanges, String nextStart) {
+
+        public static CensusResult failure(String error) {
+            return new CensusResult(false, error, "", "", 0, 0, 0, 0, 0, 0, 0, 0, List.of(), 0, 0, List.of(), 0, 0, 0, List.of(), "");
+        }
     }
 
     /** A page of the calls to one function, and what each passes. */

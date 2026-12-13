@@ -165,8 +165,23 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public FlowGapsResult flowGaps(java.util.List<String> addresses) {
+    public FlowGapsResult flowGaps(java.util.List<String> addresses, java.util.List<String> languageIds) {
         return FlowGapsResult.failure("GetFlowGaps not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public FlowGapSitesResult flowGapSites(java.util.List<String> kinds, String start, String end, int limit) {
+        return FlowGapSitesResult.failure("ListFlowGapSites not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll) {
+        return UndefinedCodeResult.failure("FindUndefinedCode not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public CensusResult instructionCensus(String start, String end, String languageId, String walk, int valueBits, int limit) {
+        return CensusResult.failure("GetInstructionCensus not implemented yet (StubEngine)");
     }
 
     @Override

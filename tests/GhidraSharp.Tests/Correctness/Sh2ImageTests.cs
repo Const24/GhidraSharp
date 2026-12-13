@@ -93,7 +93,7 @@ public sealed class Sh2ImageTests
         Assert.Equal(1, ToolReply.Field(head, "into_image"));
         Assert.Null(ToolReply.Field(head, "note"));
         Assert.Null(ToolReply.Field(import, "decode_sample"));
-        Assert.Null(ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "decode_sample"));
+        Assert.Null(ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "decode_sample"));
         await using var stated = Bench.Create();
         Assert.Null(ToolReply.Field(EntryReport(await stated.OpenAsync(Sh2Image.Build(), Sh2Image.Base)), "head_pointers"));
     }
@@ -168,7 +168,7 @@ public sealed class Sh2ImageTests
         Assert.Contains(points, (string)ToolReply.Field(sample, "note")!, StringComparison.Ordinal);
 
         // A caller that no longer has the import's reply gets the sample from the survey of a program with no function.
-        var surveyed = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "decode_sample")!;
+        var surveyed = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "decode_sample")!;
         Assert.Equal(runs, ToolReply.Field(surveyed, "starting_a_run"));
         Assert.Equal(10, ToolReply.Field(surveyed, "uniform_fill"));
         Assert.Contains(points, (string)ToolReply.Field(surveyed, "note")!, StringComparison.Ordinal);
@@ -812,7 +812,7 @@ public sealed class Sh2ImageTests
             new Dictionary<string, int> { [Sh2Image.Sh2A] = 1 },
             (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!);
 
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         Assert.Equal(1, ToolReply.Field(survey, "undecodable_flow_targets"));
     }
 
@@ -825,7 +825,7 @@ public sealed class Sh2ImageTests
         var import = ToolReply.Field(opened, "import")!;
         Assert.Equal(0, ToolReply.Field(import, "undecodable_flow_targets"));
         Assert.Null(ToolReply.Field(import, "undecodable"));
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         Assert.Equal(0, ToolReply.Field(survey, "undecodable_flow_targets"));
         Assert.Null(ToolReply.Field(survey, "undecodable"));
     }

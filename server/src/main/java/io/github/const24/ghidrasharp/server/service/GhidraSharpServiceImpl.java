@@ -35,6 +35,18 @@ import io.github.const24.ghidrasharp.proto.OpenProgramReply;
 import io.github.const24.ghidrasharp.proto.PlacedEntry;
 import io.github.const24.ghidrasharp.proto.ScriptEffects;
 import io.github.const24.ghidrasharp.proto.ScriptEffectRow;
+import io.github.const24.ghidrasharp.proto.CensusLoad;
+import io.github.const24.ghidrasharp.proto.CensusMnemonic;
+import io.github.const24.ghidrasharp.proto.CensusValueRange;
+import io.github.const24.ghidrasharp.proto.ContextDecodes;
+import io.github.const24.ghidrasharp.proto.InstructionCensusReply;
+import io.github.const24.ghidrasharp.proto.InstructionCensusRequest;
+import io.github.const24.ghidrasharp.proto.UndefinedCodeReply;
+import io.github.const24.ghidrasharp.proto.UndefinedCodeRequest;
+import io.github.const24.ghidrasharp.proto.UndefinedCodeRun;
+import io.github.const24.ghidrasharp.proto.FlowGapSite;
+import io.github.const24.ghidrasharp.proto.FlowGapSitesReply;
+import io.github.const24.ghidrasharp.proto.FlowGapSitesRequest;
 import io.github.const24.ghidrasharp.proto.FlowGapsRequest;
 import io.github.const24.ghidrasharp.proto.FlowGapsReply;
 import io.github.const24.ghidrasharp.proto.CallArgument;
@@ -976,21 +988,62 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void getFlowGaps(FlowGapsRequest request, StreamObserver<FlowGapsReply> responseObserver) {
-        GhidraEngine.FlowGapsResult r = engine.flowGaps(request.getAddressesList());
+        GhidraEngine.FlowGapsResult r = engine.flowGaps(request.getAddressesList(), request.getLanguageIdsList());
         responseObserver.onNext(FlowGapsReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
-                .setUnresolvedComputedJumps(r.unresolvedComputedJumps())
-                .setUnresolvedCallSites(r.unresolvedCallSites())
+                .setUnresolvedComputedJumps(r.unresolvedComputedJumps().count())
+                .addAllUnresolvedComputedJumpSamples(r.unresolvedComputedJumps().samples())
+                .setUnresolvedCallSites(r.unresolvedCallSites().count())
+                .addAllUnresolvedCallSiteSamples(r.unresolvedCallSites().samples())
                 .setUnattributedCallRefs(r.unattributedCallRefs())
-                .setUndecodableFlowTargets(r.undecodableFlowTargets())
-                .addAllUndecodableFlowSamples(r.undecodableFlowSamples())
+                .setUndecodableFlowTargets(r.undecodableFlowTargets().count())
+                .addAllUndecodableFlowSamples(r.undecodableFlowTargets().samples())
+                .setUndecodableFillTargets(r.undecodableFillTargets())
                 .addAllDecodedByVariants(r.decodedByVariants().stream()
                         .map(v -> VariantDecodes.newBuilder()
                                 .setLanguageId(v.languageId())
                                 .setFlowTargets(v.flowTargets())
                                 .build())
                         .toList())
+                .addAllDecodedUnderContext(r.decodedUnderContext().stream()
+                        .map(c -> ContextDecodes.newBuilder()
+                                .setField(c.field())
+                                .setValue(c.value())
+                                .setFlowTargets(c.flowTargets())
+                                .build())
+                        .toList())
+                .setFlowsIntoInstructions(r.flowsIntoInstructions().count())
+                .addAllFlowsIntoInstructionSamples(r.flowsIntoInstructions().samples())
+                .setMisalignedInstructions(r.misalignedInstructions().count())
+                .addAllMisalignedInstructionSamples(r.misalignedInstructions().samples())
+                .setInstructionAlignment(r.instructionAlignment())
+                .setCallsIntoNoFunction(r.callsIntoNoFunction().count())
+                .addAllCallsIntoNoFunctionSamples(r.callsIntoNoFunction().samples())
+                .setContextTriedTargets(r.contextTriedTargets())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listFlowGapSites(FlowGapSitesRequest request, StreamObserver<FlowGapSitesReply> responseObserver) {
+        GhidraEngine.FlowGapSitesResult r =
+                engine.flowGapSites(request.getKindsList(), request.getStart(), request.getEnd(), request.getLimit());
+        responseObserver.onNext(FlowGapSitesReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .addAllSites(r.sites().stream()
+                        .map(site -> FlowGapSite.newBuilder()
+                                .setKind(site.kind())
+                                .setAddress(site.address())
+                                .setFunctionEntry(site.functionEntry())
+                                .setFunctionName(site.functionName())
+                                .setTarget(site.target())
+                                .setTargetFunctionEntry(site.targetFunctionEntry())
+                                .setTargetFunctionName(site.targetFunctionName())
+                                .build())
+                        .toList())
+                .setNextStart(r.nextStart())
                 .build());
         responseObserver.onCompleted();
     }
@@ -1032,6 +1085,77 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         }
         responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
+    }
+
+    @Override
+    public void findUndefinedCode(UndefinedCodeRequest request, StreamObserver<UndefinedCodeReply> responseObserver) {
+        GhidraEngine.UndefinedCodeResult r = engine.findUndefinedCode(
+                request.getStart(), request.getEnd(), request.getMinInstructions(), request.getLimit(), request.getCountAll());
+        responseObserver.onNext(UndefinedCodeReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .addAllRuns(r.runs().stream()
+                        .map(run -> UndefinedCodeRun.newBuilder()
+                                .setAddress(run.address())
+                                .setLength(run.length())
+                                .setInstructions(run.instructions())
+                                .setEndsWith(run.endsWith())
+                                .build())
+                        .toList())
+                .setNextStart(r.nextStart())
+                .setTotal(r.total())
+                .setComplete(r.complete())
+                .setStoppedAt(r.stoppedAt())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void getInstructionCensus(InstructionCensusRequest request, StreamObserver<InstructionCensusReply> responseObserver) {
+        GhidraEngine.CensusResult r = engine.instructionCensus(request.getStart(), request.getEnd(), request.getLanguageId(),
+                request.getWalk(), request.getValueBits(), request.getLimit());
+        responseObserver.onNext(InstructionCensusReply.newBuilder()
+                .setSuccess(r.success())
+                .setError(nullToEmpty(r.error()))
+                .setLanguageId(r.languageId())
+                .setWalk(r.walk())
+                .setAlignment(r.alignment())
+                .setInstructions(r.instructions())
+                .setInstructionBytes(r.instructionBytes())
+                .setUndecodableBytes(r.undecodableBytes())
+                .setFillBytes(r.fillBytes())
+                .setDataBytes(r.dataBytes())
+                .setMisalignedInstructions(r.misalignedInstructions())
+                .setMnemonicsTotal(r.mnemonicsTotal())
+                .addAllMnemonics(r.mnemonics().stream().map(GhidraSharpServiceImpl::censusMnemonic).toList())
+                .setVariantOnlyInstructions(r.variantOnlyInstructions())
+                .setVariantOnlyMnemonics(r.variantOnlyMnemonics())
+                .addAllVariantOnly(r.variantOnly().stream().map(GhidraSharpServiceImpl::censusMnemonic).toList())
+                .setLoads(r.loads())
+                .setLoadsWithoutValue(r.loadsWithoutValue())
+                .setValueRangesTotal(r.valueRangesTotal())
+                .addAllValueRanges(r.valueRanges().stream()
+                        .map(range -> CensusValueRange.newBuilder()
+                                .setStart(range.start())
+                                .setEnd(range.end())
+                                .setLoads(range.loads())
+                                .addAllSamples(range.samples().stream()
+                                        .map(load -> CensusLoad.newBuilder()
+                                                .setAddress(load.address())
+                                                .setReadAddress(load.readAddress())
+                                                .setValue(load.value())
+                                                .setSize(load.size())
+                                                .build())
+                                        .toList())
+                                .build())
+                        .toList())
+                .setNextStart(r.nextStart())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    private static CensusMnemonic censusMnemonic(GhidraEngine.CensusMnemonic row) {
+        return CensusMnemonic.newBuilder().setMnemonic(row.mnemonic()).setCount(row.count()).addAllSamples(row.samples()).build();
     }
 
     @Override

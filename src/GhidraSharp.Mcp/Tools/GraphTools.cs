@@ -17,8 +17,13 @@ public sealed partial class GraphTools
     // One error can otherwise fill a context window (B14).
     private const int TargetsShown = 20;
 
+    // "No call is recorded out of this function" was false wherever it called an address where no function starts:
+    // the call is on record, and only the edge is missing (D-A1-2).
     private const string CalleesScope =
-        "no call is recorded out of this function. Neither an indirect call analysis did not resolve nor a jump into another function is counted: " +
+        "no call into a function is recorded out of this function. A call to an address where no function starts is no " +
+        "edge, and calls_into_no_function counts those: function with detail 'calls' lists every call on record from the " +
+        "body. Neither an " +
+        "indirect call analysis did not resolve nor a jump into another function is counted: " +
         "xrefs with direction 'function' lists every recorded reference out of it.";
 
     [McpServerTool(Name = "call_graph", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -36,7 +41,9 @@ public sealed partial class GraphTools
         "are the direct calls analysis recorded and a thunk's forward to its target, marked thunk. An indirect " +
         "call it did not resolve is no edge, so neither an empty reply nor not_reached proves there is no call: " +
         "over the functions this walk touched, unattributed_call_refs counts calls into them from code in no " +
-        "function, which have no caller to show, and unresolved_call_sites counts their calls with no known target. " +
+        "function, which have no caller to show, unresolved_call_sites counts their calls with no known target, and " +
+        "calls_into_no_function counts their calls to a known address where no function starts, with the lowest call " +
+        "sites: such a call is no edge until define_function makes its target one, and flow_gaps lists every one. " +
         "They are counts of what is known to be missing, and zero does not mean the graph is complete.")]
     public static async Task<object> CallGraph(
         SessionManager sessions,
@@ -129,7 +136,9 @@ public sealed partial class GraphTools
                 functions_not_disassembled = undecoded.Count > 0 ? undecoded.Select(Row).ToList() : null,
                 unattributed_call_refs = searched.UnattributedCallRefs,
                 unresolved_call_sites = searched.UnresolvedCallSites,
-                notice = PathNotice(root, goal, why, limitDepth, search, undecoded),
+                calls_into_no_function = searched.CallsIntoNoFunction,
+                calls_into_no_function_samples = Samples(searched.CallsIntoNoFunctionSamples),
+                notice = PathNotice(root, goal, why, limitDepth, search, undecoded, searched),
             };
         }
 
@@ -154,7 +163,9 @@ public sealed partial class GraphTools
             unexpanded_at_depth = walk.UnexpandedAtDepth > 0 ? walk.UnexpandedAtDepth : (int?)null,
             unattributed_call_refs = gaps.UnattributedCallRefs,
             unresolved_call_sites = gaps.UnresolvedCallSites,
-            notice = page.Notice ?? (page.Total == 0 ? EmptyWalkNotice(direction, root, stoppedBy) : null),
+            calls_into_no_function = gaps.CallsIntoNoFunction,
+            calls_into_no_function_samples = Samples(gaps.CallsIntoNoFunctionSamples),
+            notice = page.Notice ?? (page.Total == 0 ? EmptyWalkNotice(direction, root, stoppedBy, gaps) : null),
         };
     }
 
@@ -224,15 +235,21 @@ public sealed partial class GraphTools
         return undecoded;
     }
 
-    private static string? EmptyWalkNotice(string direction, CallNode root, string stoppedBy) => stoppedBy switch
+    private static string? EmptyWalkNotice(string direction, CallNode root, string stoppedBy, FlowGaps gaps) => stoppedBy switch
     {
         "depth" => "depth 0 walks nothing, and this function has edges to walk.",
         "imported" => $"'{root.Name}' is imported: its code is not in this program, so nothing is recorded out of it. direction 'up' walks its callers.",
         "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so no call out of it can be recorded. It is not a leaf.",
-        _ => direction == "up" ? CodeTools.CallersScope : CalleesScope,
+        _ when direction == "up" => CodeTools.CallersScope,
+        _ when gaps.CallsIntoNoFunction > 0 =>
+            $"no call into a function is recorded out of this function, and {gaps.CallsIntoNoFunction} of its calls go to an address " +
+            $"where no function starts, the first from {gaps.CallsIntoNoFunctionSamples[0]}: each is on record and no edge. function " +
+            "with detail 'calls' lists them, and flow_gaps names the function whose body holds a target, when one does: " +
+            "define_function at a target makes its edge, and splits that function where the target lies inside one.",
+        _ => CalleesScope,
     };
 
-    private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search, List<CallNode> undecoded) => stoppedBy switch
+    private static string? PathNotice(CallNode root, CallNode goal, string stoppedBy, int depth, CallWalk search, List<CallNode> undecoded, FlowGaps searched) => stoppedBy switch
     {
         "not_disassembled" when undecoded.Count > 0 && undecoded[0] != root =>
             $"the search ran out of edges, but nothing is disassembled at the entry of '{undecoded[0].Name}' at {undecoded[0].Entry}" +
@@ -245,7 +262,11 @@ public sealed partial class GraphTools
                 : $"No search goes deeper: a 'down' walk from '{root.Name}' marks with edges_past_depth each function a new search can start from."),
         "imported" => $"'{root.Name}' is imported: its code is not in this program, so there is nothing to search from.",
         "not_disassembled" => $"nothing in the body of '{root.Name}' is disassembled, so there is nothing to search from.",
-        _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}' at {goal.Entry}. Neither an indirect call analysis did not resolve nor a jump into another function is an edge, so this does not prove there is no call.",
+        _ => $"no chain of recorded calls leads from '{root.Name}' to '{goal.Name}' at {goal.Entry}. Neither an indirect call analysis did not resolve nor a jump into another function is an edge, " +
+            (searched.CallsIntoNoFunction > 0
+                ? $"and {searched.CallsIntoNoFunction} calls of the functions searched go to an address where no function starts, the first from {searched.CallsIntoNoFunctionSamples[0]}, which is no edge either, "
+                : "nor is a call to an address where no function starts, ") +
+            "so this does not prove there is no call.",
     };
 
     // Both lists, because each answers only for itself and a name can be in both: asking one first chooses

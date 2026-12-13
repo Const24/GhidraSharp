@@ -46,6 +46,7 @@ import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.ExternalManager;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.lang.InstructionBlock;
+import ghidra.program.model.lang.Language;
 import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
@@ -112,6 +113,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
@@ -813,16 +815,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public FlowGapsResult flowGaps(List<String> addresses) {
+    public FlowGapsResult flowGaps(List<String> addresses, List<String> languageIds) {
         try {
             synchronized (lock) {
                 if (program == null) {
                     return FlowGapsResult.failure("no program open; call OpenProgram first");
                 }
+                List<Language> named;
+                try {
+                    named = VariantDecoding.named(languageIds);
+                } catch (IllegalArgumentException e) {
+                    return FlowGapsResult.failure(e.getMessage());
+                }
                 FlowGapCounter counter = new FlowGapCounter(program);
                 if (addresses.isEmpty()) {
                     counter.countWholeProgram();
-                    return counter.result();
+                    return counter.result(named);
                 }
                 for (String text : addresses) {
                     Address at = parseAddress(text);
@@ -835,10 +843,135 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         counter.countFunction(function);
                     }
                 }
-                return counter.result();
+                return counter.result(named);
             }
         } catch (Exception e) {
             return FlowGapsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public FlowGapSitesResult flowGapSites(List<String> kinds, String start, String end, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FlowGapSitesResult.failure("no program open; call OpenProgram first");
+                }
+                for (String kind : kinds) {
+                    if (!FlowGapCounter.KINDS.contains(kind)) {
+                        return FlowGapSitesResult.failure("no kind " + kind + "; the kinds are " + String.join(", ", FlowGapCounter.KINDS));
+                    }
+                }
+                if (limit < 0 || limit > FlowGapCounter.MAX_SITES) {
+                    return FlowGapSitesResult.failure("limit " + limit + " is out of range: 0 for " + FlowGapCounter.DEFAULT_SITES
+                            + ", at most " + FlowGapCounter.MAX_SITES);
+                }
+                AddressSetView range;
+                try {
+                    range = rangeOf(start, end);
+                } catch (IllegalArgumentException e) {
+                    return FlowGapSitesResult.failure(e.getMessage());
+                }
+                return new FlowGapCounter(program).sites(
+                        kinds.isEmpty() ? Set.copyOf(FlowGapCounter.KINDS) : Set.copyOf(kinds), range,
+                        limit == 0 ? FlowGapCounter.DEFAULT_SITES : limit);
+            }
+        } catch (Exception e) {
+            return FlowGapSitesResult.failure(describe(e));
+        }
+    }
+
+    // The addresses from a start to an end, both included, each defaulting to the program's own; a bad one, or a start
+    // above its end, throws in words for the caller. Called under the lock, with a program open.
+    private AddressSetView rangeOf(String start, String end) {
+        Address from = start.isBlank() ? program.getMinAddress() : parseAddress(start);
+        Address to = end.isBlank() ? program.getMaxAddress() : parseAddress(end);
+        if (from == null || to == null) {
+            throw new IllegalArgumentException("bad address: " + (from == null ? start : end));
+        }
+        if (from.getAddressSpace().equals(to.getAddressSpace()) && from.compareTo(to) > 0) {
+            throw new IllegalArgumentException("start " + from + " is above end " + to);
+        }
+        return program.getAddressFactory().getAddressSet(from, to);
+    }
+
+    @Override
+    public UndefinedCodeResult findUndefinedCode(String start, String end, int minInstructions, int limit, boolean countAll) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return UndefinedCodeResult.failure("no program open; call OpenProgram first");
+                }
+                if (minInstructions < 0 || minInstructions > UndefinedCodeSweep.LONGEST_RUN) {
+                    return UndefinedCodeResult.failure("min_instructions " + minInstructions + " is out of range: 0 for "
+                            + UndefinedCodeSweep.DEFAULT_FLOOR + ", at most " + UndefinedCodeSweep.LONGEST_RUN);
+                }
+                if (limit < 0 || limit > UndefinedCodeSweep.MAX_RUNS) {
+                    return UndefinedCodeResult.failure("limit " + limit + " is out of range: 0 for " + UndefinedCodeSweep.DEFAULT_RUNS
+                            + ", at most " + UndefinedCodeSweep.MAX_RUNS);
+                }
+                AddressSetView range;
+                try {
+                    range = rangeOf(start, end);
+                } catch (IllegalArgumentException e) {
+                    return UndefinedCodeResult.failure(e.getMessage());
+                }
+                return UndefinedCodeSweep.sweep(program, range,
+                        minInstructions == 0 ? UndefinedCodeSweep.DEFAULT_FLOOR : minInstructions,
+                        limit == 0 ? UndefinedCodeSweep.DEFAULT_RUNS : limit, countAll);
+            }
+        } catch (Exception e) {
+            return UndefinedCodeResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public CensusResult instructionCensus(String start, String end, String languageId, String walk, int valueBits, int limit) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return CensusResult.failure("no program open; call OpenProgram first");
+                }
+                if (limit < 0 || limit > InstructionCensus.MAX_ROWS) {
+                    return CensusResult.failure("limit " + limit + " is out of range: 0 for " + InstructionCensus.DEFAULT_ROWS
+                            + ", at most " + InstructionCensus.MAX_ROWS);
+                }
+                if (valueBits < 0 || valueBits > Long.SIZE) {
+                    return CensusResult.failure("value_bits " + valueBits + " is out of range: 0 for "
+                            + InstructionCensus.DEFAULT_VALUE_BITS + ", at most " + Long.SIZE);
+                }
+                Language language;
+                AddressSetView range;
+                try {
+                    language = InstructionDecoder.languageOf(program, languageId);
+                    range = rangeOf(start, end);
+                } catch (IllegalArgumentException e) {
+                    return CensusResult.failure(e.getMessage());
+                }
+                boolean own = language.getLanguageID().equals(program.getLanguageID());
+                String walked = walk.isBlank() ? (own ? InstructionCensus.LISTING : InstructionCensus.BYTES) : walk.trim();
+                int bits = valueBits == 0 ? InstructionCensus.DEFAULT_VALUE_BITS : valueBits;
+                int rows = limit == 0 ? InstructionCensus.DEFAULT_ROWS : limit;
+                if (walked.equals(InstructionCensus.LISTING)) {
+                    if (!own) {
+                        return CensusResult.failure("the listing holds the instructions of " + program.getLanguageID()
+                                + ", not of " + language.getLanguageID() + ": another language takes a walk of bytes");
+                    }
+                    return InstructionCensus.ofListing(program, range, bits, rows);
+                }
+                if (!walked.equals(InstructionCensus.BYTES)) {
+                    return CensusResult.failure("no walk " + walk + "; it is listing or bytes");
+                }
+                // Another language reads the same offsets in a space of its own, which has to hold them.
+                Address highest = range.getMaxAddress();
+                if (!own && Long.compareUnsigned(highest.getOffset(), language.getDefaultSpace().getMaxAddress().getOffset()) > 0) {
+                    return CensusResult.failure("the address space of " + language.getLanguageID() + " ends at "
+                            + language.getDefaultSpace().getMaxAddress() + ", below " + highest + ": state an end it holds");
+                }
+                return InstructionCensus.ofBytes(program, range, language, bits, rows);
+            }
+        } catch (Exception e) {
+            return CensusResult.failure(describe(e));
         }
     }
 

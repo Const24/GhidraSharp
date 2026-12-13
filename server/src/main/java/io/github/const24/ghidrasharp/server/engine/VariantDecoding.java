@@ -6,6 +6,7 @@ import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.lang.InstructionPrototype;
 import ghidra.program.model.lang.Language;
 import ghidra.program.model.lang.LanguageDescription;
+import ghidra.program.model.lang.LanguageID;
 import ghidra.program.model.lang.LanguageNotFoundException;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.ProcessorContextImpl;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -30,13 +32,12 @@ final class VariantDecoding {
     // Every value of the first two bytes once covers a 16-bit instruction set exactly; the tail is what longer encodings read.
     static final int ENCODINGS = 65_536;
     private static final int TAIL_BYTES = 6;
+    static final int WIDEST_ALIGNMENT = 16;
     // Fixed, and java.util.Random's sequence is specified, so every run and every server tries the same encodings.
     private static final long TAIL_SEED = 0x6A1D_5EEDL;
-    // Enough for the longest instruction a language reads from a place it is handed.
-    private static final int PLACE_BYTES = 16;
-
-    // mnemonicOf holds, for each encoding decoded, its mnemonic's place in names.
-    private record Sample(BitSet decoded, int[] mnemonicOf, List<String> names) {
+    // mnemonicOf holds, for each encoding decoded, its mnemonic's place in names; width is the greatest power of two, at
+    // most 16, that divides the length of every instruction decoded, and 1 when none was.
+    private record Sample(BitSet decoded, int[] mnemonicOf, List<String> names, int width) {
     }
 
     private static final Map<String, Sample> SAMPLES = new ConcurrentHashMap<>();
@@ -86,26 +87,51 @@ final class VariantDecoding {
         return out;
     }
 
-    /** How many of these places of the program each other variant of its language decodes the bytes at; none is left out. */
-    static List<VariantDecodes> decodedBy(Program program, Collection<Address> places) throws LanguageNotFoundException {
-        List<VariantDecodes> out = new ArrayList<>();
-        if (places.isEmpty()) {
-            return out;
+    /** The languages of these ids, in the order given; an id no language has throws, in words for the caller. */
+    static List<Language> named(List<String> languageIds) {
+        List<Language> out = new ArrayList<>(languageIds.size());
+        for (String id : languageIds) {
+            try {
+                out.add(DefaultLanguageService.getLanguageService().getLanguage(new LanguageID(id.trim())));
+            } catch (LanguageNotFoundException | IllegalArgumentException e) {
+                throw new IllegalArgumentException("no language " + id + "; list_languages gives the ids");
+            }
         }
+        return out;
+    }
+
+    /**
+     * How many of these places of the program each language decodes the bytes at, under its default context: a row for
+     * each language named, and for each other variant of the program's language that decodes any.
+     */
+    static List<VariantDecodes> decodedBy(Program program, Collection<Address> places, List<Language> named)
+            throws LanguageNotFoundException {
         List<byte[]> bytes = new ArrayList<>(places.size());
         List<Long> offsets = new ArrayList<>(places.size());
         for (Address place : places) {
-            byte[] buffer = new byte[PLACE_BYTES];
+            byte[] buffer = new byte[FlowGapCounter.PLACE_BYTES];
             int read;
             try {
                 read = program.getMemory().getBytes(place, buffer);
             } catch (ghidra.program.model.mem.MemoryAccessException e) {
                 continue;
             }
-            bytes.add(read == PLACE_BYTES ? buffer : java.util.Arrays.copyOf(buffer, Math.max(read, 0)));
+            bytes.add(read == buffer.length ? buffer : java.util.Arrays.copyOf(buffer, Math.max(read, 0)));
             offsets.add(place.getOffset());
         }
-        for (Language other : variantsOf(program.getLanguage().getLanguageDescription())) {
+        Map<String, Language> tried = new LinkedHashMap<>();
+        for (Language language : named) {
+            tried.put(language.getLanguageID().getIdAsString(), language);
+        }
+        int asked = tried.size();
+        if (!places.isEmpty()) {
+            for (Language variant : variantsOf(program.getLanguage().getLanguageDescription())) {
+                tried.putIfAbsent(variant.getLanguageID().getIdAsString(), variant);
+            }
+        }
+        List<VariantDecodes> out = new ArrayList<>();
+        int position = 0;
+        for (Language other : tried.values()) {
             AddressSpace space = other.getDefaultSpace();
             DefaultContext defaults = new DefaultContext(other);
             int decoded = 0;
@@ -115,15 +141,27 @@ final class VariantDecoding {
                     other.parse(new ByteMemBufferImpl(at, bytes.get(i), other.isBigEndian()), defaults.at(at), false);
                     decoded++;
                 } catch (Exception undecodable) {
-                    // the bytes are no instruction of this variant either, or the place is not in its space
+                    // the bytes are no instruction of this language either, or the place is not in its space
                 }
             }
-            if (decoded > 0) {
+            if (decoded > 0 || position < asked) {
                 out.add(new VariantDecodes(other.getLanguageID().getIdAsString(), decoded));
             }
+            position++;
         }
         out.sort(Comparator.comparingInt(VariantDecodes::flowTargets).reversed().thenComparing(VariantDecodes::languageId));
         return out;
+    }
+
+    /**
+     * The alignment a language's instructions keep under its default context: the greatest power of two, at most 16,
+     * that divides the length of every instruction it decodes over the encodings tried, and never less than the one it
+     * declares. SuperH declares 1 and each of its instructions is 2 or 4 bytes; ARM declares 2 and reads 4 at a time
+     * outside Thumb.
+     */
+    static int decodedWidth(Language language) {
+        int declared = Integer.highestOneBit(Math.max(1, language.getInstructionAlignment()));
+        return Math.min(WIDEST_ALIGNMENT, Math.max(declared, sample(language).width()));
     }
 
     private static Sample sample(Language language) {
@@ -141,6 +179,7 @@ final class VariantDecoding {
         List<String> names = new ArrayList<>();
         Map<String, Integer> placeOf = new java.util.HashMap<>();
         byte[] encoding = new byte[2 + TAIL_BYTES];
+        int width = WIDEST_ALIGNMENT;
         for (int i = 0; i < ENCODINGS; i++) {
             encoding[0] = (byte) (i >> 8);
             encoding[1] = (byte) i;
@@ -156,10 +195,13 @@ final class VariantDecoding {
                     return names.size() - 1;
                 });
                 decoded.set(i);
+                while (width > 1 && prototype.getLength() % width != 0) {
+                    width /= 2;
+                }
             } catch (Exception undecodable) {
                 // no instruction of this language encodes these bytes
             }
         }
-        return new Sample(decoded, mnemonicOf, List.copyOf(names));
+        return new Sample(decoded, mnemonicOf, List.copyOf(names), decoded.isEmpty() ? 1 : width);
     }
 }

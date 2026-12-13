@@ -20,7 +20,7 @@ public sealed class ProgramCountsTests
         var image = FiveFunctions();
         await using var bench = await ToolBench.OpenAsync(image, writable: false);
 
-        var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "memory")!;
+        var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "memory")!;
 
         Assert.Equal((ulong)image.Length, ToolReply.Field(memory, "initialized_bytes"));
         Assert.Equal((ulong)image.Length, ToolReply.Field(memory, "executable_bytes"));
@@ -48,7 +48,7 @@ public sealed class ProgramCountsTests
             }
             """);
 
-        var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct), "memory")!;
+        var memory = ToolReply.Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "memory")!;
         var blocks = await bench.ClientCallAsync(c => c.ListMemoryBlocksAsync(Ct));
 
         // The control: the shape is really there on this language.
@@ -85,7 +85,7 @@ public sealed class ProgramCountsTests
         Assert.Equal(6, ToolReply.Field(again, "functions"));
         Assert.Equal(1, ToolReply.Field(again, "external_functions"));
 
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         Assert.Equal(6, ToolReply.Field(survey, "function_count"));
         Assert.Equal(1, ToolReply.Field(survey, "external_function_count"));
 
@@ -171,7 +171,7 @@ public sealed class ProgramCountsTests
 
         var opened = await bench.OpenToolAsync();
         Assert.Equal(4, ToolReply.Field(opened, "external_functions"));
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         Assert.Equal(4, ToolReply.Field(survey, "external_function_count"));
 
         Assert.Equal(5 + 4, await bench.RecordedFunctionCountAsync());
@@ -233,7 +233,7 @@ public sealed class ProgramCountsTests
         await using var bench = await ToolBench.OpenAsync(image, writable: true, baseAddress: null, language: null);
 
         var opened = await bench.OpenToolAsync();
-        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, Ct);
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
         var listed = await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct));
         var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
         var (records, inEmptyBlocks, firstInEmptyBlock) = await bench.FunctionShapesAsync();

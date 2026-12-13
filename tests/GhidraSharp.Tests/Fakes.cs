@@ -16,6 +16,37 @@ internal abstract class CurrentWireFake : ProtoSvc.GhidraSharpServiceBase
         Task.FromResult(new PingReply { Message = "pong", WireRevision = GhidraClient.WireRevision });
 }
 
+/// <summary>A server whose flow records have a gap of every kind, each count a number of its own.</summary>
+internal sealed class EveryFlowGapFake : CurrentWireFake
+{
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context)
+    {
+        var reply = new FlowGapsReply
+        {
+            Success = true,
+            UnresolvedComputedJumps = 1,
+            UnresolvedComputedJumpSamples = { "00003000" },
+            UnresolvedCallSites = (uint)request.Addresses.Count,
+            UnresolvedCallSiteSamples = { "00003010" },
+            UnattributedCallRefs = 3,
+            UndecodableFlowTargets = 4,
+            UndecodableFlowSamples = { "00001000", "00001010" },
+            UndecodableFillTargets = 5,
+            DecodedUnderContext = { new Protocol.ContextDecodes { Field = "TMode", Value = 1, FlowTargets = 6 } },
+            FlowsIntoInstructions = 7,
+            FlowsIntoInstructionSamples = { "00001021" },
+            MisalignedInstructions = 8,
+            MisalignedInstructionSamples = { "00002001" },
+            InstructionAlignment = 2,
+            CallsIntoNoFunction = 9,
+            CallsIntoNoFunctionSamples = { "00002012" },
+            ContextTriedTargets = 10,
+        };
+        reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
+        return Task.FromResult(reply);
+    }
+}
+
 /// <summary>
 /// A fake server returning known, canned data for every RPC. The contract tests
 /// assert that <see cref="GhidraClient"/> maps these wire values to the right
@@ -220,6 +251,76 @@ internal sealed class HappyFake : CurrentWireFake
         });
         return Task.FromResult(reply);
     }
+
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context) =>
+        Task.FromResult(new UndefinedCodeReply
+        {
+            Success = true,
+            Runs =
+            {
+                new Protocol.UndefinedCodeRun { Address = request.Start, Length = request.MinInstructions, Instructions = request.Limit, EndsWith = "return" },
+                new Protocol.UndefinedCodeRun { Address = request.End, Length = 6, Instructions = 3, EndsWith = "computed_jump" },
+            },
+            NextStart = request.Limit == 0 ? "" : "00002340",
+            Total = 3,
+            Complete = request.Limit != 0,
+            StoppedAt = request.CountAll ? "00002400" : "",
+        });
+
+    public override Task<InstructionCensusReply> GetInstructionCensus(InstructionCensusRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionCensusReply
+        {
+            Success = true,
+            LanguageId = request.LanguageId.Length == 0 ? "SuperH:BE:32:SH-2" : request.LanguageId,
+            Walk = request.Walk.Length == 0 ? "listing" : request.Walk,
+            Alignment = 2,
+            Instructions = 100,
+            InstructionBytes = 200,
+            UndecodableBytes = 3,
+            FillBytes = 4,
+            DataBytes = 5,
+            MisalignedInstructions = 6,
+            MnemonicsTotal = 7,
+            Mnemonics = { new Protocol.CensusMnemonic { Mnemonic = request.Start, Count = request.ValueBits } },
+            VariantOnlyInstructions = 8,
+            VariantOnlyMnemonics = 9,
+            VariantOnly = { new Protocol.CensusMnemonic { Mnemonic = request.End, Count = request.Limit, Samples = { "00002100", "00002180" } } },
+            Loads = 10,
+            LoadsWithoutValue = 11,
+            ValueRangesTotal = 12,
+            ValueRanges =
+            {
+                new Protocol.CensusValueRange
+                {
+                    Start = 0xFFFF0000,
+                    End = 0xFFFFFFFF,
+                    Loads = 13,
+                    Samples = { new Protocol.CensusLoad { Address = "00002000", ReadAddress = "0000200c", Value = 0xFFFF8000, Size = 4 } },
+                },
+            },
+            NextStart = request.Limit == 0 ? "" : "00003000",
+        });
+
+    public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapSitesReply
+        {
+            Success = true,
+            Sites =
+            {
+                new Protocol.FlowGapSite
+                {
+                    Kind = string.Join('+', request.Kinds),
+                    Address = request.Start,
+                    FunctionEntry = "00002000",
+                    FunctionName = "FUN_00002000",
+                    Target = request.End,
+                    TargetFunctionEntry = "00002080",
+                    TargetFunctionName = "FUN_00002080",
+                },
+                new Protocol.FlowGapSite { Kind = "unresolved_computed_jump", Address = "00003000" },
+            },
+            NextStart = request.Limit == 0 ? "" : $"limit:{request.Limit}",
+        });
 
     public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListDataItemsReply
@@ -931,6 +1032,18 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<ListDataItemsReply> ListDataItems(ListDataItemsRequest request, ServerCallContext context) =>
         Task.FromResult(new ListDataItemsReply { Success = false, Error = Boom });
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = false, Error = Boom });
+
+    public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapSitesReply { Success = false, Error = Boom });
+
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context) =>
+        Task.FromResult(new UndefinedCodeReply { Success = false, Error = Boom });
+
+    public override Task<InstructionCensusReply> GetInstructionCensus(InstructionCensusRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionCensusReply { Success = false, Error = Boom });
 
     public override Task<FindValuesReply> FindValues(FindValuesRequest request, ServerCallContext context) =>
         Task.FromResult(new FindValuesReply { Success = false, Error = Boom });

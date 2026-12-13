@@ -150,13 +150,67 @@ public sealed class FlowGapsIntegrationTests
     public async Task The_survey_counts_unresolved_jumps_and_names_the_writable_block_as_first_suspect()
     {
         await using var gaps = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
-        var survey = await gaps.WithClientAsync(c => GraphTools.SurveyOf(c, Ct));
+        var survey = await gaps.WithClientAsync(c => GraphTools.SurveyOf(c, null, Ct));
         Assert.Equal(1, ToolReply.Field(survey, "unresolved_computed_jumps"));
         Assert.Contains("writable block", (string)ToolReply.Field(survey, "unresolved_computed_jumps_note")!, StringComparison.Ordinal);
 
         await using var none = await Bench.OpenAsync(Sh2Image.Build());
-        var quiet = await none.WithClientAsync(c => GraphTools.SurveyOf(c, Ct));
+        var quiet = await none.WithClientAsync(c => GraphTools.SurveyOf(c, null, Ct));
         Assert.Null(ToolReply.Field(quiet, "unresolved_computed_jumps_note"));
+    }
+
+    private static List<string> SitesOf(object reply) =>
+        [.. ((IEnumerable<object>)ToolReply.Field(reply, "sites")!).Select(site =>
+            $"{ToolReply.Field(site, "kind")} {ToolReply.Field(site, "address")} in {ToolReply.Field(site, "function_entry")}")];
+
+    // The counts named no instruction: finding the jump behind a count of 1 took a script over every function (D-A1-2).
+    [Fact]
+    public async Task The_sites_behind_the_counts_are_listed_by_kind_with_the_function_holding_each()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+
+        var all = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, ct: Ct);
+        Assert.Equal(
+            [$"unresolved_call_site {CallsThroughARegister} in {CallsThroughARegister}", $"unresolved_computed_jump {JumpsThroughARegister} in {JumpsThroughARegister}"],
+            SitesOf(all));
+        Assert.Null(ToolReply.Field(all, "next_start"));
+
+        var jumps = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, ["unresolved_computed_jump"], ct: Ct);
+        Assert.Equal([$"unresolved_computed_jump {JumpsThroughARegister} in {JumpsThroughARegister}"], SitesOf(jumps));
+
+        // The end is included, and a range that stops short of the jump lists none of it.
+        var upTo = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, start: "0x2000", end: JumpsThroughARegister, ct: Ct);
+        Assert.Equal(2, SitesOf(upTo).Count);
+        var before = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, start: "0x2002", end: "0x200f", ct: Ct);
+        Assert.Empty(SitesOf(before));
+        Assert.Contains("no instruction in this range has a gap", (string)ToolReply.Field(before, "notice")!, StringComparison.Ordinal);
+
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
+        Assert.Equal([JumpsThroughARegister], (IEnumerable<string>)ToolReply.Field(survey, "unresolved_computed_jump_samples")!);
+    }
+
+    [Fact]
+    public async Task A_page_of_sites_ends_where_the_next_starts_and_an_unknown_kind_or_a_limit_too_wide_is_refused()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+
+        var first = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, limit: 1, ct: Ct);
+        Assert.Equal([$"unresolved_call_site {CallsThroughARegister} in {CallsThroughARegister}"], SitesOf(first));
+        Assert.Equal(JumpsThroughARegister, ToolReply.Field(first, "next_start"));
+        var second = await GraphTools.FlowGapSites(
+            bench.Sessions, bench.ProgramId, start: (string)ToolReply.Field(first, "next_start")!, limit: 1, ct: Ct);
+        Assert.Equal([$"unresolved_computed_jump {JumpsThroughARegister} in {JumpsThroughARegister}"], SitesOf(second));
+        Assert.Null(ToolReply.Field(second, "next_start"));
+
+        var unknown = await Assert.ThrowsAsync<GhidraException>(
+            () => GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, ["jump_table"], ct: Ct));
+        Assert.Contains("unresolved_computed_jump", unknown.Message, StringComparison.Ordinal);
+        var wide = await Assert.ThrowsAsync<GhidraException>(
+            () => bench.WithClientAsync(c => c.ListFlowGapSitesAsync(limit: 1001, ct: Ct)));
+        Assert.Contains("1000", wide.Message, StringComparison.Ordinal);
+        var backwards = await Assert.ThrowsAsync<GhidraException>(
+            () => GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, start: "0x2010", end: "0x2000", ct: Ct));
+        Assert.Contains("end", backwards.Message, StringComparison.Ordinal);
     }
 
     private static async Task<object> RunAsync(Bench bench, string body) =>

@@ -233,6 +233,92 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task GetFlowGaps_sends_the_addresses_and_languages_and_maps_each_count_and_its_samples()
+    {
+        await using var server = await FakeServer.StartAsync<EveryFlowGapFake>();
+
+        var gaps = await server.Client.GetFlowGapsAsync(["1000", "2000"], ["SuperH4:BE:32:default"], TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 2, 3, 4), (gaps.UnresolvedComputedJumps, gaps.UnresolvedCallSites, gaps.UnattributedCallRefs, gaps.UndecodableFlowTargets));
+        Assert.Equal(["00003000"], gaps.UnresolvedComputedJumpSamples);
+        Assert.Equal(["00003010"], gaps.UnresolvedCallSiteSamples);
+        Assert.Equal(["00001000", "00001010"], gaps.UndecodableFlowSamples);
+        Assert.Equal(5, gaps.UndecodableFillTargets);
+        Assert.Equal(("SuperH4:BE:32:default", 0), (gaps.DecodedByVariants[0].LanguageId, gaps.DecodedByVariants[0].FlowTargets));
+        var context = Assert.Single(gaps.DecodedUnderContext);
+        Assert.Equal(("TMode", 1UL, 6), (context.Field, context.Value, context.FlowTargets));
+        Assert.Equal((7, 8, 2, 9), (gaps.FlowsIntoInstructions, gaps.MisalignedInstructions, gaps.InstructionAlignment, gaps.CallsIntoNoFunction));
+        Assert.Equal(["00001021"], gaps.FlowsIntoInstructionSamples);
+        Assert.Equal(["00002001"], gaps.MisalignedInstructionSamples);
+        Assert.Equal(["00002012"], gaps.CallsIntoNoFunctionSamples);
+        Assert.Equal(10, gaps.ContextTriedTargets);
+    }
+
+    [Fact]
+    public async Task ListFlowGapSites_sends_the_kinds_range_and_limit_and_maps_the_rows()
+    {
+        var page = await Client.ListFlowGapSitesAsync(
+            ["unresolved_call_site", "call_into_no_function"], "00002000", "000020ff", 7, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, page.Sites.Count);
+        var site = page.Sites[0];
+        Assert.Equal("unresolved_call_site+call_into_no_function", site.Kind);
+        Assert.Equal(("00002000", "00002000", "FUN_00002000", "000020ff"), (site.Address, site.FunctionEntry, site.FunctionName, site.Target));
+        Assert.Equal(("00002080", "FUN_00002080"), (site.TargetFunctionEntry, site.TargetFunctionName));
+        // Empty on the wire is no function and no target, which a caller tests as null.
+        Assert.Equal((null, null, null), (page.Sites[1].FunctionEntry, page.Sites[1].FunctionName, page.Sites[1].Target));
+        Assert.Equal((null, null), (page.Sites[1].TargetFunctionEntry, page.Sites[1].TargetFunctionName));
+        Assert.Equal("limit:7", page.NextStart);
+
+        Assert.Null((await Client.ListFlowGapSitesAsync(ct: TestContext.Current.CancellationToken)).NextStart);
+    }
+
+    [Fact]
+    public async Task FindUndefinedCode_sends_the_range_floor_limit_and_count_and_maps_the_runs_the_total_and_both_addresses()
+    {
+        var page = await Client.FindUndefinedCodeAsync("00002300", "00002320", 4, 7, true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            ["00002300 4 7 return", "00002320 6 3 computed_jump"],
+            page.Runs.Select(run => $"{run.Address} {run.Length} {run.Instructions} {run.EndsWith}"));
+        Assert.Equal(("00002340", 3, true), (page.NextStart, page.Total, page.Complete));
+        // Where the sweep stopped is not where the next page starts, and the fake sets it only when asked to count.
+        Assert.Equal("00002400", page.StoppedAt);
+
+        // Empty on the wire is no next page and no stop, which a caller tests as null.
+        var whole = await Client.FindUndefinedCodeAsync(ct: TestContext.Current.CancellationToken);
+        Assert.Equal((null, null, false), (whole.NextStart, whole.StoppedAt, whole.Complete));
+    }
+
+    [Fact]
+    public async Task GetInstructionCensus_sends_every_field_asked_and_maps_each_count_and_row()
+    {
+        var census = await Client.GetInstructionCensusAsync(
+            "00002000", "00002fff", "SuperH:BE:32:SH-2A", "bytes", 12, 9, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("SuperH:BE:32:SH-2A", "bytes", 2), (census.LanguageId, census.Walk, census.Alignment));
+        Assert.Equal(
+            (100L, 200L, 3L, 4L, 5L, 6L, 7),
+            (census.Instructions, census.InstructionBytes, census.UndecodableBytes, census.FillBytes, census.DataBytes,
+                census.MisalignedInstructions, census.MnemonicsTotal));
+        var mnemonic = Assert.Single(census.Mnemonics);
+        Assert.Equal(("00002000", 12L), (mnemonic.Mnemonic, mnemonic.Count));
+        Assert.Empty(mnemonic.Samples);
+        Assert.Equal((8L, 9), (census.VariantOnlyInstructions, census.VariantOnlyMnemonics));
+        var only = Assert.Single(census.VariantOnly);
+        Assert.Equal(("00002fff", 9L), (only.Mnemonic, only.Count));
+        Assert.Equal(["00002100", "00002180"], only.Samples);
+        Assert.Equal((10L, 11L, 12), (census.Loads, census.LoadsWithoutValue, census.ValueRangesTotal));
+        var range = Assert.Single(census.ValueRanges);
+        Assert.Equal((0xFFFF0000UL, 0xFFFFFFFFUL, 13L), (range.Start, range.End, range.Loads));
+        var load = Assert.Single(range.Samples);
+        Assert.Equal(("00002000", "0000200c", 0xFFFF8000UL, 4), (load.Address, load.ReadAddress, load.Value, load.Size));
+        Assert.Equal("00003000", census.NextStart);
+
+        Assert.Null((await Client.GetInstructionCensusAsync(ct: TestContext.Current.CancellationToken)).NextStart);
+    }
+
+    [Fact]
     public async Task FindValues_sends_the_search_and_maps_matches_and_coverage()
     {
         var r = await Client.FindValuesAsync(

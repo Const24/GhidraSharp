@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
@@ -165,7 +166,7 @@ public sealed class GraphToolsTests
     {
         await using var server = await FakeServer.StartAsync<RawImageSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Null(Memory(survey, "text_bytes"));
         Assert.Null(Memory(survey, "data_bytes"));
@@ -180,7 +181,7 @@ public sealed class GraphToolsTests
     {
         await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Equal(12, ToolReply.Field(survey, "undecodable_flow_targets"));
         var undecodable = ToolReply.Field(survey, "undecodable")!;
@@ -191,12 +192,315 @@ public sealed class GraphToolsTests
         Assert.Contains("decoded_by_variants", (string)ToolReply.Field(undecodable, "note")!, StringComparison.Ordinal);
     }
 
+    // Fill and a context refusal were credited to a variant like any instruction it has (D-A1-1).
+    [Fact]
+    public async Task Undecodable_places_say_which_are_fill_and_which_a_context_setting_decodes_and_the_note_names_each()
+    {
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, ["SuperH4:BE:32:default"], Ct);
+
+        var undecodable = ToolReply.Field(survey, "undecodable")!;
+        Assert.Equal(3, ToolReply.Field(undecodable, "constant_fill"));
+        Assert.Equal(
+            new Dictionary<string, int> { ["TMode=1"] = 4 },
+            (Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_under_context")!);
+        Assert.Equal(0, ((Dictionary<string, int>)ToolReply.Field(undecodable, "decoded_by_variants")!)["SuperH4:BE:32:default"]);
+        var note = (string)ToolReply.Field(undecodable, "note")!;
+        Assert.Contains("constant_fill", note, StringComparison.Ordinal);
+        Assert.Contains("decoded_under_context", note, StringComparison.Ordinal);
+        Assert.Contains("default context", note, StringComparison.Ordinal);
+        Assert.Contains("a lead, not a verdict", note, StringComparison.Ordinal);
+        // A setting that decodes the places is a lead too: the note stated it as the cause (D-A1-1).
+        Assert.Contains("the refusal likely comes from the context", note, StringComparison.Ordinal);
+        Assert.Contains("data decodes under another mode too", note, StringComparison.Ordinal);
+        // Every place that is not fill was tried, so the counts need no bound beside them.
+        Assert.Null(ToolReply.Field(undecodable, "context_tried_targets"));
+        Assert.DoesNotContain("context_tried_targets", note, StringComparison.Ordinal);
+    }
+
+    // The settings are tried at a bounded number of places, and a count out of fewer read as one out of all (D-A1-1).
+    [Fact]
+    public async Task Context_settings_tried_at_fewer_places_than_there_are_say_at_how_many()
+    {
+        await using var server = await FakeServer.StartAsync(new UndecodableSurveyFake { ContextTried = 8 });
+
+        var undecodable = ToolReply.Field(await GraphTools.SurveyOf(server.Client, null, Ct), "undecodable")!;
+
+        Assert.Equal(8, ToolReply.Field(undecodable, "context_tried_targets"));
+        Assert.Contains("context_tried_targets says", (string)ToolReply.Field(undecodable, "note")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_survey_carries_each_flow_count_with_its_lowest_addresses_and_drops_the_samples_of_a_zero()
+    {
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
+
+        Assert.Equal(5, ToolReply.Field(survey, "flows_into_instructions"));
+        Assert.Equal(["00001021"], (IEnumerable<string>)ToolReply.Field(survey, "flows_into_instruction_samples")!);
+        Assert.Equal(6, ToolReply.Field(survey, "misaligned_instructions"));
+        var misaligned = ToolReply.Field(survey, "misaligned")!;
+        Assert.Equal(2, ToolReply.Field(misaligned, "alignment"));
+        Assert.Equal(["00001201"], (IEnumerable<string>)ToolReply.Field(misaligned, "samples")!);
+        Assert.Equal(7, ToolReply.Field(survey, "calls_into_no_function"));
+        Assert.Equal(["00001012"], (IEnumerable<string>)ToolReply.Field(survey, "calls_into_no_function_samples")!);
+        Assert.Equal(["00001030"], (IEnumerable<string>)ToolReply.Field(survey, "unresolved_computed_jump_samples")!);
+
+        await using var quiet = await FakeServer.StartAsync<SectionedSurveyFake>();
+        var none = await GraphTools.SurveyOf(quiet.Client, null, Ct);
+        Assert.Equal(0, ToolReply.Field(none, "misaligned_instructions"));
+        Assert.Null(ToolReply.Field(none, "misaligned"));
+        Assert.Null(ToolReply.Field(none, "flows_into_instruction_samples"));
+        Assert.Null(ToolReply.Field(none, "calls_into_no_function_samples"));
+        Assert.Null(ToolReply.Field(none, "unresolved_computed_jump_samples"));
+    }
+
+    // "No call is recorded out of this function" stood beside a call on record to an address where no function starts (D-A1-2).
+    [Fact]
+    public async Task An_empty_walk_down_says_no_call_into_a_function_and_names_the_calls_no_function_takes()
+    {
+        await using var plain = await FakeServer.StartAsync<CallGraphFake>();
+        var leaf = await Walk(plain, CallGraphFake.Leaf, "down", null);
+        var said = (string)ToolReply.Field(leaf, "notice")!;
+        Assert.StartsWith("no call into a function is recorded out of this function.", said, StringComparison.Ordinal);
+        Assert.Contains("function with detail 'calls'", said, StringComparison.Ordinal);
+        Assert.Equal(0, ToolReply.Field(leaf, "calls_into_no_function"));
+        Assert.Null(ToolReply.Field(leaf, "calls_into_no_function_samples"));
+
+        var calling = new CallGraphFake
+        {
+            Gaps = new FlowGapsReply { Success = true, CallsIntoNoFunction = 2, CallsIntoNoFunctionSamples = { "00005002", "00005008" } },
+        };
+        await using var server = await FakeServer.StartAsync(calling);
+        var reply = await Walk(server, CallGraphFake.Leaf, "down", null);
+        Assert.Equal(2, ToolReply.Field(reply, "calls_into_no_function"));
+        Assert.Equal(["00005002", "00005008"], (IEnumerable<string>)ToolReply.Field(reply, "calls_into_no_function_samples")!);
+        var notice = (string)ToolReply.Field(reply, "notice")!;
+        // "code no function holds" was false of a call into the middle of a function, whose body holds the target.
+        Assert.Contains("2 of its calls go to an address where no function starts, the first from 00005002", notice, StringComparison.Ordinal);
+        Assert.Contains("function with detail 'calls'", notice, StringComparison.Ordinal);
+        Assert.Contains("flow_gaps names the function whose body holds a target", notice, StringComparison.Ordinal);
+
+        var path = await Walk(server, CallGraphFake.Leaf, "path", target: "third");
+        Assert.Equal(2, ToolReply.Field(path, "calls_into_no_function"));
+        Assert.Contains(
+            "2 calls of the functions searched go to an address where no function starts",
+            (string)ToolReply.Field(path, "notice")!,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Flow_gaps_passes_its_kinds_range_and_limit_and_gives_each_row_and_the_next_start()
+    {
+        await using var server = await FakeServer.StartAsync<HappyFake>();
+
+        var reply = await GraphTools.FlowGapSitesOf(server.Client, ["call_into_no_function"], "0x2000", "0x20ff", 7, Ct);
+
+        var sites = ((IEnumerable<object>)ToolReply.Field(reply, "sites")!).ToList();
+        Assert.Equal(2, sites.Count);
+        var site = sites[0];
+        Assert.Equal("call_into_no_function", ToolReply.Field(site, "kind"));
+        Assert.Equal("0x2000", ToolReply.Field(site, "address"));
+        Assert.Equal("FUN_00002000", ToolReply.Field(site, "function"));
+        Assert.Equal("00002000", ToolReply.Field(site, "function_entry"));
+        Assert.Equal("0x20ff", ToolReply.Field(site, "target"));
+        // The function whose body holds the target, which a call into the middle of one goes into (D-A1-2).
+        Assert.Equal(
+            ("FUN_00002080", "00002080"),
+            (ToolReply.Field(site, "target_function"), ToolReply.Field(site, "target_function_entry")));
+        Assert.Equal("limit:7", ToolReply.Field(reply, "next_start"));
+        Assert.Null(ToolReply.Field(reply, "notice"));
+        // A row no function holds names none, and one with no target names none.
+        Assert.Null(ToolReply.Field(sites[1], "function_entry"));
+        Assert.Null(ToolReply.Field(sites[1], "target"));
+        Assert.Null(ToolReply.Field(sites[1], "target_function"));
+    }
+
+    // The fake stands for a sweep that read as much as one call reads: next_start was given as where it stopped, and
+    // "total counts the runs up to there" was false wherever the sweep met a run past the page (D-A1-3).
+    [Fact]
+    public async Task A_sweep_that_stopped_short_says_where_it_stopped_apart_from_where_the_next_page_starts()
+    {
+        await using var server = await FakeServer.StartAsync<StoppedSweepFake>();
+
+        var counted = await GraphTools.UndefinedCodeOf(server.Client, null, null, 3, 100, true, Ct);
+        Assert.Equal(
+            (14, "00003100", "00004000", false),
+            (ToolReply.Field(counted, "total"), ToolReply.Field(counted, "next_start"), ToolReply.Field(counted, "stopped_at"), ToolReply.Field(counted, "complete")));
+        Assert.Contains(
+            "stopped at 00004000: total counts the runs from start up to there",
+            (string)ToolReply.Field(counted, "notice")!,
+            StringComparison.Ordinal);
+
+        // Paging, the sweep stops at the next page: a total would be the page's own length, and no total is given.
+        var paged = await GraphTools.UndefinedCodeOf(server.Client, null, null, 3, 100, false, Ct);
+        Assert.Null(ToolReply.Field(paged, "total"));
+        Assert.Null(ToolReply.Field(paged, "stopped_at"));
+        Assert.Equal(("00003100", false), (ToolReply.Field(paged, "next_start"), ToolReply.Field(paged, "complete")));
+        Assert.DoesNotContain("stopped at", (string)ToolReply.Field(paged, "notice")!, StringComparison.Ordinal);
+
+        var none = await GraphTools.UndefinedCodeOf(server.Client, StoppedSweepFake.Barren, null, 3, 100, false, Ct);
+        Assert.Empty((IEnumerable<object>)ToolReply.Field(none, "runs")!);
+        Assert.Equal("00004000", ToolReply.Field(none, "next_start"));
+        Assert.StartsWith(
+            "no run so far: the sweep read as much as one call reads and stopped at 00004000",
+            (string)ToolReply.Field(none, "notice")!,
+            StringComparison.Ordinal);
+
+        // The survey counts, with ten samples, and says where its count ends.
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
+        Assert.Equal(14, ToolReply.Field(survey, "undefined_code_runs"));
+        var undefined = ToolReply.Field(survey, "undefined_code")!;
+        Assert.Equal(["00003000", "limit:10"], (IEnumerable<string>)ToolReply.Field(undefined, "samples")!);
+        Assert.Equal((false, "00004000"), (ToolReply.Field(undefined, "complete"), ToolReply.Field(undefined, "stopped_at")));
+        var note = (string)ToolReply.Field(undefined, "note")!;
+        Assert.Contains("find_undefined_code lists every run", note, StringComparison.Ordinal);
+        Assert.Contains("stopped at 00004000: the count is of the runs below it", note, StringComparison.Ordinal);
+    }
+
+    // A sweep that stopped short with no run so far left a bare 0, which read as no such code anywhere (D-A1-3).
+    [Fact]
+    public async Task A_survey_whose_sweep_stopped_short_with_no_run_says_its_zero_is_of_a_part()
+    {
+        await using var server = await FakeServer.StartAsync(new StoppedSweepFake { NoRun = true });
+
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
+
+        Assert.Equal(0, ToolReply.Field(survey, "undefined_code_runs"));
+        var undefined = ToolReply.Field(survey, "undefined_code")!;
+        Assert.Null(ToolReply.Field(undefined, "samples"));
+        Assert.Equal((false, "00004000"), (ToolReply.Field(undefined, "complete"), ToolReply.Field(undefined, "stopped_at")));
+        Assert.StartsWith("No run so far, and the sweep is not whole.", (string)ToolReply.Field(undefined, "note")!, StringComparison.Ordinal);
+
+        // The control: a sweep of the whole program that found none has nothing to say beside its 0.
+        await using var whole = await FakeServer.StartAsync<SectionedSurveyFake>();
+        var none = await GraphTools.SurveyOf(whole.Client, null, Ct);
+        Assert.Equal(0, ToolReply.Field(none, "undefined_code_runs"));
+        Assert.Null(ToolReply.Field(none, "undefined_code"));
+    }
+
+    private static int Chars(object reply) => System.Text.Json.JsonSerializer.Serialize(reply, McpJsonUtilities.DefaultOptions).Length;
+
+    // A thousand rows of flow_gaps were 119,035 characters, past what a host shows whole (D131).
+    [Fact]
+    public async Task A_page_of_flow_gaps_ends_where_its_size_does_and_between_two_instructions()
+    {
+        await using var server = await FakeServer.StartAsync<WideRowsFake>();
+
+        var reply = await GraphTools.FlowGapSitesOf(server.Client, null, null, null, 1000, Ct);
+
+        var sites = ((IEnumerable<object>)ToolReply.Field(reply, "sites")!).ToList();
+        Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+        // The fixture's premise: the size cuts inside an instruction's rows, so the page has to step back to its start.
+        var fitting = SizeCut.RowsChars / (Chars(sites[0]) + 1);
+        Assert.NotEqual(0, fitting % WideRowsFake.RowsOfAnInstruction);
+        Assert.Equal(fitting - (fitting % WideRowsFake.RowsOfAnInstruction), sites.Count);
+        Assert.Equal(WideRowsFake.Address(sites.Count / WideRowsFake.RowsOfAnInstruction), ToolReply.Field(reply, "next_start"));
+
+        // The control: a page that fits goes whole, and its next_start is the server's.
+        var few = await GraphTools.FlowGapSitesOf(server.Client, null, null, null, 30, Ct);
+        Assert.Equal(30, ((IEnumerable<object>)ToolReply.Field(few, "sites")!).Count());
+        Assert.Equal(WideRowsFake.Past, ToolReply.Field(few, "next_start"));
+    }
+
+    // A thousand runs were 73,535 characters (D131).
+    [Fact]
+    public async Task A_page_of_undefined_runs_ends_where_its_size_does_and_the_next_page_starts_at_the_first_run_left_out()
+    {
+        await using var server = await FakeServer.StartAsync<WideRowsFake>();
+
+        var reply = await GraphTools.UndefinedCodeOf(server.Client, null, null, 3, 1000, false, Ct);
+
+        var runs = ((IEnumerable<object>)ToolReply.Field(reply, "runs")!).ToList();
+        Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+        Assert.InRange(runs.Count, 1, 999);
+        Assert.Equal(WideRowsFake.Address(runs.Count), ToolReply.Field(reply, "next_start"));
+
+        var few = await GraphTools.UndefinedCodeOf(server.Client, null, null, 3, 30, false, Ct);
+        Assert.Equal(30, ((IEnumerable<object>)ToolReply.Field(few, "runs")!).Count());
+        Assert.Equal(WideRowsFake.Past, ToolReply.Field(few, "next_start"));
+    }
+
+    // A census at a thousand rows a list was 139,618 to 309,528 characters (D131).
+    [Fact]
+    public async Task A_census_takes_a_hundred_rows_a_list_and_says_which_rows_its_size_kept_out()
+    {
+        await using var server = await FakeServer.StartAsync<WideRowsFake>();
+
+        var census = await GraphTools.CensusOf(server.Client, null, null, null, "bytes", 16, 1000, Ct);
+
+        // The fake gives as many rows a list as it was asked for.
+        Assert.Equal(GraphTools.CensusRowsAtMost, ((Dictionary<string, long>)ToolReply.Field(census, "mnemonics")!).Count);
+        Assert.InRange(Chars(census), 1, Truncate.HostCeilingChars);
+        var variantOnly = ((IEnumerable<object>)ToolReply.Field(ToolReply.Field(census, "variant_only")!, "mnemonics")!).Count();
+        var valueRanges = ((IEnumerable<object>)ToolReply.Field(ToolReply.Field(census, "loads")!, "value_ranges")!).Count();
+        var leftOut = ToolReply.Field(census, "left_out_for_size")!;
+        Assert.Equal(
+            (GraphTools.CensusRowsAtMost - variantOnly, GraphTools.CensusRowsAtMost - valueRanges),
+            (ToolReply.Field(leftOut, "variant_only"), ToolReply.Field(leftOut, "value_ranges")));
+        Assert.InRange(valueRanges, 1, GraphTools.CensusRowsAtMost - 1);
+        Assert.Contains("left_out_for_size", (string)ToolReply.Field(census, "notice")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_census_reply_carries_each_count_under_its_walk_the_values_in_hex_and_where_it_stopped()
+    {
+        await using var server = await FakeServer.StartAsync<HappyFake>();
+
+        var census = await GraphTools.CensusOf(server.Client, "0x2000", "0x2fff", "SuperH:BE:32:SH-2A", "bytes", 12, 9, Ct);
+
+        Assert.Equal("SuperH:BE:32:SH-2A", ToolReply.Field(census, "language"));
+        Assert.StartsWith("bytes:", (string)ToolReply.Field(census, "walked")!, StringComparison.Ordinal);
+        Assert.Equal(
+            (2, 100L, 200L, 3L, 4L, 5L, 7),
+            (ToolReply.Field(census, "alignment"), ToolReply.Field(census, "instructions"), ToolReply.Field(census, "instruction_bytes"),
+                ToolReply.Field(census, "undecodable_bytes"), ToolReply.Field(census, "fill_bytes"), ToolReply.Field(census, "data_bytes"),
+                ToolReply.Field(census, "mnemonics_total")));
+        // What a walk of bytes cannot say is absent, not a zero.
+        Assert.Null(ToolReply.Field(census, "misaligned_instructions"));
+        Assert.Equal(new Dictionary<string, long> { ["0x2000"] = 12 }, (Dictionary<string, long>)ToolReply.Field(census, "mnemonics")!);
+        var only = ToolReply.Field(census, "variant_only")!;
+        Assert.Equal((8L, 9), (ToolReply.Field(only, "instructions"), ToolReply.Field(only, "mnemonics_total")));
+        var row = Assert.Single((IEnumerable<object>)ToolReply.Field(only, "mnemonics")!);
+        Assert.Equal(("0x2fff", 9L), (ToolReply.Field(row, "mnemonic"), ToolReply.Field(row, "count")));
+        Assert.Equal(["00002100", "00002180"], (IEnumerable<string>)ToolReply.Field(row, "samples")!);
+        var loads = ToolReply.Field(census, "loads")!;
+        Assert.Equal((10L, 11L, 12), (ToolReply.Field(loads, "total"), ToolReply.Field(loads, "without_value"), ToolReply.Field(loads, "value_ranges_total")));
+        var range = Assert.Single((IEnumerable<object>)ToolReply.Field(loads, "value_ranges")!);
+        Assert.Equal(("0xffff0000", "0xffffffff", 13L), (ToolReply.Field(range, "start"), ToolReply.Field(range, "end"), ToolReply.Field(range, "loads")));
+        var load = Assert.Single((IEnumerable<object>)ToolReply.Field(range, "samples")!);
+        Assert.Equal(
+            ("00002000", "0000200c", "0xffff8000", 4),
+            (ToolReply.Field(load, "address"), ToolReply.Field(load, "read_address"), ToolReply.Field(load, "value"), ToolReply.Field(load, "size")));
+        Assert.Equal("00003000", ToolReply.Field(census, "next_start"));
+        Assert.Contains("stopped at 00003000: pass it as start and add the counts", (string)ToolReply.Field(census, "notice")!, StringComparison.Ordinal);
+        // Rows that fit are all there, and nothing says otherwise.
+        Assert.Null(ToolReply.Field(census, "left_out_for_size"));
+
+        // A walk of the listing has the other set of counts.
+        var listing = await GraphTools.CensusOf(server.Client, null, null, null, null, 16, 9, Ct);
+        Assert.StartsWith("listing:", (string)ToolReply.Field(listing, "walked")!, StringComparison.Ordinal);
+        Assert.Equal(6L, ToolReply.Field(listing, "misaligned_instructions"));
+        Assert.Null(ToolReply.Field(listing, "fill_bytes"));
+        Assert.Null(ToolReply.Field(listing, "undecodable_bytes"));
+        Assert.Null(ToolReply.Field(listing, "data_bytes"));
+
+        // The wire reads 0 as the default width, so a 0 from a caller is refused here and never becomes 16.
+        foreach (var bits in new[] { 0, 65 })
+        {
+            var refused = await Assert.ThrowsAsync<ArgumentException>(() => GraphTools.CensusOf(server.Client, null, null, null, null, bits, 9, Ct));
+            Assert.Contains("it takes 1 to 64", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task A_program_with_named_sections_gets_their_sizes_too()
     {
         await using var server = await FakeServer.StartAsync<SectionedSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Equal(4096UL, Memory(survey, "text_bytes"));
         Assert.Equal(512UL, Memory(survey, "data_bytes"));
@@ -209,7 +513,7 @@ public sealed class GraphToolsTests
     {
         await using var server = await FakeServer.StartAsync<SectionedSurveyFake>();
 
-        var survey = await GraphTools.SurveyOf(server.Client, Ct);
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
 
         Assert.Equal(2, ToolReply.Field(survey, "function_count"));
         Assert.Equal(2, ToolReply.Field(survey, "external_function_count"));
@@ -529,8 +833,10 @@ public sealed class GraphToolsTests
 /// </summary>
 internal sealed class CallGraphFake : CurrentWireFake
 {
+    public FlowGapsReply Gaps { get; init; } = new() { Success = true };
+
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
-        Task.FromResult(new FlowGapsReply { Success = true });
+        Task.FromResult(Gaps);
 
     public const string Main = "00001000";
     public const string First = "00002000";
@@ -760,6 +1066,9 @@ internal abstract class SurveyFake : CurrentWireFake
     public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
         Task.FromResult(new FlowGapsReply { Success = true });
 
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context) =>
+        Task.FromResult(new UndefinedCodeReply { Success = true, Complete = true });
+
     protected abstract MemoryBlockInfo[] Blocks { get; }
 
     public override Task<ListMemoryBlocksReply> ListMemoryBlocks(ListMemoryBlocksRequest request, ServerCallContext context) =>
@@ -792,6 +1101,116 @@ internal abstract class SurveyFake : CurrentWireFake
         });
 }
 
+/// <summary>
+/// A sweep for undefined code that did not reach the end of its range: asked to count, it read as much as one call
+/// reads, far past its page; paging, it stopped at the first run off the page.
+/// </summary>
+internal sealed class StoppedSweepFake : SurveyFake
+{
+    public const string Barren = "0x9000";
+
+    /// <summary>True for a sweep that met no run anywhere before it stopped.</summary>
+    public bool NoRun { get; init; }
+
+    protected override MemoryBlockInfo[] Blocks => [new() { Name = "ram", Size = 4096, Initialized = true, Execute = true }];
+
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context)
+    {
+        var reply = new UndefinedCodeReply { Success = true, Complete = false, NextStart = "00004000", StoppedAt = "00004000" };
+        if (request.Start != Barren && !NoRun)
+        {
+            reply.Runs.Add(new Protocol.UndefinedCodeRun { Address = "00003000", Length = 6, Instructions = 3, EndsWith = "return" });
+            reply.Runs.Add(new Protocol.UndefinedCodeRun { Address = $"limit:{request.Limit}", Length = 6, Instructions = 3, EndsWith = "return" });
+            reply.NextStart = "00003100";
+            (reply.Total, reply.StoppedAt) = request.CountAll ? (14u, "00004000") : (2u, "00003100");
+        }
+        return Task.FromResult(reply);
+    }
+}
+
+/// <summary>Walks that give every row asked for, each about as wide as a row gets: what a count of rows does not bound.</summary>
+internal sealed class WideRowsFake : CurrentWireFake
+{
+    public const int RowsOfAnInstruction = 3;
+
+    public const string Past = "0000f000";
+
+    private static readonly string Wide = new('n', 120);
+
+    public static string Address(int row) => (0x1000 + row).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    public override Task<FlowGapSitesReply> ListFlowGapSites(FlowGapSitesRequest request, ServerCallContext context)
+    {
+        var reply = new FlowGapSitesReply { Success = true, NextStart = Past };
+        reply.Sites.AddRange(Enumerable.Range(0, (int)request.Limit).Select(row => new Protocol.FlowGapSite
+        {
+            Kind = "call_into_no_function",
+            Address = Address(row / RowsOfAnInstruction),
+            FunctionEntry = "00001000",
+            FunctionName = Wide,
+            Target = "00002002",
+            TargetFunctionEntry = "00002000",
+            TargetFunctionName = Wide,
+        }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<UndefinedCodeReply> FindUndefinedCode(UndefinedCodeRequest request, ServerCallContext context)
+    {
+        var reply = new UndefinedCodeReply { Success = true, Complete = false, NextStart = Past, StoppedAt = Past, Total = request.Limit };
+        reply.Runs.AddRange(Enumerable.Range(0, (int)request.Limit).Select(row => new Protocol.UndefinedCodeRun
+        {
+            Address = Address(row),
+            Length = 8192,
+            Instructions = 4096,
+            EndsWith = "computed_jump",
+        }));
+        return Task.FromResult(reply);
+    }
+
+    public override Task<InstructionCensusReply> GetInstructionCensus(InstructionCensusRequest request, ServerCallContext context)
+    {
+        var rows = (int)request.Limit;
+        var reply = new InstructionCensusReply
+        {
+            Success = true,
+            LanguageId = "SuperH:BE:32:SH-2A",
+            Walk = "bytes",
+            Alignment = 2,
+            Instructions = 1_000_000,
+            MnemonicsTotal = 400,
+            VariantOnlyInstructions = 50_000,
+            VariantOnlyMnemonics = 300,
+            Loads = 90_000,
+            ValueRangesTotal = 5_000,
+        };
+        reply.Mnemonics.AddRange(Enumerable.Range(0, rows).Select(row => new Protocol.CensusMnemonic { Mnemonic = $"mnemonic.{row}", Count = 1_000_000 }));
+        reply.VariantOnly.AddRange(Enumerable.Range(0, rows).Select(row => new Protocol.CensusMnemonic
+        {
+            Mnemonic = $"mnemonic.{row}",
+            Count = 1_000_000,
+            Samples = { Enumerable.Range(0, 10).Select(Address) },
+        }));
+        reply.ValueRanges.AddRange(Enumerable.Range(0, rows).Select(row => new Protocol.CensusValueRange
+        {
+            Start = 0xFFFF_FFFF_0000_0000 + ((ulong)row << 16),
+            End = 0xFFFF_FFFF_0000_FFFF + ((ulong)row << 16),
+            Loads = 1_000_000,
+            Samples =
+            {
+                Enumerable.Range(0, 5).Select(load => new Protocol.CensusLoad
+                {
+                    Address = Address(load),
+                    ReadAddress = Address(load + 0x100),
+                    Value = 0xFFFF_FFFF_0000_0000 + ((ulong)row << 16) + (ulong)load,
+                    Size = 4,
+                }),
+            },
+        }));
+        return Task.FromResult(reply);
+    }
+}
+
 /// <summary>Named as a raw loader names things: one image, and mapped regions with nothing in them.</summary>
 internal sealed class RawImageSurveyFake : SurveyFake
 {
@@ -807,10 +1226,14 @@ internal sealed class RawImageSurveyFake : SurveyFake
 
 internal sealed class UndecodableSurveyFake : SurveyFake
 {
+    /// <summary>At how many of the places the context settings were tried: by default at each that is not fill.</summary>
+    public uint ContextTried { get; init; } = 9;
+
     protected override MemoryBlockInfo[] Blocks => [new() { Name = "ram", Size = 4096, Initialized = true, Execute = true }];
 
-    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
-        Task.FromResult(new FlowGapsReply
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context)
+    {
+        var reply = new FlowGapsReply
         {
             Success = true,
             UndecodableFlowTargets = 12,
@@ -820,7 +1243,22 @@ internal sealed class UndecodableSurveyFake : SurveyFake
                 new Protocol.VariantDecodes { LanguageId = "SuperH:BE:32:SH-2A", FlowTargets = 11 },
                 new Protocol.VariantDecodes { LanguageId = "SuperH:BE:32:SH-1", FlowTargets = 2 },
             },
-        });
+            UndecodableFillTargets = 3,
+            DecodedUnderContext = { new Protocol.ContextDecodes { Field = "TMode", Value = 1, FlowTargets = 4 } },
+            ContextTriedTargets = ContextTried,
+            FlowsIntoInstructions = 5,
+            FlowsIntoInstructionSamples = { "00001021" },
+            MisalignedInstructions = 6,
+            MisalignedInstructionSamples = { "00001201" },
+            InstructionAlignment = 2,
+            CallsIntoNoFunction = 7,
+            CallsIntoNoFunctionSamples = { "00001012" },
+            UnresolvedComputedJumps = 1,
+            UnresolvedComputedJumpSamples = { "00001030" },
+        };
+        reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
+        return Task.FromResult(reply);
+    }
 }
 
 internal sealed class SectionedSurveyFake : SurveyFake

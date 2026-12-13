@@ -444,6 +444,24 @@ below says what an older server answers, it is one that reports this client's wi
   flow goes on to whose bytes the program's language does not decode, `UndecodableFlowSamples` gives the lowest ten, and
   `DecodedByVariants` how many of them each other language of the processor decodes. ([D126](docs/mcp/decisions.md),
   [B36](docs/bridge/decisions.md))
+- **`GetFlowGapsAsync` also counts what was read wrong,** each count with its lowest ten addresses: `CallsIntoNoFunction`, calls
+  to a known address where no function starts; `FlowsIntoInstructions`, flows that land inside an instruction; and
+  `MisalignedInstructions`, starts off `InstructionAlignment`, the alignment the program's instructions keep. Of the
+  undecodable places, `UndecodableFillTargets` says how many are fill, which no language is credited with, and
+  `DecodedUnderContext` which settings of the language's context register decode them, tried at the lowest 1024 places, as
+  `ContextTriedTargets` says; an overload takes `languageIds`, of any processor, each with a row in `DecodedByVariants`.
+  **`ListFlowGapSitesAsync`** lists the instructions behind six of the counts, by kind and over a range, each with its
+  function, and a call to an address where no function starts with the function whose body holds the target, when one
+  does. ([D-A1-1, D-A1-2](docs/mcp/decisions.md), [B-A1-1](docs/bridge/decisions.md))
+- **`FindUndefinedCodeAsync`** sweeps the executable blocks for runs of undefined bytes that decode from their start to a
+  return or a jump, code no flow reached, a page at a time: a full page ends the sweep at `NextStart`, the next run, or
+  where the sweep has read all one call reads before meeting one, and `NextStart` is then that place, which need not start
+  a run. With `countAll` it counts on, to the end of the range or to what one call reads, and `Complete` false then comes
+  with `StoppedAt`, where the sweep stopped and `Total` ends, while the next page starts at `NextStart`.
+  **`GetInstructionCensusAsync`** counts the instructions of a range by mnemonic, the ones only a language you name reads,
+  and the values loaded from addresses the instructions fix, over the listing or over the bytes. Both are leads the server
+  walks under a bound, where a script was the only way. ([D-A1-3, D-A1-4](docs/mcp/decisions.md),
+  [B-A1-1](docs/bridge/decisions.md))
 - **`ListLanguagesAsync(nameContains, compareVariants: true)`** fills `GhidraLanguage.NotDecoded`: for each other language of
   the same processor, byte order and size, how many of 65,536 encodings tried it decodes and this one does not, and the
   mnemonics they decode to that this one has none of, most encodings first. ([D126](docs/mcp/decisions.md),
@@ -630,6 +648,28 @@ below says what an older server answers, it is one that reports this client's wi
   those that are fill, and those that start eight instructions in a row under the language. Runs point at the entry, none at the
   language. `open_program` no longer says that `entry.decoded` false means the image does not open with code: code of another
   language answers the same. ([D170](docs/mcp/decisions.md), [D175](docs/mcp/decisions.md))
+- **`undecodable` says what its places are:** `constant_fill`, the ones that are fill and credited to no language, and
+  `decoded_under_context`, the ones the program's own language decodes under another setting of its context register, as
+  `TMode=1` for Thumb code imported as ARM: a lead, since data decodes under another mode too, and counted among the lowest
+  1024 places, with `context_tried_targets` beside it where there are more. `survey_program` takes `languageIds`, languages
+  of any processor to try beside the variants, and answers `flows_into_instructions` and `misaligned_instructions`, code
+  that was read wrong. Each flow count comes with its lowest ten addresses. ([D-A1-1](docs/mcp/decisions.md))
+- **`function`, `call_graph` and `survey_program` answer `calls_into_no_function`,** the calls to a known address where no
+  function starts, which are no edge, and an empty walk no longer says no call is recorded beside one. **`flow_gaps`** is a
+  new tool: the instructions behind six of the flow counts, by kind and over a range, each with the function holding it,
+  and a call that lands in the middle of a function with that function as `target_function`.
+  ([D-A1-2](docs/mcp/decisions.md))
+- **`find_undefined_code`** is a new tool: runs of undefined bytes in executable blocks that decode from their start to a
+  return or a jump, code no flow reached, with a floor you set and a note that it is a lead. A full page ends its sweep, and
+  `countAll` has it count on, with `stopped_at` where the count ended. `survey_program` carries the count as
+  `undefined_code_runs`, from one such sweep in every call: it reads two million instructions at most, which takes seconds
+  on megabytes of undefined bytes, and says `complete` false and `stopped_at` when it did not reach the end.
+  **`instruction_census`** is a new tool: the instructions of a range by mnemonic, the ones only a language you name reads,
+  and the values loaded from fixed addresses by range, counted on the server, 100 rows a list at most. A page of any of the
+  three ends where its size would pass what a host shows whole. ([D-A1-3, D-A1-4](docs/mcp/decisions.md))
+- **`docs/mcp/using.md` says that decompiled C drops a write to a register nothing reads again,** as one that masks
+  interrupts, and how to find such an instruction; the reply does not list them, since on compiled code the list is mostly
+  compares. ([D-A1-5](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,
@@ -694,8 +734,8 @@ below says what an older server answers, it is one that reports this client's wi
   ([D195](docs/mcp/decisions.md))
 - **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
   in Gradle, which was handed the folder on its command line. ([B55](docs/bridge/decisions.md))
-- **`tools/list` lists 50 tools, 49 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
-  from about 20 KB of JSON to about 97 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+- **`tools/list` lists 53 tools, 52 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+  from about 20 KB of JSON to about 105 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
   `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time

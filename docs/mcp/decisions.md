@@ -5101,3 +5101,222 @@ of a copy as imported, and fixed it there alone.
   every start, where a keep of one sha is the moment that sha's folder is written.
 - **What holds it:** `PersistStoreKeptTests` keeps a binary, puts beside it a part two hours old and one just written,
   keeps again, and finds the old part gone, the new one kept and the binary under its name.
+
+## D-A1-1 — the undecodable count says what is fill and what a context setting decodes, takes named languages, and misread code is counted
+
+**Accepted (adds to D126).** Field use of `undecodable_flow_targets` on raw images found two answers that pointed the wrong way
+and two questions it could not take:
+
+- **`constant_fill`: fill is credited to no language.** A place counts as fill when the 16 bytes at it are one value. A flow
+  that runs into erased memory is still counted in `undecodable_flow_targets`, since the code does stop there, but the place is
+  left out of `decoded_by_variants` and of `decoded_under_context`, and `constant_fill` says how many were. Before, a run of one
+  value that a wider variant happens to read as an instruction was credited to that variant like a real instruction of its own,
+  and one wrong flow into fill read as evidence for another language.
+- **`decoded_under_context`: a witness of the context, apart from a variant.** For each place, each field of the language's
+  context register is set in turn to each other value, every value of a field up to four bits wide and the first sixteen of a
+  wider one, starting from the context the program holds at the place, and the bytes are parsed under the program's own
+  language. A setting that decodes a place is a row, `field=value` with its count, most first. Thumb code imported as ARM gives
+  `TMode=1`, where `decoded_by_variants` alone named three other ARM languages that decode the bytes for the same reason. A
+  language with no context register has no row, and the field is absent. A wide field is a counter or an address, not a mode,
+  which is why sixteen values are enough.
+- **A setting that decodes the places is a lead, and the note says so.** Data decodes under another mode too, a dense one such
+  as Thumb most of all, so a call into a table of words gives a `TMode=1` row with no Thumb code in the image. The note
+  says the refusal likely comes from the context when one setting decodes most of the places, and that it is a lead and not
+  a verdict; it stated the context as the cause before.
+- **The trial is bounded, and the reply says at how many places.** The settings are tried at the lowest 1024 places that are
+  not fill, and `context_tried_targets` says how many were tried wherever there are more, so that a count of 1024 does not
+  read as a count out of all of them. With no bound the trial was most of what the flow counts cost on an image imported
+  under the wrong mode: on a hand-built ARM image of 20,000 such places one `GetFlowGaps` call took 6.8 to 7.5 s, and 0.8 to
+  1.0 s with the bound, on Ghidra 12.2 and JDK 25, on a machine doing other work.
+- **`languageIds` on `survey_program`: languages the caller names, of any processor.** D126 tried the other languages of the
+  program's processor, byte order and address size, and Ghidra files some families under two processors, so the language an
+  image was built for could be one that was never tried. Each language named is decoded under like a variant, under its
+  default context, and has its row in `decoded_by_variants` even at 0, so that 0 reads as tried and not as left out. A place
+  outside the language's address space decodes to nothing there. An id no language has is refused.
+- **`flows_into_instructions`: a flow that lands inside an instruction.** A fall-through or a jump or call target at an
+  address where no instruction starts and one holds it. It was neither counted nor undecodable: the bytes are an instruction's.
+  One of the two readings is wrong, and the count is of places, like the undecodable one.
+- **`misaligned_instructions`: starts off the alignment the instructions keep.** The alignment is measured: the greatest power
+  of two, at most 16, that divides the length of every instruction of the program, and the residue most of them start at. It
+  is not read from the language, which can declare 1 for a processor whose every instruction is two bytes, and then decodes
+  at an odd address when a flow sends it there. `misaligned` gives the alignment and the lowest ten. Instructions in a space
+  that counts words are never off it.
+- **A program with no instruction has the alignment its language's instructions keep,** which is not the one the language
+  declares: the greatest power of two that divides the length of every instruction the language decodes, under its default
+  context, over the sample of encodings `not_decoded` reads (D126), and never less than the declared one. That is 2 for
+  SuperH, which declares 1, and 4 for ARM, which declares 2. By the declared alignment the walks of D-A1-3 and D-A1-4 read
+  such a program at every byte, or every second, and found code where none starts.
+- **Each count has its lowest ten addresses,** `unresolved_computed_jump_samples` among them, and a count of 0 has no samples
+  field. D-A1-2 lists the rest.
+- **What holds it:** `FlowWalkImageTests` builds each image by hand: fill reached by a computed call beside a floating-point
+  word, credited to no variant; a Thumb word under an ARM import, named by `TMode=1`; a word a language of another processor
+  reads, with a row at 0 for a third; a flow into the middle of an instruction; a call to an odd address, decoded there; and
+  an image where every flow lands on a start, which counts none; and an ARM image of 1100 places, tried at 1024.
+  `GraphToolsTests` holds the reply's fields and notes.
+
+## D-A1-2 — a call to an address where no function starts is counted where an empty walk is read, and `flow_gaps` lists the sites
+
+**Accepted (adds to D85 and D126; supersedes D85's paragraph "Jump tables: no verb, a count").** Two things D85 left as counts
+with nothing behind them:
+
+- **`calls_into_no_function`.** A call whose target is on record and where no function starts is a reference and no edge:
+  `call_graph` did not show it, and said "no call is recorded out of this function" beside it, which was false. The walk now
+  counts such calls, with the lowest ten call sites, in `GetFlowGaps`, and the three replies that are read for edges carry
+  the count: `function`, `call_graph` down and up, and `call_graph` with `path`, over the functions the search went through.
+  `survey_program` carries it for the whole program.
+- **The sentence says what is true.** An empty walk down now says no call into a function is recorded, names
+  `calls_into_no_function` when it is above zero with the first site, and points at `function` with `detail` `calls`, which
+  lists every call on record from the body whatever its target holds. `define_function` at the target makes the edge.
+- **No function starts at the target, and one can still hold it.** A call into the middle of a function lands in its body,
+  so "code no function holds", as the texts first said, was false of it. They say "an address where no function starts", and
+  a `flow_gaps` row of this kind names the function whose body holds the target, `target_function` with
+  `target_function_entry`, when one does: `define_function` at the target splits that function.
+- **`flow_gaps` is the verb D85 declined.** D85 gave `unresolved_computed_jumps` as a count on the ground that the repair is the
+  memory plan. The count is still the triage, but a count of 1 in a program of thousands of functions left no way to the jump
+  short of a script over every function. `flow_gaps` lists the instructions behind six of the counts, in address order, each
+  with its kind, its address, the function holding it and, for a kind that has one, the target: `unresolved_computed_jump`,
+  `unresolved_call_site`, `undecodable_flow_target`, `call_into_no_function`, `flow_into_instruction` and
+  `misaligned_instruction`. The seventh count, `unattributed_call_refs`, has no kind, and the description says so.
+- **Bounded by a range and a page.** `kinds` narrows it, `start` and `end`, the end included, bound the walk, and a page is at
+  most 1000 rows, 100 when not said. `next_start` is where the next page starts and null at the end of the range; every row
+  of one instruction is on one page. An unknown kind and a limit past 1000 are refused, in words.
+- **A page of the tool also ends where its size does.** A row carries two function names, as long as they are, and review
+  measured a thousand rows at 119,035 characters, past the 50,000 a host shows whole (D131). The tool keeps the rows that fit
+  40,000 characters of JSON, steps back to the start of an instruction, and gives that instruction as `next_start`. The wire
+  keeps its thousand rows for a caller of the library.
+- **A tool, not a `survey_program` detail.** The survey is one call that reads everything once; a list that pages has its own
+  parameters, and a second call for it costs nothing when the count is 0.
+- **Counts of places, lists of instructions.** For the two kinds whose target is where a flow goes on, the count is of places
+  and several instructions can flow to one, so the list can be longer than the count. The description says so.
+- **What holds it:** `FlowWalkImageTests` calls an address where no function starts, reads the count in `function`, both walks
+  and a path, and reads it gone once `define_function` made the target a function; it calls into the middle of a function and
+  reads that function's name in the row, beside a call no function holds the target of; `FlowGapsIntegrationTests` lists the
+  sites of a hand-built image by kind, each with the function holding it, pages them, and reads the refusals;
+  `GraphToolsTests` holds the sentence of an empty walk and the page that ends by its size between two instructions.
+
+## D-A1-3 — `find_undefined_code` sweeps for code no flow reached, and says it is a lead
+
+**Accepted.** The flow counts say where decoded code stops. Nothing said where code that no flow reached might be: on a raw
+image, routines reached only through a table or a computed call sit undefined in an executable block, and finding them took
+a script that decoded every gap.
+
+- **What a run is.** Bytes in an initialized executable block that the listing holds as nothing, read as instructions from an
+  address on the alignment the program's instructions keep (D-A1-1), for at least `minInstructions` instructions, to the first
+  that does not fall through, without meeting a word that does not decode and without leaving the undefined bytes. A row gives
+  `address`, `length` in bytes, `instructions`, the last one and its delay slots counted, and `ends_with`: `return`, `jump`,
+  `computed_jump`, or `call` for a call that does not return. The sweep goes on after the run, so runs do not overlap. A
+  program with no instruction is read at the alignment its language's instructions keep (D-A1-1): read at the one SuperH
+  declares, a raw import that decoded nothing gave runs at odd addresses.
+- **Fill is never a run.** Where 16 bytes are one value the sweep passes them over, to the last byte of that value: on some
+  processors erased memory decodes, and a block of it would be thousands of runs.
+- **It is a lead, and every reply says so.** On a processor whose every word is an instruction, data decodes this way too. One
+  mebibyte of pseudo-random bytes imported as SuperH SH-2 gave 15,035 runs at the default floor of 3 and 368 at a floor of 16,
+  each sweep in 1.8 s on Ghidra 12.2 and JDK 25. So the floor is the caller's, the note names the two things a run can be and
+  that a run can start in data that decodes ahead of the code, and the tool writes nothing: `decode` reads a run and
+  `define_function` makes it a function.
+- **Bounded, and it says when it stopped short.** `start` and `end`, the end included, bound the sweep; a page is at most 1000
+  runs, 100 when not said, and `next_start` is where the next page begins. One call reads two million instructions at most,
+  and a sweep that spends them before it meets a run past its page gives where it stopped as `next_start`, which need not
+  start a run. A walk gives up after 4096 instructions with no end, and the places a failed walk passed are not walked
+  from again, so a run inside a longer straight line than that can be missed; the notice of an empty reply says a shorter
+  run, or one behind a word that does not decode, is not reported.
+- **A full page ends the sweep, and `countAll` counts.** A sweep that pages stops at the first run past its page, or at its
+  budget when it meets none, so a page costs what its runs and the next cost to find, the call's budget at most, and `total`
+  comes only with `complete` true, when the sweep reached the end of the range. Counting to the end on every page, as the
+  tool first did, took every page of a large image to the call's budget: review measured 107 pages of one image at 454 s.
+  `countAll` asks for the count: the sweep reads on past the page, to the end of the range or to its budget.
+- **Where a sweep stopped is `stopped_at`, apart from `next_start`.** A counting sweep that meets a run past its page and then
+  spends its budget stops megabytes past that run. The reply first gave `next_start` as where it stopped and said `total`
+  counts up to there, which was false wherever the sweep met one, and a count taken on from `next_start` counted the runs
+  between twice. `stopped_at` is where the sweep stopped, `total` counts the runs from `start` up to it, and a count goes on
+  from it, while the next page starts at `next_start`. On the wire a paging sweep's `stopped_at` is its `next_start`; the tool
+  gives `stopped_at` and a `total` short of the range only for a sweep asked to count.
+- **A page of the tool also ends where its size does.** Review measured a thousand runs at 73,535 characters, past what a host
+  shows whole (D131): the tool keeps the runs that fit 40,000 characters of JSON and gives the first one left out as
+  `next_start`.
+- **`survey_program` carries the count,** `undefined_code_runs`, with the lowest ten in `undefined_code` and the same note, from
+  one counting sweep of the whole program at the default floor. That adds the sweep's time to every survey: nothing where
+  the executable blocks are all defined, the 1.8 s above for a mebibyte of undefined bytes that mostly decode, and at most
+  what two million instructions take to read. Where the sweep did not reach the end, `undefined_code` says `complete` false
+  and `stopped_at`, a count of 0 included: a bare 0 from a sweep that stopped short read as no such code anywhere.
+- **What holds it:** `FlowWalkImageTests` builds an image with routines no flow reaches, fill, a run shorter than the
+  floor, data, and the same bytes in a block that is not executable, and reads only the routines; it pages runs over a block
+  boundary and bounds the sweep by a range; on SuperH and ARM images with no instruction it finds only the aligned run; and
+  on a 6 MiB image of 786,431 runs it reads `stopped_at` after the 500,000th run, counts the other 286,431 from there, and
+  reads a paging sweep stop at its page. `GraphToolsTests` holds the reply of a sweep that stopped short, counting and
+  paging, the survey's 0 from one, and the page that ends by its size.
+
+## D-A1-4 — `instruction_census` counts instructions, the ones only a variant reads, and loaded values, on the server
+
+**Accepted.** Three questions about an image's code each took a script over the listing: which instructions it uses and how
+often, what a variant would read that the import does not, and what the literal pools hold. The census answers them in one
+typed call over a range or over all executable memory, and says what it walked.
+
+- **Two walks, named in the reply.** `listing` counts the instructions the listing holds in the range. `bytes` reads every
+  initialized executable byte of the range that the listing does not hold as data, as instructions from the start of each
+  run of them, passing fill over (`fill_bytes`) and stepping past a place that reads as nothing (`undecodable_bytes`). Under a
+  `languageId` that is not the program's a walk of bytes is the only one, under that language's default context, and
+  `listing` there is refused. `walked` says which in words, since data in code reads as instructions under `bytes` and its
+  counts are a lead.
+- **A walk of bytes reads at the alignment the language it reads under keeps,** which `alignment` gives: the program's own,
+  measured (D-A1-1), under its own language, and under another the one that language's instructions keep, started where the
+  program's instructions start when the processor is the same. By the alignment a language declares, SuperH over another
+  processor's program was read byte by byte, and what it read at odd addresses came back as rows of `variant_only`.
+- **`mnemonics`, most first.** An instruction in a delay slot counts under the name it has outside one: the listing writes
+  `_mov.l` there for `mov.l`, and a count by the listing's text split one instruction in two.
+- **Misaligned starts apart.** Under `listing`, an instruction that starts off the alignment the rest keep (D-A1-1) is counted
+  in `misaligned_instructions` and in nothing else: it is likely not code as read, and its mnemonic would be a false row.
+- **`variant_only`.** Under another language, the instructions it reads at places where the program's language reads none, by
+  mnemonic with the lowest five addresses. This is what `decoded_by_variants` (D126) says of the places a flow stopped at,
+  asked of every byte of a range: one mebibyte of pseudo-random bytes under SH-2A against an SH-2 import gave 57,929 of
+  466,660 instructions in 2.6 s, and the same walk under the program's own language took 1.8 s.
+- **`loads`: reads from an address the instruction fixes.** A `LOAD` through a constant in the instruction's raw p-code, or
+  an input that is a place in memory, as a load relative to the program counter is. A branch names its destination the same
+  way and reads nothing there, so branch and call operations are left out. An instruction with a delay slot carries the
+  slot's operations among its own, and a load in the slot is counted once, where the slot stands. Each load is counted in
+  the range its value lies in, `valueBits` low bits wide, 16 when not said, with three sample loads: the instruction, the
+  address read, the value and its size. A value wider than eight bytes, or at an address with no bytes, is counted in
+  `without_value`. Values print in hex.
+- **Bounded.** `start` and `end`, the end included; `limit` rows in each of the three lists, with the totals beside them; and
+  two million instructions and skipped places in one call. `next_start` says a call stopped there: pass it as `start` and add
+  the counts. A language whose address space does not hold the range is refused, as are `valueBits` outside 1 to 64 and a
+  walk that is neither name.
+- **The tool takes 100 rows a list, and the wire 1000.** Review measured replies of 139,618 to 309,528 characters at a
+  thousand rows a list, three to six times what a host shows whole (D131). The tool's `limit` is at most 100, its default;
+  `mnemonics` goes whole, and the two lists that carry samples share what it leaves of 44,000 characters, `variant_only`
+  first: a row that does not fit is left out, `left_out_for_size` says how many of each list were, and the notice says a
+  lower limit, a narrower range or a higher `valueBits` brings a list whole. Each list is most first, so the rows left out
+  are the ones that count least.
+- **What holds it:** `FlowWalkImageTests` counts a hand-built image's mnemonics with a delay slot's among them and each literal
+  load once with the value it reads, reads under a variant the instructions only it has and the fill passed over, reads SH-2
+  over an SH-4 program at an alignment of 2 with no row only it reads, and reads the refusals. `GraphToolsTests` holds the
+  reply's fields, the hex, `next_start`, the 100 rows and the rows a reply's size left out.
+
+## D-A1-5 — `decompile` does not flag the instructions whose writes the C drops: measured, mostly noise
+
+**Accepted (declines a reply field; adds a line to `docs/mcp/using.md`).** A field report: a routine that sets the status
+register to mask interrupts decompiled to C with no trace of the write, and nothing said the C was short of it. The proposal
+was a list, on `decompile`'s reply, of the instructions whose register writes the C keeps no operation for. It was measured
+before it was built, with a script that compares, per instruction of a function, the registers its raw p-code writes with the
+addresses the decompiler's final operations come from.
+
+- **Three rules, each narrower.** V0: the instruction writes a register and the decompiler keeps no operation at its address.
+  V1: V0, and one of the registers written is named nowhere by the default calling convention: not a parameter or return
+  location, not saved, killed or likely trash, not the stack pointer or the program counter. V2: V1, and every register
+  written is such a one, the instruction stores nothing and falls through.
+- **Hand-written SuperH SH-2 shaped like the report,** 8 functions and 65 instructions: V0 35, V1 11, V2 8. V2 held five
+  true rows, four `ldc rN,sr` and one `ldc rN,vbr`, and three false ones, `stc sr,r1` whose value went nowhere, `clrt` and
+  `clrmac`. V1 added a true `ldc.l @r15+,sr` and two `lds.l @r15+,pr`, the return address restored.
+- **Compiled code, clang 22 at `-O2`.** Thumb for a Cortex-M3, 29 functions and 939 instructions: V0 193, V1 75, V2 20, and all
+  20 a compare folded into the branch after it; the instructions that mask interrupts there are operations the C keeps as
+  calls, so none was a row. 32-bit x86, 28 functions and 1,006 instructions: V0 335, V1 61, V2 18, of which 3 `CLI` are true
+  and 15 are compares and vector moves; V1 adds 2 true `POPFD`.
+- **So on compiler output the lead is 3 true rows of 38 under V2, and 5 of 136 under V1.** A list where nine rows in ten are a
+  compare the C shows as a condition teaches a reader to skip it. No cross compiler for SuperH was at hand, so the
+  hand-written sample is the only one of that processor, and it is the processor of the report.
+- **What ships is the sentence.** `docs/mcp/using.md` says that the C drops a write to a register nothing reads again, and
+  how to find one that matters: `instruction_census` for the mnemonic's count over a range (D-A1-4), `find_bytes` for the
+  sites, `listing` for each in its function.
+- **What would change this.** A rule that tells a dead write from one the decompiler folded into a later operation, as from
+  the decompiler's own def-use of the register, or a list per processor of the instructions that load a control register.
+  Neither was measured.

@@ -17,7 +17,7 @@ internal sealed class WireRevisionGate(CallInvoker transport) : Interceptor
     /// Which wire this client speaks: the number in the server's <c>wire-revision</c> resource, and one more whenever
     /// <c>proto/ghidrasharp.proto</c> changes what is sent. <c>WireRevisionTests</c> holds the two numbers and the proto together.
     /// </summary>
-    internal const int Revision = 1;
+    internal const int Revision = 2;
 
     // A server someone else started loads Ghidra under its first Ping, which is what a start's own timeout allows for.
     // No setting raises it: a caller's own PingAsync waits by the caller's token, and WatchAsync takes its answer.
