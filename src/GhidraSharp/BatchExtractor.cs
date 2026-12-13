@@ -149,14 +149,17 @@ public sealed record AnchorOptions
     public bool Enabled { get; init; } = true;
 
     /// <summary>
-    /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets, devices). An import or a symbol
+    /// API-name fragments that mark a data path (file I/O, crypto, registry, sockets). An import or a symbol
     /// counts as an anchor when its name contains any of these (case-insensitive). An import's name is the one
     /// <see cref="GhidraClient.ListImportsAsync"/> gives, with its namespaces, so <c>ostream::put</c> finds a C++
     /// import; a symbol's is its own, without them. An address two names lead to is one anchor, under the import's.
     /// </summary>
     public IReadOnlyCollection<string> Apis { get; init; } = DefaultApis;
 
-    /// <summary>The default anchor-API set: file I/O + WinCrypt + registry + sockets + device calls.</summary>
+    /// <summary>
+    /// The default anchor-API set: file I/O, WinCrypt, the registry and sockets, the data paths a Windows binary has in
+    /// common. A device family's own API is no common path; a caller adds its prefix to <see cref="Apis"/>.
+    /// </summary>
     public static readonly IReadOnlyCollection<string> DefaultApis =
     [
         "CreateFile", "ReadFile", "WriteFile", "fopen", "fread", "fwrite", "_read", "MapViewOfFile", "GetModuleFileName",
@@ -164,7 +167,6 @@ public sealed record AnchorOptions
         "CryptImportKey", "CryptGenKey", "CryptGenRandom",
         "RegOpenKey", "RegQueryValue", "RegCreateKey", "RegSetValue",
         "socket", "connect", "send", "recv", "WSAStartup",
-        "PassThru",
     ];
 }
 

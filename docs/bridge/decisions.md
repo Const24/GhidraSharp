@@ -1672,3 +1672,19 @@ without that script, which the journal cannot help, while the engine's refusal o
 - **What holds it:** `GhidraSharpServiceImplTest` for the field on both replies, `MappingContractTests` for the
   exception and its `DataType`, and `EngineIntegrationTests`, `StructDefinitionIntegrationTests` and
   `ReplayIntegrationTests` on a real engine.
+
+## B64 — the default anchor set names the common data paths, and no device family's API
+
+**Accepted (a defect fix in published surface).** `AnchorOptions.DefaultApis` named file I/O, WinCrypt, the registry
+and sockets, and one more fragment: the prefix of one device family's own API. That family is no data path a Windows
+binary has in common; it is one kind of program's interest. A fragment is matched inside every import and symbol name,
+so the entry put that family's calls in every batch's `.anchors.tsv`, and any other name holding the prefix with them.
+
+- **The fragment leaves the default set.** The other fragments stay as 0.7.0 had them. A caller that wants a family's
+  own API among its anchors names its prefix in `AnchorOptions.Apis`, beside `DefaultApis` or in place of it.
+- **A defect, not a removal of surface.** The set is published, so it changes only as a defect does, with its line in
+  the changelog. It names no device family any more, so neither does the line.
+- Rejected: keeping the fragment as a convenience. A default is what every caller gets unasked, and one family's
+  calls in every batch's anchors are noise to all the others.
+- **What holds it:** `BatchAnchorRowsTests`, which holds the default set fragment by fragment under its four families,
+  and is red with the fragment back.

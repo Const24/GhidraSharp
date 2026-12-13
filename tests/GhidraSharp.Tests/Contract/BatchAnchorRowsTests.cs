@@ -41,6 +41,25 @@ public sealed class BatchAnchorRowsTests : IDisposable
         Assert.Equal(1, summary.AnchorHits);
     }
 
+    // The default set names the data paths a Windows binary has in common, each fragment under its family. A device
+    // family's own API prefix stood in it until B64: a fragment here is matched inside every name, so an entry that
+    // names no common path fills every batch's anchors with one family's calls.
+    [Fact]
+    public void The_default_set_names_file_crypto_registry_and_socket_calls_and_nothing_else()
+    {
+        string[] file = ["CreateFile", "ReadFile", "WriteFile", "fopen", "fread", "fwrite", "_read", "MapViewOfFile", "GetModuleFileName"];
+        string[] crypto =
+        [
+            "CryptDecrypt", "CryptEncrypt", "CryptDeriveKey", "CryptAcquireContext", "CryptCreateHash", "CryptHashData",
+            "CryptImportKey", "CryptGenKey", "CryptGenRandom",
+        ];
+        string[] registry = ["RegOpenKey", "RegQueryValue", "RegCreateKey", "RegSetValue"];
+        string[] sockets = ["socket", "connect", "send", "recv", "WSAStartup"];
+
+        Assert.Equal([.. file, .. crypto, .. registry, .. sockets], AnchorOptions.DefaultApis);
+        Assert.Same(AnchorOptions.DefaultApis, new AnchorOptions().Apis);
+    }
+
     /// <summary>One function that calls one import, whose symbol has the import's address under its short name.</summary>
     private sealed class ImportedMethodFake : CurrentWireFake
     {

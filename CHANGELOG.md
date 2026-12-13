@@ -206,6 +206,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
 - **`.anchors.tsv` names an import's row by the name `ListImportsAsync` gives it**, namespaces and all, so a C++ import's rows
   read `std::ostream::put` where they read `put`. A fragment is matched against that name too, so `ostream::put` finds the
   import, and an address two names lead to is one anchor, under the import's name.
+- **`AnchorOptions.DefaultApis` names file I/O, crypto, registry and socket calls, and nothing else.** It also held the
+  prefix of one device family's own API, which a batch matched inside every name and which no common data path has. A batch
+  that wants that family's calls in `.anchors.tsv` names them beside the default set:
+  `Apis = [.. AnchorOptions.DefaultApis, "<prefix>"]`. ([B64](docs/bridge/decisions.md))
 - **A `.java` script compiles without the other files in its folder,** through `RunScriptAsync` and through `run_script` with
   `scriptPath`. A class it took from another `.java` file beside it is refused with `cannot find symbol`: move that class into
   the script's own file. A `META-INF/MANIFEST.MF` in the folder no longer applies to it. A `.properties` file beside it still
