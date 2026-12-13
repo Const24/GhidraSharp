@@ -107,6 +107,8 @@ public sealed class ReplayIntegrationTests
     private static IReadOnlyList<ReplayRow> Rows(object report) =>
         ((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items;
 
+    private static int Superseded(object report) => (int)ToolReply.Field(ToolReply.Field(report, "journal")!, "superseded")!;
+
     private static void AssertAccountedFor(object report)
     {
         Assert.True((bool)ToolReply.Field(report, "completed")!);
@@ -692,6 +694,12 @@ public sealed class ReplayIntegrationTests
         Assert.Empty(Rows(dry));
         Assert.Empty(Rows(wet));
         Assert.Equal((1, 1), (Count(dry, "applied", "set_type"), Count(wet, "applied", "set_type")));
+        // Each line but the last at 0x20c0 is superseded, on the program that wrote them as on a rebuilt one: the lines of
+        // the places the longer type took, and that type's own line.
+        var superseded = pastTheNames ? places.Length + 1 : 2;
+        Assert.Equal((superseded, superseded, superseded), (Superseded(carried), Superseded(dry), Superseded(wet)));
+        AssertAccountedFor(dry);
+        AssertAccountedFor(wet);
         Assert.Equal(0, Total(await bench.ReplayAsync(dryRun: false), "applied"));
     }
 
